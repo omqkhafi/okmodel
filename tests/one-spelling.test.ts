@@ -17,7 +17,7 @@ import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { compositeTenancy } from "../src/runtime/tenancy/composite.js";
 import { rlsTenancy } from "../src/runtime/tenancy/rls.js";
 import { enableRls, Guard, guardDdl } from "../src/dialects/pg/event/presets.js";
-import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { sortable } from "../src/runtime/traits/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";

@@ -7,7 +7,6 @@ status: stable
 feature: ext.pgvector
 ---
 ```ts title="citext.ts"
-import { citext } from "okmodel/pg/citext";
 import { schema, table, t } from "okmodel/pg";
 
 const people = table("people", {
@@ -17,7 +16,7 @@ const people = table("people", {
 
 export default schema({
   tables: [people],
-  extensions: [citext()], // [!code focus]
+  extensions: [extension("citext")], // [!code focus]
 });
 ```
 
@@ -25,11 +24,10 @@ export default schema({
 
 ### Declaration [feature="extension"]
 
-`extensions` is a list on `schema()`. Each value, such as `citext()`, `pgTrgm()`, or `extension("name")`, contributes its catalog record when the catalog is first read, and the plan writes `create extension` before the first object that needs it. Declare the extension so a missing install fails at `okm check` instead of at the first insert. `schema()` does not install anything itself. An omitted list, an empty list, and a value that is not a list add no extension record.
+`extensions` is a list on `schema()`. Each value, such as `extension("citext")`, `pgTrgm()`, or `extension("name")`, contributes its catalog record when the catalog is first read, and the plan writes `create extension` before the first object that needs it. Declare the extension so a missing install fails at `okm check` instead of at the first insert. `schema()` does not install anything itself. An omitted list, an empty list, and a value that is not a list add no extension record.
 
 ```ts title="declared-extensions.ts"
 import { extension } from "okmodel/ext";
-import { citext } from "okmodel/pg/citext";
 import { pgTrgm } from "okmodel/pg/pg_trgm";
 import { schema, table, t } from "okmodel/pg";
 
@@ -43,12 +41,12 @@ const people = table(
     title: t.text(),
     path: t.ltree(),
   },
-  { indexes: (column) => [trgm.gin(column.title.name)] },
+  { indexes: (column) => [index(column.title.ops(trgm.ops.gin)).using("gin")] },
 );
 
 export default schema({
   tables: [people],
-  extensions: [citext(), trgm, extension("ltree")], // [!code focus]
+  extensions: [extension("citext"), trgm, extension("ltree")], // [!code focus]
 });
 ```
 
@@ -99,11 +97,10 @@ Every call takes the same options, which [Extension options](#extension-options)
 
 ### `citext`
 
-`citext()` from `okmodel/pg/citext` declares `citext`. A [citext](/docs/schema/text-columns#citext) column compares without regard to case, so two spellings of one email address cannot both be stored under a unique index.
+`extension("citext")` from `okmodel/ext` declares `citext`. A [citext](/docs/schema/text-columns#citext) column compares without regard to case, so two spellings of one email address cannot both be stored under a unique index.
 
 ```ts title="citext-lookup.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { citext } from "okmodel/pg/citext";
 import { schema, table, t } from "okmodel/pg";
 
 const people = table("people", {
@@ -111,7 +108,7 @@ const people = table("people", {
   email: t.citext(), // [!code focus]
 });
 
-export const app = schema({ tables: [people], extensions: [citext()] });
+export const app = schema({ tables: [people], extensions: [extension("citext")] });
 
 export async function find(url: string) {
   await using db = connect(url, { schema: app });
@@ -202,7 +199,7 @@ const notes = table(
     id: t.identity(),
     title: t.text(),
   },
-  { indexes: (column) => [trgm.gin(column.title.name)] }, // [!code focus]
+  { indexes: (column) => [index(column.title.ops(trgm.ops.gin)).using("gin")] }, // [!code focus]
 );
 
 export default schema({
@@ -661,7 +658,7 @@ export async function folded(url: string) {
 
 ### `hstore`
 
-`hstore()` from `okmodel/pg/hstore` declares `hstore`. `hasKey` is `column ? key`, so a query can ask whether a key/value column has a key. `gin` uses `gin_hstore_ops`. `gist` uses `gist_hstore_ops`.
+`hstore()` from `okmodel/pg/hstore` declares `hstore`. `hasKey` is `column ? key`, so a query can ask whether a key/value column has a key. `index(column.ops(store.ops.gin)).using("gin")` uses `gin_hstore_ops`. `store.ops.gist` uses `gist_hstore_ops`.
 
 ```ts title="hstore.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -736,17 +733,13 @@ export async function parents(url: string) {
 [ "Top.Science" ]
 ```
 
-### `btreeGist()` and `btreeGin()`
+### `btree_gist` and `btree_gin`
 
-`btreeGist()` from `okmodel/pg/btree_gist` indexes an integer with `gist_int4_ops`. `btreeGin()` from `okmodel/pg/btree_gin` indexes an integer with `int4_ops`. Use them when one GiST or GIN index has to cover a plain integer column next to a type those methods already handle.
+`extension("btree_gist")` and `extension("btree_gin")` install the access method. The index is `index(column).using("gist")` or `.using("gin")`. The operator class is the default for the column type. `btree_gin` and `btree_gist` do not name a class of their own.
 
 ```ts title="btree.ts"
-import { btreeGin } from "okmodel/pg/btree_gin";
-import { btreeGist } from "okmodel/pg/btree_gist";
-import { schema, table, t } from "okmodel/pg";
-
-const gist = btreeGist();
-const gin = btreeGin();
+import { extension } from "okmodel/ext";
+import { index, schema, table, t } from "okmodel/pg";
 
 const nums = table(
   "nums",
@@ -755,12 +748,12 @@ const nums = table(
     n: t.integer(),
     m: t.integer(),
   },
-  { indexes: (column) => [gist.gist(column.n.name), gin.gin(column.m.name)] }, // [!code focus]
+  { indexes: (column) => [index(column.n).using("gist"), index(column.m).using("gin")] }, // [!code focus]
 );
 
 export default schema({
   tables: [nums],
-  extensions: [gist, gin],
+  extensions: [extension("btree_gist"), extension("btree_gin")],
 });
 ```
 
@@ -795,13 +788,13 @@ create table "public"."nums" (
 -- kind: create-index
 -- action: ddl
 -- lock: SHARE on nums, new table
-create index "nums_m_idx" on "public"."nums" using gin ("m" int4_ops);
+create index "nums_m_idx" on "public"."nums" using gin ("m");
 
 -- class: expand
 -- kind: create-index
 -- action: ddl
 -- lock: SHARE on nums, new table
-create index "nums_n_idx" on "public"."nums" using gist ("n" gist_int4_ops);
+create index "nums_n_idx" on "public"."nums" using gist ("n");
 ```
 
 ### `fuzzystrmatch`
@@ -946,7 +939,6 @@ Every call takes `version`, `schema`, and `relocatable`. Omitted, the version is
 `1.6` is an exact pin. Migrate writes `version '1.6'`. `>=1.6` is a floor. It is stored and is not written. A shorter tail compares as zero.
 
 ```ts title="version.ts"
-import { citext } from "okmodel/pg/citext";
 import { schema, table, t } from "okmodel/pg";
 
 const people = table("people", {
@@ -956,7 +948,7 @@ const people = table("people", {
 
 export default schema({
   tables: [people],
-  extensions: [citext({ version: "1.6" })], // [!code focus]
+  extensions: [extension("citext", { version: "1.6" })], // [!code focus]
 });
 ```
 
@@ -984,7 +976,6 @@ create table "public"."people" (
 A floor asks for that version or newer and does not pin `create extension`.
 
 ```ts title="floor.ts"
-import { citext } from "okmodel/pg/citext";
 import { schema, table, t } from "okmodel/pg";
 
 const people = table("people", {
@@ -994,7 +985,7 @@ const people = table("people", {
 
 export default schema({
   tables: [people],
-  extensions: [citext({ version: ">=1.6" })], // [!code focus]
+  extensions: [extension("citext", { version: ">=1.6" })], // [!code focus]
 });
 ```
 
@@ -1064,7 +1055,6 @@ create table "public"."places" (
 `relocatable: false` refuses a later move. The default `true` allows `alter extension … set schema`.
 
 ```ts title="relocatable.ts"
-import { citext } from "okmodel/pg/citext";
 import { schema, table, t } from "okmodel/pg";
 
 const people = table("people", {
@@ -1074,7 +1064,7 @@ const people = table("people", {
 
 export default schema({
   tables: [people],
-  extensions: [citext({ relocatable: false })], // [!code focus]
+  extensions: [extension("citext", { relocatable: false })], // [!code focus]
 });
 ```
 

@@ -36,7 +36,7 @@ const marked = table("marked", { id: t.id({ supplied: true }), name: t.text() })
 const plain = table(
   "plain",
   { id: t.id({ supplied: true }), body: t.text() },
-  { omitDefaults: "owned outside okmodel" },
+  { omitDefaults: { reason: "owned outside okmodel" } },
 );
 const inherited = schema({ traits: [archivable()], tables: [marked, plain] });
 type Inherited = Connected<typeof inherited>;

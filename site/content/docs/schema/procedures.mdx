@@ -248,7 +248,7 @@ const report = fn("report_order", {
     { name: "shipped_at", type: t.timestamptz({ mode: "date" }), mode: "out" },
   ],
   language: "sql",
-  body: "begin atomic select 4, 1.50, 20, timestamptz '2026-01-02 03:04:05+00'; end",
+  body: sql`begin atomic select 4, 1.50, 20, timestamptz '2026-01-02 03:04:05+00'; end`,
 });
 
 export const app = schema({ tables: [], functions: [report] });
@@ -364,7 +364,7 @@ const closeAsOwner = fn("close_as_owner", {
   grants: { app: ["execute"] },
   language: "plpgsql",
   dependsOn: [orders],
-  body: "begin update orders set status = 'closed'; end",
+  body: sql`begin update orders set status = 'closed'; end`,
 });
 
 export default schema({ tables: [orders], functions: [closeAsOwner] });
@@ -450,7 +450,7 @@ const closeAsOwner = fn("close_as_owner", {
   security: "definer",
   language: "plpgsql",
   dependsOn: [],
-  body: "begin null; end",
+  body: sql`begin null; end`,
 });
 
 export default schema({ tables: [], functions: [closeAsOwner] });
@@ -476,7 +476,7 @@ const grantedProcedure = fn("note_order", {
   language: "plpgsql",
   dependsOn: [],
   grants: { app: ["execute"] },
-  body: "begin null; end",
+  body: sql`begin null; end`,
 });
 
 export default schema({ tables: [], functions: [grantedProcedure] });
@@ -519,7 +519,7 @@ const documented = fn("note_order", {
   language: "plpgsql",
   dependsOn: [],
   comment: "Records that a person looked at the order.",
-  body: "begin null; end",
+  body: sql`begin null; end`,
 });
 
 export default schema({ tables: [], functions: [documented] });
@@ -590,7 +590,7 @@ const refuseShipped = fn("refuse_shipped", {
   raises: { shipped: "P0001" },
   language: "plpgsql",
   dependsOn: [],
-  body: "begin raise exception 'shipped' using errcode = 'P0001'; end",
+  body: sql`begin raise exception 'shipped' using errcode = 'P0001'; end`,
 });
 
 export default schema({ tables: [], functions: [refuseShipped] });

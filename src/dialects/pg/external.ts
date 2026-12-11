@@ -12,13 +12,15 @@ import { withOwner } from "./owner.js";
 /**
  * Turns a table exported by another catalog into an external definition.
  *
- * The table object is the same value: its name and columns stay. SQL for a
- * managed foreign key is schema-qualified. A plan never creates, alters, or
- * drops this table. `okm check` verifies it against the snapshot.
+ * The return value is a new table. The argument stays unmarked, so
+ * `schema({ tables: [users] })` after `external(users)` is still a managed
+ * table. Pass the return value. SQL for a managed foreign key is
+ * schema-qualified. A plan never creates, alters, or drops the marked copy.
+ * `okm check` verifies it against the snapshot.
  *
  * @param table - A `table()` value declared by the owning catalog
- * @returns The same table, marked external
+ * @returns A new table, marked external
  */
 export function external<T extends AnyTable>(table: T): T {
-  return withOwner(table, "external");
+  return withOwner({ ...table }, "external");
 }

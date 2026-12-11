@@ -628,7 +628,7 @@ function trigramSchema(): string {
     `import { pgTrgm } from ${JSON.stringify(join(root, "src/dialects/pg/ext/pg-trgm.ts"))};`,
     `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
     "const trgm = pgTrgm();",
-    'const docs = table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [trgm.gin(c.body.name)] });',
+    'const docs = table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [index(c.body.ops(trgm.ops.gin)).using("gin")] });',
     "export const app = schema({ tables: [docs], extensions: [trgm] });",
     "",
   ].join("\n");

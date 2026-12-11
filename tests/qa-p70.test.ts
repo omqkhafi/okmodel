@@ -9,7 +9,7 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { fn, voidType } from "../src/dialects/pg/fn/index.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql } from "../src/dialects/pg/index.js";
 import { isOperator, operatorName } from "../src/dialects/pg/operators.js";
 import { archivable, timestamps } from "../src/runtime/traits/index.js";
 import { errorDoc } from "../src/tooling/errors/registry.js";
@@ -142,7 +142,7 @@ test("QA-S3: fn searchPath is a list of identifiers", () => {
     fn("touch", {
       language: "sql",
       returns: voidType,
-      body: "select 1",
+      body: sql`select 1`,
       searchPath: "public, app",
     }),
   ).not.toThrow();
@@ -150,7 +150,7 @@ test("QA-S3: fn searchPath is a list of identifiers", () => {
     fn("touch", {
       language: "sql",
       returns: voidType,
-      body: "select 1",
+      body: sql`select 1`,
       searchPath: "public, user",
     }),
   );

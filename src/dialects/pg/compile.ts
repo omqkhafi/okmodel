@@ -74,7 +74,7 @@ import { quoteLiteral } from "./quote.js";
 function assertDefaultText(table: string, name: string, value: unknown): void {
   if (value === undefined || typeof value === "string") return;
   definition(
-    `${table}.${name} has a default of type ${typeof value}, not SQL text. Write it with .defaultSql("...") or as a string the column accepts.`,
+    `${table}.${name} has a default of type ${typeof value}, not SQL text. Write it with .default(sql\`...\`) or as a string the column accepts.`,
   );
 }
 

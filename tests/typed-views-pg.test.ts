@@ -13,7 +13,16 @@ import { viewObject } from "../src/contracts/catalog/view.js";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
-import { and, index, not, one, schema, table, t } from "../src/dialects/pg/index.js";
+import {
+  and,
+  index,
+  not,
+  one,
+  schema,
+  table,
+  t,
+  sql as sqlText,
+} from "../src/dialects/pg/index.js";
 import { col, setweight, toTsvector } from "../src/dialects/pg/expr/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { sealViews } from "../src/dialects/pg/view/scratch.js";
@@ -297,7 +306,7 @@ postgresTest(
                 { name: "id", type: t.text() },
                 { name: "title", type: t.text() },
               ],
-              query: "select id, title from tasks",
+              query: sqlText`select id, title from tasks`,
             }),
           ),
         ],
@@ -339,7 +348,7 @@ postgresTest(
                 { name: "id", type: t.text() },
                 { name: "title", type: t.integer() },
               ],
-              query: "select id, title from tasks",
+              query: sqlText`select id, title from tasks`,
             }),
           ),
         ],
@@ -381,7 +390,7 @@ postgresTest(
                 { name: "id", type: t.text() },
                 { name: "title", type: t.integer() },
               ],
-              query: "select id, title from tasks",
+              query: sqlText`select id, title from tasks`,
             }),
           ),
         ],
@@ -414,7 +423,7 @@ postgresTest(
           view("strict_notes", { tables: [] }, (q) =>
             q.sql({
               columns: [{ name: "title", type: t.text() }],
-              query: "select title from notes",
+              query: sqlText`select title from notes`,
             }),
           ),
         ],

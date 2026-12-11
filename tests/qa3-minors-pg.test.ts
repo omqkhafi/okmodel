@@ -155,15 +155,12 @@ test("manyThrough with positional arguments or no options is OKM1020, not a Type
         ),
       ],
     });
-  const message =
-    'manyThrough() takes a table and { through: "<join table>" }, for example manyThrough("notes", { through: "noteTags" }).';
+  const oldForm = refusal(() => manyThrough("notes", { through: "noteTags" } as never));
+  expect(oldForm.code).toBe("OKM1120");
+  expect(oldForm.fix?.summary).toContain('manyThrough("teams", "memberships"');
   const missing = refusal(() => manyThrough("notes", undefined as never));
-  expect(missing.code).toBe("OKM1020");
-  expect(missing.message).toBe(message);
-  const positional = refusal(() => manyThrough("notes", "noteTags" as never));
-  expect(positional.code).toBe("OKM1020");
-  expect(positional.message).toBe(message);
-  expect(build(manyThrough("notes", { through: "noteTags" }))).not.toThrow();
+  expect(missing.code).toBe("OKM1120");
+  expect(build(manyThrough("notes", "noteTags"))).not.toThrow();
 });
 
 for (const [name, load] of [

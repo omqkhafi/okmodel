@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import {
   createIsolatedDatabase,
@@ -41,10 +41,10 @@ const cases: readonly { readonly name: string; readonly schema: string }[] = [
       "  publishedAt: t.timestamptz().nullable(),",
       "  tableWidth: t.integer(),",
       "  tableHeight: t.integer(),",
-      '  tableArea: t.integer().generated((columns) => sql`("tableWidth" * "tableHeight")`),',
+      '  tableArea: t.integer().generated((columns) => sqlText`("tableWidth" * "tableHeight")`),',
       "}, {",
       "  checks: {",
-      "    order_ok: (c) => sql`${c.publishedAt} is null or ${c.publishedAt} >= ${c.openedAt}`,",
+      "    order_ok: (c) => sqlText`${c.publishedAt} is null or ${c.publishedAt} >= ${c.openedAt}`,",
       "  },",
       "  indexes: (c) => [index(c.publishedAt, c.openedAt)],",
       "}),",
@@ -58,7 +58,7 @@ const cases: readonly { readonly name: string; readonly schema: string }[] = [
       '  mood: t.enum("Mood", ["happy", "sad"]),',
       '  color: t.enum("my color", ["red", "blue"]),',
       '  quoted: t.enum(\'mo"od\', ["a", "b"]),',
-      '  score: t.domain("My Score", t.integer(), "VALUE > 0"),',
+      '  score: t.domain("My Score", t.integer(), sqlText`VALUE > 0`),',
       "  tag: t.domain('dom\"ain', t.text(), \"VALUE <> ''\"),",
       '  moods: t.enum("Mood", ["happy", "sad"]).array(),',
       "}),",
@@ -124,7 +124,7 @@ postgresTest(
         "  closedAt: t.integer(),",
         "  state: t.text(),",
         "}, {",
-        "  checks: { order_ok: (c) => sql`${c.closedAt} >= ${c.openedAt}` },",
+        "  checks: { order_ok: (c) => sqlText`${c.closedAt} >= ${c.openedAt}` },",
         "}),",
       ]);
       writeFileSync(join(cwd, "schema.ts"), first);
@@ -152,7 +152,7 @@ postgresTest(
         "  state: t.text(),",
         '  kind: t.enum("Article State", ["new", "old"]).nullable(),',
         "}, {",
-        "  checks: { order_ok: (c) => sql`${c.closedAt} >= ${c.openedAt}` },",
+        "  checks: { order_ok: (c) => sqlText`${c.closedAt} >= ${c.openedAt}` },",
         "}),",
       ]);
       writeFileSync(join(cwd, "schema.ts"), second);
@@ -188,7 +188,7 @@ for (const name of NAMES) {
         const kinds = {
           id: t.integer().primaryKey(),
           v: t.enum(name, ["a", "b"]),
-          w: t.domain(`${name} dom`, t.text(), "((VALUE <> ''::text))"),
+          w: t.domain(`${name} dom`, t.text(), sqlText`((VALUE <> ''::text))`),
         };
         const before = schema({
           tables: [
@@ -243,7 +243,7 @@ postgresTest(
           id: t.integer().primaryKey(),
           mood: t.enum("Mood", ["happy", "sad"]),
           color: t.enum("my color", ["red", "blue"]).nullable(),
-          score: t.domain("My Score", t.integer(), "VALUE > 0"),
+          score: t.domain("My Score", t.integer(), sqlText`VALUE > 0`),
           moods: t.enum("Mood", ["happy", "sad"]).array().nullable(),
         }),
       ],

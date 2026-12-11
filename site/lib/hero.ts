@@ -542,8 +542,7 @@ export default schema({ tables: [bookings] });
 end\`,
 });
 
-const logDdl = trigger("log_ddl_end", {
-  event: "ddl_command_end",
+const logDdl = trigger("log_ddl_end", { kind: "event", event: "ddl_command_end",
   tags: ["CREATE TABLE", "ALTER TABLE"],
   calls: logIt,
   enabled: Enabled.always,
@@ -566,13 +565,13 @@ export default schema({ tables: [], functions: [logIt], triggers: [logDdl] });`,
     edits: [
       {
         find: 'import { schema } from "okmodel/pg";',
-        replace: 'import { citext } from "okmodel/pg/citext";\nimport { schema, table, t } from "okmodel/pg";',
+        replace: 'import { extension } from "okmodel/ext";\nimport { schema, table, t } from "okmodel/pg";',
       },
       {
         find: "export default schema({ tables: [] });",
         replace: `const people = table("people", { id: t.identity(), email: t.citext() });
 
-export default schema({ tables: [people], extensions: [citext()] });`,
+export default schema({ tables: [people], extensions: [extension("citext")] });`,
       },
     ],
   },

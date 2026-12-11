@@ -4,7 +4,7 @@
 
 import { expect, test } from "bun:test";
 
-import { schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { schema, sql as sqlText, table, t } from "../src/dialects/pg/index.js";
 import { checkRejectsNull, defaultViolatesCheck } from "../src/tooling/migrate/check-value.js";
 import { lintPlan } from "../src/tooling/migrate/lint.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
@@ -36,7 +36,7 @@ test("adding a column whose default fails its check is OKM1531", () => {
           title: t.text(),
           status: t.text().default("nope"),
         },
-        { checks: { ok: (columns) => sql`${columns.status} IN ('a', 'b')` } },
+        { checks: { ok: (columns) => sqlText`${columns.status} IN ('a', 'b')` } },
       ),
     ],
   });
@@ -51,7 +51,7 @@ test("adding a column whose default fails its check is OKM1531", () => {
           title: t.text(),
           status: t.text().default("a"),
         },
-        { checks: { ok: (columns) => sql`${columns.status} IN ('a', 'b')` } },
+        { checks: { ok: (columns) => sqlText`${columns.status} IN ('a', 'b')` } },
       ),
     ],
   });
@@ -66,7 +66,7 @@ test("adding a column whose default fails its check is OKM1531", () => {
           title: t.text(),
           status: t.text().nullable(),
         },
-        { checks: { present: (columns) => sql`${columns.status} IS NOT NULL` } },
+        { checks: { present: (columns) => sqlText`${columns.status} IS NOT NULL` } },
       ),
     ],
   });
@@ -86,7 +86,7 @@ test("a write or a volatile default between ADD COLUMN and VALIDATE is OKM1531",
           title: t.text(),
           status: t.text().default("a"),
         },
-        { checks: { ok: (columns) => sql`${columns.status} IN ('a', 'b')` } },
+        { checks: { ok: (columns) => sqlText`${columns.status} IN ('a', 'b')` } },
       ),
     ],
   });
@@ -144,7 +144,7 @@ test("an unqualified table token pairs with a public-qualified one", () => {
           title: t.text(),
           status: t.text().default("a"),
         },
-        { checks: { ok: (columns) => sql`${columns.status} IN ('a', 'b')` } },
+        { checks: { ok: (columns) => sqlText`${columns.status} IN ('a', 'b')` } },
       ),
     ],
   });
@@ -196,7 +196,7 @@ test("a not-null floor on a column added in this migration is not OKM1531", () =
       table("tasks", {
         id: t.integer().primaryKey(),
         title: t.text(),
-        publicId: t.uuid().defaultSql("gen_random_uuid()"),
+        publicId: t.uuid().default(sqlText`gen_random_uuid()`),
       }),
     ],
   });

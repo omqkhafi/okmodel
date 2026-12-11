@@ -11,7 +11,7 @@ import { DriverError } from "../src/adapters/error.js";
 import type { Catalog, ConstraintObject, IndexObject } from "../src/contracts/catalog/types.js";
 import { constraintRows } from "../src/dialects/pg/constraint-index.js";
 import { mapPostgresError, type MapPostgresErrorSchema } from "../src/dialects/pg/errors.js";
-import { t, schema, sql, table } from "../src/dialects/pg/index.js";
+import { t, schema, table, sql } from "../src/dialects/pg/index.js";
 import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
 import { tenantApp } from "./archive-schema.js";
 import { app as tenant } from "./tenancy-schema.js";

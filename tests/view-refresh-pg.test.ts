@@ -10,7 +10,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { t, index, schema, table } from "../src/dialects/pg/index.js";
+import { t, index, schema, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -44,13 +44,13 @@ const app = schema({
     view("note_titles", { tables: [], tenancy: global("titles are shared") }, (q) =>
       q.sql({
         columns: [{ name: "title", type: t.text() }],
-        query: "select title from notes",
+        query: sqlText`select title from notes`,
       }),
     ),
     materializedView("daily_totals", { tables: [] }, (q) =>
       q.sql({
         columns: listed,
-        query: "select tenant_id, id, title from notes",
+        query: sqlText`select tenant_id, id, title from notes`,
       }),
     ),
     materializedView(
@@ -63,7 +63,7 @@ const app = schema({
       (q) =>
         q.sql({
           columns: listed,
-          query: "select tenant_id, id, title from notes cross join lateral (select pg_sleep(1)) s",
+          query: sqlText`select tenant_id, id, title from notes cross join lateral (select pg_sleep(1)) s`,
         }),
     ),
     materializedView(
@@ -76,7 +76,7 @@ const app = schema({
       (q) =>
         q.sql({
           columns: listed,
-          query: "select tenant_id, id, title from notes",
+          query: sqlText`select tenant_id, id, title from notes`,
         }),
     ),
   ],

@@ -30,12 +30,8 @@ const nodes = table(
       children: many("nodes", "parentId"),
       manager: one("nodes", "managerId"),
       reports: many("nodes", "managerId"),
-      tags: manyThrough("tags", { through: "nodeTags" }),
-      follows: manyThrough("nodes", {
-        through: "nodeFollows",
-        from: "followerId",
-        to: "followeeId",
-      }),
+      tags: manyThrough("tags", "nodeTags"),
+      follows: manyThrough("nodes", "nodeFollows", { owner: "followerId", target: "followeeId" }),
     },
     presets: {
       called: (q, name: string) => q.where({ name }),
@@ -48,8 +44,8 @@ const tags = table(
   { id: t.id({ supplied: true }), name: t.text() },
   {
     relations: {
-      nodes: manyThrough("nodes", { through: "nodeTags" }),
-      noted: manyThrough("nodes", { through: "badLinks" }),
+      nodes: manyThrough("nodes", "nodeTags"),
+      noted: manyThrough("nodes", "badLinks"),
     },
     presets: {
       named: (q, name: string) => q.where({ name }),

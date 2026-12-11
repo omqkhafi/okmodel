@@ -13,7 +13,18 @@ import { expect, test } from "bun:test";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { t, between, bucket, eq, gt, inList, lt, schema, table } from "../src/dialects/pg/index.js";
+import {
+  t,
+  between,
+  bucket,
+  eq,
+  gt,
+  inList,
+  lt,
+  schema,
+  table,
+  sql as sqlText,
+} from "../src/dialects/pg/index.js";
 import { timestamps, trait } from "../src/runtime/traits/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -34,7 +45,7 @@ const events = table("events", {
   clockTz: t.timetz().nullable(),
   span: t.interval().nullable(),
   made: t.timestamptz().defaultNow(),
-  tagged: t.timestamptz({ mode: "iso" }).defaultSql("now()"),
+  tagged: t.timestamptz({ mode: "iso" }).default(sqlText`now()`),
 });
 
 const labeled = trait("labeled", {
@@ -189,7 +200,7 @@ test("the mode is client only: catalog, hash, and SQL do not change", () => {
 test("defaultNow() is defaultSql('now()'): same catalog and hash", () => {
   const a = schema({ tables: [table("a", { id: t.id(), at: t.timestamptz().defaultNow() })] });
   const b = schema({
-    tables: [table("a", { id: t.id(), at: t.timestamptz().defaultSql("now()") })],
+    tables: [table("a", { id: t.id(), at: t.timestamptz().default(sqlText`now()`) })],
   });
   expect(catalogHash(a.catalog)).toBe(catalogHash(b.catalog));
   expect(t.timestamp().defaultNow().state.defaultSql).toBe("now()");

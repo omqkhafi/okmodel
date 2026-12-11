@@ -6,7 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
-import { closedKeys } from "../../contracts/option.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import type { PartitionFeature } from "../../contracts/feature.js";
 import { isExpr, nodeOf } from "./expr/brand.js";
 import type { Node } from "./expr/node.js";
@@ -1074,6 +1074,10 @@ function compileExplicit(
       );
     }
     const where = `Partition ${table}.${suffix}`;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      refuseValue(where, "a partition", value, "Pass { in }, { from, to }, or { default: true }.");
+    }
+    closedKeys(where, value, ["in", "from", "to", "default", "partition", "partitions"]);
     const body = record(value, `partitions.${suffix}`);
     const below = sub(suffix, body);
     if (body.default === true) {

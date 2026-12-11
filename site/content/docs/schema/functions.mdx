@@ -214,7 +214,7 @@ import { schema, sql, table, t } from "okmodel/pg";
 const notes = table("notes", {
   id: t.identity(),
   title: t.text(),
-  updatedAt: t.timestamptz().defaultSql("now()"),
+  updatedAt: t.timestamptz().default(sql`now()`),
 });
 
 const touch = fn("touch_notes", {
@@ -258,7 +258,7 @@ import { schema, sql, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
   id: t.identity(),
-  updatedAt: t.timestamptz().defaultSql("now()"),
+  updatedAt: t.timestamptz().default(sql`now()`),
 });
 
 const touch = fn("touch_notes", {
@@ -533,7 +533,7 @@ import { schema, sql, table, t } from "okmodel/pg";
 const notes = table("notes", {
   id: t.identity(),
   title: t.text(),
-  updatedAt: t.timestamptz().defaultSql("now()"),
+  updatedAt: t.timestamptz().default(sql`now()`),
 });
 
 const touch = fn("touch_notes", {

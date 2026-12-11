@@ -100,7 +100,7 @@ const users = table("users", {
 const docs = table(
   "docs",
   { id: t.id(), body: t.text() },
-  { indexes: (c) => [trgm.gin(c.body.name)] },
+  { indexes: (c) => [index(c.body.ops(trgm.ops.gin)).using("gin")] },
 );
 
 export const app = schema({
@@ -111,7 +111,7 @@ export const app = schema({
 export const description = describe(app);
 // description.minPostgres === 15
 // description.extensions names pg_trgm
-// t.id().defaultSql("uuidv7()") raises minPostgres to 18, and describe(schema) reports that 18
+// t.id().default(sql`uuidv7()`) raises minPostgres to 18, and describe(schema) reports that 18
 // schema({ minPostgres: 17 }) raises a plain schema to 17
 // describe(schema, { minPostgres: 19 }) raises the reported floor; stored JSON loads through buildCatalog
 

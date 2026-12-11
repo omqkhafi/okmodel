@@ -11,7 +11,7 @@ import { staticNamespace } from "../src/contracts/catalog/identity.js";
 import { grantObject, roleObject } from "../src/contracts/catalog/privilege.js";
 import { catalogHash, startupCatalog, startupHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
-import { schema, table, t, withOwner } from "../src/dialects/pg/index.js";
+import { schema, table, t, withOwner, sql as sqlText } from "../src/dialects/pg/index.js";
 import { rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { stampOwnership } from "../src/dialects/pg/owner.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
@@ -195,7 +195,7 @@ test("a listed column grant replaces select on a view", () => {
         { name: "id", type: t.text() },
         { name: "secret", type: t.text() },
       ],
-      query: "select id, secret from people",
+      query: sqlText`select id, secret from people`,
     }),
   );
   const declared = schema({ tables: [people], views: [notes] }).catalog;

@@ -5,6 +5,8 @@
  * object `{ text: "hello" }` stays a predicate on the column `text`.
  */
 
+import { refuseValue } from "../../contracts/option.js";
+
 const SQL = Symbol.for("okmodel.sql");
 
 /** SQL text `sql` captured. The mark is what makes it SQL. */
@@ -21,6 +23,20 @@ export type SqlText = {
  */
 export function sqlText(text: string): SqlText {
   return { text, [SQL]: true };
+}
+
+/**
+ * Reads SQL text and refuses a bare string.
+ *
+ * @param where - The call the message names
+ * @param value - The value the caller passed
+ * @param example - The `sql` form the fix shows
+ * @returns The SQL text
+ * @throws OkmError OKM1120 when the value is not `sql`
+ */
+export function sqlBody(where: string, value: unknown, example: string): string {
+  if (isSqlText(value)) return value.text;
+  refuseValue(where, "SQL text", value, example);
 }
 
 /**

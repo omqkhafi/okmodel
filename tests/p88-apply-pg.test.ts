@@ -397,7 +397,7 @@ export const app = schema({
         { name: "id", type: t.text() },
         { name: "title", type: t.text() },
       ],
-      query: "SELECT id, title FROM tasks",
+      query: sql\`SELECT id, title FROM tasks\`,
     })),
   ],
 });
@@ -419,7 +419,7 @@ export const app = schema({
         { name: "id", type: t.text() },
         { name: "title", type: t.text() },
       ],
-      query: "SELECT id, title FROM tasks",
+      query: sql\`SELECT id, title FROM tasks\`,
     })),
   ],
 });

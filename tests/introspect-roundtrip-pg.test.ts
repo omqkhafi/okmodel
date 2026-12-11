@@ -13,7 +13,15 @@ import { join } from "node:path";
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { fragment, ident, raw, schema, sql, table, t } from "../src/dialects/pg/index.js";
+import {
+  fragment,
+  ident,
+  raw,
+  schema,
+  sql as sqlText,
+  table,
+  t,
+} from "../src/dialects/pg/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
@@ -197,9 +205,9 @@ postgresTest(
   "a citext column and its check pass the closed loop",
   async () => {
     await loop(`import { schema, sql, table, t } from "okmodel/pg";
-import { citext } from "okmodel/pg/citext";
+import { extension } from "okmodel/ext";
 
-const ci = citext();
+const ci = extension("citext");
 const users = table(
   "users",
   { id: t.identity(), email: t.citext().unique() },
@@ -336,19 +344,18 @@ postgresTest(
   gate,
   "btree_gist and btree_gin indexes on integer and text pass the closed loop",
   async () => {
-    await loop(`import { schema, table, t } from "okmodel/pg";
-import { btreeGist } from "okmodel/pg/btree_gist";
-import { btreeGin } from "okmodel/pg/btree_gin";
+    await loop(`import { extension, index, schema, table, t } from "okmodel/pg";
 
-const gist = btreeGist();
-const gin = btreeGin();
 const nums = table(
   "nums",
   { id: t.identity(), n: t.integer(), m: t.integer() },
-  { indexes: () => [gist.gist("n"), gin.gin("m")] },
+  { indexes: (c) => [index(c.n).using("gist"), index(c.m).using("gin")] },
 );
 
-export default schema({ tables: [nums], extensions: [gist, gin] });
+export default schema({
+  tables: [nums],
+  extensions: [extension("btree_gist"), extension("btree_gin")],
+});
 `);
   },
   120_000,
@@ -358,19 +365,20 @@ postgresTest(
   gate,
   "a gin index with gin_trgm_ops passes the closed loop next to btree_gist",
   async () => {
-    await loop(`import { schema, table, t } from "okmodel/pg";
-import { btreeGist } from "okmodel/pg/btree_gist";
+    await loop(`import { extension, index, schema, table, t } from "okmodel/pg";
 import { pgTrgm } from "okmodel/pg/pg_trgm";
 
-const gist = btreeGist();
 const trgm = pgTrgm();
 const words = table(
   "words",
   { id: t.identity(), n: t.integer(), body: t.text() },
-  { indexes: () => [gist.gist("n"), trgm.gin("body")] },
+  { indexes: (c) => [index(c.n).using("gist"), index(c.body.ops(trgm.ops.gin)).using("gin")] },
 );
 
-export default schema({ tables: [words], extensions: [gist, trgm] });
+export default schema({
+  tables: [words],
+  extensions: [extension("btree_gist"), trgm],
+});
 `);
   },
   120_000,
@@ -385,14 +393,14 @@ postgresTest(
       returns: t.integer(),
       language: "sql",
       namespace: "qa_app",
-      body: sql`select 1`,
+      body: sqlText`select 1`,
       grants: { caller: ["execute"] },
     });
     const touch = fn("touch", {
       kind: "procedure",
       language: "sql",
       namespace: "qa_app",
-      body: sql`select 1`,
+      body: sqlText`select 1`,
     });
     const things = table("things", { id: t.identity() });
     const built = schema({ tables: [things], functions: [answer, touch] });
@@ -459,13 +467,13 @@ postgresTest(
       returns: t.integer(),
       language: "sql",
       namespace: "qa_loop",
-      body: sql`select 7`,
+      body: sqlText`select 7`,
     });
     const touch = fn("touch", {
       kind: "procedure",
       language: "sql",
       namespace: "qa_loop",
-      body: sql`select 1`,
+      body: sqlText`select 1`,
     });
     const things = table("things", { id: t.identity() });
     const built = schema({ tables: [things], functions: [answer, touch] });
@@ -585,7 +593,7 @@ postgresTest(
   async () => {
     await loop(`import { schema, sql, table, t } from "okmodel/pg";
 
-const slug = t.domain("qa_slug", t.text(), "VALUE ~ '^[a-z]+$'");
+const slug = t.domain("qa_slug", t.text(), sql\`VALUE ~ '^[a-z]+$'\`);
 const things = table("things", {
   id: t.identity(),
   slug: slug,
@@ -604,9 +612,9 @@ postgresTest(
   "a generated column next to a citext column passes the closed loop",
   async () => {
     await loop(`import { schema, sql, table, t } from "okmodel/pg";
-import { citext } from "okmodel/pg/citext";
+import { extension } from "okmodel/ext";
 
-const ci = citext();
+const ci = extension("citext");
 const things = table("things", {
   id: t.identity(),
   email: t.citext(),
@@ -625,9 +633,9 @@ postgresTest(
   "an expression index on a citext column passes the closed loop",
   async () => {
     await loop(`import { index, schema, sql, table, t } from "okmodel/pg";
-import { citext } from "okmodel/pg/citext";
+import { extension } from "okmodel/ext";
 
-const ci = citext();
+const ci = extension("citext");
 const users = table(
   "users",
   { id: t.identity(), email: t.citext() },

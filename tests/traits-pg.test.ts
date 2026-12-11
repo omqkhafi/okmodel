@@ -21,7 +21,7 @@ const notes = table("notes", {
 const external = table(
   "external",
   { id: t.text().primaryKey(), name: t.text() },
-  { omitDefaults: "owned outside okmodel" },
+  { omitDefaults: { reason: "owned outside okmodel" } },
 );
 
 const app = schema({

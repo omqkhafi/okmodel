@@ -11,7 +11,7 @@ import { expect, test } from "bun:test";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { fn, trigger, triggerType } from "../src/dialects/pg/fn/index.js";
-import { index, schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, sql as sqlText, table, t } from "../src/dialects/pg/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 
@@ -29,15 +29,15 @@ test("nullable virtual varchar, numeric, and smallint are OKM1060", () => {
     t
       .varchar(8)
       .nullable()
-      .generated(() => sql`'ab'`, { stored: false }),
+      .generated(() => sqlText`'ab'`, { stored: false }),
     t
       .numeric(8, 2)
       .nullable()
-      .generated(() => sql`1.5`, { stored: false }),
+      .generated(() => sqlText`1.5`, { stored: false }),
     t
       .smallint()
       .nullable()
-      .generated(() => sql`1`, { stored: false }),
+      .generated(() => sqlText`1`, { stored: false }),
   ];
   for (const column of cases) {
     const plan = () =>
@@ -67,7 +67,7 @@ test("nullable virtual varchar, numeric, and smallint are OKM1060", () => {
               value: t
                 .text()
                 .nullable()
-                .generated(() => sql`'ab'`, { stored: false }),
+                .generated(() => sqlText`'ab'`, { stored: false }),
             }),
           ],
         }).catalog,
@@ -82,7 +82,7 @@ test("an author expression that is exactly #0 is not a held slot", () => {
     tables: [
       table("stats", {
         n: t.integer(),
-        literal: t.text().generated(() => sql`#0`),
+        literal: t.text().generated(() => sqlText`#0`),
         total: t.integer().generated(() => ({ n: 1 })),
       }),
     ],
@@ -109,7 +109,7 @@ test("a stored to virtual swap with an index is OKM1927 and a bare swap needs co
     tables: [
       table(
         "stats",
-        { n: t.integer(), total: t.integer().generated(() => sql`n + 1`) },
+        { n: t.integer(), total: t.integer().generated(() => sqlText`n + 1`) },
         { indexes: (columns) => [index(columns.total)] },
       ),
     ],
@@ -118,7 +118,7 @@ test("a stored to virtual swap with an index is OKM1927 and a bare swap needs co
     tables: [
       table(
         "stats",
-        { n: t.integer(), total: t.integer().generated(() => sql`n + 1`, { stored: false }) },
+        { n: t.integer(), total: t.integer().generated(() => sqlText`n + 1`, { stored: false }) },
         { indexes: (columns) => [index(columns.total)] },
       ),
     ],
@@ -129,13 +129,15 @@ test("a stored to virtual swap with an index is OKM1927 and a bare swap needs co
     ),
   ).toBe("OKM1927");
   const plainBefore = schema({
-    tables: [table("stats", { n: t.integer(), total: t.integer().generated(() => sql`n + 1`) })],
+    tables: [
+      table("stats", { n: t.integer(), total: t.integer().generated(() => sqlText`n + 1`) }),
+    ],
   });
   const plainAfter = schema({
     tables: [
       table("stats", {
         n: t.integer(),
-        total: t.integer().generated(() => sql`n + 1`, { stored: false }),
+        total: t.integer().generated(() => sqlText`n + 1`, { stored: false }),
       }),
     ],
   });
@@ -165,7 +167,7 @@ test("virtual to plain needs a fill and then drops the expression", () => {
     tables: [
       table("stats", {
         n: t.integer(),
-        total: t.integer().generated(() => sql`n + 1`, { stored: false }),
+        total: t.integer().generated(() => sqlText`n + 1`, { stored: false }),
       }),
     ],
   });
@@ -184,10 +186,10 @@ test("virtual to plain needs a fill and then drops the expression", () => {
     postgres: 18,
     columnFills: [{ table: "stats", column: "total", expression: "n + 1" }],
   });
-  const sqlText = planned.steps.map((step) => step.sql);
-  expect(sqlText.some((statement) => statement.includes("drop expression"))).toBe(true);
-  expect(sqlText.some((statement) => statement.startsWith("update "))).toBe(true);
-  expect(sqlText.some((statement) => statement.includes("drop column"))).toBe(false);
+  const statements = planned.steps.map((step) => step.sql);
+  expect(statements.some((statement) => statement.includes("drop expression"))).toBe(true);
+  expect(statements.some((statement) => statement.startsWith("update "))).toBe(true);
+  expect(statements.some((statement) => statement.includes("drop column"))).toBe(false);
 });
 
 test("only deferrability uses alter constraint", () => {
@@ -289,12 +291,12 @@ test("a tenant set null list may clear a column that is not the tenant column", 
 test("a before trigger when on a generated column is OKM1920", () => {
   const notes = table("notes", {
     id: t.integer().primaryKey(),
-    total: t.integer().generated(() => sql`1`),
+    total: t.integer().generated(() => sqlText`1`),
   });
   const touch = fn("touch_notes", {
     returns: triggerType,
     language: "plpgsql",
-    body: sql`begin return new; end`,
+    body: sqlText`begin return new; end`,
     dependsOn: [notes],
   });
   expect(
@@ -310,7 +312,7 @@ test("a before trigger when on a generated column is OKM1920", () => {
               events: ["update"],
               level: "row",
               calls: touch,
-              when: sql`new.total > 0`,
+              when: sqlText`new.total > 0`,
             }),
           ],
         }).catalog,
@@ -329,7 +331,7 @@ test("a before trigger when on a generated column is OKM1920", () => {
               events: ["update"],
               level: "row",
               calls: touch,
-              when: sql`new.total > 0`,
+              when: sqlText`new.total > 0`,
             }),
           ],
         }).catalog,
@@ -344,7 +346,9 @@ test("a virtual column of a catalog type or calling a user function is OKM1920",
       planMigration({
         before: schema({ tables: [] }).catalog,
         after: schema({
-          tables: [table("stats", { tone: tone.generated(() => sql`'low'`, { stored: false }) })],
+          tables: [
+            table("stats", { tone: tone.generated(() => sqlText`'low'`, { stored: false }) }),
+          ],
         }).catalog,
         name: "type",
       }),
@@ -352,14 +356,14 @@ test("a virtual column of a catalog type or calling a user function is OKM1920",
   ).toBe("OKM1920");
   const stats = table("stats", {
     n: t.integer(),
-    total: t.integer().generated(() => sql`double_n(n)`, { stored: false }),
+    total: t.integer().generated(() => sqlText`double_n(n)`, { stored: false }),
   });
   const doubleN = fn("double_n", {
     arguments: [{ name: "n", type: t.integer() }],
     returns: t.integer(),
     language: "sql",
     volatility: "immutable",
-    body: sql`select n * 2`,
+    body: sqlText`select n * 2`,
   });
   expect(
     code(() =>

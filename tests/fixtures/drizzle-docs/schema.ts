@@ -6,7 +6,7 @@
  * `tests/fixtures/drizzle/docs.ts` compiles to this catalog.
  */
 
-import { index, schema, sql, t, table } from "../../../src/dialects/pg/index.js";
+import { index, schema, t, table, sql } from "../../../src/dialects/pg/index.js";
 
 export const users = table(
   "users",

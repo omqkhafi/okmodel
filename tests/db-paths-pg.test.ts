@@ -9,7 +9,7 @@
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { contains, eq, many, one, schema, t, table } from "../src/dialects/pg/index.js";
+import { contains, eq, many, one, schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { composite } from "../src/dialects/pg/composite.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -37,7 +37,7 @@ const address = composite("address", {
   price: t.numeric(10, 2),
   geo,
   kind: t.enum("place_kind", ["home", "work"]),
-  code: t.domain("place_code", t.text(), "length(VALUE) > 0"),
+  code: t.domain("place_code", t.text(), sql`length(VALUE) > 0`),
   tags: t.text().array(),
 });
 

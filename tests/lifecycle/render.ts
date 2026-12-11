@@ -57,7 +57,7 @@ export function renderSchema(model: SchemaModel, root: string): string {
     const first = model.tables[0];
     if (first !== undefined) {
       lines.push(
-        `const touch = fn("touch", { returns: triggerType, language: "plpgsql", body: "begin return new; end", dependsOn: [${first.key}] });`,
+        `const touch = fn("touch", { returns: triggerType, language: "plpgsql", body: sql\`begin return new; end\`, dependsOn: [${first.key}] });`,
       );
     }
     for (const item of model.triggers) {
@@ -146,7 +146,7 @@ function renderColumn(column: ColumnModel): string {
     expr += `.default(${literalDefault(column.type, column.defaultValue)})`;
   }
   if (column.defaultKind === "expression" && column.defaultValue !== undefined) {
-    expr += `.defaultSql(${JSON.stringify(column.defaultValue)})`;
+    expr += `.default(sql\`${column.defaultValue.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")}\`)`;
   }
   if (column.generated !== undefined) {
     expr += `.generated((c) => sql\`${column.generated.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")}\`)`;
@@ -191,14 +191,14 @@ function baseType(column: ColumnModel): string {
     case "enum":
       return `t.enum(${JSON.stringify(column.enumName ?? "status")}, ${JSON.stringify(column.enumLabels ?? ["a", "b"])})`;
     case "domain":
-      return `t.domain(${JSON.stringify(column.domainName ?? "pos")}, t.integer(), ${JSON.stringify(column.domainCheck ?? "VALUE > 0")})`;
+      return `t.domain(${JSON.stringify(column.domainName ?? "pos")}, t.integer(), sql\`${(column.domainCheck ?? "VALUE > 0").replaceAll("\\", "\\\\").replaceAll("`", "\\`")}\`)`;
   }
 }
 
 function renderIndex(index: IndexModel): string {
   if (index.usingTrgm) {
     const column = index.columns[0] ?? "title";
-    return `trgm.gin(columns.${column}.name)`;
+    return `index(columns.${column}.ops(pgTrgm.ops.gin)).using("gin")`;
   }
   if (index.partial !== undefined) {
     const cols = JSON.stringify(index.columns);
@@ -212,7 +212,10 @@ function renderIndex(index: IndexModel): string {
 }
 
 function renderTrigger(trigger: TriggerModel): string {
-  const when = trigger.when === undefined ? "" : `, when: ${JSON.stringify(trigger.when)}`;
+  const when =
+    trigger.when === undefined
+      ? ""
+      : `, when: sql\`${trigger.when.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")}\``;
   return `const ${triggerKey(trigger.name)} = trigger(${JSON.stringify(trigger.name)}, { on: ${trigger.tableKey}, timing: "before", events: ["update"], level: "row", calls: touch${when} });`;
 }
 

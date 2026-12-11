@@ -390,9 +390,9 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
   /**
    * Skip schema default traits.
    *
-   * The value is the reason. An empty reason is rejected when the schema is built.
+   * `reason` is why. An empty reason is rejected when the table is built.
    */
-  readonly omitDefaults?: string;
+  readonly omitDefaults?: { readonly reason: string };
   /**
    * Opts this table out of schema tenancy.
    *
@@ -654,6 +654,70 @@ export type ReferenceOption = {
 
 export type { TableAutovacuumOptions, TableStorageOptions } from "./storage.js";
 
+/** OKM1120 unless `omitDefaults` is `{ reason }`. A string is the removed form. */
+function readOmitDefaults(name: string, value: unknown): void {
+  if (value === undefined) return;
+  if (typeof value === "string") {
+    refuseValue(
+      `Table ${name}`,
+      "the option `omitDefaults`",
+      value,
+      'Pass omitDefaults: { reason: "..." }.',
+    );
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    refuseValue(
+      `Table ${name}`,
+      "the option `omitDefaults`",
+      value,
+      'Pass omitDefaults: { reason: "..." }.',
+    );
+  }
+  closedKeys(`Table ${name} omitDefaults`, value, ["reason"]);
+  const reason = (value as { readonly reason?: unknown }).reason;
+  if (typeof reason !== "string" || reason.trim().length === 0) {
+    refuseValue(
+      `Table ${name} omitDefaults`,
+      "the option `reason`",
+      reason,
+      'Pass omitDefaults: { reason: "..." }.',
+    );
+  }
+}
+
+/** OKM1120 unless tenancy is `{ kind: "global", reason }` or `{ via }`. */
+function readTableTenancy(name: string, tenancy: unknown): void {
+  if (tenancy === undefined) return;
+  if (typeof tenancy !== "object" || tenancy === null || Array.isArray(tenancy)) {
+    refuseValue(
+      `Table ${name}`,
+      "the option `tenancy`",
+      tenancy,
+      'Pass global("reason") or { via: "parent" }.',
+    );
+  }
+  const record = tenancy as Record<string, unknown>;
+  if ("kind" in record || "reason" in record) {
+    closedKeys(`Table ${name} tenancy`, tenancy, ["kind", "reason"]);
+    if (record.kind !== "global") {
+      refuseValue(
+        `Table ${name} tenancy`,
+        "the option `kind`",
+        record.kind,
+        'Pass kind: "global" with a reason, or { via: "parent" }.',
+      );
+    }
+    if (typeof record.reason !== "string" || record.reason.trim().length === 0) {
+      refuseValue(`Table ${name} tenancy`, "the option `reason`", record.reason, "Pass a reason.");
+    }
+    return;
+  }
+  closedKeys(`Table ${name} tenancy`, tenancy, ["via"]);
+  if (typeof record.via !== "string" || record.via.length === 0) {
+    refuseValue(`Table ${name} tenancy`, "the option `via`", record.via, 'Pass { via: "parent" }.');
+  }
+}
+
 /**
  * Declares a table.
  *
@@ -726,6 +790,8 @@ export function table<
       : undefined,
     { reference: "requiredRows" },
   );
+  readOmitDefaults(name, options?.omitDefaults);
+  readTableTenancy(name, options?.tenancy);
   closedKeys(`Table ${name} requiredRows`, options?.requiredRows, ["key", "rows"]);
   if (options?.storage !== undefined) {
     compileTableStorage(options.storage, `Table ${name}`, options.partition !== undefined);
@@ -755,9 +821,18 @@ export function table<
  */
 type RelationsOf<TOptions> = TOptions extends { readonly relations: infer R }
   ? R extends Readonly<Record<string, RelationCall>>
-    ? R
+    ? { readonly [K in keyof R]: StemOf<R[K], K & string> }
     : Readonly<Record<string, never>>
   : Readonly<Record<string, never>>;
+
+/** A morph's stem is the relations key it is declared under. */
+type StemOf<R, K extends string> = R extends { readonly morph: infer M }
+  ? Omit<R, "morph"> & {
+      readonly morph: M extends { readonly targets: infer T }
+        ? { readonly name: K; readonly targets: T; readonly typeField: `${K}Type` }
+        : M;
+    }
+  : R;
 
 /**
  * Column names listed in a table's `primaryKey` option.
@@ -822,7 +897,7 @@ type PresetFlag<TOptions> = (TOptions extends { readonly presets: infer TPresets
   : unknown) &
   (TOptions extends { readonly traits: infer TTraits } ? PresetsOfList<TTraits> : unknown);
 
-type OmitFlag<TOptions> = TOptions extends { readonly omitDefaults: string }
+type OmitFlag<TOptions> = TOptions extends { readonly omitDefaults: { readonly reason: string } }
   ? { readonly "~omitDefaults": true }
   : unknown;
 

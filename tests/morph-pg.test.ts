@@ -53,7 +53,7 @@ const comments = table(
   {
     traits: [archivable()],
     presets: { onTasks: (q) => q.where({ commentableType: "tasks" }) },
-    relations: { commentable: morph("commentable", ["tasks", "lists"]) },
+    relations: { commentable: morph(["tasks", "lists"]) },
   },
 );
 
@@ -105,7 +105,7 @@ postgresTest(
                 commentableType: words(),
                 commentableId: idColumn(),
               },
-              { relations: { commentable: link("commentable", ["tasks", "missing"]) } },
+              { relations: { commentable: link(["tasks", "missing"]) } },
             ),
           ],
         });

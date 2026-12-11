@@ -12,6 +12,8 @@ import {
   type ColumnInsertOf,
   type ColumnRowOf,
   type ColumnUpdateOf,
+  type BigintText,
+  type NumericText,
   type Line,
   type Point,
   type Range,
@@ -66,7 +68,7 @@ expectTypeOf<(typeof members)["~update"]>().toEqualTypeOf<{
 }>();
 
 const serial = t.identity();
-expectTypeOf<ColumnRowOf<typeof serial>>().toEqualTypeOf<string>();
+expectTypeOf<ColumnRowOf<typeof serial>>().toEqualTypeOf<BigintText>();
 expectTypeOf<ColumnInsertOf<typeof serial>>().toEqualTypeOf<never>();
 const serialNumber = t.identity({ as: "number" });
 expectTypeOf<ColumnRowOf<typeof serialNumber>>().toEqualTypeOf<number>();
@@ -79,14 +81,14 @@ expectTypeOf<ColumnRowOf<ReturnType<typeof t.smallint>>>().toEqualTypeOf<number>
 expectTypeOf<ColumnRowOf<ReturnType<typeof t.integer>>>().toEqualTypeOf<number>();
 
 const big = t.bigint();
-expectTypeOf<ColumnRowOf<typeof big>>().toEqualTypeOf<string>();
+expectTypeOf<ColumnRowOf<typeof big>>().toEqualTypeOf<BigintText>();
 const bigNumber = t.bigint({ as: "number" });
 expectTypeOf<ColumnRowOf<typeof bigNumber>>().toEqualTypeOf<number>();
 const bigNative = t.bigint({ as: "bigint" });
 expectTypeOf<ColumnRowOf<typeof bigNative>>().toEqualTypeOf<bigint>();
 
 const numeric = t.numeric();
-expectTypeOf<ColumnRowOf<typeof numeric>>().toEqualTypeOf<string>();
+expectTypeOf<ColumnRowOf<typeof numeric>>().toEqualTypeOf<NumericText>();
 const exact = t.numeric(10, 2, { as: "number" });
 expectTypeOf<ColumnRowOf<typeof exact>>().toEqualTypeOf<number>();
 expectTypeOf<ColumnRowOf<ReturnType<typeof t.real>>>().toEqualTypeOf<number>();
@@ -106,7 +108,7 @@ const position = t.integer().default(0);
 expectTypeOf<ColumnInsertOf<typeof position>>().toEqualTypeOf<number | undefined>();
 expectTypeOf<ColumnRowOf<typeof position>>().toEqualTypeOf<number>();
 
-const sqlDefault = t.text().defaultSql("now()");
+const sqlDefault = t.text().default(sql`now()`);
 expectTypeOf<ColumnInsertOf<typeof sqlDefault>>().toEqualTypeOf<string | undefined>();
 
 const status = t.varchar(20).picklist(["draft", "active"]);
@@ -164,9 +166,9 @@ expectTypeOf<ColumnRowOf<ReturnType<typeof t.ltree>>>().toEqualTypeOf<string>();
 
 const color = t.enum("color", ["red", "blue"]);
 expectTypeOf<ColumnRowOf<typeof color>>().toEqualTypeOf<"red" | "blue">();
-const email = t.domain("email", t.text(), "VALUE LIKE '%@%'");
+const email = t.domain("email", t.text(), sql`VALUE LIKE '%@%'`);
 expectTypeOf<ColumnRowOf<typeof email>>().toEqualTypeOf<string>();
-const note = t.domain("note", t.text().nullable(), "true");
+const note = t.domain("note", t.text().nullable(), sql`true`);
 expectTypeOf<ColumnRowOf<typeof note>>().toEqualTypeOf<string | null>();
 
 const tags = t.text().array();

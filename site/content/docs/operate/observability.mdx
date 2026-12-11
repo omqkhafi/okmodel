@@ -172,7 +172,7 @@ const archiveNotes = fn("archive_notes", {
   kind: "procedure",
   arguments: [],
   language: "plpgsql",
-  body: "begin raise notice 'nothing to archive'; end",
+  body: sql`begin raise notice 'nothing to archive'; end`,
 });
 
 export const app = schema({ tables: [notes], functions: [archiveNotes] });

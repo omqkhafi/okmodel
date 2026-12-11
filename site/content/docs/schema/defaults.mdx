@@ -21,7 +21,7 @@ export const notes = table("notes", {
 A column with no default is required and not null. This page is how a missing value is filled, from nullable through a generated expression. [Shape](/docs/schema/enums-arrays-picklists) is next, when one column holds more than one value.
 </Callout>
 
-Insert requires the field unless the column is nullable, has a default, or is left out of input. Pass a value and that value is stored. Update does not fill the default again. A later `.default()`, `.defaultSql()`, or `.generated()` replaces the one before it.
+Insert requires the field unless the column is nullable, has a default, or is left out of input. Pass a value and that value is stored. Update does not fill the default again. A later `.default()`, `.default(sql`...`)`, or `.generated()` replaces the one before it.
 
 ### Nullable column
 
@@ -172,7 +172,7 @@ A generator is `uuidv4`, `uuidv7`, or [OKID](/docs/schema/binary-json-id-columns
 | `t.id()` | Database `gen_random_uuid()`, unless the schema default says otherwise. | Omitted. |
 | `t.id({ default: uuidv7 })` | The client generator from `okmodel/ids`. Nothing is stored in the catalog. | Omitted. |
 | `t.id({ default: uuidv4 })` | The client generator. Nothing is stored in the catalog. | Omitted. |
-| `t.id().defaultSql("uuidv7()")` | Database `uuidv7()`. Needs Postgres 18. | Omitted. |
+| `t.id().default(sql`uuidv7()`)` | Database `uuidv7()`. Needs Postgres 18. | Omitted. |
 | `t.id({ supplied: true })` | Nothing. | Required. Still omitted from update. |
 | `t.identity()` | `generated always as identity`. | Omitted. |
 
@@ -180,7 +180,7 @@ A generator is `uuidv4`, `uuidv7`, or [OKID](/docs/schema/binary-json-id-columns
 
 #### Id filled by the database
 
-A bare `t.id()` is omitted from insert, and Postgres fills `gen_random_uuid()`. A large write-heavy table can use `t.id({ default: uuidv7 })` from `okmodel/ids`, which mints time-ordered ids in the client. `t.id().defaultSql("uuidv7()")` stores the database function and needs Postgres 18 and `minPostgres: 18`.
+A bare `t.id()` is omitted from insert, and Postgres fills `gen_random_uuid()`. A large write-heavy table can use `t.id({ default: uuidv7 })` from `okmodel/ids`, which mints time-ordered ids in the client. `t.id().default(sql`uuidv7()`)` stores the database function and needs Postgres 18 and `minPostgres: 18`.
 
 ```ts title="id-insert.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -301,14 +301,14 @@ A null default on a column that is not nullable is refused. Call `.nullable()` f
 
 ### SQL default
 
-`.defaultSql(expression)` stores the expression as written. Omit the field and Postgres evaluates it for every row, so a timestamp such as `now()` is taken by the database clock, not by the application server. An empty expression is refused.
+`.default(sql`...`)` stores the expression as written. Omit the field and Postgres evaluates it for every row, so a timestamp such as `now()` is taken by the database clock, not by the application server. A bare string is OKM1120. An empty expression is refused.
 
 ```ts title="default-sql.ts"
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
   id: t.identity(),
-  createdAt: t.timestamptz().defaultSql("now()"), // [!code focus]
+  createdAt: t.timestamptz().default(sql`now()`), // [!code focus]
 });
 
 export const app = schema({ tables: [notes] });

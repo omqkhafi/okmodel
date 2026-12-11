@@ -12,7 +12,7 @@ import { staticNamespace } from "../src/contracts/catalog/identity.js";
 import { column, table as catalogTable } from "../src/contracts/catalog/object.js";
 import { functionObject } from "../src/contracts/catalog/routine.js";
 import { OkmError } from "../src/contracts/error.js";
-import { schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { foldSeries, seriesMarker } from "../src/dialects/pg/seq/engine.js";
 import { numbered, sequence } from "../src/dialects/pg/seq/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";

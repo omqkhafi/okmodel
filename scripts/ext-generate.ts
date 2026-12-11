@@ -376,17 +376,41 @@ ${body}
 ${PACK_VERSION_FN}`;
 }
 
+function opsType(indexes: readonly Method[]): string {
+  if (indexes.length === 0) return "";
+  const members = indexes
+    .map((method) =>
+      method.kind === "index"
+        ? `    /** ${method.doc} */\n    readonly ${method.ts}: ${JSON.stringify(method.opclass)};`
+        : "",
+    )
+    .join("\n");
+  return `  /** Operator classes this extension installs. Pass one to \`column.ops()\`. */\n  readonly ops: {\n${members}\n  };`;
+}
+
+function opsValue(indexes: readonly Method[]): string {
+  if (indexes.length === 0) return "";
+  const members = indexes
+    .map((method) =>
+      method.kind === "index" ? `      ${method.ts}: ${JSON.stringify(method.opclass)},` : "",
+    )
+    .join("\n");
+  return `    ops: Object.freeze({\n${members}\n    }),`;
+}
+
 function packModule(pack: Pack): string {
-  const methods = pack.methods.map((method) => methodField(method)).join("\n");
-  const impl = pack.methods.map((method) => methodImpl(pack, method)).join("\n");
+  const callable = pack.methods.filter((method) => method.kind !== "index");
+  if (callable.length === 0) return "";
+  const indexes = pack.methods.filter((method) => method.kind === "index");
+  const methods = [opsType(indexes), ...callable.map((method) => methodField(method))]
+    .filter((line) => line.length > 0)
+    .join("\n");
+  const impl = [opsValue(indexes), ...callable.map((method) => methodImpl(pack, method))]
+    .filter((line) => line.length > 0)
+    .join("\n");
   const call = importsFor(pack);
   const typeImports = [
-    pack.methods.some((method) => method.kind !== "index")
-      ? 'import type { Fragment } from "../ops/fragment.js";'
-      : "",
-    pack.methods.some((method) => method.kind === "index")
-      ? 'import type { IndexCall } from "../table.js";'
-      : "",
+    callable.length > 0 ? 'import type { Fragment } from "../ops/fragment.js";' : "",
   ]
     .filter((line) => line.length > 0)
     .join("\n");
@@ -402,7 +426,6 @@ ${typeImports}
 ${call.length > 0 ? `import { ${call} } from "./call.js";` : ""}
 import { extension, type Extension, type ExtensionOptions } from "./index.js";
 ${pack.methods.some((method) => method.kind === "gated") ? 'import { assertExtFeature } from "./feature.js";' : ""}
-${pack.methods.some((method) => method.kind === "index") ? 'import { usingIndex } from "./using.js";' : ""}
 /** \`${pack.name}\` plus the methods the naming overlay selected. */
 export type ${pack.typeName} = Extension & {
 ${methods}
@@ -552,7 +575,9 @@ function emit(): void {
   const root = repoRoot();
   const dir = join(root, "src/dialects/pg/ext");
   for (const pack of PACKS) {
-    writeFileSync(join(dir, pack.file), packModule(pack));
+    const text = packModule(pack);
+    if (text.length === 0) continue;
+    writeFileSync(join(dir, pack.file), text);
   }
   writeFileSync(join(dir, "versions.ts"), versionsModule());
   writeFileSync(join(root, "docs/extension-compatibility.md"), compatibilityDoc());

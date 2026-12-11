@@ -94,7 +94,7 @@ postgresTest(
     try {
       writeFileSync(
         join(p.dir, "schema.ts"),
-        schemaText(', prio: t.integer().defaultSql("(random() * 10)::int")'),
+        schemaText(", prio: t.integer().default(sql`(random() * 10)::int`)"),
       );
       expect(okm(p.dir, ["generate", "volatile"], ENV).code).toBe(0);
       expect(headers(lastMigration(p.dir))).toEqual([
@@ -107,7 +107,7 @@ postgresTest(
 
       writeFileSync(
         join(p.dir, "schema.ts"),
-        schemaText(', prio: t.integer().defaultSql("(random() * 10)::int"), rank: t.integer()'),
+        schemaText(", prio: t.integer().default(sql`(random() * 10)::int`), rank: t.integer()"),
       );
       expect(okm(p.dir, ["generate", "filled", "--fill", "tasks.rank=0"], ENV).code).toBe(0);
       expect(headers(lastMigration(p.dir))).toEqual([

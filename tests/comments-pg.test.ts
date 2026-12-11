@@ -151,7 +151,7 @@ export default schema({ tables: [table("notes", { id: t.identity() })], function
     kind: "trigger",
     source: `import { fn, trigger, triggerType } from "okmodel/fn";
 import { schema, sql, table, t } from "okmodel/pg";
-const notes = table("notes", { id: t.identity(), updatedAt: t.timestamptz().defaultSql("now()") });
+const notes = table("notes", { id: t.identity(), updatedAt: t.timestamptz().default(sql\`now()\`) });
 const touch = fn("touch_notes", { returns: triggerType, language: "plpgsql", body: sql\`begin new."updatedAt" = now(); return new; end\`, dependsOn: [notes] });
 export default schema({ tables: [notes], functions: [touch], triggers: [trigger("notes_touch", { on: notes, timing: "before", events: ["update"], level: "row", calls: touch, comment: "${TEXT}" })] });`,
     describe: `select obj_description(oid, 'pg_trigger') from pg_trigger where tgname = 'notes_touch'`,
@@ -162,7 +162,7 @@ export default schema({ tables: [notes], functions: [touch], triggers: [trigger(
 import { schema, sql } from "okmodel/pg";
 import { Enabled } from "okmodel/event";
 const logIt = fn("log_ddl", { returns: eventTriggerType, language: "plpgsql", body: sql\`begin raise notice '%', tg_tag; end\` });
-const logDdl = trigger("log_ddl_end", { event: "ddl_command_end", tags: ["CREATE TABLE"], calls: logIt, enabled: Enabled.always, comment: "${TEXT}" });
+const logDdl = trigger("log_ddl_end", { kind: "event", event: "ddl_command_end", tags: ["CREATE TABLE"], calls: logIt, enabled: Enabled.always, comment: "${TEXT}" });
 export default schema({ tables: [], functions: [logIt], triggers: [logDdl] });`,
     describe: `select obj_description(oid, 'pg_event_trigger') from pg_event_trigger where evtname = 'log_ddl_end'`,
   },
@@ -176,7 +176,7 @@ export default schema({ tables: [table("notes", { id: t.identity(), status })] }
   {
     kind: "domain",
     source: `import { schema, sql, table, t } from "okmodel/pg";
-const slug = t.domain("slug", t.text(), "VALUE <> ''", "${TEXT}");
+const slug = t.domain("slug", t.text(), sql\`VALUE <> ''\`, "${TEXT}");
 export default schema({ tables: [table("notes", { id: t.identity(), slug })] });`,
     describe: `select obj_description('slug'::regtype, 'pg_type')`,
   },

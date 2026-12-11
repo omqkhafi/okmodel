@@ -14,7 +14,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import { catalogHash, parseCatalog, serializeCatalog } from "../src/contracts/catalog/document.js";
 import { tenantPolicyExpression } from "../src/contracts/catalog/policy.js";
 import { OkmError } from "../src/contracts/error.js";
-import { t, index, one, schema, table } from "../src/dialects/pg/index.js";
+import { t, index, one, schema, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { materializedView } from "../src/dialects/pg/view/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { privilegeSql } from "../src/dialects/pg/role/sql.js";
@@ -116,7 +116,7 @@ test("a materialized view index round-trips without a column dependency", () => 
               { name: "id", type: t.text() },
               { name: "title", type: t.text() },
             ],
-            query: "SELECT id, title FROM tasks",
+            query: sqlText`SELECT id, title FROM tasks`,
           }),
       ),
     ],
@@ -145,7 +145,7 @@ test("application role writes are revoked on a materialized view", () => {
               { name: "id", type: t.text() },
               { name: "title", type: t.text() },
             ],
-            query: "SELECT id, title FROM tasks",
+            query: sqlText`SELECT id, title FROM tasks`,
           }),
       ),
     ],

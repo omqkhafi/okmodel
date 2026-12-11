@@ -7,7 +7,7 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql, type BigintText } from "../src/dialects/pg/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
@@ -25,13 +25,13 @@ const app = schema({
           { name: "tenant_id", type: t.uuid() },
           { name: "open_count", type: t.bigint() },
         ],
-        query: "select tenant_id, count(*) as open_count from tasks group by tenant_id",
+        query: sql`select tenant_id, count(*) as open_count from tasks group by tenant_id`,
       }),
     ),
     materializedView("task_titles", { tables: [] }, (q) =>
       q.sql({
         columns: [{ name: "title", type: t.text() }],
-        query: "select title from tasks",
+        query: sql`select title from tasks`,
       }),
     ),
   ],
@@ -39,7 +39,7 @@ const app = schema({
 const plain = schema({ tables: [tasks] });
 
 type Has<T, K extends string> = K extends keyof T ? true : false;
-type Active = { readonly tenantId: string; readonly openCount: string };
+type Active = { readonly tenantId: string; readonly openCount: BigintText };
 
 void (async () => {
   const db = await connect("memory://views", { schema: app });
@@ -51,7 +51,7 @@ void (async () => {
   expectTypeOf(rows).toEqualTypeOf<readonly Active[]>();
 
   const picked = await scoped.views.activeTasks.find({ limit: 5, select: ["openCount"] });
-  expectTypeOf(picked).toEqualTypeOf<readonly { readonly openCount: string }[]>();
+  expectTypeOf(picked).toEqualTypeOf<readonly { readonly openCount: BigintText }[]>();
 
   const all = await db.views.taskTitles.find({}).all("every title");
   expectTypeOf(all).toEqualTypeOf<readonly { readonly title: string }[]>();

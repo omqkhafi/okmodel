@@ -259,20 +259,20 @@ function writeCitextProject(url: string): string {
   const cwd = mkdtempSync(join(tmpdir(), "okm-qa-m7-"));
   const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
   const view = JSON.stringify(join(root, "src/dialects/pg/view/index.ts"));
-  const ext = JSON.stringify(join(root, "src/dialects/pg/ext/citext.ts"));
+  const ext = JSON.stringify(join(root, "src/dialects/pg/ext/index.ts"));
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, table, t } from ${pg};`,
+      `import { schema, sql, table, t } from ${pg};`,
       `import { view } from ${view};`,
-      `import { citext } from ${ext};`,
+      `import { extension } from ${ext};`,
       'const tasks = table("tasks", { id: t.integer().primaryKey(), email: t.citext() });',
       "export const app = schema({",
       "  tables: [tasks],",
-      "  extensions: [citext()],",
+      "  extensions: [extension('citext')],",
       '  views: [view("emails", { tables: [] }, (q) => q.sql({',
       '    columns: [{ name: "email", type: t.citext() }],',
-      '    query: " SELECT email\\n   FROM tasks;",',
+      "`    query: sql` SELECT email\\n   FROM tasks;`,",
       "  }))],",
       "});",
       "",

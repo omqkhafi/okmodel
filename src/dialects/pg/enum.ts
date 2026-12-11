@@ -6,6 +6,8 @@
  */
 
 import { catalogError } from "../../contracts/error.js";
+import { sqlBody } from "./sql-text.js";
+import type { SqlText } from "./sql-text.js";
 import { domainType } from "../../contracts/catalog/enum-type.js";
 import { sameNamespace } from "../../contracts/catalog/identity.js";
 import { compareText } from "../../contracts/catalog/object.js";
@@ -92,18 +94,19 @@ export function enumColumn<const TValues extends readonly string[]>(
  *
  * @param name - Domain name
  * @param base - Column the domain is based on
- * @param check - Domain check expression, stored as written
+ * @param check - Domain check, as `sql` text
  * @param comment - Comment on the domain, or `{ comment, grants }`. Absent means unmanaged
  * @returns A domain column
  */
 export function domain<TValue, TFlags extends ColumnFlags>(
   name: string,
   base: ColumnBuilder<TValue, TFlags>,
-  check: string,
+  check: SqlText,
   comment?: string | { readonly comment?: string; readonly grants?: unknown },
 ): ColumnBuilder<TValue, TFlags> {
+  const expression = sqlBody("t.domain()", check, "Pass sql`value like '%@%'`.");
   if (name.length === 0) definition("domain name must be a non-empty type name.");
-  if (check.length === 0) definition("domain check must be a non-empty expression.");
+  if (expression.length === 0) definition("domain check must be a non-empty expression.");
   if (base.state.enumLabels !== undefined) {
     definition(
       "A domain cannot use an enum as its base in this version. Use a scalar column type.",
@@ -127,7 +130,7 @@ export function domain<TValue, TFlags extends ColumnFlags>(
     enumLabels: undefined,
     domain: {
       base: baseSql,
-      check,
+      check: expression,
       emit(namespace, provenance, objects) {
         base.state.domain?.emit?.(namespace, provenance, objects);
         const dependencies: ObjectIdentity[] = [];
@@ -137,7 +140,7 @@ export function domain<TValue, TFlags extends ColumnFlags>(
           namespace,
           name,
           base: baseSql,
-          check,
+          check: expression,
           provenance,
           ...(dependencies.length > 0 ? { dependencies } : {}),
           ...(note.comment !== undefined ? { comment: note.comment } : {}),
@@ -156,7 +159,7 @@ export function domain<TValue, TFlags extends ColumnFlags>(
           if (
             !("base" in definition) ||
             definition.base !== baseSql ||
-            definition.check !== check
+            definition.check !== expression
           ) {
             catalogError(
               "OKM1020",

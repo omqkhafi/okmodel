@@ -9,7 +9,7 @@ import { counterSeries } from "./series-counter.js";
 import { OkmError, catalogError, throwNamed } from "../../contracts/error.js";
 import type { PartitionFeature, ValidateFeature, WatchFeature } from "../../contracts/feature.js";
 import { withLocation } from "../../contracts/location.js";
-import { closedKeys, refuseOption, refuseValue } from "../../contracts/option.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import { sameEnumLabels } from "../../contracts/catalog/enum.js";
 import { staticNamespace } from "../../contracts/catalog/identity.js";
 import {
@@ -50,6 +50,8 @@ import {
   type ReferenceModifier,
   type ValidateModifier,
 } from "./column.js";
+import { bigintCodec } from "./integer.js";
+import { numericCodec } from "./decimal.js";
 import {
   formatPostgresFloor,
   isPostgresMajor,
@@ -148,20 +150,15 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
    * and columns, and every name derived from them. `sqlName` always wins.
    */
   readonly casing?: Casing;
-  readonly codecs?: {
-    readonly bigint?: SchemaCodecs["bigint"];
-    readonly numeric?: SchemaCodecs["numeric"];
-    /**
-     * @deprecated Moved to `defaults.time`. `defaults: { time: "temporal" }` keeps Temporal values.
-     */
-  };
-  readonly types?: "emitted" | "inferred";
   /**
-   * What a bare `t.id()` means, and how date and time columns read.
+   * What a bare `t.id()` means, how bigint and numeric columns read, and how
+   * date and time columns read.
    *
    * `id` is a client generator from `okmodel/ids` (`uuidv4`, `uuidv7`, `okid(...)`).
    * Omitted, the database default is `gen_random_uuid()`. A column option wins.
-   * `time` is `"iso"` (the default), `"date"`, or `"temporal"`.
+   * `bigint` is `"string"` (the default), `"number"`, or `"bigint"`. `numeric`
+   * is `"string"` or `"number"`. `time` is `"iso"` (the default), `"date"`, or
+   * `"temporal"`.
    */
   readonly defaults?: SchemaDefaults<TTime>;
   /**
@@ -223,6 +220,20 @@ export type SchemaDefaults<TTime extends TimeMode = TimeMode> = {
    */
   readonly id?: ClientGenerator<string>;
   /**
+   * How a bare `t.bigint()` or `t.identity()` reads.
+   *
+   * Omitted is `"string"`. `"number"` and `"bigint"` install that codec.
+   * `{ as }` on the column wins, including `{ as: "string" }`.
+   */
+  readonly bigint?: "string" | "number" | "bigint";
+  /**
+   * How a bare `t.numeric()` reads.
+   *
+   * Omitted is `"string"`. `"number"` installs that codec. `{ as }` on the
+   * column wins, including `{ as: "string" }`.
+   */
+  readonly numeric?: "string" | "number";
+  /**
    * How date and time columns read and write.
    *
    * Omitted is `"iso"`: ISO-8601 strings on every runtime. `"date"` is a JS
@@ -256,6 +267,92 @@ type TimedSchema<S, M extends TimeMode> = M extends "iso"
         };
       }
     : S;
+
+/**
+ * A schema whose bare bigint and numeric columns follow `defaults`.
+ *
+ * An omitted mode, or `"string"`, keeps the schema type. A column that names
+ * `as` is a plain string, number, or bigint, so this remap leaves it.
+ */
+/** `"date"` or `"temporal"` when `defaults.time` names one. */
+type TimeOf<D> = D extends { readonly time: infer T extends "date" | "temporal" } ? T : never;
+
+type ApplyCodecs<S, D> =
+  BigintMode<D> extends "string"
+    ? NumericMode<D> extends "string"
+      ? S
+      : RemapSchema<S, "string", NumericMode<D>>
+    : RemapSchema<S, BigintMode<D>, NumericMode<D>>;
+
+type BigintMode<D> = D extends { readonly bigint: infer A }
+  ? A extends "number"
+    ? "number"
+    : A extends "bigint"
+      ? "bigint"
+      : "string"
+  : "string";
+
+type NumericMode<D> = D extends { readonly numeric: infer A }
+  ? A extends "number"
+    ? "number"
+    : "string"
+  : "string";
+
+type RemapSchema<S, B, N> = S extends { readonly "~byName": infer Tables }
+  ? Omit<S, "~byName"> & {
+      readonly "~byName": {
+        readonly [Name in keyof Tables]: RemapTable<Tables[Name], B, N>;
+      };
+    }
+  : S;
+
+type RemapTable<T, B, N> = T extends {
+  readonly "~row": infer Row;
+  readonly "~insert": infer Insert;
+  readonly "~update": infer Update;
+}
+  ? Omit<T, "~row" | "~insert" | "~update"> & {
+      readonly "~row": { readonly [K in keyof Row]: MapCodec<Row[K], B, N> };
+      readonly "~insert": { readonly [K in keyof Insert]: MapCodec<Insert[K], B, N> };
+      readonly "~update": { readonly [K in keyof Update]: MapCodec<Update[K], B, N> };
+    }
+  : T;
+
+type MapCodec<V, B, N> = V extends readonly (infer E)[]
+  ? V extends (infer _)[]
+    ? MapCodec<E, B, N>[]
+    : readonly MapCodec<E, B, N>[]
+  : [BigintBrand<V>] extends [never]
+    ? [NumericBrand<V>] extends [never]
+      ? V
+      : N extends "number"
+        ? number
+        : V
+    : B extends "number"
+      ? number
+      : B extends "bigint"
+        ? bigint
+        : V;
+
+type BigintBrand<V> = V extends {
+  padStart(maxLength: number, fillString?: string, okm?: infer K): string;
+}
+  ? unknown extends K
+    ? never
+    : K extends "okm-bigint"
+      ? V
+      : never
+  : never;
+
+type NumericBrand<V> = V extends {
+  padEnd(maxLength: number, fillString?: string, okm?: infer K): string;
+}
+  ? unknown extends K
+    ? never
+    : K extends "okm-numeric"
+      ? V
+      : never
+  : never;
 
 type RetimeShape<T, K extends string, M extends TimeMode> = T extends {
   readonly [P in K]: infer R;
@@ -368,10 +465,6 @@ type ApplySchemaTraits<TTable, TFields, TTraits> = TTable extends {
     } & HasArchive<TTraits> &
       HasVersioned<TTraits> &
       PresetsOfList<TTraits>;
-
-const CODEC_KEYS = ["bigint", "numeric"];
-const BIGINT_CODECS = new Set(["string", "number", "bigint"]);
-const NUMERIC_CODECS = new Set(["string", "number"]);
 
 /** Options `table()` may have stored. Not the generic handles map. */
 type StoredOptions = {
@@ -493,43 +586,57 @@ export function schema<
   const TTraits extends readonly { readonly fields: Readonly<Record<string, object>> }[],
   const TTenancy extends ColumnTenancy | undefined = undefined,
   const TViews extends readonly unknown[] = readonly [],
+  const TDefaults extends SchemaDefaults<"iso"> = SchemaDefaults<"iso">,
 >(
-  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views"> & {
+  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults"> & {
     readonly traits: TTraits;
     readonly tenancy?: TTenancy;
     readonly views?: TViews;
     readonly computed?: undefined;
+    readonly defaults?: TDefaults;
   },
-): TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & SchemaViews<TViews>;
+): ApplyCodecs<
+  TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & SchemaViews<TViews>,
+  TDefaults
+>;
 export function schema<
   const TTables extends readonly AnyTable[],
   const TTenancy extends ColumnTenancy | undefined = undefined,
   const TViews extends readonly unknown[] = readonly [],
+  const TDefaults extends SchemaDefaults<"iso"> = SchemaDefaults<"iso">,
 >(
-  config: Omit<SchemaInput<TTables>, "tenancy" | "views"> & {
+  config: Omit<SchemaInput<TTables>, "tenancy" | "views" | "defaults"> & {
     readonly tenancy?: TTenancy;
     readonly views?: TViews;
     readonly computed?: undefined;
+    readonly defaults?: TDefaults;
   },
-): TenancySchema<BuiltSchema<TTables>, TTables, TTenancy> & SchemaViews<TViews>;
+): ApplyCodecs<
+  TenancySchema<BuiltSchema<TTables>, TTables, TTenancy> & SchemaViews<TViews>,
+  TDefaults
+>;
 export function schema<
   const TTables extends readonly AnyTable[],
   const TTraits extends readonly { readonly fields: Readonly<Record<string, object>> }[] =
     readonly [],
   const TTenancy extends ColumnTenancy | undefined = undefined,
   const TViews extends readonly unknown[] = readonly [],
-  const TTime extends "date" | "temporal" = "date" | "temporal",
+  const TDefaults extends SchemaDefaults & { readonly time: "date" | "temporal" } =
+    SchemaDefaults & { readonly time: "date" | "temporal" },
 >(
   config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults"> & {
     readonly traits?: TTraits;
     readonly tenancy?: TTenancy;
     readonly views?: TViews;
     readonly computed?: undefined;
-    readonly defaults: SchemaDefaults<TTime>;
+    readonly defaults: TDefaults;
   },
-): TimedSchema<
-  TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & SchemaViews<TViews>,
-  TTime
+): ApplyCodecs<
+  TimedSchema<
+    TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & SchemaViews<TViews>,
+    TimeOf<TDefaults>
+  >,
+  TDefaults
 >;
 /**
  * Declares values read with the parent rows, as `schema({ computed })`.
@@ -552,22 +659,30 @@ export function schema<
     readonly [],
   const TTenancy extends ColumnTenancy | undefined = undefined,
   const TViews extends readonly unknown[] = readonly [],
+  const TDefaults extends SchemaDefaults<"iso"> = SchemaDefaults<"iso">,
 >(
-  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views"> & {
+  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults"> & {
     readonly traits?: TTraits;
     readonly tenancy?: TTenancy;
     readonly views?: TViews;
+    readonly defaults?: TDefaults;
     readonly computed: TComputed & KnownTables<TComputed, TTables[number]["~name"]>;
   },
-): TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> &
-  SchemaViews<TViews> & { readonly "~computed": TComputed };
+): ApplyCodecs<
+  TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> &
+    SchemaViews<TViews> & { readonly "~computed": TComputed },
+  TDefaults
+>;
 export function schema<
   const TTables extends readonly AnyTable[],
+  const TDefaults extends SchemaDefaults & { readonly time: "date" | "temporal" },
   const TComputed extends DeclaredComputed<
-    TimedSchema<TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>, TTime>,
+    TimedSchema<
+      TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>,
+      TimeOf<TDefaults>
+    >,
     TTables[number]["~name"]
   >,
-  const TTime extends "date" | "temporal",
   const TTraits extends readonly { readonly fields: Readonly<Record<string, object>> }[] =
     readonly [],
   const TTenancy extends ColumnTenancy | undefined = undefined,
@@ -577,20 +692,34 @@ export function schema<
     readonly traits?: TTraits;
     readonly tenancy?: TTenancy;
     readonly views?: TViews;
-    readonly defaults: SchemaDefaults<TTime>;
+    readonly defaults: TDefaults;
     readonly computed: TComputed & KnownTables<TComputed, TTables[number]["~name"]>;
   },
-): TimedSchema<
-  TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> &
-    SchemaViews<TViews> & { readonly "~computed": TComputed },
-  TTime
+): ApplyCodecs<
+  TimedSchema<
+    TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> &
+      SchemaViews<TViews> & { readonly "~computed": TComputed },
+    TimeOf<TDefaults>
+  >,
+  TDefaults
 >;
 export function schema<const TTables extends readonly AnyTable[]>(
   config: SchemaInput<TTables, TimeMode> & { readonly computed?: unknown },
 ): BuiltSchema<TTables> {
+  const raw = config as { readonly codecs?: unknown; readonly types?: unknown };
+  if ("codecs" in config) {
+    refuseValue(
+      "schema()",
+      "the option `codecs`",
+      raw.codecs,
+      "Move bigint and numeric to defaults, or remove codecs.",
+    );
+  }
+  if ("types" in config) {
+    refuseValue("schema()", "the option `types`", raw.types, "Remove types.");
+  }
   closedKeys("schema()", config, [
     "casing",
-    "codecs",
     "computed",
     "defaults",
     "extensions",
@@ -602,7 +731,6 @@ export function schema<const TTables extends readonly AnyTable[]>(
     "tenancy",
     "traits",
     "triggers",
-    "types",
     "views",
   ]);
   const schemaTraits = openSchemaTraits(config.traits);
@@ -619,9 +747,9 @@ export function schema<const TTables extends readonly AnyTable[]>(
   const names = namesFor(casing);
   const tables = rewritePass(config.tables, tenancy, schemaTraits, names);
   const hooks = collectHooks(tenancy, schemaTraits, config.tables, config.views);
-  const types = readTypes(config.types);
+  const types = "emitted" as const;
   const idDefault = readIdDefault(config.defaults);
-  const codecs = readCodecs(config.codecs, readTimeDefault(config.defaults));
+  const codecs = codecsFromDefaults(config.defaults);
   const requires = readFloor(config.minPostgres, config.requires);
   const namespace = staticNamespace("public");
   const accepted = acceptTables(config.tables);
@@ -1023,11 +1151,8 @@ function openTableTraits(
     }
   | undefined {
   let shared = schemaTraits;
-  const omit = options?.omitDefaults;
-  if (omit !== undefined) {
-    if (typeof omit !== "string" || omit.trim().length === 0) {
-      definition(`Table ${table} omitDefaults needs a reason.`);
-    }
+  if (options?.omitDefaults !== undefined) {
+    readOmitDefaults(table, options.omitDefaults);
     shared = undefined;
   }
   const own = options?.traits;
@@ -1098,10 +1223,13 @@ function compileTable(
     if (!(builder instanceof ColumnBuilder)) {
       definition(`Column ${item.name}.${field} must be a column builder.`);
     }
-    const column = applySchemaTime(
-      applySchemaId(builder as unknown as ColumnView, idDefault),
-      codecs.timestamps,
-      `${item.name}.${field}`,
+    const column = applySchemaCodec(
+      applySchemaTime(
+        applySchemaId(builder as unknown as ColumnView, idDefault),
+        codecs.timestamps,
+        `${item.name}.${field}`,
+      ),
+      codecs,
     );
     const columnSql = column.state.sqlName ?? names.name(field);
     if (bySql.has(columnSql)) {
@@ -1112,7 +1240,6 @@ function compileTable(
     }
     if (names.casing !== undefined)
       assertColumnIdentifier(columnSql, `column ${item.name}.${field}`);
-    assertCodec(item.name, field, column, codecs);
     const mark =
       applied !== undefined ? (builder as { readonly trait?: unknown }).trait : undefined;
     const traitName = typeof mark === "string" ? mark : undefined;
@@ -1771,28 +1898,58 @@ function resolveTarget(
   return [match];
 }
 
-function assertCodec(
-  tableName: string,
-  field: string,
-  builder: ColumnView,
-  codecs: SchemaCodecs,
-): void {
-  const base = builder.state.baseType;
-  if (base === "bigint" && codecs.bigint !== "string") {
-    const label = builder.state.typeLabel ?? "string";
-    if (label !== codecs.bigint) {
-      definition(
-        `Schema codecs.bigint is ${codecs.bigint}, and ${tableName}.${field} was built as ${label}. Set as: "${codecs.bigint}" on that column.`,
-      );
-    }
+/**
+ * Applies `defaults.bigint` and `defaults.numeric` when the column names no `as`.
+ *
+ * @param column - Column as declared
+ * @param codecs - Schema defaults
+ * @returns The column reads should see
+ */
+function applySchemaCodec(column: ColumnView, codecs: SchemaCodecs): ColumnView {
+  const state = column.state;
+  if (state.typeLabel !== undefined || state.dims !== 0) return column;
+  if (state.baseType === "bigint" && (codecs.bigint === "number" || codecs.bigint === "bigint")) {
+    return new ColumnBuilder({
+      ...state,
+      ...bigintCodec(codecs.bigint),
+    } as ColumnState<unknown>) as unknown as ColumnView;
   }
-  if (base.startsWith("numeric") && codecs.numeric !== "string") {
-    const label = builder.state.typeLabel ?? "string";
-    if (label !== codecs.numeric) {
-      definition(
-        `Schema codecs.numeric is ${codecs.numeric}, and ${tableName}.${field} was built as ${label}. Set as: "${codecs.numeric}" on that column.`,
-      );
-    }
+  if (state.baseType.startsWith("numeric") && codecs.numeric === "number") {
+    return new ColumnBuilder({
+      ...state,
+      ...numericCodec(),
+    } as ColumnState<unknown>) as unknown as ColumnView;
+  }
+  return column;
+}
+
+/** OKM1120 unless `omitDefaults` is `{ reason }`. */
+function readOmitDefaults(table: string, value: unknown): void {
+  if (typeof value === "string") {
+    refuseValue(
+      `Table ${table}`,
+      "the option `omitDefaults`",
+      value,
+      'Pass omitDefaults: { reason: "..." }.',
+    );
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    refuseValue(
+      `Table ${table}`,
+      "the option `omitDefaults`",
+      value,
+      'Pass omitDefaults: { reason: "..." }.',
+    );
+  }
+  closedKeys(`Table ${table} omitDefaults`, value, ["reason"]);
+  const reason = (value as { readonly reason?: unknown }).reason;
+  if (typeof reason !== "string" || reason.trim().length === 0) {
+    refuseValue(
+      `Table ${table} omitDefaults`,
+      "the option `reason`",
+      reason,
+      'Pass omitDefaults: { reason: "..." }.',
+    );
   }
 }
 
@@ -1809,16 +1966,6 @@ function readTableNames(tableName: string, options: StoredOptions | undefined): 
     }
     assertIdentifier(options.renamedFrom, `table ${tableName} renamedFrom`);
   }
-}
-
-function readTypes(types: "emitted" | "inferred" | undefined): "emitted" | "inferred" {
-  if (types === undefined) {
-    return "emitted";
-  }
-  if (types !== "emitted" && types !== "inferred") {
-    definition(`schema() types ${String(types)} must be emitted or inferred.`);
-  }
-  return types;
 }
 
 function requireListed(key: string, value: unknown): void {
@@ -1851,29 +1998,41 @@ function readCasing(casing: Casing | undefined): Casing | undefined {
   return casing;
 }
 
-function readCodecs(
-  codecs: SchemaInput<readonly AnyTable[]>["codecs"],
-  timestamps: TimeMode,
-): SchemaCodecs {
-  const bigint = codecs?.bigint ?? "string";
-  const numeric = codecs?.numeric ?? "string";
-  if (!BIGINT_CODECS.has(bigint)) {
-    definition(`schema() codecs.bigint ${String(bigint)} must be string, number, or bigint.`);
-  }
-  if (!NUMERIC_CODECS.has(numeric)) {
-    definition(`schema() codecs.numeric ${String(numeric)} must be string or number.`);
-  }
-  const recorded = codecs as { readonly timestamps?: unknown } | undefined;
-  if (recorded?.timestamps !== undefined) {
-    refuseOption(
-      "schema({ codecs })",
-      "timestamps",
-      CODEC_KEYS,
-      'Set it with defaults: { time: "temporal" }.',
+function codecsFromDefaults(defaults: SchemaDefaults | undefined): SchemaCodecs {
+  const record = readDefaultsObject(defaults);
+  const bigint = record?.bigint ?? "string";
+  const numeric = record?.numeric ?? "string";
+  if (bigint !== "string" && bigint !== "number" && bigint !== "bigint") {
+    refuseValue(
+      "schema({ defaults })",
+      "the option `bigint`",
+      bigint,
+      'Pass "string", "number", or "bigint".',
     );
   }
-  closedKeys("schema({ codecs })", codecs, CODEC_KEYS);
-  return { bigint, numeric, timestamps };
+  if (numeric !== "string" && numeric !== "number") {
+    refuseValue(
+      "schema({ defaults })",
+      "the option `numeric`",
+      numeric,
+      'Pass "string" or "number".',
+    );
+  }
+  return { bigint, numeric, timestamps: timeMode(record?.time ?? "iso", "schema() defaults.time") };
+}
+
+function readDefaultsObject(defaults: unknown): SchemaDefaults | undefined {
+  if (defaults === undefined) return undefined;
+  if (typeof defaults !== "object" || defaults === null || Array.isArray(defaults)) {
+    refuseValue(
+      "schema()",
+      "the option `defaults`",
+      defaults,
+      "Pass defaults: { bigint, numeric, time, id }.",
+    );
+  }
+  closedKeys("schema({ defaults })", defaults, ["bigint", "numeric", "time", "id"]);
+  return defaults as SchemaDefaults;
 }
 
 function tableModel(
@@ -2323,16 +2482,6 @@ function applySchemaTime(column: ColumnView, mode: TimeMode, label: string): Col
   return retimed(column.state, used, time.codec(used, label)) as unknown as ColumnView;
 }
 
-/**
- * Reads `defaults.time`. Called after {@link readIdDefault} checked the object.
- *
- * @param defaults - Schema option
- * @returns The mode, `"iso"` when omitted
- */
-function readTimeDefault(defaults: SchemaDefaults | undefined): TimeMode {
-  return timeMode(defaults?.time ?? "iso", "schema() defaults.time");
-}
-
 function requireTemporalHook(): void {
   if (!hasTemporal()) temporalMissing();
 }
@@ -2344,16 +2493,9 @@ function requireTemporalHook(): void {
  * @returns The id default, or `undefined` when the option is omitted
  */
 function readIdDefault(defaults: SchemaDefaults | undefined): SchemaIdDefault | undefined {
-  if (defaults === undefined) return undefined;
-  if (typeof defaults !== "object" || defaults === null) {
-    definition("schema() defaults must be an object.");
-  }
-  for (const key of Object.keys(defaults)) {
-    if (key !== "id" && key !== "time") {
-      definition(`schema() defaults.${key} is not a schema default. Accepted names: id, time.`);
-    }
-  }
-  const id = defaults.id;
+  const record = readDefaultsObject(defaults);
+  if (record === undefined) return undefined;
+  const id = record.id;
   if (id === undefined) return undefined;
   const fill = readClientGenerator(id);
   if (fill !== undefined) return { kind: "client", fill };

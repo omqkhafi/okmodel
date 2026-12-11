@@ -9,8 +9,7 @@ import { expect, test } from "bun:test";
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
 import { extensionObject } from "../src/contracts/catalog/extension.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
-import { citext as citextExtension } from "../src/dialects/pg/ext/citext.js";
+import { index, schema, t, table } from "../src/dialects/pg/index.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
@@ -33,10 +32,10 @@ test("an empty extension list is accepted and adds no record", () => {
   expect(app.catalog.objects.some((object) => object.kind === "extension")).toBe(false);
 });
 
-test("citext() contributes one extension record", () => {
+test('extension("citext") contributes one extension record', () => {
   const app = schema({
     tables: [table("people", { email: t.citext() })],
-    extensions: [citextExtension()],
+    extensions: [extension("citext")],
   });
   const found = app.catalog.objects.find((object) => object.kind === "extension");
   expect(found?.identity).toEqual({ kind: "extension", name: "citext" });
@@ -47,13 +46,13 @@ test("citext() contributes one extension record", () => {
 test("a second definition is OKM1813 and a plain object is OKM1120", () => {
   const twice = schema({
     tables: [table("people", { email: t.citext() })],
-    extensions: [citextExtension(), citextExtension()],
+    extensions: [extension("citext"), extension("citext")],
   });
   expect(codeOf(capture(() => twice.catalog))).toBe("OKM1813");
   const plain = capture(() =>
     schema({
       tables: [table("people", { id: t.id() })],
-      extensions: [citextExtension(), { name: "vector" } as never],
+      extensions: [extension("citext"), { name: "vector" } as never],
     }),
   );
   expect(codeOf(plain)).toBe("OKM1120");
@@ -72,7 +71,7 @@ test("a citext column without the declaration fails at catalog build", () => {
 test("create extension is emitted before the table and drop is not cascade", () => {
   const after = schema({
     tables: [table("people", { email: t.citext() })],
-    extensions: [citextExtension({ version: "1.6" })],
+    extensions: [extension("citext", { version: "1.6" })],
   });
   const plan = planMigration({ before: catalog([]), after: after.catalog, name: "add" });
   const sql = plan.steps.map((step) => step.sql);
@@ -97,11 +96,11 @@ test("create extension is emitted before the table and drop is not cascade", () 
 test("an exact upgrade is path-unverified and a downgrade is OKM1814", () => {
   const from = schema({
     tables: [table("people", { id: t.id() })],
-    extensions: [citextExtension({ version: "1.6" })],
+    extensions: [extension("citext", { version: "1.6" })],
   });
   const to = schema({
     tables: [table("people", { id: t.id() })],
-    extensions: [citextExtension({ version: "1.8" })],
+    extensions: [extension("citext", { version: "1.8" })],
   });
   const plan = planMigration({ before: from.catalog, after: to.catalog, name: "up" });
   expect(plan.steps.map((step) => step.sql)).toEqual([
@@ -111,7 +110,7 @@ test("an exact upgrade is path-unverified and a downgrade is OKM1814", () => {
   expect(formatPlan(plan)).toContain("-- path: unverified");
   const down = schema({
     tables: [table("people", { id: t.id() })],
-    extensions: [citextExtension({ version: "1.4" })],
+    extensions: [extension("citext", { version: "1.4" })],
   });
   expect(codeOf(capture(() => planMigration({ before: to.catalog, after: down.catalog })))).toBe(
     "OKM1814",
@@ -121,11 +120,11 @@ test("an exact upgrade is path-unverified and a downgrade is OKM1814", () => {
 test("a move is set schema and a non-relocatable move is OKM1814", () => {
   const from = schema({
     tables: [table("people", { id: t.id() })],
-    extensions: [citextExtension()],
+    extensions: [extension("citext")],
   });
   const moved = schema({
     tables: [table("people", { id: t.id() })],
-    extensions: [citextExtension({ namespace: "exts" })],
+    extensions: [extension("citext", { namespace: "exts" })],
   });
   const plan = planMigration({ before: from.catalog, after: moved.catalog, name: "move" });
   expect(plan.steps.map((step) => step.sql)).toEqual([
@@ -133,7 +132,7 @@ test("a move is set schema and a non-relocatable move is OKM1814", () => {
   ]);
   const stuck = schema({
     tables: [table("people", { id: t.id() })],
-    extensions: [citextExtension({ namespace: "exts", relocatable: false })],
+    extensions: [extension("citext", { namespace: "exts", relocatable: false })],
   });
   expect(codeOf(capture(() => planMigration({ before: from.catalog, after: stuck.catalog })))).toBe(
     "OKM1814",
@@ -154,20 +153,20 @@ test("an unpinned declaration matches an installed version", () => {
 
 test("similar plans as a schema-qualified operator and gin is the catalog index", async () => {
   const trigram = pgTrgm();
-  expect(trigram.gin("title").expression).toBe('using gin ("title" gin_trgm_ops)');
   const app = schema({
     tables: [
       table(
         "notes",
         { title: t.text() },
-        { indexes: (column) => [trigram.gin(column.title.name)] },
+        { indexes: (column) => [index(column.title.ops(trigram.ops.gin)).using("gin")] },
       ),
     ],
     extensions: [trigram],
   });
-  const index = app.catalog.objects.find((object) => object.kind === "index");
-  expect(index?.kind === "index" ? index.definition.expression : undefined).toBe(
-    'using gin ("title" gin_trgm_ops)',
+  const stored = app.catalog.objects.find((object) => object.kind === "index");
+  expect(stored?.kind === "index" ? stored.definition.method : undefined).toBe("gin");
+  expect(stored?.kind === "index" ? stored.definition.elements?.[0]?.opclass : undefined).toBe(
+    "gin_trgm_ops",
   );
   const plan = planMigration({ before: catalog([]), after: app.catalog, name: "gin" });
   expect(plan.steps.map((step) => step.sql).join("\n")).toContain(

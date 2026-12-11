@@ -1166,7 +1166,7 @@ function columnSource(
   } else if (domain !== undefined) {
     const base = builderCall(domain.base, 0);
     if (base === undefined) return undefined;
-    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, ${JSON.stringify(domain.check)}${typeCommentArg(typeComment.get(dataType))})`;
+    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, sql\`${sqlBody(domain.check)}\`${typeCommentArg(typeComment.get(dataType))})`;
   } else {
     call = builderFor(column.definition.dataType);
     if (bigintAs !== undefined && column.definition.dataType === "bigint") {
@@ -1179,7 +1179,7 @@ function columnSource(
     call += ".nullable()";
   }
   if (column.definition.defaultExpression !== undefined) {
-    call += `.defaultSql(${JSON.stringify(column.definition.defaultExpression)})`;
+    call += `.default(sql\`${sqlBody(column.definition.defaultExpression)}\`)`;
   }
   if (column.definition.generated !== undefined) {
     const stored = column.definition.generated.stored ? "" : ", { stored: false }";

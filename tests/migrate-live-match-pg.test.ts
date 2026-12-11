@@ -210,7 +210,7 @@ postgresTest(
         join(root, "src/dialects/pg/fn/index.ts") +
         '";',
       'const tasks = table("tasks", { id: t.integer().primaryKey(), n: t.integer() });',
-      'const touch = fn("touch", { returns: triggerType, language: "plpgsql", body: "begin return new; end", dependsOn: [tasks] });',
+      'const touch = fn("touch", { returns: triggerType, language: "plpgsql", body: sql`begin return new; end`, dependsOn: [tasks] });',
       ...triggers,
     ];
     const list = spellings.map((_, position) => `trigger${String(position)}`).join(", ");

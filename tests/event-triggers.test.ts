@@ -25,7 +25,7 @@ import {
   triggerType,
   voidType,
 } from "../src/dialects/pg/fn/index.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql } from "../src/dialects/pg/index.js";
 import { resolveRoleTokens, roleToken } from "../src/dialects/pg/event/tags.js";
 import "../src/dialects/pg/policy.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
@@ -35,14 +35,21 @@ test("login and a shared-object tag are OKM1931", () => {
   const fnName = fn("nope", {
     returns: eventTriggerType,
     language: "plpgsql",
-    body: "begin end",
+    body: sql`begin end`,
   });
   expect(
-    capture(() => trigger("locks", { event: "login" as "ddl_command_end", calls: fnName })).message,
+    capture(() =>
+      trigger("locks", { kind: "event", event: "login" as "ddl_command_end", calls: fnName }),
+    ).message,
   ).toContain("BUG #19488");
   expect(
     capture(() =>
-      trigger("roles", { event: "ddl_command_end", tags: ["CREATE ROLE"], calls: fnName }),
+      trigger("roles", {
+        kind: "event",
+        event: "ddl_command_end",
+        tags: ["CREATE ROLE"],
+        calls: fnName,
+      }),
     ).message,
   ).toContain("0A000");
 });
@@ -51,29 +58,29 @@ test("an event trigger function must be plpgsql, with no arguments, returning ev
   const sqlFn = fn("not_plpgsql", {
     returns: eventTriggerType,
     language: "sql",
-    body: "begin atomic select 1; end",
+    body: sql`begin atomic select 1; end`,
   });
   const args = fn("with_args", {
     returns: eventTriggerType,
     language: "plpgsql",
     arguments: [{ name: "n", type: t.integer() }],
-    body: "begin end",
+    body: sql`begin end`,
   });
   const wrong = fn("returns_void", {
     returns: voidType,
     language: "plpgsql",
     dependsOn: [],
-    body: "begin end",
+    body: sql`begin end`,
   });
   const good = fn("good_evt", {
     returns: eventTriggerType,
     language: "plpgsql",
-    body: "begin end",
+    body: sql`begin end`,
   });
   const built = schema({
     tables: [],
     functions: [sqlFn, args, good],
-    triggers: [trigger("uses_good", { event: "ddl_command_end", calls: good })],
+    triggers: [trigger("uses_good", { kind: "event", event: "ddl_command_end", calls: good })],
   }).catalog;
   expect(built.objects.some((object) => object.kind === "eventTrigger")).toBe(true);
   expect(
@@ -82,7 +89,9 @@ test("an event trigger function must be plpgsql, with no arguments, returning ev
         schema({
           tables: [],
           functions: [sqlFn],
-          triggers: [trigger("uses_sql", { event: "ddl_command_end", calls: sqlFn })],
+          triggers: [
+            trigger("uses_sql", { kind: "event", event: "ddl_command_end", calls: sqlFn }),
+          ],
         }).catalog,
     ).message,
   ).toContain("plpgsql");
@@ -92,7 +101,9 @@ test("an event trigger function must be plpgsql, with no arguments, returning ev
         schema({
           tables: [],
           functions: [args],
-          triggers: [trigger("uses_args", { event: "ddl_command_end", calls: args })],
+          triggers: [
+            trigger("uses_args", { kind: "event", event: "ddl_command_end", calls: args }),
+          ],
         }).catalog,
     ).message,
   ).toContain("42P13");
@@ -102,7 +113,9 @@ test("an event trigger function must be plpgsql, with no arguments, returning ev
         schema({
           tables: [],
           functions: [wrong],
-          triggers: [trigger("uses_void", { event: "ddl_command_end", calls: wrong })],
+          triggers: [
+            trigger("uses_void", { kind: "event", event: "ddl_command_end", calls: wrong }),
+          ],
         }).catalog,
     ).message,
   ).toContain("42P17");
@@ -112,13 +125,14 @@ test("a tag the event cannot see is OKM2129", () => {
   const good = fn("tag_fn", {
     returns: eventTriggerType,
     language: "plpgsql",
-    body: "begin end",
+    body: sql`begin end`,
   });
   const built = schema({
     tables: [],
     functions: [good],
     triggers: [
       trigger("drop_only", {
+        kind: "event",
         event: "sql_drop",
         tags: ["CREATE TABLE"],
         calls: good,
@@ -194,9 +208,9 @@ test("event triggers are created last and dropped first", () => {
   const good = fn("plan_fn", {
     returns: eventTriggerType,
     language: "plpgsql",
-    body: "begin end",
+    body: sql`begin end`,
   });
-  const trig = trigger("plan_evt", { event: "ddl_command_end", calls: good });
+  const trig = trigger("plan_evt", { kind: "event", event: "ddl_command_end", calls: good });
   const after = schema({ tables: [notes], functions: [good], triggers: [trig] }).catalog;
   const created = planMigration({ before: catalog([]), after, name: "add" });
   const kinds = created.steps.map((step) => step.kind);
@@ -213,20 +227,30 @@ test("enabled is an alter and a body change is drop plus create", () => {
   const good = fn("mode_fn", {
     returns: eventTriggerType,
     language: "plpgsql",
-    body: "begin end",
+    body: sql`begin end`,
   });
   const on = schema({
     tables: [],
     functions: [good],
     triggers: [
-      trigger("mode_evt", { event: "ddl_command_end", calls: good, enabled: Enabled.origin }),
+      trigger("mode_evt", {
+        kind: "event",
+        event: "ddl_command_end",
+        calls: good,
+        enabled: Enabled.origin,
+      }),
     ],
   }).catalog;
   const off = schema({
     tables: [],
     functions: [good],
     triggers: [
-      trigger("mode_evt", { event: "ddl_command_end", calls: good, enabled: Enabled.off }),
+      trigger("mode_evt", {
+        kind: "event",
+        event: "ddl_command_end",
+        calls: good,
+        enabled: Enabled.off,
+      }),
     ],
   }).catalog;
   const altered = planMigration({ before: on, after: off, name: "disable" });
@@ -235,12 +259,12 @@ test("enabled is an alter and a body change is drop plus create", () => {
   const other = fn("other_fn", {
     returns: eventTriggerType,
     language: "plpgsql",
-    body: "begin end",
+    body: sql`begin end`,
   });
   const moved = schema({
     tables: [],
     functions: [good, other],
-    triggers: [trigger("mode_evt", { event: "sql_drop", calls: other })],
+    triggers: [trigger("mode_evt", { kind: "event", event: "sql_drop", calls: other })],
   }).catalog;
   const replaced = planMigration({ before: on, after: moved, name: "swap" });
   const replacedKinds = replaced.steps.map((step) => step.kind);
@@ -285,7 +309,7 @@ test("transition tables are after, statement, one event", () => {
     returns: triggerType,
     language: "plpgsql",
     dependsOn: [notes],
-    body: "begin return null; end",
+    body: sql`begin return null; end`,
   });
   expect(
     capture(

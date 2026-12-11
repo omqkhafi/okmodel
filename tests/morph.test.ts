@@ -36,7 +36,7 @@ const comments = table(
     commentableType: t.text(),
     commentableId: t.uuid(),
   },
-  { relations: { commentable: morph("commentable", ["tasks", "lists"]) } },
+  { relations: { commentable: morph(["tasks", "lists"]) } },
 );
 
 test("morph resolves both directions and does not change the catalog hash", () => {
@@ -91,7 +91,7 @@ test("an unknown target, a bad id type, and a missing column name the table and 
     );
   const missing = capture(() =>
     schema({
-      tables: [tasks, lists, owner("uuid", morph("commentable", ["tasks", "nope"]))],
+      tables: [tasks, lists, owner("uuid", morph(["tasks", "nope"]))],
     }),
   );
   expect(missing.code).toBe("OKM1020");
@@ -99,7 +99,7 @@ test("an unknown target, a bad id type, and a missing column name the table and 
   expect(missing.message).toContain("comments.commentable");
 
   const mismatch = capture(() =>
-    schema({ tables: [tasks, lists, owner("text", morph("commentable", ["tasks", "lists"]))] }),
+    schema({ tables: [tasks, lists, owner("text", morph(["tasks", "lists"]))] }),
   );
   expect(mismatch.code).toBe("OKM1022");
   expect(mismatch.message).toContain("comments.commentableId");
@@ -114,7 +114,7 @@ test("an unknown target, a bad id type, and a missing column name the table and 
         table(
           "comments",
           { id: t.id({ supplied: true }), body: t.text(), commentableId: t.uuid() },
-          { relations: { commentable: morph("commentable", ["tasks", "lists"]) } },
+          { relations: { commentable: morph(["tasks", "lists"]) } },
         ),
       ],
     }),
@@ -136,7 +136,7 @@ test("a composite key and a target left off the closed list fail at schema", () 
             commentableType: t.text(),
             commentableId: t.text(),
           },
-          { relations: { commentable: morph("commentable", ["pair"]) } },
+          { relations: { commentable: morph(["pair"]) } },
         ),
       ],
     }),

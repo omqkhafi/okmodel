@@ -311,11 +311,10 @@ export const api = validators(app);
 
 ### Extensions from `okmodel/ext` and the pack entries
 
-`extension("name")` declares an extension that has no pack. A pack such as `okmodel/pg/citext` or `okmodel/pg/pg_trgm` declares its extension and adds its typed operators. The other packs are `pgvector`, `unaccent`, `hstore`, `ltree`, `btree_gist`, `btree_gin`, `fuzzystrmatch`, and `pgcrypto`.
+`extension("name")` declares an extension that has no pack. A pack such as `okmodel/pg/pg_trgm` declares its extension and adds its typed operators. The other packs are `pgvector`, `unaccent`, `hstore`, `ltree`, `fuzzystrmatch`, and `pgcrypto`. `citext`, `btree_gin`, and `btree_gist` are `extension("name")`.
 
 ```ts title="exports-extensions.ts"
 import { extension } from "okmodel/ext";
-import { citext } from "okmodel/pg/citext";
 import { pgTrgm } from "okmodel/pg/pg_trgm";
 import { schema, table, t } from "okmodel/pg";
 
@@ -323,7 +322,7 @@ const people = table("people", { id: t.identity(), email: t.citext() });
 
 export const app = schema({
   tables: [people],
-  extensions: [citext(), pgTrgm(), extension("ltree")],
+  extensions: [extension("citext"), pgTrgm(), extension("ltree")],
 });
 ```
 
@@ -387,8 +386,7 @@ const logIt = fn("log_ddl", {
   language: "plpgsql",
   body: sql`begin raise notice '%', tg_tag; end`,
 });
-const logDdl = trigger("log_ddl_end", {
-  event: "ddl_command_end",
+const logDdl = trigger("log_ddl_end", { kind: "event", event: "ddl_command_end",
   tags: ["CREATE TABLE"],
   calls: logIt,
 });
@@ -635,7 +633,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `ProcedureRunOptions` (stable): Deadline, cancellation, and notices for ProcedureRoutine.run.
 - `ProcedureSpec` (stable): One argument `run` sends.
 - `Routine` (stable): One declared function.
-- `RoutineBody` (stable): A string, `sql` text, or a callback `schema()` runs once.
+- `RoutineBody` (stable): `sql` text, or a callback `schema()` runs once.
 - `RoutineType` (stable): A column builder, or `voidType` / `triggerType`.
 - `TableTriggerOptions` (stable): Options for a trigger on a table.
 - `TriggerDeclaration` (stable): One declared trigger.
@@ -718,10 +716,6 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `numbered` (stable): A stored reference such as `INV-000042`.
 - `sequence` (stable): A series people see, or the options of a column-owned series.
 
-### `okmodel/pg/citext`
-
-- `citext` (stable): Declares `citext`.
-
 ### `okmodel/pg/pg_trgm`
 
 - `PgTrgm` (stable): `pg_trgm` plus its operators and index methods.
@@ -752,16 +746,6 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `Ltree` (stable): `ltree` plus the methods the naming overlay selected.
 - `ltree` (stable): Declares `ltree`.
 
-### `okmodel/pg/btree_gist`
-
-- `BtreeGist` (stable): `btree_gist` plus the methods the naming overlay selected.
-- `btreeGist` (stable): Declares `btree_gist`.
-
-### `okmodel/pg/btree_gin`
-
-- `BtreeGin` (stable): `btree_gin` plus the methods the naming overlay selected.
-- `btreeGin` (stable): Declares `btree_gin`.
-
 ### `okmodel/pg/fuzzystrmatch`
 
 - `Fuzzystrmatch` (stable): `fuzzystrmatch` plus the methods the naming overlay selected.
@@ -777,6 +761,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `AnyTable` (stable): Any table `schema()` can compile.
 - `ArrayOf` (stable): Nested readonly arrays of rank `D`.
 - `BigintAs` (stable): How a bigint value is represented in TypeScript.
+- `BigintText` (stable): Decimal text of a bigint column that `defaults.bigint` can remap.
 - `BigintValue` (stable): TypeScript value for a bigint codec mode.
 - `Bucket` (stable): A `bucket()` call.
 - `BucketUnit` (stable): Calendar and clock units `bucket` accepts.
@@ -809,6 +794,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `MorphManyRelation` (stable): The reverse many declared with morphMany.
 - `MorphRelation` (stable): A polymorphic relation declared with morph.
 - `NumericAs` (stable): How a numeric value is represented in TypeScript.
+- `NumericText` (stable): Decimal text of a numeric column that `defaults.numeric` can remap.
 - `NumericValue` (stable): TypeScript value for a numeric codec mode.
 - `OneRelation` (stable): A to-one relation.
 - `PlainFlags` (stable): Flags for a required column with no default.

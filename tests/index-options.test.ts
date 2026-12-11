@@ -8,7 +8,7 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { index, schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, table, t, sql } from "../src/dialects/pg/index.js";
 import { assertIndexRules } from "../src/tooling/migrate/index-rules.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { catalog } from "../src/contracts/catalog/build.js";

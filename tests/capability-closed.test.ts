@@ -26,7 +26,7 @@ import { OkmError } from "../src/contracts/error.js";
 import type { DdlDialect } from "../src/dialects/ddl.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
-import { schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, sql as sqlText, t, table } from "../src/dialects/pg/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
 import { createClient } from "../src/runtime/client.js";
@@ -67,7 +67,7 @@ function catalogs(): readonly Catalog[] {
   const identity = schema({ tables: [table("people", { id: t.identity() })] }).catalog;
   const uuid = schema({ tables: [table("users", { id: t.uuid() })] }).catalog;
   const v7 = schema({
-    tables: [table("users", { id: t.id().defaultSql("uuidv7()") })],
+    tables: [table("users", { id: t.id().default(sqlText`uuidv7()`) })],
   }).catalog;
   const jsonb = schema({ tables: [table("docs", { meta: t.jsonb() })] }).catalog;
   const arrays = schema({ tables: [table("docs", { tags: t.text().array() })] }).catalog;
@@ -76,7 +76,7 @@ function catalogs(): readonly Catalog[] {
     tables: [table("items", { status: t.enum("color", ["red", "blue"]) })],
   }).catalog;
   const domain = schema({
-    tables: [table("people", { email: t.domain("email_d", t.text(), "length(value) > 0") })],
+    tables: [table("people", { email: t.domain("email_d", t.text(), sqlText`length(value) > 0`) })],
   }).catalog;
   const partial = schema({
     tables: [table("lists", { id: t.id(), name: t.text().unique() }, { traits: [archivable()] })],
@@ -86,13 +86,13 @@ function catalogs(): readonly Catalog[] {
       table(
         "docs",
         { id: t.id(), body: t.text() },
-        { indexes: (c) => [pgTrgm().gin(c.body.name)] },
+        { indexes: (c) => [index(c.body.ops(pgTrgm().ops.gin)).using("gin")] },
       ),
     ],
     extensions: [pgTrgm()],
   }).catalog;
   const generated = schema({
-    tables: [table("stats", { total: t.integer().generated(() => sql`1`) })],
+    tables: [table("stats", { total: t.integer().generated(() => sqlText`1`) })],
   }).catalog;
   const placed = placeCatalog(schema({ tables: [users] }).catalog, "app", new Map());
   const extended = schema({

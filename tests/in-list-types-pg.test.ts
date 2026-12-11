@@ -20,8 +20,17 @@ import {
   requirePostgresWhenAsked,
 } from "../packages/harness/src/postgres-test.js";
 import { OkmError } from "../src/contracts/error.js";
-import { citext as citextExtension } from "../src/dialects/pg/ext/citext.js";
-import { t, has, inList, many, notIn, schema, table } from "../src/dialects/pg/index.js";
+import { extension } from "../src/dialects/pg/ext/index.js";
+import {
+  t,
+  has,
+  inList,
+  many,
+  notIn,
+  schema,
+  table,
+  sql as sqlText,
+} from "../src/dialects/pg/index.js";
 
 const COLORS = ["red", "green", "blue", "amber"] as const;
 const WORDS = ["a", "bb", "ccc", "dddd"] as const;
@@ -31,7 +40,7 @@ const shades = table(
   {
     id: t.integer().primaryKey(),
     color: t.enum("shade_color", COLORS),
-    word: t.domain("short_text", t.text(), "length(value) < 10"),
+    word: t.domain("short_text", t.text(), sqlText`length(value) < 10`),
     bigString: t.bigint(),
     bigNumber: t.bigint({ as: "number" }),
     flag: t.boolean(),
@@ -46,7 +55,7 @@ const parts = table("parts", {
 const app = schema({ casing: "snake", tables: [shades, parts] });
 
 const cites = table("cites", { id: t.integer().primaryKey(), name: t.citext() });
-const citeApp = schema({ casing: "snake", tables: [cites], extensions: [citextExtension()] });
+const citeApp = schema({ casing: "snake", tables: [cites], extensions: [extension("citext")] });
 
 const ROWS = 8;
 const gate = await loadPostgresGate();

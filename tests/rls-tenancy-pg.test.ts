@@ -16,7 +16,7 @@ import type { DriverPool } from "../src/contracts/driver.js";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { t, many, one, schema, table } from "../src/dialects/pg/index.js";
+import { t, many, one, schema, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { view } from "../src/dialects/pg/view/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -65,7 +65,7 @@ const openNotes = view("open_notes", { tables: [] }, (q) =>
       { name: "tenant_id", type: t.uuid() },
       { name: "title", type: t.text() },
     ],
-    query: "select id, tenant_id, title from notes",
+    query: sqlText`select id, tenant_id, title from notes`,
   }),
 );
 
@@ -600,7 +600,7 @@ function writeRlsSchema(cwd: string): void {
       `import { global, rlsTenancy } from ${source("src/runtime/tenancy/index.ts")};`,
       'const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });',
       'const countries = table("countries", { id: t.id({ supplied: true }), name: t.text() }, { tenancy: global("shared") });',
-      'const openNotes = view("open_notes", { tables: [] }, (q) => q.sql({ columns: [{ name: "id", type: t.uuid() }, { name: "tenant_id", type: t.uuid() }], query: "select id, tenant_id from notes" }));',
+      'const openNotes = view("open_notes", { tables: [] }, (q) => q.sql({ columns: [{ name: "id", type: t.uuid() }, { name: "tenant_id", type: t.uuid() }], query: sqlText`select id, tenant_id from notes` }));',
       'export const app = schema({ casing: "snake", tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }), tables: [notes, countries], views: [openNotes] });',
       "",
     ].join("\n"),

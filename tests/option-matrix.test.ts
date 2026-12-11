@@ -150,7 +150,7 @@ test("schema(): an option that is not one is OKM1120, a codec that is not one is
       schema(any({ tables: [notes], [key]: true })),
     );
   }
-  await refused("OKM1120", "schema({ codecs }) does not accept the option `nope`", () =>
+  await refused("OKM1120", "schema() does not accept a plain object for the option `codecs`", () =>
     schema(any({ tables: [notes], codecs: { nope: 1 } })),
   );
 });

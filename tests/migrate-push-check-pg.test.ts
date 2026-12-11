@@ -146,7 +146,7 @@ postgresTest(
           'const touch = fn("touch", {',
           "  returns: triggerType,",
           '  language: "plpgsql",',
-          '  body: "begin return new; end",',
+          "  body: sql`begin return new; end`,",
           "  dependsOn: [tasks],",
           "});",
           // before / after on tables (instead-of needs a view; trigger() is table-only).
@@ -220,7 +220,7 @@ postgresTest(
           'const touch = fn("touch", {',
           "  returns: triggerType,",
           '  language: "plpgsql",',
-          '  body: "begin return new; end",',
+          "  body: sql`begin return new; end`,",
           "  dependsOn: [tasks],",
           "});",
           'const fired = trigger("tasks_touch", {',
@@ -270,7 +270,7 @@ postgresTest(
           'const touch = fn("touch", {',
           "  returns: triggerType,",
           '  language: "plpgsql",',
-          '  body: "begin return new; end",',
+          "  body: sql`begin return new; end`,",
           "  dependsOn: [tasks],",
           "});",
           'const beforeRow = trigger("tasks_before_row", {',
@@ -321,7 +321,7 @@ postgresTest(
         join(cwd, "schema.ts"),
         [
           `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
-          'export const app = schema({ tables: [table("people", { n: t.domain("pos", t.integer(), "VALUE > 0") })] });',
+          'export const app = schema({ tables: [table("people", { n: t.domain("pos", t.integer(), sql`VALUE > 0`) })] });',
           "",
         ].join("\n"),
       );
@@ -348,7 +348,7 @@ postgresTest(
         join(cwd, "schema.ts"),
         [
           `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
-          'export const app = schema({ tables: [table("people", { n: t.domain("pos", t.integer(), "VALUE > 0") })] });',
+          'export const app = schema({ tables: [table("people", { n: t.domain("pos", t.integer(), sql`VALUE > 0`) })] });',
           "",
         ].join("\n"),
       );

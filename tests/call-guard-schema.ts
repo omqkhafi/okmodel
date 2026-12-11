@@ -4,7 +4,7 @@
  * presets, `watch`, validation, a materialized view, and a tenant pair.
  */
 
-import { t, many, manyThrough, one, schema, table } from "../src/dialects/pg/index.js";
+import { t, many, manyThrough, one, schema, table, sql } from "../src/dialects/pg/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable, sortable } from "../src/runtime/traits/index.js";
@@ -28,7 +28,7 @@ const nodes = table(
     relations: {
       parent: one("nodes", "parentId"),
       children: many("nodes", "parentId"),
-      tags: manyThrough("tags", { through: "nodeTags" }),
+      tags: manyThrough("tags", "nodeTags"),
     },
     presets: { called: (q, name: string) => q.where({ name }) },
   },
@@ -37,7 +37,7 @@ const nodes = table(
 const tags = table(
   "tags",
   { id: t.id({ supplied: true }), name: t.text() },
-  { relations: { nodes: manyThrough("nodes", { through: "nodeTags" }) } },
+  { relations: { nodes: manyThrough("nodes", "nodeTags") } },
 );
 
 const nodeTags = table(
@@ -64,10 +64,10 @@ export const app = schema({
   tables: [nodes, tags, nodeTags, cards, notes],
   views: [
     view("note_bodies", { tables: [] }, (q) =>
-      q.sql({ columns: [{ name: "body", type: t.text() }], query: "select body from notes" }),
+      q.sql({ columns: [{ name: "body", type: t.text() }], query: sql`select body from notes` }),
     ),
     materializedView("note_totals", { tables: [] }, (q) =>
-      q.sql({ columns: [{ name: "body", type: t.text() }], query: "select body from notes" }),
+      q.sql({ columns: [{ name: "body", type: t.text() }], query: sql`select body from notes` }),
     ),
   ],
 });

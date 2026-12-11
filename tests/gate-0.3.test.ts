@@ -324,15 +324,15 @@ const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
 const migrate = JSON.stringify(join(root, "src/tooling/migrate/index.ts"));
 
 const extensionHeader = [
-  `import { schema, t, table } from ${pg};`,
-  `import { citext as citextExtension } from ${JSON.stringify(join(root, "src/dialects/pg/ext/citext.ts"))};`,
+  `import { index, schema, t, table } from ${pg};`,
+  `import { extension } from ${JSON.stringify(join(root, "src/dialects/pg/ext/index.ts"))};`,
   `import { pgTrgm } from ${JSON.stringify(join(root, "src/dialects/pg/ext/pg-trgm.ts"))};`,
 ].join("\n");
 
 const extensionV1 = [
   "export const app = schema({",
   '  tables: [table("people", { id: t.identity(), email: t.citext() })],',
-  "  extensions: [citextExtension()],",
+  '  extensions: [extension("citext")],',
   "});",
 ].join("\n");
 
@@ -343,10 +343,10 @@ const extensionV2 = [
   "    table(",
   '      "people",',
   "      { id: t.identity(), email: t.citext(), title: t.text(), body: t.text() },",
-  "      { indexes: (column) => [trigram.gin(column.title.name), trigram.gist(column.body.name)] },",
+  "      { indexes: (column) => [index(column.title.ops(trigram.ops.gin)).using('gin'), index(column.body.ops(trigram.ops.gist)).using('gist')] },",
   "    ),",
   "  ],",
-  "  extensions: [citextExtension(), trigram],",
+  '  extensions: [extension("citext"), trigram],',
   "});",
 ].join("\n");
 
@@ -356,13 +356,13 @@ const domainHeader = [`import { schema, t, table } from ${pg};`].join("\n");
 
 const domainV1 = [
   "export const app = schema({",
-  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), "((VALUE > 0))") })],',
+  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), sqlText`((VALUE > 0))`) })],',
   "});",
 ].join("\n");
 
 const domainV2 = [
   "export const app = schema({",
-  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), "((VALUE > 1))") })],',
+  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), sqlText`((VALUE > 1))`) })],',
   "});",
 ].join("\n");
 

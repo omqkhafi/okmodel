@@ -53,8 +53,8 @@ export type {
   ValidateModifier,
   WithGenerated,
 } from "./column.js";
-export { type BigintAs, type BigintValue } from "./integer.js";
-export { type NumericAs, type NumericValue } from "./decimal.js";
+export { type BigintAs, type BigintText, type BigintValue } from "./integer.js";
+export { type NumericAs, type NumericText, type NumericValue } from "./decimal.js";
 export { jsonReplacer } from "./json.js";
 export {
   loadTimeCodecs,

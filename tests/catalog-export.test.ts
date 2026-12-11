@@ -5,7 +5,7 @@
 import { expect, test } from "bun:test";
 
 import { parseCatalog, serializeCatalog } from "../src/contracts/catalog/document.js";
-import { external, schema, t, table, type AnyTable } from "../src/dialects/pg/index.js";
+import { external, schema, t, table, type AnyTable, sql } from "../src/dialects/pg/index.js";
 import { fn, trigger, triggerType } from "../src/dialects/pg/fn/index.js";
 import { stampOwnership } from "../src/dialects/pg/owner.js";
 import {
@@ -31,7 +31,7 @@ test("placeCatalog moves a trigger calls namespace and survives serialize (B-47)
   const touch = fn("touch", {
     returns: triggerType,
     language: "plpgsql",
-    body: "begin return new; end",
+    body: sql`begin return new; end`,
     dependsOn: [tasks],
   });
   const fired = trigger("tasks_touch", {
@@ -40,7 +40,7 @@ test("placeCatalog moves a trigger calls namespace and survives serialize (B-47)
     events: ["update"],
     level: "row",
     calls: touch,
-    when: "old.title is distinct from new.title",
+    when: sql`old.title is distinct from new.title`,
   });
   const placed = placeCatalog(
     schema({ tables: [tasks], functions: [touch], triggers: [fired] }).catalog,

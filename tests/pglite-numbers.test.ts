@@ -34,7 +34,7 @@ const numbered = table("numbered", {
 const app = schema({ casing: "snake", tables: [nodes] });
 const numberApp = schema({
   casing: "snake",
-  codecs: { bigint: "number" },
+  defaults: { bigint: "number" },
   tables: [numbered],
 });
 

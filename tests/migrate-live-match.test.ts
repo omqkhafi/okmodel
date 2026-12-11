@@ -128,7 +128,11 @@ test("a unique gin or gist index is refused before a plan (N-107)", () => {
         table(
           "notes",
           { id: t.integer().primaryKey(), title: t.text() },
-          { indexes: (columns) => [trgm[method](columns.title.name).unique()] },
+          {
+            indexes: (columns) => [
+              index(columns.title.ops(trgm.ops[method])).using(method).unique(),
+            ],
+          },
         ),
       ],
     });
@@ -154,7 +158,12 @@ test("a non-unique gin index and a unique btree index still build (N-107)", () =
       table(
         "notes",
         { id: t.integer().primaryKey(), title: t.text(), slug: t.text() },
-        { indexes: (columns) => [trgm.gin(columns.title.name), index(columns.slug).unique()] },
+        {
+          indexes: (columns) => [
+            index(columns.title.ops(trgm.ops.gin)).using("gin"),
+            index(columns.slug).unique(),
+          ],
+        },
       ),
     ],
   });

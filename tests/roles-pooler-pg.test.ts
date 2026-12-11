@@ -9,7 +9,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
 import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -161,7 +161,7 @@ postgresTest(
         returns: t.boolean(),
         language: "sql",
         volatility: "immutable",
-        body: "select status <> 'done'",
+        body: sqlText`select status <> 'done'`,
       });
       const declared = schema({ tables: [tasks], functions: [isOpen] }).catalog;
       await applyTarget({
@@ -308,7 +308,7 @@ function guideCatalog(roles: GuideRoles) {
     returns: t.boolean(),
     language: "sql",
     volatility: "immutable",
-    body: "select status <> 'done'",
+    body: sqlText`select status <> 'done'`,
   });
   return attachRoles(
     schema({ tables: [tasks], functions: [isOpen] }).catalog,

@@ -4,7 +4,7 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { index, sql, table, t } from "../src/dialects/pg/index.js";
+import { index, table, t, sql } from "../src/dialects/pg/index.js";
 import { archivable, timestamps } from "../src/runtime/traits/index.js";
 
 const comments = table(

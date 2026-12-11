@@ -14,7 +14,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { fn, trigger, triggerType } from "../src/dialects/pg/fn/index.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { sealViews } from "../src/dialects/pg/view/scratch.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { timestamps } from "../src/runtime/traits/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -25,7 +25,11 @@ const gate = await loadPostgresGate();
 test("plpgsql without dependsOn is OKM1824 and security definer without search_path is OKM1823", () => {
   expect(
     capture(() =>
-      fn("touch", { returns: triggerType, language: "plpgsql", body: "begin return new; end" }),
+      fn("touch", {
+        returns: triggerType,
+        language: "plpgsql",
+        body: sqlText`begin return new; end`,
+      }),
     ).code,
   ).toBe("OKM1824");
   expect(
@@ -34,7 +38,7 @@ test("plpgsql without dependsOn is OKM1824 and security definer without search_p
         returns: t.integer(),
         language: "sql",
         security: "definer",
-        body: "begin atomic select 1; end",
+        body: sqlText`begin atomic select 1; end`,
       }),
     ).code,
   ).toBe("OKM1823");
@@ -91,7 +95,7 @@ postgresTest(
             arguments: [{ name: "title", type: t.text() }],
             returns: t.integer(),
             language: "plpgsql",
-            body: "begin return 1; end",
+            body: sqlText`begin return 1; end`,
             dependsOn: [tasks],
           }),
         ],
@@ -103,7 +107,7 @@ postgresTest(
             arguments: [{ name: "title", type: t.text() }],
             returns: t.text(),
             language: "plpgsql",
-            body: "begin return 'a'; end",
+            body: sqlText`begin return 'a'; end`,
             dependsOn: [tasks],
           }),
         ],
@@ -207,18 +211,18 @@ postgresTest(
             arguments: [{ name: "n", type: t.text() }],
             returns: t.text(),
             language: "sql",
-            body: "begin atomic select title from tasks where id = n; end",
+            body: sqlText`begin atomic select title from tasks where id = n; end`,
           }),
           fn("count_tasks", {
             returns: t.bigint(),
             language: "sql",
-            body: "begin atomic select count(*) from tasks; end",
+            body: sqlText`begin atomic select count(*) from tasks; end`,
           }),
           fn("add_one", {
             arguments: [{ name: "n", type: t.integer() }],
             returns: t.integer(),
             language: "sql",
-            body: "begin atomic select n + 1; end",
+            body: sqlText`begin atomic select n + 1; end`,
           }),
         ],
       });
@@ -250,13 +254,13 @@ postgresTest(
             arguments: [{ name: "n", type: t.integer() }],
             returns: t.integer(),
             language: "sql",
-            body: "begin atomic select n + 1; end",
+            body: sqlText`begin atomic select n + 1; end`,
           }),
           fn("pick", {
             arguments: [{ name: "s", type: t.text() }],
             returns: t.text(),
             language: "sql",
-            body: "begin atomic select s || '!'; end",
+            body: sqlText`begin atomic select s || '!'; end`,
           }),
         ],
       });
@@ -293,7 +297,7 @@ postgresTest(
             ],
             returns: t.integer(),
             language: "sql",
-            body: "begin atomic select cardinality(flags) + length(label) + amount::integer; end",
+            body: sqlText`begin atomic select cardinality(flags) + length(label) + amount::integer; end`,
           }),
         ],
       });
@@ -320,13 +324,13 @@ postgresTest(
             arguments: [{ name: "label", type: t.varchar(20) }],
             returns: t.text(),
             language: "sql",
-            body: "begin atomic select label; end",
+            body: sqlText`begin atomic select label; end`,
           }),
           fn("pick", {
             arguments: [{ name: "n", type: t.integer() }],
             returns: t.integer(),
             language: "sql",
-            body: "begin atomic select n + 1; end",
+            body: sqlText`begin atomic select n + 1; end`,
           }),
         ],
       });
@@ -358,7 +362,7 @@ postgresTest(
           fn("count_tasks", {
             returns: t.bigint(),
             language: "sql",
-            body: "begin atomic select count(*) from tasks; end",
+            body: sqlText`begin atomic select count(*) from tasks; end`,
           }),
         ],
       });
@@ -383,7 +387,7 @@ function touch(tasks: ReturnType<typeof table>, body: string): ReturnType<typeof
   return fn("touch", {
     returns: triggerType,
     language: "plpgsql",
-    body,
+    body: sqlText`${body}`,
     dependsOn: [tasks],
   });
 }

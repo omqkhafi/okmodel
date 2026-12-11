@@ -15,8 +15,7 @@ import type { Sql } from "postgres";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
-import { btreeGin } from "../src/dialects/pg/ext/btree-gin.js";
-import { btreeGist } from "../src/dialects/pg/ext/btree-gist.js";
+import { extension } from "../src/dialects/pg/ext/index.js";
 import { fuzzystrmatch } from "../src/dialects/pg/ext/fuzzystrmatch.js";
 import { hstore } from "../src/dialects/pg/ext/hstore.js";
 import { ltree as ltreePack } from "../src/dialects/pg/ext/ltree.js";
@@ -24,7 +23,7 @@ import { pgcrypto } from "../src/dialects/pg/ext/pgcrypto.js";
 import { unaccent } from "../src/dialects/pg/ext/unaccent.js";
 import type { ExtPackRecord } from "../src/dialects/pg/ext/versions.js";
 import { EXT_PACKS, packVersion } from "../src/dialects/pg/ext/versions.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, t, table } from "../src/dialects/pg/index.js";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import type { QuerySchema } from "../src/dialects/pg/model.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -140,8 +139,6 @@ postgresTest(
   gate,
   "btree_gist and btree_gin indexes are created",
   async () => {
-    const gist = btreeGist();
-    const gin = btreeGin();
     const database = await createIsolatedDatabase();
     const sql = openPostgres(database.url);
     try {
@@ -151,10 +148,10 @@ postgresTest(
           table(
             "nums",
             { n: t.integer(), m: t.integer() },
-            { indexes: (column) => [gist.gist(column.n.name), gin.gin(column.m.name)] },
+            { indexes: (column) => [index(column.n).using("gist"), index(column.m).using("gin")] },
           ),
         ],
-        extensions: [gist, gin],
+        extensions: [extension("btree_gist"), extension("btree_gin")],
       });
       const text = await apply(sql, app);
       expect(text).toContain('using gist ("n" gist_int4_ops)');

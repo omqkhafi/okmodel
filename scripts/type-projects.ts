@@ -114,7 +114,7 @@ export function writeQueryProject(
     ...(validate
       ? [`import { v, validators } from "${libraryFile(dir, target, "runtime/validate/index")}";`]
       : []),
-    `import { ${presets ? "inList, " : ""}many, ${through ? "manyThrough, " : ""}one, schema, table, t } from "${pg}";`,
+    `import { ${presets ? "inList, " : ""}many, ${through ? "manyThrough, " : ""}one, schema, ${routines ? "sql, " : ""}table, t } from "${pg}";`,
     ...(extensionCount > 0 ? [`import { extension } from "${ext}";`] : []),
     ...(routines ? [`import { fn, trigger, triggerType } from "${fnEntry}";`] : []),
     "",
@@ -128,7 +128,7 @@ export function writeQueryProject(
     validate
       ? '  body: t.text().validate([v.trim(), v.min(1, "body_required")]),'
       : "  body: t.text(),",
-    `}, { relations: { owner: one("owner")${through ? ', tags: manyThrough("tag", { through: "noteTag" })' : ""} }${
+    `}, { relations: { owner: one("owner")${through ? ', tags: manyThrough("tag", "noteTag")' : ""} }${
       presets
         ? ", presets: { ownedBy: (q, owner: string) => q.where({ ownerId: owner }), bodyIn: (q, ...bodies: readonly string[]) => q.where({ body: inList(bodies) }) }"
         : ""
@@ -159,8 +159,8 @@ export function writeQueryProject(
   }
   if (routines) {
     lines.push(
-      'const countNotes = fn("count_notes", { returns: t.bigint(), language: "sql", body: "begin atomic select count(*) from note; end" });',
-      'const touchNote = fn("touch_note", { returns: triggerType, language: "plpgsql", body: "begin return new; end", dependsOn: [note] });',
+      'const countNotes = fn("count_notes", { returns: t.bigint(), language: "sql", body: sql`begin atomic select count(*) from note; end` });',
+      'const touchNote = fn("touch_note", { returns: triggerType, language: "plpgsql", body: sql`begin return new; end`, dependsOn: [note] });',
       'const noteTouch = trigger("note_touch", { on: note, timing: "before", events: ["update"], level: "row", calls: touchNote });',
       "",
     );

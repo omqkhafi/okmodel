@@ -44,7 +44,7 @@ const VARIANTS: readonly Variant[] = [
   {
     kind: "domain",
     column: (grants) =>
-      `t.domain("code", t.text(), "length(VALUE) > 0"${grants === "" ? "" : `, { ${grants} }`})`,
+      `t.domain("code", t.text(), sql\`length(VALUE) > 0\`${grants === "" ? "" : `, { ${grants} }`})`,
     seed: "'abc'",
     granted: ["code"],
     pulled: /t\.domain\("code"/,

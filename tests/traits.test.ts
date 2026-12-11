@@ -21,7 +21,7 @@ const notes = table("notes", {
 const external = table(
   "external",
   { id: t.text().primaryKey(), name: t.text() },
-  { omitDefaults: "owned outside okmodel" },
+  { omitDefaults: { reason: "owned outside okmodel" } },
 );
 
 const app = schema({
@@ -67,7 +67,7 @@ test("omitDefaults needs a reason and a declared field conflicts", () => {
   const blank = capture(() =>
     schema({
       traits: [timestamps()],
-      tables: [table("notes", { id: t.text().primaryKey() }, { omitDefaults: "  " })],
+      tables: [table("notes", { id: t.text().primaryKey() }, { omitDefaults: { reason: "  " } })],
     }),
   );
   expect(blank.code).toBe("OKM1060");

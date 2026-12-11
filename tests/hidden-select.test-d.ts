@@ -7,7 +7,7 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { t, matches, schema, sql, table } from "../src/dialects/pg/index.js";
+import { t, matches, schema, table, sql } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const posts = table("posts", {

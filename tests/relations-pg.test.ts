@@ -192,9 +192,9 @@ postgresTest(
     });
     const build = (relation: ReturnType<typeof manyThrough>) =>
       schema({ tables: [people({ friends: relation }), friends] });
-    expect(() => build(manyThrough("people", { through: "friends" }))).toThrow(/ambiguous/);
-    expect(() => build(manyThrough("people", { through: "nope" }))).toThrow(/not in the schema/);
-    const ok = build(manyThrough("people", { through: "friends", from: "left", to: "right" }));
+    expect(() => build(manyThrough("people", "friends"))).toThrow(/ambiguous/);
+    expect(() => build(manyThrough("people", "nope"))).toThrow(/not in the schema/);
+    const ok = build(manyThrough("people", "friends", { owner: "left", target: "right" }));
     const relation = ok.model.people?.relations[0];
     expect(relation?.through?.table).toBe("friends");
     expect(relation?.local).toEqual(["id"]);

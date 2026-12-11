@@ -33,7 +33,7 @@ const tasks = table(
     due: t.timestamptz().nullable(),
     status: t.text(),
   },
-  { relations: { tags: manyThrough("tags", { through: "task_tags" }) } },
+  { relations: { tags: manyThrough("tags", "task_tags") } },
 );
 
 const notes = table("notes", {

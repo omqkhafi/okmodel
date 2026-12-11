@@ -9,7 +9,7 @@ import { Deferrable } from "../src/dialects/pg/column.js";
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";

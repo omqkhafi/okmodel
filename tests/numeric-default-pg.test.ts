@@ -1,7 +1,7 @@
 /**
  * A numeric default spelled as a quoted literal is the default the server stores.
  *
- * `.defaultSql("'0'")` on a numeric column printed back as `'0'::numeric`, and `okm check`
+ * `.default(sql\`'0'\`)` on a numeric column printed back as `'0'::numeric`, and `okm check`
  * saw a difference between the two spellings. Defaults compare as the server prints them.
  */
 
@@ -35,7 +35,7 @@ postgresTest(
   gate,
   "a numeric(12, 2) default of '0' passes the closed loop",
   async () => {
-    await loopOn(`total: t.numeric(12, 2).defaultSql("'0'")`);
+    await loopOn(`total: t.numeric(12, 2).default(sql\`'0'\`)`);
   },
   120_000,
 );
@@ -44,7 +44,7 @@ postgresTest(
   gate,
   "a numeric(12, 2) default of 0 passes the closed loop",
   async () => {
-    await loopOn(`total: t.numeric(12, 2).defaultSql("0")`);
+    await loopOn(`total: t.numeric(12, 2).default(sql\`0\`)`);
   },
   120_000,
 );
@@ -53,7 +53,7 @@ postgresTest(
   gate,
   "a numeric default of '1.50' passes the closed loop",
   async () => {
-    await loopOn(`price: t.numeric(12, 2).defaultSql("'1.50'")`);
+    await loopOn(`price: t.numeric(12, 2).default(sql\`'1.50'\`)`);
   },
   120_000,
 );
@@ -62,7 +62,7 @@ postgresTest(
   gate,
   "an integer default of '7' and a text default of 'x' pass the closed loop",
   async () => {
-    await loopOn(`n: t.integer().defaultSql("'7'"), s: t.text().defaultSql("'x'")`);
+    await loopOn(`n: t.integer().default(sql\`'7'\`), s: t.text().default(sql\`'x'\`)`);
   },
   120_000,
 );

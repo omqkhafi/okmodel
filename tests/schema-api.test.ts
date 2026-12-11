@@ -6,10 +6,9 @@ import { expect, test } from "bun:test";
 
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
-import { citext } from "../src/dialects/pg/ext/citext.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
-import { external, index, schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { external, index, schema, sql as sqlText, t, table } from "../src/dialects/pg/index.js";
 import { stampOwnership } from "../src/dialects/pg/owner.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { buildCatalog, describe } from "../src/tooling/migrate/index.js";
@@ -39,7 +38,7 @@ for (const [name, app] of apps) {
 
 test("describe() reports minPostgres 18 for uuidv7()", () => {
   const app = schema({
-    tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
+    tables: [table("users", { id: t.id().default(sqlText`uuidv7()`), name: t.text() })],
   });
   const description = describe(app);
   expect(description.minPostgres).toBe(18);
@@ -65,7 +64,11 @@ test("describe() lists pg_trgm from an index and the declaration", () => {
   const trgm = pgTrgm();
   const app = schema({
     tables: [
-      table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [trgm.gin(c.body.name)] }),
+      table(
+        "docs",
+        { id: t.id(), body: t.text() },
+        { indexes: (c) => [index(c.body.ops(trgm.ops.gin)).using("gin")] },
+      ),
     ],
     extensions: [trgm],
   });
@@ -85,7 +88,11 @@ test("describe() reports pg_trgm when a later opclass owns it", () => {
         { id: t.id(), a: t.text(), b: t.text() },
         {
           indexes: (columns) => [
-            index(columns.b, columns.a, sql`using gist ("b" text_pattern_ops, "a" gist_trgm_ops)`),
+            index(
+              columns.b,
+              columns.a,
+              sqlText`using gist ("b" text_pattern_ops, "a" gist_trgm_ops)`,
+            ),
           ],
         },
       ),
@@ -103,7 +110,7 @@ test("describe() does not require btree_gin for btree int4_ops", () => {
         "docs",
         { id: t.id(), n: t.integer() },
         {
-          indexes: (columns) => [index(columns.n, sql`using btree ("n" int4_ops)`)],
+          indexes: (columns) => [index(columns.n, sqlText`using btree ("n" int4_ops)`)],
         },
       ),
     ],
@@ -119,7 +126,7 @@ test("describe() ignores an operator class named only inside a string", () => {
         { id: t.id(), body: t.text() },
         {
           indexes: (columns) => [
-            index(columns.body, sql`using btree (("body" || 'gin_trgm_ops'))`),
+            index(columns.body, sqlText`using btree (("body" || 'gin_trgm_ops'))`),
           ],
         },
       ),
@@ -135,7 +142,7 @@ test("describe() reports btree_gist for gist_int8_ops and vector for an hnsw cla
         "docs",
         { id: t.id(), n: t.integer() },
         {
-          indexes: (columns) => [index(columns.n, sql`using gist ("n" gist_int8_ops)`)],
+          indexes: (columns) => [index(columns.n, sqlText`using gist ("n" gist_int8_ops)`)],
         },
       ),
     ],
@@ -150,7 +157,7 @@ test("describe() reports btree_gist for gist_int8_ops and vector for an hnsw cla
         { id: t.id(), embedding: t.text() },
         {
           indexes: (columns) => [
-            index(columns.embedding, sql`using hnsw ("embedding" vector_l2_ops)`),
+            index(columns.embedding, sqlText`using hnsw ("embedding" vector_l2_ops)`),
           ],
         },
       ),
@@ -168,7 +175,7 @@ test("describe() requires btree_gin for gin int4_ops", () => {
         "docs",
         { id: t.id(), n: t.integer() },
         {
-          indexes: (columns) => [index(columns.n, sql`using gin ("n" int4_ops)`)],
+          indexes: (columns) => [index(columns.n, sqlText`using gin ("n" int4_ops)`)],
         },
       ),
     ],
@@ -185,7 +192,7 @@ test("describe() detects an uppercase GIN_TRGM_OPS opclass", () => {
         "docs",
         { id: t.id(), body: t.text() },
         {
-          indexes: (columns) => [index(columns.body, sql`using gin ("body" GIN_TRGM_OPS)`)],
+          indexes: (columns) => [index(columns.body, sqlText`using gin ("body" GIN_TRGM_OPS)`)],
         },
       ),
     ],
@@ -206,7 +213,7 @@ test("describe(schema) keeps a declared floor and recomputes the same descriptio
   expect(again).toEqual(first);
 
   const v7 = schema({
-    tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
+    tables: [table("users", { id: t.id().default(sqlText`uuidv7()`), name: t.text() })],
   });
   expect(describe(v7).minPostgres).toBe(18);
   expect(describe(v7, { minPostgres: 19 }).minPostgres).toBe(19);
@@ -216,7 +223,7 @@ test("describe(schema) keeps a declared floor and recomputes the same descriptio
 test("describe() lists citext from a column and the declaration", () => {
   const app = schema({
     tables: [table("people", { email: t.citext() })],
-    extensions: [citext()],
+    extensions: [extension("citext")],
   });
   expect(describe(app).extensions).toEqual([
     { name: "citext", reason: "column people.email; extension(citext)" },
@@ -287,7 +294,7 @@ test("describe() reports type.uuid for a uuid array and uuidv7() in any case", (
   expect(listed).toContain("type.uuid");
 
   const raised = schema({
-    tables: [table("users", { id: t.uuid().defaultSql("UUIDV7()") })],
+    tables: [table("users", { id: t.uuid().default(sqlText`UUIDV7()`) })],
   });
   const description = describe(raised);
   expect(description.minPostgres).toBe(18);

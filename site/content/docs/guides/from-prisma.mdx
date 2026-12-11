@@ -99,7 +99,7 @@ How each Prisma field became a column:
 | `String` / `String?` | `t.text()` / `t.text().nullable()` |
 | `@unique` | `.unique()` on the column |
 | `Boolean` | `t.boolean()` |
-| `DateTime @default(now())` | `t.timestamptz().defaultSql("now()")` |
+| `DateTime @default(now())` | `t.timestamptz().default(sql`now()`)` |
 | `Json` | `t.jsonb()` |
 | `authorId Int` plus `@relation(fields, references)` | `t.bigint().references("users")`, the foreign key |
 | `author User` (the relation field) | `relations: { author: one("users") }` |
@@ -263,7 +263,7 @@ export const notes = table(
 );
 ```
 
-The foreign key became `references`, the nullable column `nullable()`, and the index kept its database name so that the baseline matches. `users.ts` has `created_at: t.timestamptz().defaultSql("now()")` and the unique on `email`. Add `relations` by hand where you want `include`, as in the first program.
+The foreign key became `references`, the nullable column `nullable()`, and the index kept its database name so that the baseline matches. `users.ts` has `created_at: t.timestamptz().default(sql`now()`)` and the unique on `email`. Add `relations` by hand where you want `include`, as in the first program.
 
 ### 2. Generate and baseline
 

@@ -336,7 +336,7 @@ import { schema, sql, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
   id: t.identity(),
-  updatedAt: t.timestamptz().defaultSql("now()"),
+  updatedAt: t.timestamptz().default(sql`now()`),
 });
 
 const touch = fn("touch_notes", {
@@ -399,7 +399,7 @@ An enum takes the comment as the third argument of `t.enum(name, values, comment
 import { schema, table, t } from "okmodel/pg";
 
 const bookingStatus = t.enum("booking_status", ["held", "paid", "cancelled"], "Where a booking is in its life.");
-const slug = t.domain("slug", t.text(), "VALUE <> ''", "A non-empty URL segment.");
+const slug = t.domain("slug", t.text(), sql`VALUE <> ''`, "A non-empty URL segment.");
 
 const bookings = table("bookings", { id: t.identity(), status: bookingStatus, slug });
 

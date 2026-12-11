@@ -40,10 +40,10 @@ const OLD_VOLATILE_HASH = "8b333c81974b249102a430121bb4038896773dbd592aa53910eda
 /** `planHash` the same commit printed for the `timestamp` to `timestamptz` plan below. */
 const OLD_ZONE_HASH = "0d6566a207adbfac75bf156c7c6971ddddcceab5498e2d2dbf1277729b12c1f5";
 
-const PRIO = ', prio: t.integer().defaultSql("(random() * 10)::int")';
+const PRIO = ", prio: t.integer().default(sql`(random() * 10)::int`)";
 
 function schemaText(columns: string): string {
-  return `import { schema, table, t } from ${pg};\nexport const app = schema({ tables: [table("owners", { id: t.integer().primaryKey() }), table("tasks", { id: t.integer().primaryKey(), title: t.text().nullable()${columns} })] });\n`;
+  return `import { schema, table, t, sql } from ${pg};\nexport const app = schema({ tables: [table("owners", { id: t.integer().primaryKey() }), table("tasks", { id: t.integer().primaryKey(), title: t.text().nullable()${columns} })] });\n`;
 }
 
 /** A project that holds the first `count` fixture migrations. */

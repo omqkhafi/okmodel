@@ -10,7 +10,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { t, schema, table } from "../src/dialects/pg/index.js";
+import { t, schema, table, sql } from "../src/dialects/pg/index.js";
 import { materializedView } from "../src/dialects/pg/view/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -39,7 +39,7 @@ const app = schema({
           { name: "id", type: t.uuid() },
           { name: "title", type: t.text() },
         ],
-        query: "select tenant_id, id, title from notes",
+        query: sql`select tenant_id, id, title from notes`,
       }),
     ),
   ],

@@ -7,7 +7,7 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { schemaAdvice } from "../src/tooling/migrate/schema-rules.js";
 

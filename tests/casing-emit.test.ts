@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import type { CatalogObject } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { timestamps } from "../src/runtime/traits/index.js";
 import { columnFixture, rlsFixture, spell } from "./casing-fixture.js";
@@ -332,7 +332,7 @@ describe("timestamps without casing", () => {
   });
 
   test("a function declared outside the schema is not renamed", () => {
-    const declared = fn("DoThing", { returns: t.integer(), language: "sql", body: "select 1" });
+    const declared = fn("DoThing", { returns: t.integer(), language: "sql", body: sql`select 1` });
     expect(declared.name).toBe("DoThing");
   });
 });

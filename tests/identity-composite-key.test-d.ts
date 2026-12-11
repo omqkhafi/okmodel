@@ -7,7 +7,7 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { table, t } from "../src/dialects/pg/index.js";
+import { table, t, type BigintText } from "../src/dialects/pg/index.js";
 
 /** The key columns of a table type: the row's columns that update leaves out. */
 type KeyOf<T extends { readonly "~row": object; readonly "~update": object }> = Exclude<
@@ -33,7 +33,7 @@ expectTypeOf<(typeof entries)["~insert"]>().toEqualTypeOf<{
 }>();
 expectTypeOf<(typeof entries)["~row"]>().toEqualTypeOf<{
   readonly orgId: number;
-  readonly seq: string;
+  readonly seq: BigintText;
   readonly note: string;
 }>();
 expectTypeOf<(typeof entries)["~update"]>().toEqualTypeOf<{ readonly note: string | undefined }>();

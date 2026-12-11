@@ -367,17 +367,17 @@ Launch plan,Draft
 
 ### Many through a join table with `manyThrough()`
 
-`manyThrough(table, { through, from, to })` is to-many through a join table. The join table has one foreign key to this table and one to the related table. Include is to-many, so it needs `limit`. Tenancy and archive apply to the join rows and to the related rows. Use it for authors and teams, where the pair lives in a `memberships` table you also query on its own.
+`manyThrough(table, through, { owner, target })` is to-many through a join table. The related table is first. The join table name is second. `owner` is the join-table column that points at this table, and `target` is the column that points at the related table. Include is to-many, so it needs `limit`. Tenancy and archive apply to the join rows and to the related rows. Use it for authors and teams, where the pair lives in a `memberships` table you also query on its own.
 
-| Option | Type | Default | Effect |
+| Argument | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `through` | join table name | required | The table that holds both foreign keys. |
-| `from` | join-table field | the one key that points here | Picks the key to this table when several point here. |
-| `to` | join-table field | the one key that points there | Picks the key to the related table when several point there. |
+| `owner` | join-table field | the one key that points here | Picks the key to this table when several point here. |
+| `target` | join-table field | the one key that points there | Picks the key to the related table when several point there. |
 
-#### Name the join table with `through`
+#### Name the join table
 
-`through` is the join table name.
+The second argument is the join table name.
 
 ```ts title="through-schema.ts" run
 import { manyThrough, schema, table, t } from "okmodel/pg";
@@ -391,7 +391,7 @@ const memberships = table("memberships", {
 const authors = table(
   "authors",
   { id: t.identity(), name: t.text() },
-  { relations: { teams: manyThrough("teams", { through: "memberships" }) } }, // [!code focus]
+  { relations: { teams: manyThrough("teams", "memberships") } }, // [!code focus]
 );
 
 export const app = schema({ tables: [authors, teams, memberships] });
@@ -462,7 +462,7 @@ const memberships = table("memberships", {
 const authors = table(
   "authors",
   { id: t.identity(), name: t.text() },
-  { relations: { teams: manyThrough("teams", { through: "memberships" }) } }, // [!code focus]
+  { relations: { teams: manyThrough("teams", "memberships") } }, // [!code focus]
 );
 
 export const app = schema({ tables: [authors, teams, memberships] });
@@ -481,9 +481,9 @@ export async function run(url: string) {
 Editors
 ```
 
-#### Pick the key to this table with `from`
+#### Pick the key to this table with `owner`
 
-`from` is the join-table field that references this table. Pass it when more than one foreign key on the join table points here, such as a membership that also records who invited the author.
+`owner` is the join-table field that references this table. Pass it when more than one foreign key on the join table points here, such as a membership that also records who invited the author.
 
 ```ts title="from.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -501,7 +501,7 @@ const authors = table(
   { id: t.identity(), name: t.text() },
   {
     relations: {
-      teams: manyThrough("teams", { through: "memberships", from: "authorId" }), // [!code focus]
+      teams: manyThrough("teams", "memberships", { owner: "authorId" }), // [!code focus]
     },
   },
 );
@@ -543,7 +543,7 @@ const authors = table(
   { id: t.identity(), name: t.text() },
   {
     relations: {
-      teams: manyThrough("teams", { through: "memberships", from: "authorId", to: "teamId" }), // [!code focus]
+      teams: manyThrough("teams", "memberships", { owner: "authorId", target: "teamId" }), // [!code focus]
     },
   },
 );
@@ -578,7 +578,7 @@ const memberships = table("memberships", {
 const authors = table(
   "authors",
   { id: t.identity(), name: t.text() },
-  { relations: { teams: manyThrough("teams", { through: "memberships" }) } },
+  { relations: { teams: manyThrough("teams", "memberships") } },
 );
 
 export const app = schema({ tables: [authors, teams, memberships] });
@@ -596,7 +596,7 @@ One table points at a closed list of others. Use it for a comment that can belon
 
 #### Declare a morph
 
-`morph(name, targets)` is declared on the table that stores the pointer. `name` is the column stem. The targets are table names. An empty name, an empty target, or a target missing from the schema is OKM1020. The same target twice is OKM1023.
+`morph(targets)` is declared on the table that stores the pointer. The stem is the key in `relations`. The targets are table names. An empty target, or a target missing from the schema, is OKM1020. The same target twice is OKM1023.
 
 The table has `${name}Type` and `${name}Id`. The type column is text, `varchar`, `char`, or `citext`. A `varchar(n)` has to fit the longest target name. The id column matches each target's primary key, and that key is one column. The two columns are both nullable, or neither. A missing column is OKM1021. A type or id mismatch is OKM1022.
 
@@ -614,7 +614,7 @@ const comments = table(
     commentableType: t.text(),
     commentableId: t.text(),
   },
-  { relations: { commentable: morph("commentable", ["tasks", "lists"]) } }, // [!code focus]
+  { relations: { commentable: morph(["tasks", "lists"]) } }, // [!code focus]
 );
 
 export const app = schema({ tables: [tasks, lists, comments] });
@@ -634,7 +634,7 @@ export async function run(url: string) {
 
 #### Read the reverse with `morphMany`
 
-`morphMany(table, name)` is the reverse, declared on each target. `table` holds the type and id columns. `name` is the same stem. That table must declare `morph(name, targets)` and list this table. Include is to-many, so it takes `limit`, `orderBy`, `where`, and `select`. `has`, `none`, and `every` work on this side.
+`morphMany(table, name)` is the reverse, declared on each target. `table` holds the type and id columns. `name` is the same stem as the relations key on that table. That table must declare `morph(targets)` and list this table. Include is to-many, so it takes `limit`, `orderBy`, `where`, and `select`. `has`, `none`, and `every` work on this side.
 
 ```ts title="morph-many.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -653,7 +653,7 @@ const comments = table(
     commentableType: t.text(),
     commentableId: t.text(),
   },
-  { relations: { commentable: morph("commentable", ["tasks"]) } },
+  { relations: { commentable: morph(["tasks"]) } },
 );
 
 export const app = schema({ tables: [tasks, comments] });
@@ -688,7 +688,7 @@ const comments = table(
     commentableType: t.text(),
     commentableId: t.text(),
   },
-  { relations: { commentable: morph("commentable", ["tasks"]) } },
+  { relations: { commentable: morph(["tasks"]) } },
 );
 
 export const app = schema({ tables: [tasks, comments] });
@@ -726,7 +726,7 @@ const comments = table(
     commentableType: t.text(),
     commentableId: t.text(),
   },
-  { relations: { commentable: morph("commentable", ["tasks"]) } },
+  { relations: { commentable: morph(["tasks"]) } },
 );
 
 export const app = schema({ tables: [tasks, comments] });

@@ -43,7 +43,7 @@ const TABLE_SQL =
 
 const plain = schema({
   casing: "snake",
-  codecs: { bigint: "bigint" },
+  defaults: { bigint: "bigint" },
   tables: [table("tasks", { id: t.integer().primaryKey(), title: t.text() })],
 });
 
@@ -83,7 +83,7 @@ async function build(): Promise<Fixture> {
       join(cwd, "schema.ts"),
       [
         `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-        'export default schema({ codecs: { bigint: "bigint" }, tables: [table("tasks", { id: t.integer().primaryKey(), title: t.text() })] });',
+        'export default schema({ defaults: { bigint: "bigint" }, tables: [table("tasks", { id: t.integer().primaryKey(), title: t.text() })] });',
         "",
       ].join("\n"),
     );

@@ -51,7 +51,7 @@ const notes = table(
 const labels = table(
   "labels",
   { id: t.text().primaryKey(), name: t.text() },
-  { relations: { tasks: manyThrough("tasks", { through: "taskLabels" }) } },
+  { relations: { tasks: manyThrough("tasks", "taskLabels") } },
 );
 
 const taskLabels = table("taskLabels", {
@@ -74,7 +74,7 @@ const comments = table(
     commentableType: t.text(),
     commentableId: t.uuid(),
   },
-  { relations: { commentable: morph("commentable", ["owners"]) } },
+  { relations: { commentable: morph(["owners"]) } },
 );
 
 const app = schema({

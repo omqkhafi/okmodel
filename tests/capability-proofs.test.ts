@@ -20,12 +20,13 @@ import {
   arr,
   fragment,
   gte,
+  index,
   json,
   many,
   one,
   rowNumber,
   schema,
-  sql,
+  sql as sqlText,
   t,
   table,
 } from "../src/dialects/pg/index.js";
@@ -100,7 +101,7 @@ test("proof:schema.core", () => {
   const users = table(
     "users",
     { id: t.uuid().primaryKey(), email: t.text().unique(), position: t.integer() },
-    { checks: { positionPositive: (columns) => sql`${columns.position} >= 0` } },
+    { checks: { positionPositive: (columns) => sqlText`${columns.position} >= 0` } },
   );
   const posts = table("posts", {
     id: t.uuid().primaryKey(),
@@ -137,7 +138,7 @@ test("proof:type.uuid", () => {
 
 test("proof:type.uuidv7", () => {
   const built = schema({
-    tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
+    tables: [table("users", { id: t.id().default(sqlText`uuidv7()`), name: t.text() })],
   });
   const description = describe(built);
   expect(description.minPostgres).toBe(18);
@@ -152,7 +153,7 @@ test("proof:type.uuidv7", () => {
   expect(() =>
     schema({
       minPostgres: 17,
-      tables: [table("users", { id: t.id().defaultSql("uuidv7()") })],
+      tables: [table("users", { id: t.id().default(sqlText`uuidv7()`) })],
     }),
   ).toThrow(OkmError);
 });
@@ -168,7 +169,7 @@ test("proof:check.notEnforced", () => {
         },
         {
           checks: {
-            positive: { expression: (columns) => sql`${columns.n} > 0`, enforced: false },
+            positive: { expression: (columns) => sqlText`${columns.n} > 0`, enforced: false },
           },
         },
       ),
@@ -190,7 +191,7 @@ test("proof:check.notEnforced", () => {
             },
             {
               checks: {
-                positive: { expression: (columns) => sql`${columns.n} > 0`, enforced: false },
+                positive: { expression: (columns) => sqlText`${columns.n} > 0`, enforced: false },
               },
             },
           ),
@@ -230,7 +231,7 @@ test("proof:type.enum", () => {
 
 test("proof:type.domain", () => {
   const built = schema({
-    tables: [table("people", { email: t.domain("email_d", t.text(), "length(value) > 0") })],
+    tables: [table("people", { email: t.domain("email_d", t.text(), sqlText`length(value) > 0`) })],
   });
   expect(featuresUsed(built.catalog)).toContain("type.domain");
 });
@@ -252,19 +253,24 @@ test("proof:index.expression", () => {
   const trgm = pgTrgm();
   const built = schema({
     tables: [
-      table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [trgm.gin(c.body.name)] }),
+      table(
+        "docs",
+        { id: t.id(), body: t.text() },
+        { indexes: (c) => [index(c.body.ops(trgm.ops.gin)).using("gin")] },
+      ),
     ],
     extensions: [trgm],
   });
-  const index = built.catalog.objects.find((object) => object.kind === "index");
-  if (index?.kind !== "index") throw new Error("expected an index");
-  expect(index.definition.expression).toContain("gin_trgm_ops");
-  expect(featuresUsed(built.catalog)).toContain("index.expression");
+  const stored = built.catalog.objects.find((object) => object.kind === "index");
+  if (stored?.kind !== "index") throw new Error("expected an index");
+  expect(stored.definition.method).toBe("gin");
+  expect(stored.definition.elements?.[0]?.opclass).toBe("gin_trgm_ops");
+  expect(featuresUsed(built.catalog)).not.toContain("index.expression");
 });
 
 test("proof:column.generated", () => {
   const built = schema({
-    tables: [table("stats", { total: t.integer().generated(() => sql`1`) })],
+    tables: [table("stats", { total: t.integer().generated(() => sqlText`1`) })],
   });
   const column = built.catalog.objects.find((object) => object.kind === "column");
   if (column?.kind !== "column") throw new Error("expected a column");
@@ -275,7 +281,7 @@ test("proof:column.generated", () => {
 test("proof:column.generatedExpression", () => {
   const built = schema({
     tables: [
-      table("stats", { qty: t.integer(), total: t.integer().generated((c) => sql`${c.qty!}`) }),
+      table("stats", { qty: t.integer(), total: t.integer().generated((c) => sqlText`${c.qty!}`) }),
     ],
   });
   expect(featuresUsed(built.catalog)).toContain("column.generatedExpression");
@@ -283,7 +289,7 @@ test("proof:column.generatedExpression", () => {
 
 test("proof:column.generatedVirtual", () => {
   const built = schema({
-    tables: [table("stats", { total: t.integer().generated(() => sql`1`, { stored: false }) })],
+    tables: [table("stats", { total: t.integer().generated(() => sqlText`1`, { stored: false }) })],
   });
   expect(featuresUsed(built.catalog)).toContain("column.generatedVirtual");
 });

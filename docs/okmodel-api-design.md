@@ -106,7 +106,6 @@ With more than one target every command that touches a database needs `--target 
 import { schema } from "okmodel/pg";
 import { columnTenancy } from "okmodel/tenancy";
 import { timestamps } from "okmodel/traits";
-import { citext } from "okmodel/pg/citext";
 import { pgTrgm } from "okmodel/pg/pg_trgm";
 import { vector } from "okmodel/pg/vector";
 import { users } from "./tables/users.ts";
@@ -120,7 +119,7 @@ export const appSchema = schema({
   codecs: { bigint: "string", numeric: "string", timestamps: "temporal" },
   traits: [timestamps()],
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
-  extensions: [citext(), pgTrgm(), vector({ version: ">=0.7" })],
+  extensions: [extension("citext"), pgTrgm(), vector({ version: ">=0.7" })],
   functions: [touchUpdatedAt],
   triggers: [tasksTouch],
   views: [activeTasks],
@@ -541,7 +540,7 @@ export const touchUpdatedAt = fn("touch_updated_at", {
 export const tasksTouch = trigger("tasks_touch", { on: tasks, timing: "before", events: ["update"], level: "row", calls: touchUpdatedAt });
 export const activeTasks = view("active_tasks", {
   columns: [{ name: "id", type: "uuid" }, { name: "title", type: "text" }],
-  query: "select id, title from tasks where archived_at is null",
+  query: sql`select id, title from tasks where archived_at is null`,
 });
 ```
 
@@ -594,7 +593,7 @@ export const tasks = table("tasks", {
 | `validate` | a list of row rules from `v`, for rules that compare fields. Per-field rules go on the field with `.validate([...])` |
 | `traits`, `omitDefaults` | behavior bundles; opting out of schema traits with a reason |
 | `tenancy` | `via("relation.path")` or `global("reason")` |
-| `relations` | `one`, `many`, `manyThrough`, `morph`, by table name. `manyThrough("labels", { through: "taskLabels" })` is a to-many relation through a declared join table with one foreign key to each side; name `from` and `to` (join-table fields) when a table has more than one. It works in `include`, in `has` / `none` / `every` and in filters, and the join rows and the targets carry the same tenancy and active-set predicates as any relation. `morph("commentable", ["tasks", "lists"])` (D255) is a polymorphic to-one on the table that holds `commentableType` and `commentableId`. The type column is text and stores the target's table name. The id column matches each target's single primary-key column. Include is `true` and returns that target's row, or null when the row is missing or the stored type is not in the list, as a flat union discriminated by the type field. `morphMany("comments", "commentable")` on each target is the reverse many and follows `many` for include, limit, order, and `has` / `none` / `every`. `morphTo("commentable", "tasks", id)` sets both columns. One without the other is OKM1121. A type outside the list is OKM1120. An unknown target, a missing column, a key of more than one column, or an id type that does not match is OKM1020, OKM1021, or OKM1022 and names the table and the column. The relation is not a catalog object. `has` / `none` / `every` on the morph, `select` / `where` / `orderBy` / `limit` on that include, a nested morph include, `sync` of a morph, and a tree walk through a morph are OKM1120 |
+| `relations` | `one`, `many`, `manyThrough`, `morph`, by table name. `manyThrough("labels", "taskLabels")` is a to-many relation through a declared join table with one foreign key to each side; name `from` and `to` (join-table fields) when a table has more than one. It works in `include`, in `has` / `none` / `every` and in filters, and the join rows and the targets carry the same tenancy and active-set predicates as any relation. `morph(["tasks", "lists"])` (D255) is a polymorphic to-one on the table that holds `commentableType` and `commentableId`. The type column is text and stores the target's table name. The id column matches each target's single primary-key column. Include is `true` and returns that target's row, or null when the row is missing or the stored type is not in the list, as a flat union discriminated by the type field. `morphMany("comments", "commentable")` on each target is the reverse many and follows `many` for include, limit, order, and `has` / `none` / `every`. `morphTo("commentable", "tasks", id)` sets both columns. One without the other is OKM1121. A type outside the list is OKM1120. An unknown target, a missing column, a key of more than one column, or an id type that does not match is OKM1020, OKM1021, or OKM1022 and names the table and the column. The relation is not a catalog object. `has` / `none` / `every` on the morph, `select` / `where` / `orderBy` / `limit` on that include, a nested morph include, `sync` of a morph, and a tree walk through a morph are OKM1120 |
 | `computed` | SQL expressions usable like fields |
 | `indexes`, `checks` | database indexes, unique constraints, check constraints |
 | `primaryKey` | column names of one primary key, including a composite key |
@@ -638,7 +637,7 @@ References are plain table-name strings (a generic table-name argument cycles th
 | Arrays | `.array()`, `.array({ dims: 2 })` |
 | Custom | `t.custom({ sqlType, encode, decode, tsType, accepts? })`. `accepts` names the object kinds the codec takes (`"Object"`, `"Array"`, `"Temporal.Instant"`); without it every object is rejected (OKM1121) |
 
-Modifiers: `.nullable()`, `.default(v)`, `.defaultSql(sql)`, `.primaryKey()`, `.unique({ reason, global })`, `.references(table, opts)`, `.picklist([...], { check })`, `.generated((columns) => expr, { stored })`, `.guarded()`, `.hidden()`, `.sensitive()`, `.renamedFrom(name)`, `.sqlName()`, `.comment()`, `.validate(rules | schema)`.
+Modifiers: `.nullable()`, `.default(v)`, `.default(sql`...`)`, `.primaryKey()`, `.unique({ global: "reason" })`, `.references(table, opts)`, `.picklist([...], { check })`, `.generated((columns) => expr, { stored })`, `.guarded()`, `.hidden()`, `.sensitive()`, `.renamedFrom(name)`, `.sqlName()`, `.comment()`, `.validate(rules | schema)`.
 
 A `timestamptz`, `timestamp`, `time`, or `timetz` value keeps microseconds. Precision is 0 through 6, and omitting it keeps the full value. `Temporal.Instant.toString()` with no options is not how to show that value: pass `fractionalSecondDigits` when the display should be shorter. The codecs do not warn.
 
@@ -652,7 +651,7 @@ globalThis.Temporal = Temporal;
 
 A bare `t.id()` stores `gen_random_uuid()` (D262). `{ default: uuidv4 }` stores the same function. `{ default: uuidv7 }` stores `uuidv7()` and needs Postgres 18 (`minPostgres: 18`): pick it for a large write-heavy table, where time-ordered ids keep the index local. Random ids are the default elsewhere. `t.id()` with either database default, and `t.identity()`, are omitted from insert and update. `t.id({ supplied: true })`, `.primaryKey()`, and a composite `primaryKey` are required on insert (optional when the column already has a default) and omitted from update. A declared floor below Postgres 18 rejects an explicit `uuidv7()` at schema build (OKM1812). The message is `uuidv7() needs PostgreSQL 18 or higher. minPostgres: 18.` With no floor, apply refuses that expression on a server below 18 (D185). `requires.postgres` is deprecated (D261).
 
-**Client defaults and id generators (0.2, D153, D154).** `.default(x)` takes a literal or a client generator (`uuidv4`, `uuidv7`, `okid(...)`, or a function): the client fills the field on insert when it is omitted, nothing enters the database catalog or its hash, and the column has no database default, so a writer that bypasses okmodel must supply the value. `.defaultSql(sql)` is the database default. `schema({ tables, defaults: { id } })` sets what a bare `t.id()` means. Omitted, that is `gen_random_uuid()` (D262). `"uuidv7"` stores `uuidv7()` for a large write-heavy table (time-ordered ids, better index locality) and needs Postgres 18 (`minPostgres: 18`). A per-column option wins; `connect({ generators })` replaces a built-in generator for tests. OKID columns are `text` with `COLLATE "C"` so sortable ids order as time. Builder shape (shipped in P19): `t.id({ default: uuidv4 | uuidv7 | okid({ prefix, sortable, length }) })` fills the id in the application; the strings `"uuidv4"`, `"uuidv7"` and `"none"` stay database defaults (`"none"` is column-only, so the insert type requires that id); `okid` and the other generators come from `okmodel/ids`. A literal passed to `.default()` is a database default, a function is a client generator.
+**Client defaults and id generators (0.2, D153, D154).** `.default(x)` takes a literal or a client generator (`uuidv4`, `uuidv7`, `okid(...)`, or a function): the client fills the field on insert when it is omitted, nothing enters the database catalog or its hash, and the column has no database default, so a writer that bypasses okmodel must supply the value. `.default(sql`...`)` is the database default. `schema({ tables, defaults: { id } })` sets what a bare `t.id()` means. Omitted, that is `gen_random_uuid()` (D262). `"uuidv7"` stores `uuidv7()` for a large write-heavy table (time-ordered ids, better index locality) and needs Postgres 18 (`minPostgres: 18`). A per-column option wins; `connect({ generators })` replaces a built-in generator for tests. OKID columns are `text` with `COLLATE "C"` so sortable ids order as time. Builder shape (shipped in P19): `t.id({ default: uuidv4 | uuidv7 | okid({ prefix, sortable, length }) })` fills the id in the application; the strings `"uuidv4"`, `"uuidv7"` and `"none"` stay database defaults (`"none"` is column-only, so the insert type requires that id); `okid` and the other generators come from `okmodel/ids`. A literal passed to `.default()` is a database default, a function is a client generator.
 
 **Not in this version.** A builder or option in this table is refused with OKM1120 and the fix names the accepted set. `later` means no 0.x version is assigned yet.
 
@@ -968,7 +967,7 @@ All are tagged helpers from `okmodel/pg`. The planner picks the SQL from the col
 | `matches(q, { match?, language? })` | a column built for search | `@@` with `websearch_to_tsquery` (`natural`, the default; does not throw on ordinary text), `plainto_tsquery` (`all-words`), `phraseto_tsquery` (`phrase`), or `to_tsquery` (`advanced`, raw syntax) |
 | `relevance(q, { match?, language?, rank? })` | the same column, in `orderBy` | `ts_rank` of that same query, or `ts_rank_cd` when `rank` is `"cover"` |
 
-Atomic write operators (section 11) are `json.set(path, v)`, `arr.append(v)`, `arr.remove(v)`, exported as namespaces (`export * as json`) so each member tree-shakes. Trigram where-operators ship on `okmodel/pg/pg_trgm` (`similar`, `wordSimilar`), and `distance` and `similarity` are values on that same object. Citext comparison is ordinary equality on a `citext` column once `citext()` from `okmodel/pg/citext` is declared. A plain text column is not searched. `matches`, `relevance`, and `search` refuse it and name the columns you can search. `headline(column, matches(q), options?)` projects `ts_headline`. The snippet is not escaped HTML. A helper that fills a search column from text, and keyset pages ordered by relevance, are not in this version.
+Atomic write operators (section 11) are `json.set(path, v)`, `arr.append(v)`, `arr.remove(v)`, exported as namespaces (`export * as json`) so each member tree-shakes. Trigram where-operators ship on `okmodel/pg/pg_trgm` (`similar`, `wordSimilar`), and `distance` and `similarity` are values on that same object. Citext comparison is ordinary equality on a `citext` column once `extension("citext")` from `okmodel/ext` is declared. A plain text column is not searched. `matches`, `relevance`, and `search` refuse it and name the columns you can search. `headline(column, matches(q), options?)` projects `ts_headline`. The snippet is not escaped HTML. A helper that fills a search column from text, and keyset pages ordered by relevance, are not in this version.
 
 ### 10.2 User-driven filtering
 

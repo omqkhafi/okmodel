@@ -9,7 +9,7 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { boundaryQuery } from "../src/tooling/migrate/backfill.js";
 import { annotateLock } from "../src/tooling/migrate/estimate.js";
 import { formatPlan, parsePlan, planMigration } from "../src/tooling/migrate/plan.js";
@@ -187,7 +187,7 @@ test("a table with no primary key is refused at plan time", () => {
       table("notes", {
         id: t.integer(),
         title: t.text(),
-        token: t.uuid().defaultSql("gen_random_uuid()"),
+        token: t.uuid().default(sqlText`gen_random_uuid()`),
       }),
     ],
   });

@@ -215,7 +215,7 @@ top.science.physics
 
 An [enum](/docs/schema/enums-arrays-picklists#enum-type) is its own type, and a [picklist](/docs/schema/enums-arrays-picklists#picklist-column) is a string column with a CHECK instead of a type.
 
-`t.domain("email", t.text(), "VALUE LIKE '%@%'")` stores the check as written. The name and the check must be non-empty. An enum cannot be the base. Changing the base type of an existing domain is OKM1020. An enum or domain name with a capital letter, a space, or a quote is written as one quoted identifier wherever the type is used, so it never runs as SQL. The program stores an address that passes the check and then one that fails it.
+`t.domain("email", t.text(), sql`VALUE LIKE '%@%'`)` stores the check as written. The name and the check must be non-empty. An enum cannot be the base. Changing the base type of an existing domain is OKM1020. An enum or domain name with a capital letter, a space, or a quote is written as one quoted identifier wherever the type is used, so it never runs as SQL. The program stores an address that passes the check and then one that fails it.
 
 ```ts title="domain.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -223,7 +223,7 @@ import { schema, table, t } from "okmodel/pg";
 
 const authors = table("authors", {
   id: t.identity(),
-  email: t.domain("email", t.text(), "VALUE LIKE '%@%'"), // [!code focus]
+  email: t.domain("email", t.text(), sql`VALUE LIKE '%@%'`), // [!code focus]
 });
 
 export const app = schema({ tables: [authors] });

@@ -281,7 +281,7 @@ function declared(fillfactor: number) {
   const touch = fn("note_touch", {
     returns: triggerType,
     language: "plpgsql",
-    body: "begin return new; end",
+    body: sqlText`begin return new; end`,
     dependsOn: [notes],
     comment: "Touch function",
   });
@@ -294,13 +294,13 @@ function declared(fillfactor: number) {
         (q) =>
           q.sql({
             columns: [{ name: "email", type: t.text() }],
-            query: "select email from notes",
+            query: sqlText`select email from notes`,
           }),
       ),
       materializedView("note_kinds", { tables: [notes], comment: "Kinds" }, (q) =>
         q.sql({
           columns: [{ name: "email", type: t.text() }],
-          query: "select email from notes",
+          query: sqlText`select email from notes`,
         }),
       ),
     ],

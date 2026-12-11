@@ -14,7 +14,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { openPostgres, withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -100,7 +100,7 @@ postgresTest(
           table("tasks", {
             id: t.integer().primaryKey(),
             title: t.text(),
-            token: t.uuid().defaultSql("gen_random_uuid()"),
+            token: t.uuid().default(sqlText`gen_random_uuid()`),
           }),
         ],
       });

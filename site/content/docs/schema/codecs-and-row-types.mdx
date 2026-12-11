@@ -18,13 +18,13 @@ export default schema({ tables: [payments] });
 
 ## What it does
 
-Codecs choose the TypeScript value of a column, and the SQL type stays. Row types are the interfaces schema() emits for each table, or the types the checker keeps. One schema can set both.
+`defaults` chooses the TypeScript value of a column, and the SQL type stays. Row types are the interfaces schema() emits for each table. One schema sets bigint, numeric, time, and id together. A column option wins.
 
-## Codecs
+## Defaults
 
-`codecs` chooses the TypeScript value of `t.bigint()`, `t.identity()`, and `t.numeric()`. The SQL type stays `bigint` or `numeric`. A date or time column takes its mode from [`defaults.time`](/docs/schema/time-columns#set-the-project-default). Omit a key and that codec stays at its default.
+`schema({ defaults })` chooses the TypeScript value of `t.bigint()`, `t.identity()`, and `t.numeric()`. The SQL type stays `bigint` or `numeric`. A date or time column takes its mode from [`defaults.time`](/docs/schema/time-columns#set-the-project-default). `defaults.id` is the generator for `t.id()`. Omit a key and that default stays at its built-in. A column `as` wins over the schema default.
 
-The column `as` is what types the value. While the schema codec is `"string"`, a column may pass another `as`. When the schema codec is `"number"` or `"bigint"`, every column of that type must pass the same `as`. A bare column was built as `"string"`.
+`codecs` and `types` are OKM1120. Move bigint and numeric to `defaults`, or remove `codecs`. Remove `types`. The header of the emitted file is `Mode: emitted.`
 
 | Codec | Values | Default |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ const payments = table("payments", {
 
 export const app = schema({
   tables: [payments],
-  codecs: { bigint: "number" }, // [!code focus]
+  defaults: { bigint: "number" }, // [!code focus]
 });
 
 export async function run(url: string) {
@@ -96,31 +96,36 @@ number number
 bigint number 1152921504606847000 must be an integer from -9007199254740991 to 9007199254740991.
 ```
 
-A bare column under `"number"` is refused when the schema loads.
+A bare column follows the schema default. `{ as: "string" }` on one column keeps the decimal string.
 
 ```ts title="bigint-bare.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
 const payments = table("payments", {
   id: t.identity(), // [!code focus]
-  cents: t.bigint(),
+  cents: t.bigint({ as: "string" }), // [!code focus]
 });
 
 export const app = schema({
   tables: [payments],
-  codecs: { bigint: "number" }, // [!code focus]
+  defaults: { bigint: "number" }, // [!code focus]
 });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.payments.insert({ cents: "12" });
+  console.log(typeof row.id, typeof row.cents);
+}
 ```
 
-```text title="bigint-bare.check.out"
-error OKM1060: Schema codecs.bigint is number, and payments.id was built as string. Set as: "number" on that column.
-Use a value the message lists as accepted, or leave the option out.
-Details: okm help OKM1060
+```text title="bigint-bare.out"
+number string
 ```
 
 #### JavaScript bigint for bigint columns
 
-`"bigint"` is a JavaScript bigint. Use it when the code needs exact 64-bit arithmetic. A column passes `as: "bigint"`, and every bigint column of the schema must pass the same one. Any other schema value is `schema() codecs.bigint date must be string, number, or bigint.`
+`"bigint"` is a JavaScript bigint. Use it when the code needs exact 64-bit arithmetic. A column `{ as: "string" }` keeps the decimal string. Any other schema value is OKM1120.
 
 ```ts title="bigint-native.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -133,7 +138,7 @@ const payments = table("payments", {
 
 export const app = schema({
   tables: [payments],
-  codecs: { bigint: "bigint" }, // [!code focus]
+  defaults: { bigint: "bigint" }, // [!code focus]
 });
 
 export async function run(url: string) {
@@ -185,7 +190,7 @@ string 12.50
 
 #### Number for numeric
 
-`"number"` needs `{ as: "number" }` on the column. Precision and scale stay the SQL type. A bare column under `"number"` is `Schema codecs.numeric is number, and payments.amount was built as string. Set as: "number" on that column.` (OKM1060). Any other schema value is `schema() codecs.numeric bigint must be string or number.`
+`"number"` applies to a bare `t.numeric()`. Precision and scale stay the SQL type. A column `{ as: "string" }` keeps the decimal string. Any other schema value is OKM1120.
 
 ```ts title="numeric-number.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -198,7 +203,7 @@ const payments = table("payments", {
 
 export const app = schema({
   tables: [payments],
-  codecs: { numeric: "number" }, // [!code focus]
+  defaults: { numeric: "number" }, // [!code focus]
 });
 
 export async function run(url: string) {
@@ -214,7 +219,7 @@ number 12.5
 
 ### Timestamps moved to defaults.time
 
-`codecs.timestamps` moved to [`defaults.time`](/docs/schema/time-columns#set-the-project-default). `defaults: { time: "temporal" }` keeps Temporal values. Any value under the old key is refused with the message the program below shows.
+Time is [`defaults.time`](/docs/schema/time-columns#set-the-project-default). `codecs` is refused. The program below shows the message.
 
 ```ts title="codecs-timestamps.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -231,8 +236,8 @@ export const app = schema({
 ```
 
 ```text title="codecs-timestamps.check.out"
-error OKM1120: schema({ codecs }) does not accept the option `timestamps`.
-Set it with defaults: { time: "temporal" }. Accepted options: bigint, numeric.
+error OKM1120: schema() does not accept a plain object for the option `codecs`.
+Move bigint and numeric to defaults, or remove codecs.
 Details: okm help OKM1120
 ```
 
@@ -253,7 +258,7 @@ const payments = table("payments", {
 
 export const app = schema({
   tables: [payments],
-  codecs: {
+  defaults: {
     bigint: "bigint", // [!code focus]
     numeric: "number", // [!code focus]
   },
@@ -272,26 +277,19 @@ bigint number string
 
 ## Row types
 
-`types` is stored on the schema. Queries still infer a row from `schema()`. `okm build` writes `.okm/types.d.ts` for either value, and `okm generate` writes that same file. The header is `Mode: emitted` or `Mode: inferred`. The interfaces do not change with the mode.
+`okm generate` writes `.okm/types.d.ts`. The header is `Mode: emitted.` Queries still infer a row from `schema()`. `types` on `schema()` is OKM1120. Remove it.
 
 A table named `notes` becomes `Notes`, `NotesInsert`, and `NotesUpdate`. The file then maps those names on `Rows`, `Inserts`, and `Updates`, in the order of the [tables](/docs/schema/the-schema#tables) list. Two names that emit one interface are refused there.
 
 `t.jsonb<{ published?: boolean }>()` keeps that argument in the file. The type parameter is erased at runtime, so the text is read from the schema source. A bare `t.jsonb()` is `jsonb<unknown>`. When either form appears, the file starts with `export type jsonb<T> = T`. `t.json<T>()` is the same, with `json`.
 
 <Callout type="info" title="Not the catalog">
-This flag is not part of the catalog hash. Swapping `"emitted"` and `"inferred"` does not change it.
+The emitted header is not part of the catalog hash.
 </Callout>
-
-| Value | Effect |
-| --- | --- |
-| omitted, or `"emitted"` | The mode a file imports when it should not re-check the schema. |
-| `"inferred"` | The client and `Row`, `Insert`, and `Update` still read the schema. |
-
-Any other value is `schema() types local must be emitted or inferred.` The type only allows the two values, so that is also a type error.
 
 ### Emitted row types
 
-Omitted means `"emitted"`. The runner reads the value back from the schema and the header line from the file that `okm generate` wrote.
+The runner reads the value back from the schema and the header line from the file that `okm generate` wrote.
 
 ```ts title="types-emitted.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -303,7 +301,6 @@ const notes = table("notes", {
 
 export const app = schema({
   tables: [notes],
-  types: "emitted", // [!code focus]
 });
 
 export async function run(url: string) {
@@ -318,9 +315,9 @@ export async function run(url: string) {
 emitted Mode: emitted.
 ```
 
-### Inferred row types
+### `types` is refused
 
-`"inferred"` stores that mode. The client and `Row`, `Insert`, and `Update` still read the schema. Use it when the checker should see the schema, not the written interfaces.
+`types` used to pick a header comment. The file is always emitted. Passing the key is OKM1120.
 
 ```ts title="types-inferred.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -334,17 +331,12 @@ export const app = schema({
   tables: [notes],
   types: "inferred", // [!code focus]
 });
-
-export async function run(url: string) {
-  void url;
-  const { readFileSync } = await import("node:fs");
-  const header = readFileSync(".okm/types.d.ts", "utf8").split("\n").find((line) => line.includes("Mode:"));
-  console.log(app.types, header?.trim().replace("* ", ""));
-}
 ```
 
-```text title="types-inferred.out"
-inferred Mode: inferred.
+```text title="types-inferred.check.out"
+error OKM1120: schema() does not accept "inferred" for the option `types`.
+Remove types.
+Details: okm help OKM1120
 ```
 
 ### Row types for two tables and a typed jsonb

@@ -17,7 +17,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
-import { index, schema, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import {
   createIsolatedDatabase,
@@ -160,7 +160,7 @@ postgresTest(
           id: t.integer().primaryKey(),
           title: t.text().picklist(["a", "b"]).unique(),
           ownerId: t.integer().references("users"),
-          token: t.uuid().defaultSql("gen_random_uuid()"),
+          token: t.uuid().default(sqlText`gen_random_uuid()`),
         },
         { indexes: (columns) => [index(columns.title)] },
       );

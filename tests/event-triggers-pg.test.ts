@@ -32,7 +32,7 @@ import "../src/dialects/pg/event/index.js";
 import "../src/dialects/pg/policy.js";
 import { eventTriggerType, fn, trigger, triggerType } from "../src/dialects/pg/fn/index.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import {
   createIsolatedDatabase,
@@ -55,7 +55,7 @@ postgresTest(
   "proof:trigger.event",
   async () => {
     await using(async (sql, url) => {
-      const body = "begin end";
+      const body = sqlText`begin end`;
       const functions = (["start", "end", "drop", "rewrite"] as const).map((name) =>
         fn(`evt_${name}`, {
           returns: eventTriggerType,
@@ -72,13 +72,25 @@ postgresTest(
         functions,
         triggers: [
           trigger("evt_start", {
+            kind: "event",
             event: "ddl_command_start",
             calls: start,
             enabled: Enabled.origin,
           }),
-          trigger("evt_end", { event: "ddl_command_end", calls: end, enabled: Enabled.off }),
-          trigger("evt_drop", { event: "sql_drop", calls: drop, enabled: Enabled.replica }),
+          trigger("evt_end", {
+            kind: "event",
+            event: "ddl_command_end",
+            calls: end,
+            enabled: Enabled.off,
+          }),
+          trigger("evt_drop", {
+            kind: "event",
+            event: "sql_drop",
+            calls: drop,
+            enabled: Enabled.replica,
+          }),
           trigger("evt_rewrite", {
+            kind: "event",
             event: "table_rewrite",
             calls: rewrite,
             enabled: Enabled.always,
@@ -106,6 +118,7 @@ postgresTest(
         functions: [badFn],
         triggers: [
           trigger("bad_evt", {
+            kind: "event",
             event: "ddl_command_end",
             tags: ["NOT A COMMAND"],
             calls: badFn,
@@ -138,14 +151,14 @@ postgresTest(
       const boom = fn("boom", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin raise exception 'end refused' using errcode = 'P0001'; end",
+        body: sqlText`begin raise exception 'end refused' using errcode = 'P0001'; end`,
       });
       await apply(
         sql,
         schema({
           tables: [],
           functions: [boom],
-          triggers: [trigger("boom_end", { event: "ddl_command_end", calls: boom })],
+          triggers: [trigger("boom_end", { kind: "event", event: "ddl_command_end", calls: boom })],
         }).catalog,
       );
       const failed = await reject(sql.unsafe(`create table rolled (id int)`));
@@ -160,14 +173,16 @@ postgresTest(
       const blind = fn("blind", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin perform 1 from pg_event_trigger_ddl_commands(); end",
+        body: sqlText`begin perform 1 from pg_event_trigger_ddl_commands(); end`,
       });
       await apply(
         sql,
         schema({
           tables: [],
           functions: [blind],
-          triggers: [trigger("blind_start", { event: "ddl_command_start", calls: blind })],
+          triggers: [
+            trigger("blind_start", { kind: "event", event: "ddl_command_start", calls: blind }),
+          ],
         }).catalog,
       );
       const unseen = await reject(sql.unsafe(`create table unseen (id int)`));
@@ -193,12 +208,12 @@ postgresTest(
       const a = fn("evt_a", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin raise notice 'fired a'; end",
+        body: sqlText`begin raise notice 'fired a'; end`,
       });
       const z = fn("evt_z", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin raise notice 'fired z'; end",
+        body: sqlText`begin raise notice 'fired z'; end`,
       });
       await apply(
         sql,
@@ -206,8 +221,8 @@ postgresTest(
           tables: [],
           functions: [z, a],
           triggers: [
-            trigger("z_evt", { event: "ddl_command_end", calls: z }),
-            trigger("a_evt", { event: "ddl_command_end", calls: a }),
+            trigger("z_evt", { kind: "event", event: "ddl_command_end", calls: z }),
+            trigger("a_evt", { kind: "event", event: "ddl_command_end", calls: a }),
           ],
         }).catalog,
       );
@@ -466,7 +481,7 @@ postgresTest(
       const good = fn("cmt_fn", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin end",
+        body: sqlText`begin end`,
       });
       await apply(
         sql,
@@ -475,6 +490,7 @@ postgresTest(
           functions: [good],
           triggers: [
             trigger("cmt_evt", {
+              kind: "event",
               event: "ddl_command_end",
               calls: good,
               comment: "watches DDL",
@@ -502,13 +518,14 @@ postgresTest(
       const good = fn("round_fn", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin end",
+        body: sqlText`begin end`,
       });
       const authored = schema({
         tables: [],
         functions: [good],
         triggers: [
           trigger("round_evt", {
+            kind: "event",
             event: "ddl_command_end",
             tags: ["CREATE TABLE"],
             calls: good,
@@ -537,12 +554,12 @@ postgresTest(
       const good = fn("plain_fn", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin end",
+        body: sqlText`begin end`,
       });
       const built = schema({
         tables: [],
         functions: [good],
-        triggers: [trigger("plain_evt", { event: "ddl_command_end", calls: good })],
+        triggers: [trigger("plain_evt", { kind: "event", event: "ddl_command_end", calls: good })],
       }).catalog;
       const refused = await reject(checkEventTriggers(ownerUrl(url, SCHEMA_OWNER), built));
       expect(refused).toBeInstanceOf(OkmError);
@@ -618,14 +635,16 @@ postgresTest(
       const watcher = fn("evt_watch", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin end",
+        body: sqlText`begin end`,
       });
       await apply(
         sql,
         schema({
           tables: [],
           functions: [watcher],
-          triggers: [trigger("evt_watch", { event: "ddl_command_end", calls: watcher })],
+          triggers: [
+            trigger("evt_watch", { kind: "event", event: "ddl_command_end", calls: watcher }),
+          ],
         }).catalog,
       );
       await sql.unsafe(`create table notes (id int)`);
@@ -680,14 +699,16 @@ postgresTest(
       const custom = fn("custom_evt_fn", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin raise exception 'custom refused' using errcode = 'P0001'; end",
+        body: sqlText`begin raise exception 'custom refused' using errcode = 'P0001'; end`,
       });
       await apply(
         sql,
         schema({
           tables: [],
           functions: [custom],
-          triggers: [trigger("custom_evt", { event: "ddl_command_end", calls: custom })],
+          triggers: [
+            trigger("custom_evt", { kind: "event", event: "ddl_command_end", calls: custom }),
+          ],
         }).catalog,
       );
       const pool = open({ url, max: 1 });
@@ -739,14 +760,16 @@ postgresTest(
       const good = fn("access_fn", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin end",
+        body: sqlText`begin end`,
       });
       await apply(
         sql,
         schema({
           tables: [],
           functions: [good],
-          triggers: [trigger("access_evt", { event: "ddl_command_end", calls: good })],
+          triggers: [
+            trigger("access_evt", { kind: "event", event: "ddl_command_end", calls: good }),
+          ],
         }).catalog,
       );
       await sql.unsafe(
@@ -829,7 +852,7 @@ postgresTest(
         returns: triggerType,
         language: "plpgsql",
         dependsOn: [notes, seen],
-        body: `begin
+        body: sqlText`begin
           if tg_op = 'INSERT' then
             insert into seen (n, kind) select count(*)::int, 'insert' from new_rows;
           elsif tg_op = 'UPDATE' then
@@ -1020,8 +1043,8 @@ function accessProject(): string {
       `import { schema } from ${pg};`,
       `import { eventTriggerType, fn, trigger } from ${fns};`,
       `import ${event};`,
-      `const good = fn("access_fn", { returns: eventTriggerType, language: "plpgsql", body: "begin end" });`,
-      `const declared = trigger("access_evt", { event: "ddl_command_end", calls: good });`,
+      `const good = fn("access_fn", { returns: eventTriggerType, language: "plpgsql", body: sql\`begin end\` });`,
+      `const declared = trigger("access_evt", { kind: "event", event: "ddl_command_end", calls: good });`,
       `export const app = schema({ tables: [], functions: [good], triggers: [declared] });`,
       "",
     ].join("\n"),

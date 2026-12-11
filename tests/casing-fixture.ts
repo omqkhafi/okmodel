@@ -8,7 +8,7 @@
 
 import { fn, trigger, triggerType } from "../src/dialects/pg/fn/index.js";
 import { caseName, type Casing } from "../src/dialects/pg/casing.js";
-import { index, one, schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { index, one, schema, sql as sqlText, table, t } from "../src/dialects/pg/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { archivable, sortable, timestamps } from "../src/runtime/traits/index.js";
 import { columnTenancy, global, rlsTenancy, via } from "../src/runtime/tenancy/index.js";
@@ -49,14 +49,14 @@ export function columnFixture(casing: Casing | undefined) {
       emailURL: t.text(),
       line2Text: t.text().nullable(),
       status: t.enum("account_status", ["on", "off"]),
-      score: t.domain("positive_score", t.integer(), "VALUE > 0"),
+      score: t.domain("positive_score", t.integer(), sqlText`VALUE > 0`),
     },
     {
       traits: [archivable({ cascade: ["accountNotes"] })],
       unique: { byEmail: ["emailURL"] },
       indexes: (columns) => [index(columns.orgUnitID, columns.emailURL), index(columns.line2Text)],
       checks: {
-        score_positive: (columns) => sql`${columns.score} > 0`,
+        score_positive: (columns) => sqlText`${columns.score} > 0`,
       },
     },
   );
@@ -115,7 +115,7 @@ export function columnFixture(casing: Casing | undefined) {
   const stamp = fn("stamp_unit", {
     returns: triggerType,
     language: "plpgsql",
-    body: `begin new."${n("displayName")}" = upper(new."${n("displayName")}"); return new; end`,
+    body: sqlText`begin new."${n("displayName")}" = upper(new."${n("displayName")}"); return new; end`,
     dependsOn: [{ table: orgUnits, column: n("displayName") }],
   });
   return schema({
@@ -153,7 +153,7 @@ export function columnFixture(casing: Casing | undefined) {
             { name: n("emailURL"), type: t.text() },
             { name: n("tenantID"), type: t.uuid() },
           ],
-          query: `select "${n("emailURL")}", "${n("tenantID")}" from "${n("userAccounts")}"`,
+          query: sqlText`select "${n("emailURL")}", "${n("tenantID")}" from "${n("userAccounts")}"`,
         }),
       ),
       materializedView("unit_names", { tables: [] }, (q) =>
@@ -162,7 +162,7 @@ export function columnFixture(casing: Casing | undefined) {
             { name: n("displayName"), type: t.text() },
             { name: n("tenantID"), type: t.uuid() },
           ],
-          query: `select "${n("displayName")}", "${n("tenantID")}" from "${n("orgUnits")}"`,
+          query: sqlText`select "${n("displayName")}", "${n("tenantID")}" from "${n("orgUnits")}"`,
         }),
       ),
     ],

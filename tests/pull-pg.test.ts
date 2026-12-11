@@ -30,7 +30,14 @@ import type { Catalog, CatalogObject } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
-import { index, schema, sql, t, table, type AnyTable } from "../src/dialects/pg/index.js";
+import {
+  index,
+  schema,
+  sql as sqlText,
+  t,
+  table,
+  type AnyTable,
+} from "../src/dialects/pg/index.js";
 import { catalogsEqual } from "../src/tooling/migrate/equal.js";
 import { unlistedTableFiles } from "../src/tooling/migrate/project.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
@@ -56,13 +63,16 @@ const orgs = table(
   {
     org: t.text(),
     id: t.integer(),
-    name: t.text().defaultSql("'acme'"),
+    name: t.text().default(sqlText`'acme'`),
   },
   { primaryKey: ["org", "id"] },
 );
 
 const authors = table("authors", {
-  id: t.uuid().primaryKey().defaultSql("gen_random_uuid()"),
+  id: t
+    .uuid()
+    .primaryKey()
+    .default(sqlText`gen_random_uuid()`),
   email: t.citext(),
 });
 
@@ -72,12 +82,12 @@ const notes = table(
     id: t.identity(),
     title: t.text(),
     label: t.text(),
-    open: t.boolean().defaultSql("true"),
+    open: t.boolean().default(sqlText`true`),
     status: t.enum("note_status", ["open", "closed"]),
-    score: t.domain("score", t.integer(), "VALUE > 0"),
-    createdAt: t.timestamptz().defaultSql("now()"),
+    score: t.domain("score", t.integer(), sqlText`VALUE > 0`),
+    createdAt: t.timestamptz().default(sqlText`now()`),
     code: t.varchar(40).nullable(),
-    total: t.integer().generated(() => sql`1`),
+    total: t.integer().generated(() => sqlText`1`),
     authorId: t.uuid().references("authors", { columns: ["id"], onDelete: "cascade" }),
   },
   {
@@ -85,10 +95,10 @@ const notes = table(
     checks: {
       title_len: (columns) => {
         void columns.title;
-        return sql`length(title) > 0`;
+        return sqlText`length(title) > 0`;
       },
     },
-    indexes: (columns) => [index(columns.open).where(sql`(open IS TRUE)`)],
+    indexes: (columns) => [index(columns.open).where(sqlText`(open IS TRUE)`)],
   },
 );
 
@@ -147,7 +157,9 @@ postgresTest(
       expect(first.text).toContain("notes.note");
       expect(first.text).not.toContain("extra_seq");
       expect(first.text).not.toContain("notes_title_expr");
-      expect(readFileSync(join(cwd, "tables", "notes.ts"), "utf8")).toContain("sql`lower(title)`");
+      expect(readFileSync(join(cwd, "tables", "notes.ts"), "utf8")).toContain(
+        "sqlText`lower(title)`",
+      );
       const names = readdirSync(join(cwd, "tables"));
       const source = readFileSync(join(cwd, "schema.ts"), "utf8");
       expect(source).toContain('sequence("extra_seq"');

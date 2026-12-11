@@ -7,6 +7,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import type { RelationModel } from "./model.js";
 import { assertMorphTo, resolveMorph, resolveMorphMany } from "./morph.js";
 import { resolveThrough } from "./through.js";
@@ -101,14 +102,6 @@ export type ManyThroughRelation<TTable extends string = string> = ManyRelation<T
   readonly resolve: (scope: RelationScope) => RelationModel;
 };
 
-/** Join-table foreign keys, named only when more than one points at a table. */
-type ThroughKeys = {
-  /** The join table field that references the declaring table. */
-  readonly from?: string;
-  /** The join table field that references the related table. */
-  readonly to?: string;
-};
-
 /** A relation `table()` stores. */
 export type RelationCall = OneRelation | ManyRelation;
 
@@ -159,57 +152,74 @@ export function isRelationCall(value: unknown): value is RelationCall {
  * Declares a to-many relation through a join table.
  *
  * The join table has one foreign key to the declaring table and one to the
- * related table. Name `from` and `to` when a table has more than one. Tenancy
- * and archivable apply to the join rows and to the related rows alike.
+ * related table. Name `owner` and `target` when a table has more than one.
+ * `owner` points at the declaring side. `target` points at the related table.
+ * Tenancy and archivable apply to the join rows and to the related rows alike.
  *
  * @typeParam TTable - Related table
  * @param table - Related table name
- * @param options - The join table, and its foreign-key fields when ambiguous
+ * @param through - Join table name
+ * @param keys - Join-table columns when more than one foreign key matches
  * @returns The relation `schema()` resolves
  */
 export function manyThrough<const TTable extends string>(
   table: TTable,
-  options: { readonly through: string } & ThroughKeys,
+  through: string,
+  keys?: { readonly owner?: string; readonly target?: string },
 ): ManyThroughRelation<TTable> {
-  if (typeof options !== "object" || options === null || typeof options.through !== "string") {
-    throw new OkmError(
-      "OKM1020",
-      `manyThrough() takes a table and { through: "<join table>" }, for example manyThrough("notes", { through: "noteTags" }).`,
+  if (typeof through !== "string") {
+    refuseValue(
+      "manyThrough()",
+      "a join table",
+      through,
+      'Pass manyThrough("teams", "memberships", { owner: "authorId", target: "teamId" }).',
     );
   }
-  const { through, from, to } = options;
+  if (keys !== undefined) {
+    if (typeof keys !== "object" || keys === null || Array.isArray(keys)) {
+      refuseValue("manyThrough()", "its keys", keys, "Pass { owner, target }.");
+    }
+    closedKeys("manyThrough()", keys, ["owner", "target"], "from is owner. to is target.");
+  }
   return {
     kind: "many",
     table,
     field: undefined,
     through,
-    resolve: (scope) => resolveThrough(scope, table, through, from, to),
+    resolve: (scope) => resolveThrough(scope, table, through, keys?.owner, keys?.target),
   };
 }
 
 /**
  * A polymorphic to-one relation.
  *
- * `name` is the column stem: the table declares `${name}Type` and `${name}Id`.
- * The type column stores a target table name. The id column stores that
- * table's primary key. Include returns one row of the matching target, or
- * null, as a flat union discriminated by the type field.
+ * The column stem is the key this relation is declared under: that table
+ * declares `${key}Type` and `${key}Id`. The type column stores a target table
+ * name. The id column stores that table's primary key. Include returns one
+ * row of the matching target, or null, as a flat union discriminated by the
+ * type field.
  *
- * @typeParam TName - Column stem
  * @typeParam TTargets - Closed list of target tables
- * @param name - Column stem
  * @param targets - Target table names, each with one primary-key column
  * @returns The relation `schema()` resolves
  */
-export function morph<
-  const TName extends string,
-  const TTargets extends readonly [string, ...string[]],
->(name: TName, targets: TTargets): MorphRelation<TName, TTargets> {
-  if (name.length === 0) throw new OkmError("OKM1020", "morph() needs a name.");
-  if (targets.length === 0) throw new OkmError("OKM1020", "morph() needs a target table.");
+export function morph<const TTargets extends readonly [string, ...string[]]>(
+  targets: TTargets,
+): MorphRelation<string, TTargets> {
+  if (typeof targets === "string") {
+    refuseValue(
+      "morph()",
+      "a name",
+      targets,
+      'Pass morph(["tasks", "lists"]). The stem is the relations key.',
+    );
+  }
+  if (!Array.isArray(targets) || targets.length === 0) {
+    refuseValue("morph()", "its targets", targets, 'Pass morph(["tasks", "lists"]).');
+  }
   for (const target of targets) {
     if (typeof target !== "string" || target.length === 0) {
-      throw new OkmError("OKM1020", "morph() targets must be table names.");
+      refuseValue("morph()", "a target", target, "Pass table names.");
     }
   }
   const list = targets;
@@ -217,9 +227,9 @@ export function morph<
     kind: "one",
     table: targets[0],
     field: undefined,
-    morph: { name, targets, typeField: `${name}Type` },
-    resolve: (scope) => resolveMorph(scope, name, list),
-  } as MorphRelation<TName, TTargets>;
+    morph: { name: "", targets, typeField: "Type" },
+    resolve: (scope) => resolveMorph(scope, scope.name, list),
+  } as MorphRelation<string, TTargets>;
 }
 
 /**

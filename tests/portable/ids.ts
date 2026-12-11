@@ -171,7 +171,7 @@ export function runIdChecks(): void {
     assert(left.startsWith("usr_"), left);
     assert(left.length === 20, String(left.length));
     assert(left !== right, "distinct");
-    assert(okid(16)().length === 16, "length");
+    assert(okid({ length: 16 })().length === 16, "length");
   });
   check("uuid versions", () => {
     const fourth = uuidv4();

@@ -37,7 +37,7 @@ const owners = table(
   {
     relations: {
       items: many("items", "ownerId"),
-      tags: manyThrough("tags", { through: "ownerTags" }),
+      tags: manyThrough("tags", "ownerTags"),
     },
   },
 );

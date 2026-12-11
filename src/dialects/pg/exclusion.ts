@@ -8,6 +8,7 @@
 
 import { OkmError } from "../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../contracts/option.js";
+import { isSqlText } from "./sql-text.js";
 import type { ExclusionElement, ExclusionOperator } from "../../contracts/catalog/types.js";
 import { EXPR } from "./expr/brand.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
@@ -99,9 +100,16 @@ export function compileExclusion(
   const expression =
     spec.where === undefined
       ? undefined
-      : typeof spec.where === "string"
-        ? spec.where
-        : printWhere(spec.where, columns, table, key);
+      : isSqlText(spec.where)
+        ? spec.where.text
+        : typeof spec.where === "string"
+          ? refuseValue(
+              `Exclusion ${table}.${key}`,
+              "the option `where`",
+              spec.where,
+              "Pass where: sql`...`.",
+            )
+          : printWhere(spec.where, columns, table, key);
   return { elements, ...(expression !== undefined ? { expression } : {}), gist };
 }
 

@@ -316,7 +316,7 @@ function trigramSchema(): string {
     `import { pgTrgm } from ${JSON.stringify(join(root, "src/dialects/pg/ext/pg-trgm.ts"))};`,
     'const trigram = pgTrgm({ namespace: "extensions" });',
     "export default schema({",
-    '  tables: [table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [trigram.gin(c.body.name)] })],',
+    '  tables: [table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [index(c.body.ops(trigram.ops.gin)).using("gin")] })],',
     "  extensions: [trigram],",
     "});",
     "",

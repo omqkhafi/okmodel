@@ -12,7 +12,7 @@ import { open } from "../src/adapters/pg/pglite.js";
 import { serializeCatalog } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { composite } from "../src/dialects/pg/composite.js";
 import "../src/dialects/pg/policy.js";
 import { sequence } from "../src/dialects/pg/seq/index.js";

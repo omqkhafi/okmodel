@@ -7,7 +7,7 @@
  * were recorded on 0.11 (`hashes.json`) and must not change.
  */
 
-import { t, table } from "../../../src/dialects/pg/index.js";
+import { t, table, sql } from "../../../src/dialects/pg/index.js";
 
 /** The two constructors, whichever spelling provides them. */
 export type Ctors = {
@@ -111,7 +111,7 @@ export const COMPOSITE_FORMS: readonly FormCase[] = [
         id: t.identity(),
         shipping: composite("shipping", {
           kind: f(t.enum("ship_kind", ["air", "sea"])),
-          code: f(t.domain("ship_code", t.text(), "length(VALUE) > 0")),
+          code: f(t.domain("ship_code", t.text(), sql`length(VALUE) > 0`)),
         }),
       }),
     ],
@@ -248,7 +248,7 @@ export const RANGE_FORMS: readonly FormCase[] = [
       table("seats", {
         id: t.identity(),
         span: rangeType("pos_span", {
-          subtype: t.domain("pos_int", t.integer(), "VALUE > 0"),
+          subtype: t.domain("pos_int", t.integer(), sql`VALUE > 0`),
         }),
       }),
     ],

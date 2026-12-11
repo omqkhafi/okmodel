@@ -10,7 +10,7 @@ import { expectTypeOf } from "expect-type";
 
 import { composite } from "../src/dialects/pg/composite.js";
 import * as pg from "../src/dialects/pg/index.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql } from "../src/dialects/pg/index.js";
 import type { Range } from "../src/dialects/pg/index.js";
 import { rangeType } from "../src/dialects/pg/range-type.js";
 import type { Connected } from "../src/runtime/types.js";
@@ -28,7 +28,7 @@ void pg.range;
 void t.int4range();
 void t.tstzmultirange();
 void t.enum("mood", ["happy", "sad"]);
-void t.domain("slug", t.text(), "VALUE <> ''");
+void t.domain("slug", t.text(), sql`VALUE <> ''`);
 
 const address = composite("address", { street: t.text(), zip: t.text().nullable() });
 const geo = composite("geo", { lat: t.integer(), lng: t.integer() });

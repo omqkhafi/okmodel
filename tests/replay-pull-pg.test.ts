@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import { introspectSchema } from "../src/dialects/pg/introspect.js";
-import { schema, sql, table, t, index } from "../src/dialects/pg/index.js";
+import { schema, table, t, index, sql } from "../src/dialects/pg/index.js";
 import {
   columnTenancy,
   compositeTenancy,
@@ -156,8 +156,7 @@ const logIt = fn("log_ddl", {
 end\`,
 });
 
-const logDdl = trigger("log_ddl_end", {
-  event: "ddl_command_end",
+const logDdl = trigger("log_ddl_end", { kind: "event", event: "ddl_command_end",
   tags: ["CREATE TABLE", "ALTER TABLE"],
   calls: logIt,
   enabled: Enabled.always,
@@ -197,7 +196,7 @@ const block = fn("qa_block", {
   end if;
 end\`,
 });
-const guard = trigger("qa_block_scratch", { event: "ddl_command_start", calls: block });
+const guard = trigger("qa_block_scratch", { kind: "event", event: "ddl_command_start", calls: block });
 
 export default schema({ tables: [notes], functions: [block], triggers: [guard] });
 `,

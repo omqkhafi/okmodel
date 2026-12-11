@@ -9,7 +9,7 @@ import { catalogHash } from "../src/contracts/catalog/document.js";
 import type { Catalog, ColumnObject } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { okid, uuidv4, uuidv7 } from "../src/runtime/ids/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { lintPlan } from "../src/tooling/migrate/lint.js";
@@ -119,7 +119,7 @@ test("an explicit uuidv7 below Postgres 18 is OKM1812", () => {
   try {
     schema({
       requires: { postgres: ">=15" },
-      tables: [table("sessions", { id: t.id().defaultSql("uuidv7()") })],
+      tables: [table("sessions", { id: t.id().default(sqlText`uuidv7()`) })],
     });
   } catch (caught) {
     if (caught instanceof OkmError) error = caught;
@@ -133,7 +133,7 @@ test("an explicit uuidv7 below Postgres 18 is OKM1812", () => {
 test("changing uuidv7() to gen_random_uuid() is a plain set default", () => {
   const before = schema({
     minPostgres: 18,
-    tables: [table("notes", { id: t.id().defaultSql("uuidv7()"), title: t.text() })],
+    tables: [table("notes", { id: t.id().default(sqlText`uuidv7()`), title: t.text() })],
   });
   const after = schema({
     tables: [table("notes", { id: t.id(), title: t.text() })],

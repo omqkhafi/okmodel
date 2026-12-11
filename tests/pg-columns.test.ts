@@ -13,7 +13,7 @@ import { sealGenerated } from "../src/dialects/pg/generated-print.js";
 import { json } from "../src/dialects/pg/json.js";
 import {
   schema,
-  sql,
+  sql as sqlText,
   table as declareTable,
   t,
   type ColumnBuilder,
@@ -93,7 +93,7 @@ test("every builder compiles to a stable catalog column", () => {
 });
 
 test("t.domain compiles to the domain name and keeps the base codec", () => {
-  const column = t.domain("email", t.text(), "((VALUE ~~ '%@%'::text))");
+  const column = t.domain("email", t.text(), sqlText`((VALUE ~~ '%@%'::text))`);
   const compiled = compileColumn(column, input);
   expect(compiled.column.definition.dataType).toBe("email");
   expect(column.state.encode("a@b.c")).toBe(t.text().state.encode("a@b.c"));
@@ -164,7 +164,7 @@ test("keys, identity, generated, and extensions record the catalog fields", () =
     compileColumn(t.id({ default: uuidv4 }), input).column.definition.defaultExpression,
   ).toBeUndefined();
   expect(
-    compileColumn(t.id().defaultSql("uuidv7()"), input).column.definition.defaultExpression,
+    compileColumn(t.id().default(sqlText`uuidv7()`), input).column.definition.defaultExpression,
   ).toBe("uuidv7()");
   expect(compileColumn(t.id({ supplied: true }), input).column.definition.defaultExpression).toBe(
     undefined,
@@ -174,7 +174,7 @@ test("keys, identity, generated, and extensions record the catalog fields", () =
   expect(generated.column.definition.identity).toEqual({ always: true });
   expect(generated.column.definition.defaultExpression).toBeUndefined();
   const built = schema({
-    tables: [declareTable("stats", { total: t.integer().generated(() => sql`1`) })],
+    tables: [declareTable("stats", { total: t.integer().generated(() => sqlText`1`) })],
   });
   sealGenerated(built.catalog);
   const expression = built.catalog.objects.find((object) => object.kind === "column");
@@ -197,7 +197,10 @@ test("keys, identity, generated, and extensions record the catalog fields", () =
 test("a plain column hashes the same catalog twice", () => {
   const tasks = table({ namespace, name: "tasks", provenance });
   const build = () =>
-    catalog([tasks, compileColumn(t.text().defaultSql("''"), { ...input, name: "title" }).column]);
+    catalog([
+      tasks,
+      compileColumn(t.text().default(sqlText`''`), { ...input, name: "title" }).column,
+    ]);
   expect(catalogHash(build())).toBe(catalogHash(build()));
 });
 

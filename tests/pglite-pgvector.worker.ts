@@ -12,7 +12,7 @@ import { open } from "../src/adapters/pg/pglite.js";
 import { OkmError } from "../src/contracts/error.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
 import { pgvector } from "../src/dialects/pg/ext/pgvector.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, t, table } from "../src/dialects/pg/index.js";
 import { testing } from "../src/tooling/testing/index.js";
 
 const mode = process.argv[2];
@@ -37,7 +37,11 @@ Bun.plugin({
 const trgm = pgTrgm();
 const plain = schema({
   tables: [
-    table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [trgm.gin(c.body.name)] }),
+    table(
+      "docs",
+      { id: t.id(), body: t.text() },
+      { indexes: (c) => [index(c.body.ops(trgm.ops.gin)).using("gin")] },
+    ),
   ],
   extensions: [trgm],
 });

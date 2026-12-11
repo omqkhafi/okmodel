@@ -42,7 +42,7 @@ export function columnCall(table: FixtureTable, column: FixtureColumn): string {
  */
 export function fixtureSchema(fixture: SchemaFixture) {
   const tables = fixture.tables.map((item) => buildTable(item));
-  return schema({ tables, types: "inferred" });
+  return schema({ tables });
 }
 
 function buildTable(item: FixtureTable): AnyTable {

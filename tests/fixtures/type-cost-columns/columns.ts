@@ -50,7 +50,7 @@ const columns = {
   tsvector: t.tsvector(),
   ltree: t.ltree(),
   color: t.enum("color", ["red", "blue"]),
-  email: t.domain("email", t.text(), "true"),
+  email: t.domain("email", t.text(), sql`true`),
   tags: t.text().array(),
   grid: t.integer().array({ dims: 2 }),
   hidden: t.text().hidden(),

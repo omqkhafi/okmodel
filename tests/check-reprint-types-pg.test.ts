@@ -52,10 +52,8 @@ postgresTest(
 
 function schemaText(): string {
   const pg = source("src/dialects/pg/index.ts");
-  const ext = source("src/dialects/pg/ext/citext.ts");
   return [
     `import { schema, sql, table, t } from ${pg};`,
-    `import { citext } from ${ext};`,
     'const status = t.enum("status", ["open", "closed"]);',
     'const people = table("people", {',
     "  id: t.integer().primaryKey(),",
@@ -67,11 +65,11 @@ function schemaText(): string {
     "}, { checks: { status: (columns) => sql`${columns.status} <> 'closed'` } });",
     'const scores = table("scores", {',
     "  id: t.integer().primaryKey(),",
-    '  value: t.domain("positive", t.integer(), "VALUE > 0"),',
+    '  value: t.domain("positive", t.integer(), sql`VALUE > 0`),',
     "}, { checks: { value: (columns) => sql`${columns.value} < ${100}` } });",
     "export const app = schema({",
     "  tables: [people, tasks, scores],",
-    '  extensions: [citext({ namespace: "extensions" })],',
+    '  extensions: [extension("citext", { namespace: "extensions" })],',
     "});",
     "",
   ].join("\n");
@@ -79,17 +77,15 @@ function schemaText(): string {
 
 function appSchemaText(): string {
   const pg = source("src/dialects/pg/index.ts");
-  const ext = source("src/dialects/pg/ext/citext.ts");
   return [
     `import { schema, sql, table, t } from ${pg};`,
-    `import { citext } from ${ext};`,
     'const notes = table("notes", {',
     "  id: t.integer().primaryKey(),",
     "  body: t.citext(),",
     "}, { checks: { body: (columns) => sql`${columns.body} <> 'x'` } });",
     "export const app = schema({",
     "  tables: [notes],",
-    '  extensions: [citext({ namespace: "extensions" })],',
+    '  extensions: [extension("citext", { namespace: "extensions" })],',
     "});",
     "",
   ].join("\n");

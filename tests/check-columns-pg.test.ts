@@ -23,7 +23,7 @@ import {
   loadPostgresGate,
   requirePostgresWhenAsked,
 } from "../packages/harness/src/postgres-test.js";
-import { t, schema, sql, table } from "../src/dialects/pg/index.js";
+import { t, schema, sql as sqlText, table } from "../src/dialects/pg/index.js";
 
 const items = table(
   "items",
@@ -32,13 +32,13 @@ const items = table(
     price: t.integer(),
     qtyLimit: t.integer(),
     note: t.text().nullable(),
-    slug: t.domain("slug_text", t.text(), "VALUE ~ '^[a-z]+$'").nullable(),
+    slug: t.domain("slug_text", t.text(), sqlText`VALUE ~ '^[a-z]+$'`).nullable(),
   },
   {
     checks: {
-      price_positive: (columns) => sql`${columns.price} > 0`,
-      qty_within_price: (columns) => sql`${columns.qtyLimit} <= ${columns.price}`,
-      note_short: () => sql`length(note) < 10`,
+      price_positive: (columns) => sqlText`${columns.price} > 0`,
+      qty_within_price: (columns) => sqlText`${columns.qtyLimit} <= ${columns.price}`,
+      note_short: () => sqlText`length(note) < 10`,
     },
   },
 );

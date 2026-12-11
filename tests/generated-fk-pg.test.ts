@@ -9,7 +9,7 @@ import { expect } from "bun:test";
 
 import { introspectSchema } from "../src/dialects/pg/introspect.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { sealGeneratedColumns } from "../src/tooling/migrate/drift.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";

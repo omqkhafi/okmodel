@@ -43,7 +43,7 @@ import { formatType, sqlOf, type ColumnState } from "../column.js";
 import type { Names } from "../casing.js";
 import { readEventCompiler, type EventTriggerOptions } from "../event/slot.js";
 import { closedKeys, refuseValue } from "../../../contracts/option.js";
-import { isSqlText } from "../sql-text.js";
+import { isSqlText, sqlBody } from "../sql-text.js";
 import { compileBody, isStatements, statements, type CompiledBody } from "./body.js";
 
 export { statements };
@@ -133,11 +133,10 @@ type FnCaller<A extends readonly FunctionArgumentInput[], R extends RoutineType>
  */
 export type DependsOn = AnyTable | { readonly table: AnyTable; readonly column: string };
 
-/** A string, `sql` text, or a callback `schema()` runs once. */
+/** `sql` text, or a callback `schema()` runs once. A bare string is OKM1120. */
 export type RoutineBody =
   | SqlText
-  | string
-  | ((handle: ProcedureBodyHandle) => SqlText | string)
+  | ((handle: ProcedureBodyHandle) => SqlText)
   | ((args: Readonly<Record<string, unknown>>, query: ProcedureQuery) => readonly unknown[]);
 
 /**
@@ -332,7 +331,7 @@ export type TableTriggerOptions = {
   readonly level: TriggerLevel;
   /** `UPDATE OF` columns. SQL names. Each one is a column dependency. */
   readonly updateOf?: readonly string[];
-  readonly when?: SqlText | string;
+  readonly when?: SqlText;
   /**
    * Transition tables. Statement level, `after`, one event, and no `updateOf`.
    *
@@ -345,8 +344,10 @@ export type TableTriggerOptions = {
   readonly event?: never;
 };
 
-/** Options for {@link trigger}. An `event` makes it an event trigger. */
-export type TriggerOptions = TableTriggerOptions | EventTriggerOptions;
+/** Options for {@link trigger}. `kind: "event"` selects an event trigger. */
+export type TriggerOptions =
+  | TableTriggerOptions
+  | (EventTriggerOptions & { readonly kind: "event" });
 
 /**
  * One declared trigger.
@@ -950,19 +951,46 @@ function isHandle(value: unknown): value is { readonly name: string } {
  */
 export function trigger(name: string, options: TriggerOptions): TriggerDeclaration {
   const record = options as Record<string, unknown>;
-  const hasEvent = record.event !== undefined;
-  const hasOn = record.on !== undefined;
-  if (hasEvent && hasOn) {
-    refuseValue(
-      "trigger()",
-      "event and on together",
-      options,
-      "Pass on for a table trigger, or event for an event trigger.",
-    );
-  }
-  if (hasEvent) {
-    closedKeys("trigger()", options, ["event", "tags", "calls", "enabled", "comment"]);
+  if (record.kind === "event") {
+    for (const key of [
+      "on",
+      "table",
+      "timing",
+      "events",
+      "level",
+      "updateOf",
+      "when",
+      "referencing",
+    ]) {
+      if (key in record) {
+        refuseValue(
+          "trigger()",
+          `the option \`${key}\``,
+          record[key],
+          "An event trigger takes no table key. Remove it.",
+        );
+      }
+    }
+    closedKeys("trigger()", options, ["kind", "event", "tags", "calls", "enabled", "comment"]);
   } else {
+    for (const key of ["event", "tags", "enabled", "table"]) {
+      if (key in record) {
+        refuseValue(
+          "trigger()",
+          `the option \`${key}\``,
+          record[key],
+          'Pass kind: "event" for an event trigger, and remove the table keys.',
+        );
+      }
+    }
+    if ("kind" in record) {
+      refuseValue(
+        "trigger()",
+        "the option `kind`",
+        record.kind,
+        'Pass kind: "event", or omit kind.',
+      );
+    }
     closedKeys("trigger()", options, [
       "on",
       "timing",
@@ -974,8 +1002,10 @@ export function trigger(name: string, options: TriggerOptions): TriggerDeclarati
       "calls",
       "comment",
     ]);
+    const when = (options as TableTriggerOptions).when;
+    if (when !== undefined) bodyText(when);
   }
-  if (isEventTrigger(options)) {
+  if (isEventKind(options)) {
     const compiler = readEventCompiler();
     if (compiler === undefined) {
       throw new OkmError(
@@ -1062,8 +1092,10 @@ export function trigger(name: string, options: TriggerOptions): TriggerDeclarati
   };
 }
 
-function isEventTrigger(options: TriggerOptions): options is EventTriggerOptions {
-  return "event" in options && options.event !== undefined;
+function isEventKind(
+  options: TriggerOptions,
+): options is EventTriggerOptions & { readonly kind: "event" } {
+  return (options as { readonly kind?: unknown }).kind === "event";
 }
 
 function assertReferencing(name: string, options: TableTriggerOptions): void {
@@ -1100,8 +1132,8 @@ function assertReferencing(name: string, options: TableTriggerOptions): void {
   }
 }
 
-function bodyText(body: SqlText | string): string {
-  return typeof body === "string" ? body : body.text;
+function bodyText(body: unknown): string {
+  return sqlBody("trigger()", body, "Pass when: sql`...`.");
 }
 
 function assertPeers(peers: unknown, option: "functions" | "triggers"): void {

@@ -5,7 +5,7 @@
 import { expectTypeOf } from "expect-type";
 
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { ident, schema, table, t } from "../src/dialects/pg/index.js";
+import { ident, schema, table, t, sql } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
 const notes = table("notes", { id: t.text(), title: t.text(), n: t.integer() });
@@ -16,14 +16,14 @@ const slugify = fn("slugify", {
   arguments: [{ name: "title", type: t.text() }],
   returns: t.text(),
   language: "sql",
-  body: "select lower(title)",
+  body: sql`select lower(title)`,
 });
 
 const double = fn("double_n", {
   arguments: [{ name: "n", type: t.integer() }],
   returns: t.integer(),
   language: "sql",
-  body: "select n * 2",
+  body: sql`select n * 2`,
 });
 
 const textRows = db.notes.find({

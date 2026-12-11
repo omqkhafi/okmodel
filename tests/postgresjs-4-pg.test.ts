@@ -26,7 +26,7 @@ import { openPostgres } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { repoRoot } from "../scripts/root.js";
 import { OkmError } from "../src/contracts/error.js";
-import { fragment, raw, schema, t, table } from "../src/dialects/pg/index.js";
+import { fragment, raw, schema, t, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { connect, Ssl } from "../src/runtime/pg/postgresjs.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
@@ -66,7 +66,7 @@ const values = table("vals", {
   tags: t.text().array(),
   nums: t.integer().array(),
   doc: t.jsonb<{ readonly a: number; readonly b: readonly string[] }>(),
-  mail: t.domain("mail_d", t.text(), "position('@' in value) > 1"),
+  mail: t.domain("mail_d", t.text(), sqlText`position('@' in value) > 1`),
 });
 const typed = schema({ casing: "snake", tables: [values] });
 
