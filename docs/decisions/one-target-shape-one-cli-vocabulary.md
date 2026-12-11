@@ -14,7 +14,7 @@ The migrate API and the `okm` CLI each have one shape. Cited as `decision:one-ta
 
 **Dry run.** `raw sync --check` is `--dry-run`. `-n` is the short form of `--dry-run` on every command that has it, and on none that does not. `okm push -n` is a dry run.
 
-**Verbs.** `migrate check` is `migrate verify`. `ext check` is `ext verify`. `okm check` stays. Doctor does not repeat the schema comparison `okm check` prints. A frozen plan has one name per scope: `apply --plan-hash` is one target and reads `plan --json`'s `planHash`; `--plan-file` is the fleet plan. `push` and `okm help <code>` stay.
+**Verbs.** `migrate check` is `migrate verify`. `ext check` is `ext verify`. `okm check` stays. Doctor does not repeat the schema comparison `okm check` prints. That replaces the doctor half of the notice in `decision:view-barrier-is-a-boolean-and-check-names-what-it-skipped`. `okm check` still prints `database comparison skipped` when one target has no `okm_meta`. A frozen plan has one name per scope: `apply --plan-hash` is one target and reads `plan --json`'s `planHash`; `--plan-file` is the fleet plan. `push` and `okm help <code>` stay.
 
 **Fleet.** `fleet.targets` is a record `{ acme: { url, tags, protected } }`, the same shape as `targets` and `roles`. A function returns that record. `{ env }` is a string value, so a target named `env` is an object. An array, and a JSON array in the variable, is OKM1120 and the fix shows the record. `maxFailures: "all"` is `MaxFailures.all`. The CLI `--max-failures all` is that constant. `--target` repeats with `--fleet`. `--only` is refused and the fix names `--target`. `--fleet --json` prints one `okm.cli/1` document.
 

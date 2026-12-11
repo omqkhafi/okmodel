@@ -16,8 +16,9 @@ import { doctorProject } from "../src/tooling/migrate/doctor.js";
 import { checkProject } from "../src/tooling/migrate/project.js";
 import { noMetaComparisonNotice } from "../src/tooling/migrate/server-requirements.js";
 
-/** What `okm doctor` prints for a database with no `okm_meta` and a plain schema. */
-const FRESH_DATABASE = `no triggers\nwatch: push works on this URL (a private ping was delivered).\n${noMetaComparisonNotice()}`;
+/** What `okm doctor` prints for a database with no `okm_meta` and a plain schema. Schema comparison stays on `okm check`. */
+const FRESH_DATABASE =
+  "no triggers\nwatch: push works on this URL (a private ping was delivered).\n";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -315,7 +316,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "several targets without --target print the server checks skipped notice",
+  "several targets skip doctor's server checks, and okm check is OKM1853",
   async () => {
     const database = await createIsolatedDatabase();
     const second = await createIsolatedDatabase();
@@ -323,12 +324,11 @@ postgresTest(
     try {
       const notice = "server checks skipped: 2 targets, pass --target <name>\n";
       expect(await doctorProject(cwd, undefined)).toBe(`${notice}no triggers\n`);
-      const checked = await checkProject(cwd);
-      expect(checked.notice).toBe(notice);
-      expect(checked.findings).toEqual([]);
-      const printed: string[] = [];
-      await run(["check"], { cwd, stdout: (text) => printed.push(text) });
-      expect(printed.join("")).toBe(`${notice}ok\n`);
+      const checked = await refused(() => checkProject(cwd));
+      expect(checked.code).toBe("OKM1853");
+      expect(checked.fix.summary).toContain("--target");
+      const printed = await refused(() => run(["check"], { cwd, stdout: () => undefined }));
+      expect(printed.code).toBe("OKM1853");
       const doctorOut: string[] = [];
       await run(["doctor"], { cwd, stdout: (text) => doctorOut.push(text) });
       expect(doctorOut.join("")).toBe(`${notice}no triggers\n`);

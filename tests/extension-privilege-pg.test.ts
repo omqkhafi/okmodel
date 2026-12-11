@@ -20,7 +20,6 @@ import { checkMigrations } from "../src/tooling/migrate/check.js";
 import { run } from "../src/tooling/migrate/commands.js";
 import { doctorProject } from "../src/tooling/migrate/doctor.js";
 import { checkProject } from "../src/tooling/migrate/project.js";
-import { noMetaComparisonNotice } from "../src/tooling/migrate/server-requirements.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -43,7 +42,7 @@ postgresTest(
       const superuser = mkdtempSync(join(tmpdir(), "okm-n140-super-"));
       writeProject(superuser, database.url, amcheckSchema());
       expect(await doctorProject(superuser, undefined)).toBe(
-        `no triggers\nwatch: push works on this URL (a private ping was delivered).\n${noMetaComparisonNotice()}`,
+        "no triggers\nwatch: push works on this URL (a private ping was delivered).\n",
       );
       expect((await checkProject(superuser)).findings).toEqual([]);
       rmSync(superuser, { recursive: true, force: true });
