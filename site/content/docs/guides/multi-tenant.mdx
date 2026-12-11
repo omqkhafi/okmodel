@@ -187,7 +187,7 @@ error TS2769: No overload matches this call.
 
 ## Test isolation
 
-`testing(app, ...).isolation()` seeds a row as tenant B, then reads and writes it as tenant A, and fails with the table and the query if any call sees it. It picks new tenant ids every call, so it is safe to run repeatedly. `migrate: false` tells `testing` the table already exists. The report names what it checked.
+`testing(open({ url }), { schema: app }).isolation()` seeds a row as tenant B, then reads and writes it as tenant A, and fails with the table and the query if any call sees it. It picks new tenant ids every call, so it is safe to run repeatedly. `migrate: false` tells `testing` the table already exists. The report names what it checked.
 
 ```ts title="isolation.ts"
 import { open } from "okmodel/pg/postgresjs";

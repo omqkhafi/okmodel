@@ -150,7 +150,7 @@ create table "public"."people" (
 
 ### Trigram similarity
 
-`pgTrgm()` from `okmodel/pg/pg_trgm` declares `pg_trgm`. `similar` and `wordSimilar` compare a string. The clauses are [Where operators](/docs/queries/where-operators#search-and-similarity). `gin` and `gist` build an index on a SQL column name.
+`pgTrgm()` from `okmodel/pg/pg_trgm` declares `pg_trgm`. `similar` and `wordSimilar` compare a string. The clauses are [Where operators](/docs/queries/where-operators#search-and-similarity). `trgm.ops.gin` and `trgm.ops.gist` are the operator classes for a trigram index. Pass one to `column.ops()`.
 
 #### Trigram filters
 
@@ -190,7 +190,7 @@ export async function search(url: string) {
 
 #### Trigram index
 
-`gin` uses `gin_trgm_ops`. `gist` uses `gist_trgm_ops`. The argument is the SQL column name. The index serves the `%` and `%>` filters above. Order by `distance` with `gist`: Postgres can walk that index closest-first. `gin` cannot order by `<->`, and the plan sorts.
+`trgm.ops.gin` is `gin_trgm_ops`. `trgm.ops.gist` is `gist_trgm_ops`. Pass one to `column.ops()` and name the access method with `.using()`. The index serves the `%` and `%>` filters above. Order by `distance` with `gist`: Postgres can walk that index closest-first. `gin` cannot order by `<->`, and the plan sorts.
 
 ```ts title="index.ts"
 import { pgTrgm } from "okmodel/pg/pg_trgm";
