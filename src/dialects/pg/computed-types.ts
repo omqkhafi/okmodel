@@ -76,10 +76,14 @@ export type Computation<T> = { readonly "~computed": T };
 
 /** The aggregates of one `many` or `manyThrough` relation. */
 type ComputedHandle<S extends QuerySchema, T extends keyof S["~byName"]> = {
-  /** Rows of the relation, or the distinct values of `distinct`. */
+  /**
+   * Rows of the relation.
+   *
+   * `distinct: true` counts every visible column together. A list counts those fields.
+   */
   count(options?: {
     readonly where?: WhereOf<S, T>;
-    readonly distinct?: keyof RowOf<S, T> & string;
+    readonly distinct?: true | readonly (keyof RowOf<S, T> & string)[];
   }): Computation<number>;
   /** True when one row matches. */
   exists(options?: { readonly where?: WhereOf<S, T> }): Computation<boolean>;

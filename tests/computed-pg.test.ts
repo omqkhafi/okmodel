@@ -169,7 +169,7 @@ postgresTest(
         computed: {
           n: (u) => u.posts.count(),
           topicA: (u) => u.posts.count({ where: { topic: "a" } }),
-          kinds: (u) => u.posts.count({ distinct: "views" }),
+          kinds: (u) => u.posts.count({ distinct: ["views"] }),
           any: (u) => u.posts.exists({ where: { topic: "b" } }),
           sum: (u) => u.posts.sum("views"),
           avg: (u) => u.posts.avg("views"),
@@ -667,7 +667,7 @@ postgresTest(
         () =>
           a.users.find({
             limit: 1,
-            computed: { x: (u) => u.posts.count({ distinct: "secret" as never }) },
+            computed: { x: (u) => u.posts.count({ distinct: ["secret"] as never }) },
           }),
         () =>
           a.users.find({

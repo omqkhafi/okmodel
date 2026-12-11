@@ -64,7 +64,7 @@ A second Postgres schema is listed the same way. Import it on its own and set `n
 | --- | --- |
 | `select count(*)` over the related table | `(u) => u.posts.count()` |
 | the same count with a `where` | `(u) => u.posts.count({ where: { published: true } })` |
-| `select count(distinct col)` | `(u) => u.posts.count({ distinct: "authorId" })` |
+| `select count(distinct col)` | `(u) => u.posts.count({ distinct: ["authorId"] })` |
 | `select exists (...)` | `(u) => u.posts.exists({ where: { published: true } })` |
 | `select sum(col)`, `avg(col)`, `min(col)`, `max(col)` | `(u) => u.posts.sum("views")` and the same for `avg`, `min`, `max` |
 | a sum over an expression such as `views * 2` | `sum` with a `fragment` over the related row's fields, for example `views * 2` |

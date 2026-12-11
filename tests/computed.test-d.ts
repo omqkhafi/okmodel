@@ -18,7 +18,7 @@ const rows = a.tasks.find({
   computed: {
     linkCount: (t) => t.links.count(),
     open: (t) => t.links.exists(),
-    named: (t) => t.labels.count({ where: { name: "x" }, distinct: "name" }),
+    named: (t) => t.labels.count({ where: { name: "x" }, distinct: ["name"] }),
     shared: (t) => t.links.max("taskId"),
     ratio: (t) => fragment`${t.links.count()} / nullif(${ident("score")}, 0)`,
   },

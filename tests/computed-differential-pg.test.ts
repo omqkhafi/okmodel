@@ -196,7 +196,7 @@ function expected(data: World, ownerId: string, deadTags: ReadonlySet<string>) {
 const computed = {
   n: (o: OwnerHandle) => o.items.count(),
   kindA: (o: OwnerHandle) => o.items.count({ where: { kind: "a" } }),
-  distinctQty: (o: OwnerHandle) => o.items.count({ distinct: "qty" }),
+  distinctQty: (o: OwnerHandle) => o.items.count({ distinct: ["qty"] }),
   anyB: (o: OwnerHandle) => o.items.exists({ where: { kind: "b" } }),
   sumQty: (o: OwnerHandle) => o.items.sum("qty"),
   avgQty: (o: OwnerHandle) => o.items.avg("qty"),
