@@ -50,8 +50,6 @@ import {
   type ReferenceModifier,
   type ValidateModifier,
 } from "./column.js";
-import { bigintCodec } from "./integer.js";
-import { numericCodec } from "./decimal.js";
 import {
   formatPostgresFloor,
   isPostgresMajor,
@@ -1907,20 +1905,14 @@ function resolveTarget(
  */
 function applySchemaCodec(column: ColumnView, codecs: SchemaCodecs): ColumnView {
   const state = column.state;
-  if (state.typeLabel !== undefined || state.dims !== 0) return column;
-  if (state.baseType === "bigint" && (codecs.bigint === "number" || codecs.bigint === "bigint")) {
-    return new ColumnBuilder({
-      ...state,
-      ...bigintCodec(codecs.bigint),
-    } as ColumnState<unknown>) as unknown as ColumnView;
-  }
-  if (state.baseType.startsWith("numeric") && codecs.numeric === "number") {
-    return new ColumnBuilder({
-      ...state,
-      ...numericCodec(),
-    } as ColumnState<unknown>) as unknown as ColumnView;
-  }
-  return column;
+  const apply = state.applyDefaultCodec;
+  if (apply === undefined || state.typeLabel !== undefined || state.dims !== 0) return column;
+  const next = apply(codecs);
+  if (next === undefined) return column;
+  return new ColumnBuilder({
+    ...state,
+    ...next,
+  } as ColumnState<unknown>) as unknown as ColumnView;
 }
 
 /** OKM1120 unless `omitDefaults` is `{ reason }`. */

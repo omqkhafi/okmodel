@@ -64,7 +64,9 @@ export function numeric<const O extends { readonly as?: NumericAs } | undefined 
     encode: encodeNumericString,
     decode: decodeNumericString,
     sqlForm: "raw",
-    ...(options?.as === "string" ? { typeLabel: "string" as const } : {}),
+    ...(options?.as === "string"
+      ? { typeLabel: "string" as const }
+      : { applyDefaultCodec: applyNumericDefault }),
   }) as unknown as ColumnBuilder<NumericResolved<O>, PlainFlags>;
 }
 
@@ -75,11 +77,28 @@ type NumericResolved<O> = O extends { readonly as: infer A }
   : NumericText;
 
 /**
- * Codec `schema({ defaults })` installs on a bare numeric column.
+ * Codec a bare numeric column installs when `defaults.numeric` is `number`.
  *
- * @returns Encode, decode, and the type label for `as: "number"`
+ * @param codecs - Schema defaults
+ * @returns Encode, decode, and the type label, or nothing when the default is `string`
  */
-export function numericCodec(): {
+function applyNumericDefault(codecs: { readonly numeric: string }):
+  | {
+      readonly encode: (value: never) => string;
+      readonly decode: (wire: string) => number;
+      readonly typeLabel: "number";
+    }
+  | undefined {
+  if (codecs.numeric === "number") return numericCodec();
+  return undefined;
+}
+
+/**
+ * Codec for `as: "number"`.
+ *
+ * @returns Encode, decode, and the type label
+ */
+function numericCodec(): {
   readonly encode: (value: never) => string;
   readonly decode: (wire: string) => number;
   readonly typeLabel: "number";

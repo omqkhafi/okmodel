@@ -548,6 +548,18 @@ export type ColumnState<TValue> = {
   /** Date and time mode and codecs. Absent on other columns. Not part of the catalog. */
   readonly time?: TimeSpec;
   /**
+   * Remaps a bare bigint or numeric column from `schema({ defaults })`.
+   *
+   * The column builder installs it. Absent on every other column, and not part of the catalog.
+   */
+  readonly applyDefaultCodec?: (codecs: { readonly bigint: string; readonly numeric: string }) =>
+    | {
+        readonly encode: (value: never) => string;
+        readonly decode: (wire: string) => unknown;
+        readonly typeLabel: string;
+      }
+    | undefined;
+  /**
    * Encode that names `table.field` in the message of a value it refuses.
    * `schema()` uses it for a scalar column. Not part of the catalog.
    */
@@ -593,6 +605,7 @@ type OpenColumn<TValue> = {
   readonly primaryKey?: boolean;
   readonly typeLabel?: string;
   readonly time?: TimeSpec;
+  readonly applyDefaultCodec?: ColumnState<TValue>["applyDefaultCodec"];
   readonly named?: (label: string) => (value: never) => string;
 };
 
@@ -1200,6 +1213,9 @@ export function openColumn<TValue, TFlags extends ColumnFlags>(
     elementDecode,
     accepts: input.accepts,
     ...(input.time !== undefined ? { time: input.time } : {}),
+    ...(input.applyDefaultCodec !== undefined
+      ? { applyDefaultCodec: input.applyDefaultCodec }
+      : {}),
     ...(input.named !== undefined ? { named: input.named } : {}),
   });
 }

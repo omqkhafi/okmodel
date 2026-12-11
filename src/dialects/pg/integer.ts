@@ -102,7 +102,9 @@ export function bigint<const O extends { readonly as?: BigintAs } | undefined = 
     encode: encodeBigintString,
     decode: decodeBigintString,
     sqlForm: "raw",
-    ...(options?.as === "string" ? { typeLabel: "string" as const } : {}),
+    ...(options?.as === "string"
+      ? { typeLabel: "string" as const }
+      : { applyDefaultCodec: applyBigintDefault }),
   }) as unknown as ColumnBuilder<BigintResolved<O>, PlainFlags>;
 }
 
@@ -115,12 +117,29 @@ type BigintResolved<O> = O extends { readonly as: infer A }
   : BigintText;
 
 /**
- * Codec `schema({ defaults })` installs on a bare bigint column.
+ * Codec a bare bigint column installs when `defaults.bigint` names it.
  *
- * @param mode - `number` or `bigint`. `"string"` is already the column default
+ * @param codecs - Schema defaults. `"string"` leaves the column as declared
+ * @returns Encode, decode, and the type label, or nothing when the default is `string`
+ */
+function applyBigintDefault(codecs: { readonly bigint: string }):
+  | {
+      readonly encode: (value: never) => string;
+      readonly decode: (wire: string) => number | bigint;
+      readonly typeLabel: "number" | "bigint";
+    }
+  | undefined {
+  if (codecs.bigint === "number" || codecs.bigint === "bigint") return bigintCodec(codecs.bigint);
+  return undefined;
+}
+
+/**
+ * Codec for `number` or `bigint`. `"string"` is already the column default.
+ *
+ * @param mode - `number` or `bigint`
  * @returns Encode, decode, and the type label
  */
-export function bigintCodec(mode: "number" | "bigint"): {
+function bigintCodec(mode: "number" | "bigint"): {
   readonly encode: (value: never) => string;
   readonly decode: (wire: string) => number | bigint;
   readonly typeLabel: "number" | "bigint";
@@ -211,7 +230,9 @@ export function identity<
     ...flags,
     encode: encodeBigintString,
     decode: decodeBigintString,
-    ...(options?.as === "string" ? { typeLabel: "string" as const } : {}),
+    ...(options?.as === "string"
+      ? { typeLabel: "string" as const }
+      : { applyDefaultCodec: applyBigintDefault }),
   }) as unknown as ColumnBuilder<BigintResolved<O>, IdentityFlagsOf<O>>;
 }
 
