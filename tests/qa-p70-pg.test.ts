@@ -14,6 +14,7 @@ import { open } from "../src/adapters/pg/postgresjs.js";
 import { t, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { loadStringsOff, stringsTest } from "../packages/harness/src/strings-off.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import { testing } from "../src/tooling/testing/index.js";
@@ -23,6 +24,7 @@ import type { PlanStep } from "../src/tooling/migrate/plan.js";
 import { resolvePooler } from "../src/tooling/migrate/pooler-probe.js";
 
 const gate = await loadPostgresGate();
+const stringsOff = await loadStringsOff(gate);
 const root = repoRoot();
 const cli = join(root, "src/tooling/cli.ts");
 
@@ -142,52 +144,46 @@ postgresTest(gate, "QA-L6: a renamed table keeps the old reltuples", async () =>
   }
 });
 
-postgresTest(gate, "QA-S2: apply refuses standard_conforming_strings off", async () => {
-  const database = await createIsolatedDatabase();
-  const sql = openPostgres(database.url);
-  const name = new URL(database.url).pathname.slice(1);
-  try {
-    const version = await sql<{ n: string }[]>`select current_setting('server_version_num') as n`;
-    const major = Math.floor(Number(version[0]?.n ?? "0") / 10_000);
-    if (major >= 19) {
-      let refused = false;
-      try {
-        await sql.unsafe(`alter database ${name} set standard_conforming_strings = off`);
-      } catch (error) {
-        refused = true;
-        const message = error instanceof Error ? error.message : String(error);
-        expect(message).toContain("non-standard string literals are not supported");
-      }
-      expect(refused).toBe(true);
-      return;
+stringsTest(
+  gate,
+  stringsOff,
+  "off",
+  "QA-S2: apply refuses standard_conforming_strings off",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const sql = openPostgres(database.url);
+    const name = new URL(database.url).pathname.slice(1);
+    try {
+      await sql.unsafe(`alter database ${name} set standard_conforming_strings = off`);
+      const failed = await applyTarget({
+        url: database.url,
+        target: "default",
+        protected: false,
+        allowProtected: false,
+        migrations: [
+          {
+            id: "0001_ok",
+            catalogHash: "hash",
+            steps: [step("select 1")],
+          },
+        ],
+      }).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(failed).toBeInstanceOf(OkmError);
+      expect(failed instanceof Error ? failed.message : "").toContain(
+        "standard_conforming_strings",
+      );
+    } finally {
+      await sql
+        .unsafe(`alter database ${name} set standard_conforming_strings = on`)
+        .catch(() => undefined);
+      await sql.end({ timeout: 5 });
+      await database.close();
     }
-    await sql.unsafe(`alter database ${name} set standard_conforming_strings = off`);
-    const failed = await applyTarget({
-      url: database.url,
-      target: "default",
-      protected: false,
-      allowProtected: false,
-      migrations: [
-        {
-          id: "0001_ok",
-          catalogHash: "hash",
-          steps: [step("select 1")],
-        },
-      ],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
-    expect(failed).toBeInstanceOf(OkmError);
-    expect(failed instanceof Error ? failed.message : "").toContain("standard_conforming_strings");
-  } finally {
-    await sql
-      .unsafe(`alter database ${name} set standard_conforming_strings = on`)
-      .catch(() => undefined);
-    await sql.end({ timeout: 5 });
-    await database.close();
-  }
-});
+  },
+);
 
 postgresTest(
   gate,

@@ -293,8 +293,10 @@ async function checkCase(smoke: string): Promise<void> {
     configSource("./schema.ts", 'tables: "./tables"'),
   );
   for (const runtime of ["node", "bun"] as const) {
-    const result = await run(okm(smoke, runtime, ["check"]), project, 60_000);
-    process.stdout.write(`$ ${runtime} okm check\n`);
+    // The project has no target, and a bare `okm check` then exits 2 (OKM1853).
+    // `--lint-only` still runs the table-file rule, which is before any target.
+    const result = await run(okm(smoke, runtime, ["check", "--lint-only"]), project, 60_000);
+    process.stdout.write(`$ ${runtime} okm check --lint-only\n`);
     process.stdout.write(result.stdout);
     process.stderr.write(result.stderr);
     if (result.stderr.includes("OKM1024") || result.stdout.includes("OKM1024")) {

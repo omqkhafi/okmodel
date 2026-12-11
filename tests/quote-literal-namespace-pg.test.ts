@@ -22,9 +22,11 @@ import { readReference, referenceInserts } from "../src/tooling/migrate/referenc
 import { stampOwnership } from "../src/dialects/pg/owner.js";
 import { external } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { loadStringsOff, stringsTest } from "../packages/harness/src/strings-off.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 
 const gate = await loadPostgresGate();
+const stringsOff = await loadStringsOff(gate);
 
 /** The payload from the audit: it reads the current role if it runs. */
 const HOSTILE = "x' || (select current_user) || '";
@@ -140,8 +142,10 @@ postgresTest(
 );
 
 for (const setting of ["on", "off"] as const) {
-  postgresTest(
+  stringsTest(
     gate,
+    stringsOff,
+    setting,
     `a hostile schema and sequence do not run in setval with standard_conforming_strings ${setting}`,
     async () => {
       const database = await createIsolatedDatabase();
