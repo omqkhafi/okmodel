@@ -853,7 +853,7 @@ The key `posts_user` is the stored constraint name. `columns` and `references.co
 
 ## Deferrable foreign key [feature="foreignKey.deferrable"]
 
-`deferrable: Deferrable.initiallyDeferred` checks the key at commit, and `"immediate"` checks each statement but lets a transaction opt in to waiting. The default checks each statement and cannot be deferred. Use it when a transaction has to insert a child before its parent, or swap two keys.
+`deferrable: Deferrable.initiallyDeferred` checks the key at commit, and `Deferrable.initiallyImmediate` checks each statement but lets a transaction opt in to waiting. The default checks each statement and cannot be deferred. Use it when a transaction has to insert a child before its parent, or swap two keys.
 
 ```ts title="deferrable.ts"
 import { connect } from "okmodel/pg/postgresjs";

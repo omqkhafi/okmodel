@@ -80,7 +80,7 @@ export default defineConfig({
 | `canary` | number or `(target) => boolean` | `1` | How many databases run first, or which ones. |
 | `parallel` | number | `4` | Databases in flight after the canary. |
 | `perHost` | number | `2` | Databases in flight on one host and port. |
-| `maxFailures` | number, `"all"`, or a percent | `0` | Failures before no new database starts. `0` stops at the first. |
+| `maxFailures` | number, `MaxFailures.all` from `okmodel/migrate`, or a percent | `0` | Failures before no new database starts. `0` stops at the first. |
 | `groups` | `{ name, match, parallel? }[]` | none | Ordered stages after the canary. The first matching group wins. |
 | `onResult` | `(event) => void` | none | Called after each database finishes. The event has no URL. |
 

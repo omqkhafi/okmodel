@@ -221,13 +221,13 @@ A string that is not a duration is `routing.probe must be a number of millisecon
 
 | Value | Result |
 | --- | --- |
-| `"weighted"` | Each eligible replica's running weight grows by its configured weight. The largest wins, then loses the total of the weights that took part. Equal weights take turns in config order. |
-| `"roundRobin"` | The next eligible replica after the previous pick, in config order. |
-| `"leastConnections"` | The fewest in-flight statements. A tie stays with the earlier replica. |
-| `"latencyAware"` | The lowest round-trip. The first sample is kept. Later samples count the new reading at 0.2. A replica with no sample loses to one that has one. A tie stays with the earlier replica. |
+| `Select.weighted` | Each eligible replica's running weight grows by its configured weight. The largest wins, then loses the total of the weights that took part. Equal weights take turns in config order. |
+| `Select.roundRobin` | The next eligible replica after the previous pick, in config order. |
+| `Select.leastConnections` | The fewest in-flight statements. A tie stays with the earlier replica. |
+| `Select.latencyAware` | The lowest round-trip. The first sample is kept. Later samples count the new reading at 0.2. A replica with no sample loses to one that has one. A tie stays with the earlier replica. |
 | a function | See below. |
 
-The program selects `"roundRobin"` over two replicas and prints the endpoint of four automatic reads.
+The program selects `Select.roundRobin` over two replicas and prints the endpoint of four automatic reads.
 
 ```ts title="round-robin.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -291,7 +291,7 @@ west
 
 #### A `select` function
 
-The function runs for an automatic read with two or more eligible replicas. One replica skips the call. `route: "replica"` and `using("replica")` skip it and take the first eligible replica in config order. The built-in names still run for those calls.
+The function runs for an automatic read with two or more eligible replicas. One replica skips the call. `route: "replica"` and `db.route("replica")` skip it and take the first eligible replica in config order. The built-in names still run for those calls.
 
 Each candidate has `name`, `weight`, `inflight`, `latencyMs`, and `lag`. `lag` is the byte lag, or `null` when either position is unknown. `latencyMs` stays `null` until a probe or a successful read has been timed. The second argument is `{ op: "read" }`. Return one of those candidates, or its name.
 
@@ -465,10 +465,10 @@ A bare number is `routing.maxLag must be a duration ("5s", "500ms", "2m", "1h", 
 
 | Value | Result |
 | --- | --- |
-| `"primary"` | An automatic read uses the primary when no replica can serve it. |
-| `"error"` | That read throws OKM1844. |
+| `Fallback.primary` | An automatic read uses the primary when no replica can serve it. |
+| `Fallback.error` | That read throws OKM1844. |
 
-`route: "replica"` and `using("replica")` have no fallback. The program points the only replica at a closed port and reads under each value.
+`route: "replica"` and `db.route("replica")` have no fallback. The program points the only replica at a closed port and reads under each value.
 
 ```ts title="fallback.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -565,7 +565,7 @@ export async function refusals(url: string) {
 | `find({ route: "primary" })` | The primary. |
 | `find({ route: "replica" })` | A replica with a closed circuit that satisfies the watermark and `maxLag`. A full pool stays eligible. None eligible is OKM1843. |
 | `db.route("primary")` or `db.route("replica")` | A client that forces that route. It has no `close` and no `route`. |
-| a write, a batch, or a transaction on `using("replica")` | OKM1840, `This operation needs the primary.` |
+| a write, a batch, or a transaction on `db.route("replica")` | OKM1840, `This operation needs the primary.` |
 | a locking `find` with `route: "replica"` | OKM1840, `A locking read needs the primary.` |
 
 ### Automatic read
@@ -707,7 +707,7 @@ reader sees a client: function
 OKM1840 This operation needs the primary.
 ```
 
-A write, a batch, and a [transaction](/docs/queries/transactions#one-connection) run on the primary. On `using("replica")` each of those is OKM1840. A locking `find` with `route: "replica"`, including on that client, is the same code and the other message.
+A write, a batch, and a [transaction](/docs/queries/transactions#one-connection) run on the primary. On `db.route("replica")` each of those is OKM1840. A locking `find` with `route: "replica"`, including on that client, is the same code and the other message.
 
 <Callout type="error" title="OKM1840">
 A write, a batch, or a transaction on a replica route is `This operation needs the primary.` A locking find is `A locking read needs the primary.`

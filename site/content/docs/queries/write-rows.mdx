@@ -552,7 +552,7 @@ A text column is `inc adds to a number. title is a text column.`
 | `limit` without `wait: Wait.skip`, or `wait: Wait.skip` without `limit` | Refused. |
 | `orderBy` | Not accepted. |
 | `wait` on an update | Refused. |
-| `wait: Wait.skip` on a read | Refused. A read uses `lock: Lock.update` or `"share"` and `wait: Wait.nowait` or `"skip"` inside [`tx()`](/docs/queries/transactions). |
+| `wait: Wait.skip` on a read | Refused. A read uses `lock: Lock.update` or `Lock.share` and `wait: Wait.nowait` or `Wait.skip` inside [`tx()`](/docs/queries/transactions). |
 | a path-tenancy parent in the same statement | Refused. |
 
 ```ts title="claim.ts"

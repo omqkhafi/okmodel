@@ -114,7 +114,7 @@ export const events = table(
 
 ## `okmodel/pg/composite`
 
-`composite()` makes a user-defined composite type, and the column it returns is the value a table holds. The column carries the codec and the catalog emitter, so the core never imports this entry. An app that does not call `composite()` loads none of it. `t.composite(...)`, the form before 0.12, is OKM1949. See [Composite types](/docs/schema/composite-types).
+`composite()` makes a user-defined composite type, and the column it returns is the value a table holds. The column carries the codec and the catalog emitter, so the core never imports this entry. An app that does not call `composite()` loads none of it. `t.composite(...)`, the form before 0.12, no longer exists and throws a `TypeError`. See [Composite types](/docs/schema/composite-types).
 
 ```ts title="exports-composite.ts"
 import { table, t } from "okmodel/pg";
@@ -127,7 +127,7 @@ export const venues = table("venues", { id: t.identity(), home: address });
 
 ## `okmodel/pg/range`
 
-`rangeType()` makes a user-defined range type, and the column it returns is the value a table holds. It is `rangeType`, not `range`, because `okmodel/expr` already exports `range(lower, upper)` for exclusions. The built-in range columns stay on `t`. An app that does not call `rangeType()` loads none of this entry. `t.range(...)`, the form before 0.12, is OKM1949. See [Range types](/docs/schema/range-types).
+`rangeType()` makes a user-defined range type, and the column it returns is the value a table holds. It is `rangeType`, not `range`, because `okmodel/expr` already exports `range(lower, upper)` for exclusions. The built-in range columns stay on `t`. An app that does not call `rangeType()` loads none of this entry. `t.range(...)`, the form before 0.12, no longer exists and throws a `TypeError`. See [Range types](/docs/schema/range-types).
 
 ```ts title="exports-range.ts"
 import { table, t } from "okmodel/pg";
@@ -705,7 +705,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 ### `okmodel/seq`
 
-- `Moves` (stable): What happens when a numbered row changes scope or `by` after a number is assigned.
+- `Moves` (stable): What happens when a numbered row changes scope or `resetBy` after a number is assigned.
 - `MovesMode` (stable): One member of Moves.
 - `SequenceBounds` (stable): Bounds shared by a native sequence and a counter.
 - `SequenceColumnOptions` (stable): How one column uses a series.

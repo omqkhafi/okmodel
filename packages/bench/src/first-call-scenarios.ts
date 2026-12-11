@@ -942,7 +942,7 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     id: "hookm",
     call: "db.tx(...) with observe: [{ onTransaction }]",
-    declares: "connect option hookm",
+    declares: "connect option observe",
     modules: ["src/runtime/hookm"],
     class: "declared",
     evidence:
@@ -960,7 +960,7 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     id: "otel",
     call: "db.tx(...) with observe: [otel({ tracer }).observe]",
-    declares: "import okmodel/otel, connect option hookm",
+    declares: "import okmodel/otel, connect option observe",
     modules: ["src/runtime/hookm"],
     class: "declared",
     evidence:

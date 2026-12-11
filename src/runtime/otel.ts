@@ -2,7 +2,7 @@
  * OpenTelemetry observers (`okmodel/otel`).
  *
  * The package does not import `@opentelemetry/*`. Pass a tracer you already
- * have. The observers are `hookm`, `onRoute`, and an `inspect()` result.
+ * have. The observers are `observe`, `onRoute`, and an `inspect()` result.
  * Statement text is off unless `statement` is true. Parameters and tenant ids
  * are never attributes (spec §5.5, D267).
  */

@@ -127,8 +127,8 @@ nowait on the held row: The lock was busy.
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `lock` | `"update"` or `"share"` | none | `FOR UPDATE` or `FOR SHARE` on the table the read names. A to-one `include` does not lock the related row. |
-| `wait` | `"skip"` or `"nowait"` | wait for the lock | `SKIP LOCKED` leaves held rows out. `NOWAIT` fails at once with `The lock was busy.`, an error of kind `lock_timeout`. |
+| `lock` | `Lock.update` or `Lock.share` | none | `FOR UPDATE` or `FOR SHARE` on the table the read names. A to-one `include` does not lock the related row. |
+| `wait` | `Wait.skip` or `Wait.nowait` | wait for the lock | `SKIP LOCKED` leaves held rows out. `NOWAIT` fails at once with `The lock was busy.`, an error of kind `lock_timeout`. |
 
 ### Advisory lock [feature="lock.advisory"]
 

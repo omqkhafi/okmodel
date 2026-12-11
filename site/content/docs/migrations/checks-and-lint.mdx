@@ -80,7 +80,7 @@ Provision on an empty protected target is allowed without `--allow-protected`. A
 
 Each migration has a sibling catalog file. That file is the catalog after the migration. The latest catalog is the head snapshot. Installing it plans that catalog from empty, so grants and roles are included, and a table created in that plan keeps the plain statements.
 
-`provision(target)` from `okmodel/migrate` provisions one configured target. `default` is the `database` target. It uses the same emptiness rule and the same policy call as `okm migrate apply`.
+`provision({ target })` from `okmodel/migrate` provisions one configured target. `default` is the `database` target. It uses the same emptiness rule and the same policy call as `okm migrate apply`.
 
 ## Provision comparison [feature="tooling.scratchReplay"]
 

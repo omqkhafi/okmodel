@@ -2,7 +2,7 @@
  * A pool that records every statement sent to the driver.
  *
  * `expectQueries` counts this log. Transaction control is left out (D199).
- * The runtime logger records errors only, and `hookm` records notices and
+ * The runtime logger records errors only, and `observe` records notices and
  * transaction phases, not statement text, so the count wraps the pool.
  */
 

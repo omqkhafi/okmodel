@@ -280,7 +280,7 @@ function noteComment(used: Set<string>, object: CatalogObject): void {
 /**
  * `uuidv7()` with any letter case and surrounding space.
  *
- * `defaultSql("UUIDV7()")` stores the expression as written.
+ * `.default(sql`UUIDV7()`)` stores the expression as written.
  *
  * @param expression - Column default, when the column has one
  * @returns Whether the default is the Postgres 18 function
