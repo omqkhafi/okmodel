@@ -950,7 +950,7 @@ function writeTrigramSchema(cwd: string): void {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+      `import { index, schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
       `import { pgTrgm } from ${source("src/dialects/pg/ext/pg-trgm.ts")};`,
       "const trigram = pgTrgm();",
       "export const app = schema({",
@@ -1070,7 +1070,7 @@ function writeModule(cwd: string, body: string): void {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+      `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
       `import { fn } from ${source("src/dialects/pg/fn/index.ts")};`,
       `import { view } from ${source("src/dialects/pg/view/index.ts")};`,
       `import { archivable } from ${source("src/runtime/traits/index.ts")};`,

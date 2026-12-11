@@ -18,7 +18,7 @@ async function loopOn(column: string): Promise<void> {
   const database = await createIsolatedDatabase();
   try {
     const outcome = await closedLoop(
-      `import { schema, table, t } from "okmodel/pg";
+      `import { schema, sql, table, t } from "okmodel/pg";
 export default schema({ tables: [table("items", { id: t.identity(), ${column} })] });`,
       database.url,
     );

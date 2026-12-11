@@ -344,7 +344,8 @@ postgresTest(
   gate,
   "btree_gist and btree_gin indexes on integer and text pass the closed loop",
   async () => {
-    await loop(`import { extension, index, schema, table, t } from "okmodel/pg";
+    await loop(`import { index, schema, table, t } from "okmodel/pg";
+import { extension } from "okmodel/ext";
 
 const nums = table(
   "nums",
@@ -365,7 +366,8 @@ postgresTest(
   gate,
   "a gin index with gin_trgm_ops passes the closed loop next to btree_gist",
   async () => {
-    await loop(`import { extension, index, schema, table, t } from "okmodel/pg";
+    await loop(`import { index, schema, table, t } from "okmodel/pg";
+import { extension } from "okmodel/ext";
 import { pgTrgm } from "okmodel/pg/pg_trgm";
 
 const trgm = pgTrgm();

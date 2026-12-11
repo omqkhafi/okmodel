@@ -320,7 +320,7 @@ postgresTest(
       writeFileSync(
         join(cwd, "schema.ts"),
         [
-          `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+          `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
           'export const app = schema({ tables: [table("people", { n: t.domain("pos", t.integer(), sql`VALUE > 0`) })] });',
           "",
         ].join("\n"),
@@ -347,7 +347,7 @@ postgresTest(
       writeFileSync(
         join(cwd, "schema.ts"),
         [
-          `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+          `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
           'export const app = schema({ tables: [table("people", { n: t.domain("pos", t.integer(), sql`VALUE > 0`) })] });',
           "",
         ].join("\n"),

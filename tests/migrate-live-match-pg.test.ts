@@ -203,7 +203,7 @@ postgresTest(
     ];
     const triggers = spellings.map(
       (when, position) =>
-        `const trigger${String(position)} = trigger(${JSON.stringify(`tasks_when_${String(position)}`)}, { on: tasks, timing: "before", events: ["update"], level: "row", calls: touch, when: ${JSON.stringify(when)} });`,
+        `const trigger${String(position)} = trigger(${JSON.stringify(`tasks_when_${String(position)}`)}, { on: tasks, timing: "before", events: ["update"], level: "row", calls: touch, when: sql\`${when}\` });`,
     );
     const declarations = [
       'import { fn, trigger, triggerType } from "' +
@@ -218,7 +218,7 @@ postgresTest(
       writeFileSync(
         join(cwd, "schema.ts"),
         [
-          `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+          `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
           ...declarations,
           `export const app = schema({ tables: [tasks], functions: [touch], triggers: [${list}] });`,
           "",

@@ -272,7 +272,7 @@ function writeCitextProject(url: string): string {
       "  extensions: [extension('citext')],",
       '  views: [view("emails", { tables: [] }, (q) => q.sql({',
       '    columns: [{ name: "email", type: t.citext() }],',
-      "`    query: sql` SELECT email\\n   FROM tasks;`,",
+      "    query: sql` SELECT email\\n   FROM tasks;`,",
       "  }))],",
       "});",
       "",

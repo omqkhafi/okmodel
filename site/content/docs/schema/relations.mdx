@@ -565,7 +565,7 @@ export async function run(url: string) {
 Editors
 ```
 
-A join table that has no key to this table is OKM1021, and so is a pair where both ends would use the same join-table field: that message ends `Pass from and to.`
+A join table that has no key to this table is OKM1021, and so is a pair where both ends would use the same join-table field: that message ends `Pass { owner, target }.`
 
 ```ts title="through-missing-key.ts"
 import { manyThrough, schema, table, t } from "okmodel/pg";
@@ -585,7 +585,7 @@ export const app = schema({ tables: [authors, teams, memberships] });
 ```
 
 ```text title="through-missing-key.check.out"
-error OKM1021: Relation authors.teams through memberships is ambiguous at from. Accepted columns: (none).
+error OKM1021: Relation authors.teams through memberships is ambiguous at owner. Accepted columns: (none).
 Name the referenced table and columns with foreignKeys or references().
 Details: okm help OKM1021
 ```

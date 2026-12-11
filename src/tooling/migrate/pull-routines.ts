@@ -679,6 +679,7 @@ function commentField(comment: string | undefined): string {
 function eventSource(item: PlannedEvent): string {
   const definition = item.object.definition;
   const fields = [
+    `kind: "event"`,
     `event: ${JSON.stringify(definition.event)}`,
     definition.tags !== undefined
       ? `tags: [${definition.tags.map((tag) => JSON.stringify(tag)).join(", ")}]`

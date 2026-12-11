@@ -339,7 +339,7 @@ test("okm check fails with OKM1820 for a view that hides the tenant key", async 
   const root = repoRoot();
   const cwd = mkdtempSync(join(tmpdir(), "okm-view-"));
   const header = [
-    `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+    `import { schema, sql, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
     `import { view } from ${JSON.stringify(join(root, "src/dialects/pg/view/index.ts"))};`,
     `import { columnTenancy } from ${JSON.stringify(join(root, "src/runtime/tenancy/index.ts"))};`,
   ].join("\n");

@@ -352,17 +352,17 @@ const extensionV2 = [
 
 const extensionV3 = ["export const app = schema({ tables: [] });"].join("\n");
 
-const domainHeader = [`import { schema, t, table } from ${pg};`].join("\n");
+const domainHeader = [`import { schema, sql, t, table } from ${pg};`].join("\n");
 
 const domainV1 = [
   "export const app = schema({",
-  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), sqlText`((VALUE > 0))`) })],',
+  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), sql`((VALUE > 0))`) })],',
   "});",
 ].join("\n");
 
 const domainV2 = [
   "export const app = schema({",
-  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), sqlText`((VALUE > 1))`) })],',
+  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), sql`((VALUE > 1))`) })],',
   "});",
 ].join("\n");
 
@@ -370,7 +370,7 @@ const domainV3 = ["export const app = schema({ tables: [] });"].join("\n");
 
 const functionHeader = [
   `import { fn } from ${JSON.stringify(join(root, "src/dialects/pg/fn/index.ts"))};`,
-  `import { schema, t, table } from ${pg};`,
+  `import { schema, sql, t, table } from ${pg};`,
 ].join("\n");
 
 function functionBody(body: string): string {
@@ -383,7 +383,7 @@ function functionBody(body: string): string {
     '      arguments: [{ name: "title", type: t.text() }],',
     "      returns: t.text(),",
     '      language: "plpgsql",',
-    `      body: ${JSON.stringify(body)},`,
+    `      body: sql\`${body}\`,`,
     "      dependsOn: [tasks],",
     "    }),",
     "  ],",

@@ -70,8 +70,8 @@ test("omitDefaults needs a reason and a declared field conflicts", () => {
       tables: [table("notes", { id: t.text().primaryKey() }, { omitDefaults: { reason: "  " } })],
     }),
   );
-  expect(blank.code).toBe("OKM1060");
-  expect(blank.message).toContain("omitDefaults needs a reason");
+  expect(blank.code).toBe("OKM1120");
+  expect(blank.message).toContain("the option `reason`");
 
   const clash = capture(() =>
     schema({

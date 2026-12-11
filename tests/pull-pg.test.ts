@@ -157,9 +157,7 @@ postgresTest(
       expect(first.text).toContain("notes.note");
       expect(first.text).not.toContain("extra_seq");
       expect(first.text).not.toContain("notes_title_expr");
-      expect(readFileSync(join(cwd, "tables", "notes.ts"), "utf8")).toContain(
-        "sqlText`lower(title)`",
-      );
+      expect(readFileSync(join(cwd, "tables", "notes.ts"), "utf8")).toContain("sql`lower(title)`");
       const names = readdirSync(join(cwd, "tables"));
       const source = readFileSync(join(cwd, "schema.ts"), "utf8");
       expect(source).toContain('sequence("extra_seq"');

@@ -121,17 +121,17 @@ postgresTest(
       for (const step of plan.steps) await sql.unsafe(step.sql);
       const live = await introspectSchema(queryOf(sql), "public", "public");
       const gin = live.objects.find(
-        (object) => object.kind === "index" && object.definition.expression?.includes("gin"),
+        (object) => object.kind === "index" && object.definition.method === "gin",
       );
       const gist = live.objects.find(
-        (object) => object.kind === "index" && object.definition.expression?.includes("gist"),
+        (object) => object.kind === "index" && object.definition.method === "gist",
       );
-      expect(gin?.kind === "index" ? gin.definition.expression : undefined).toBe(
-        'using gin ("title" gin_trgm_ops)',
-      );
-      expect(gist?.kind === "index" ? gist.definition.expression : undefined).toBe(
-        'using gist ("body" gist_trgm_ops)',
-      );
+      expect(gin?.kind === "index" ? gin.definition.elements : undefined).toEqual([
+        { column: "title", opclass: "gin_trgm_ops" },
+      ]);
+      expect(gist?.kind === "index" ? gist.definition.elements : undefined).toEqual([
+        { column: "body", opclass: "gist_trgm_ops" },
+      ]);
       const again = planMigration({ before: live, after: app.catalog, name: "again" });
       expect(again.steps.map((step) => step.sql)).toEqual([]);
     } finally {

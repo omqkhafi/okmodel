@@ -595,12 +595,12 @@ function writeRlsSchema(cwd: string): void {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+      `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
       `import { view } from ${source("src/dialects/pg/view/index.ts")};`,
       `import { global, rlsTenancy } from ${source("src/runtime/tenancy/index.ts")};`,
       'const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });',
       'const countries = table("countries", { id: t.id({ supplied: true }), name: t.text() }, { tenancy: global("shared") });',
-      'const openNotes = view("open_notes", { tables: [] }, (q) => q.sql({ columns: [{ name: "id", type: t.uuid() }, { name: "tenant_id", type: t.uuid() }], query: sqlText`select id, tenant_id from notes` }));',
+      'const openNotes = view("open_notes", { tables: [] }, (q) => q.sql({ columns: [{ name: "id", type: t.uuid() }, { name: "tenant_id", type: t.uuid() }], query: sql`select id, tenant_id from notes` }));',
       'export const app = schema({ casing: "snake", tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }), tables: [notes, countries], views: [openNotes] });',
       "",
     ].join("\n"),

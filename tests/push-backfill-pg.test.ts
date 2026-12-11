@@ -63,7 +63,7 @@ function writeProject(cwd: string, url: string, token: boolean): void {
     : `id: t.integer().primaryKey(), title: t.text()`;
   writeFileSync(
     join(cwd, "schema.ts"),
-    `import { schema, t, table } from ${pg};\nexport const app = schema({ tables: [table("items", { ${columns} })] });\n`,
+    `import { schema, sql, t, table } from ${pg};\nexport const app = schema({ tables: [table("items", { ${columns} })] });\n`,
   );
   writeFileSync(
     join(cwd, "okmodel.config.ts"),

@@ -685,7 +685,7 @@ function planTable(
       const where =
         constraint.definition.expression === undefined
           ? ""
-          : `, where: ${JSON.stringify(constraint.definition.expression)}`;
+          : `, where: ${sqlTemplate(constraint.definition.expression)}`;
       const defer =
         constraint.definition.deferrable && constraint.definition.initially === "deferred"
           ? `, deferrable: Deferrable.initiallyDeferred`
@@ -874,7 +874,10 @@ function planTable(
 
   const indexLines: string[] = [];
   let needsIndex = false;
-  let needsSql = checks.length > 0 || columnLines.some((line) => line.includes("sql`"));
+  let needsSql =
+    checks.length > 0 ||
+    exclusions.some((line) => line.includes("sql`")) ||
+    columnLines.some((line) => line.includes("sql`"));
   for (const index of [...bag.indexes].sort((left, right) =>
     compare(left.identity.name, right.identity.name),
   )) {

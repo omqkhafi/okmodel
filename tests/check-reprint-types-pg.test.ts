@@ -54,6 +54,7 @@ function schemaText(): string {
   const pg = source("src/dialects/pg/index.ts");
   return [
     `import { schema, sql, table, t } from ${pg};`,
+    `import { extension } from ${source("src/dialects/pg/ext/index.ts")};`,
     'const status = t.enum("status", ["open", "closed"]);',
     'const people = table("people", {',
     "  id: t.integer().primaryKey(),",
@@ -79,6 +80,7 @@ function appSchemaText(): string {
   const pg = source("src/dialects/pg/index.ts");
   return [
     `import { schema, sql, table, t } from ${pg};`,
+    `import { extension } from ${source("src/dialects/pg/ext/index.ts")};`,
     'const notes = table("notes", {',
     "  id: t.integer().primaryKey(),",
     "  body: t.citext(),",

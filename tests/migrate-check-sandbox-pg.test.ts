@@ -329,7 +329,7 @@ function writeAtomicProject(cwd: string, url: string): void {
     join(cwd, "schema.ts"),
     [
       `import { fn } from ${source("src/dialects/pg/fn/index.ts")};`,
-      `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+      `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
       'const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });',
       "export const app = schema({",
       "  tables: [tasks],",

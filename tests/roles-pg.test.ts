@@ -442,7 +442,7 @@ postgresTest(
       writeFileSync(
         join(cwd, "schema.ts"),
         [
-          `import { schema, table, t } from ${source("src/dialects/pg/index.ts")};`,
+          `import { schema, sql, table, t } from ${source("src/dialects/pg/index.ts")};`,
           `import { fn } from ${source("src/dialects/pg/fn/index.ts")};`,
           `const tasks = table("tasks", { id: t.identity(), title: t.text().hidden(), status: t.text() });`,
           `const isOpen = fn("is_open", { arguments: [{ name: "status", type: t.text() }], returns: t.boolean(), language: "sql", volatility: "immutable", body: sql\`select status <> 'done'\` });`,
@@ -705,7 +705,7 @@ function writeProject(
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, table, t } from ${source("src/dialects/pg/index.ts")};`,
+      `import { schema, sql, table, t } from ${source("src/dialects/pg/index.ts")};`,
       `import { fn } from ${source("src/dialects/pg/fn/index.ts")};`,
       schemaBody,
       "",

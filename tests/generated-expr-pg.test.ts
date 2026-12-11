@@ -158,7 +158,7 @@ function program(withColumn: Case | undefined, stored: boolean): string {
     withColumn === undefined
       ? ""
       : `\n    made: ${withColumn.type}.generated((c) => ${withColumn.build}${stored ? "" : ", { stored: false }"}),`;
-  return `import { schema, table, t } from "okmodel/pg";
+  return `import { schema, sql, table, t } from "okmodel/pg";
 import { composite } from "okmodel/pg/composite";
 import { ${withColumn?.imports ?? "col"} } from "okmodel/expr";
 

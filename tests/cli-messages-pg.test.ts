@@ -31,7 +31,7 @@ type Project = {
 };
 
 function schemaText(columns: string): string {
-  return `import { schema, table, t } from ${pg};\nexport const app = schema({ tables: [table("tasks", { id: t.integer().primaryKey(), title: t.text().nullable()${columns} })] });\n`;
+  return `import { schema, sql, table, t } from ${pg};\nexport const app = schema({ tables: [table("tasks", { id: t.integer().primaryKey(), title: t.text().nullable()${columns} })] });\n`;
 }
 
 async function project(rows: number): Promise<Project> {

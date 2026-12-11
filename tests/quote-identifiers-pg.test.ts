@@ -41,10 +41,10 @@ const cases: readonly { readonly name: string; readonly schema: string }[] = [
       "  publishedAt: t.timestamptz().nullable(),",
       "  tableWidth: t.integer(),",
       "  tableHeight: t.integer(),",
-      '  tableArea: t.integer().generated((columns) => sqlText`("tableWidth" * "tableHeight")`),',
+      '  tableArea: t.integer().generated((columns) => sql`("tableWidth" * "tableHeight")`),',
       "}, {",
       "  checks: {",
-      "    order_ok: (c) => sqlText`${c.publishedAt} is null or ${c.publishedAt} >= ${c.openedAt}`,",
+      "    order_ok: (c) => sql`${c.publishedAt} is null or ${c.publishedAt} >= ${c.openedAt}`,",
       "  },",
       "  indexes: (c) => [index(c.publishedAt, c.openedAt)],",
       "}),",
@@ -52,14 +52,14 @@ const cases: readonly { readonly name: string; readonly schema: string }[] = [
   },
   {
     name: "enum and domain names with uppercase, spaces, and quotes",
-    schema: program("t, table", [
+    schema: program("t, table, sql", [
       'table("people", {',
       "  id: t.integer().primaryKey(),",
       '  mood: t.enum("Mood", ["happy", "sad"]),',
       '  color: t.enum("my color", ["red", "blue"]),',
       '  quoted: t.enum(\'mo"od\', ["a", "b"]),',
-      '  score: t.domain("My Score", t.integer(), sqlText`VALUE > 0`),',
-      "  tag: t.domain('dom\"ain', t.text(), \"VALUE <> ''\"),",
+      '  score: t.domain("My Score", t.integer(), sql`VALUE > 0`),',
+      "  tag: t.domain('dom\"ain', t.text(), sql`VALUE <> ''`),",
       '  moods: t.enum("Mood", ["happy", "sad"]).array(),',
       "}),",
     ]),
@@ -124,7 +124,7 @@ postgresTest(
         "  closedAt: t.integer(),",
         "  state: t.text(),",
         "}, {",
-        "  checks: { order_ok: (c) => sqlText`${c.closedAt} >= ${c.openedAt}` },",
+        "  checks: { order_ok: (c) => sql`${c.closedAt} >= ${c.openedAt}` },",
         "}),",
       ]);
       writeFileSync(join(cwd, "schema.ts"), first);
@@ -152,7 +152,7 @@ postgresTest(
         "  state: t.text(),",
         '  kind: t.enum("Article State", ["new", "old"]).nullable(),',
         "}, {",
-        "  checks: { order_ok: (c) => sqlText`${c.closedAt} >= ${c.openedAt}` },",
+        "  checks: { order_ok: (c) => sql`${c.closedAt} >= ${c.openedAt}` },",
         "}),",
       ]);
       writeFileSync(join(cwd, "schema.ts"), second);

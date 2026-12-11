@@ -101,7 +101,7 @@ for (const [title, column] of FORMS) {
 }
 
 function domainSource(fallback: string): string {
-  return `import { schema, table, t } from "okmodel/pg";
+  return `import { schema, sql, table, t } from "okmodel/pg";
 
 const d = table("d", {
   id: t.identity(),

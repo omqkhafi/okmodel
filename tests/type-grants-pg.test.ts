@@ -85,7 +85,7 @@ function program(variant: Variant, granted: boolean): string {
       : variant.kind === "range" || variant.kind === "multirange"
         ? 'import { rangeType } from "okmodel/pg/range";\n'
         : "";
-  return `import { schema, table, t } from "okmodel/pg";
+  return `import { schema, sql, table, t } from "okmodel/pg";
 ${typeImport}
 const things = table("things", { id: t.integer().primaryKey(), kind: ${variant.column(granted ? GRANTS : "")} });
 export default schema({ tables: [things] });

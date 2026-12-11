@@ -242,7 +242,7 @@ async function inDatabase(
       join(cwd, "schema.ts"),
       [
         `import { uuidv4, uuidv7 } from ${JSON.stringify(join(root, "src/runtime/ids/index.ts"))};`,
-        `import { schema, t, table } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        `import { schema, sql, t, table } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
         `export const app = ${source};`,
         "",
       ].join("\n"),

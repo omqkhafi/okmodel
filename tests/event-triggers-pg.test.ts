@@ -1040,7 +1040,7 @@ function accessProject(): string {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema } from ${pg};`,
+      `import { schema, sql } from ${pg};`,
       `import { eventTriggerType, fn, trigger } from ${fns};`,
       `import ${event};`,
       `const good = fn("access_fn", { returns: eventTriggerType, language: "plpgsql", body: sql\`begin end\` });`,

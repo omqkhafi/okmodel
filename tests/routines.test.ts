@@ -337,9 +337,9 @@ test("okm doctor explains a code and lists triggers", async () => {
       join(cwd, "schema.ts"),
       [
         `import { fn, trigger, triggerType } from ${JSON.stringify(join(root, "src/dialects/pg/fn/index.ts"))};`,
-        `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        `import { schema, sql, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
         'const tasks = table("tasks", { id: t.text().primaryKey() });',
-        'const touch = fn("touch", { returns: triggerType, language: "plpgsql", body: sqlText`begin return new; end`, dependsOn: [tasks] });',
+        'const touch = fn("touch", { returns: triggerType, language: "plpgsql", body: sql`begin return new; end`, dependsOn: [tasks] });',
         "export const app = schema({",
         "  tables: [tasks],",
         "  functions: [touch],",
