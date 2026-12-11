@@ -54,6 +54,8 @@ const every = await db.notes.find({ orderBy: { id: "asc" } }).all("nightly expor
 
 A call that states a `limit` or `.all(reason)` never takes a default.
 
+`.all(reason)` returns one array, and a full typed read holds the driver's rows and the decoded rows together until it returns. Memory is the cost of that, not a leak: it is released after the read. The peak was measured on 200,000 rows of about 1 KB, one connection, one fresh process per read, median of three. Against the same read made with the driver alone, the typed read peaked at 2.2 times on postgres.js (746 MB against 338 MB), 1.4 times on node-postgres (469 MB against 347 MB), and 2.6 times on Bun.sql (694 MB against 268 MB). To walk a table that size, read it with `.all(reason).stream({ size })`: the same read peaked at 67 to 88 MB on all three drivers, and that figure does not grow with the table. See [stream rows in batches](/docs/queries/read-rows#stream-rows-in-batches).
+
 ## Set defaults once
 
 `okm init` writes this object on `connect`. The library never turns a default on by itself. Leave `limits` out and a bare `find()` is a compile error; a `find` that passes options and omits `limit` throws OKM1101 when it runs. With `limits.find` set, a bare `find()` uses that default.

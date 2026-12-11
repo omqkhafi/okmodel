@@ -19,11 +19,18 @@ import type {
   WireValue,
 } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
-import { closedKeys, readTimeout, refuseValue, requireDuration } from "../contracts/option.js";
+import {
+  closedKeys,
+  closedValue,
+  readTimeout,
+  refuseValue,
+  requireDuration,
+} from "../contracts/option.js";
+import { DriverError } from "../adapters/error.js";
 import { bare, openClient, settleCall, withHttp, type Session } from "./client.js";
 import { phase, report } from "./hookm.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
-import { fail, isRecord, rejectKeys } from "./plan.js";
+import { fail, isRecord, rejectKeys, WAIT_FIX } from "./plan.js";
 import { outcomeOption } from "./tx-outcome.js";
 import type { CallOptions, TxOptions } from "./types.js";
 
@@ -643,12 +650,19 @@ function held(session: Session, frame: Frame, after: After[], depth: number): Se
           frame.check();
           await pool.execute("select pg_notify($1, '')", [channel]);
         },
-        async advisoryLock(key: string | number | bigint, options?: CallOptions) {
-          const [text, wire] = lockKey(key);
+        async advisoryLock(key: string | number | bigint, options?: LockCall) {
+          const wait = waitOf(options);
+          const [text, wire] = lockKey(key, wait !== undefined);
           try {
-            await pool.execute(text, [wire], callOf(options));
+            const result = await pool.execute(text, [wire], callOf(options));
+            if (wait === undefined) return undefined;
+            // `pg_try_advisory_xact_lock` answers one boolean cell, `t` or `f` on the wire.
+            const taken = result.rows[0]?.[0] === "t";
+            if (wait === "skip") return taken;
+            if (!taken) throw busy();
+            return undefined;
           } catch (error) {
-            await failWith(next, error);
+            return await failWith(next, error);
           }
         },
       },
@@ -671,10 +685,14 @@ function stoppable(frame: Frame, options: ExecuteOptions | undefined): ExecuteOp
   };
 }
 
-/** The statement and the wire value for `pg_advisory_xact_lock`. A string is hashed to 64 bits. */
-function lockKey(key: string | number | bigint): readonly [string, string] {
+/**
+ * The statement and the wire value for `pg_advisory_xact_lock`. A string is hashed to 64 bits.
+ * `attempt` takes `pg_try_advisory_xact_lock`, which answers at once with whether it got the lock.
+ */
+function lockKey(key: string | number | bigint, attempt: boolean): readonly [string, string] {
+  const call = attempt ? "pg_try_advisory_xact_lock" : "pg_advisory_xact_lock";
   if (typeof key === "string") {
-    return ["select pg_advisory_xact_lock(hashtextextended($1, 0))", key];
+    return [`select ${call}(hashtextextended($1, 0))`, key];
   }
   const fits =
     typeof key === "number"
@@ -686,11 +704,35 @@ function lockKey(key: string | number | bigint): readonly [string, string] {
       "advisoryLock takes a string, a safe integer, or a bigint that fits in 64 bits.",
       'Pass a string such as "invoice:42", or an integer key.',
     );
-  return ["select pg_advisory_xact_lock($1::bigint)", String(key)];
+  return [`select ${call}($1::bigint)`, String(key)];
+}
+
+/** `advisoryLock` options: a call's own, and `wait`. */
+type LockCall = CallOptions & { readonly wait?: unknown };
+
+/**
+ * Reads `wait` from `advisoryLock` options.
+ *
+ * @returns `"skip"` or `"nowait"`, or `undefined` when the call waits for the lock
+ */
+function waitOf(options: LockCall | undefined): "nowait" | "skip" | undefined {
+  closedKeys("advisoryLock()", options, ["signal", "timeout", "route", "wait"]);
+  return closedValue(
+    "advisoryLock()",
+    "wait",
+    options?.wait,
+    "~wait",
+    ["nowait", "skip"],
+    WAIT_FIX,
+  );
+}
+
+/** The failure `Wait.nowait` raises when the lock is taken: SQLSTATE 55P03, as `find` gets from `NOWAIT`. */
+function busy(): DriverError {
+  return new DriverError("could not obtain lock on advisory lock", { sqlstate: "55P03" });
 }
 
 function callOf(options: CallOptions | undefined): ExecuteOptions | undefined {
-  closedKeys("advisoryLock()", options, ["signal", "timeout", "route"]);
   if (options?.signal !== undefined && !(options.signal instanceof AbortSignal)) {
     refuseValue("advisoryLock()", "the option `signal`", options.signal, "Pass an AbortSignal.");
   }

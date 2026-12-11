@@ -132,10 +132,11 @@ nowait on the held row: The lock was busy.
 
 ### Advisory lock [feature="lock.advisory"]
 
-`tx.advisoryLock(key)` takes `pg_advisory_xact_lock` for the key and keeps it until the transaction commits or rolls back. Use it when the thing to serialise is not a row: one scheduler per queue, one migration of a shared resource. A string key is hashed to 64 bits with `hashtextextended`; a number or bigint must fit in 64 bits, or the call is OKM1121. A second transaction that asks for the same key waits, so pass `timeout` to bound the wait.
+`tx.advisoryLock(key)` takes `pg_advisory_xact_lock` for the key and keeps it until the transaction commits or rolls back. Use it when the thing to serialise is not a row: one scheduler per queue, one migration of a shared resource. A string key is hashed to 64 bits with `hashtextextended`; a number or bigint must fit in 64 bits, or the call is OKM1121. A second transaction that asks for the same key waits, so pass `timeout` to bound the wait. To not wait at all, pass `wait` from `okmodel/pg/lock`, the same option the row locks take. `wait: Wait.skip` returns a boolean: `true` when the call took the lock, `false` when another transaction holds it, with no wait. `wait: Wait.nowait` fails at once with `The lock was busy.`, an error of kind `lock_timeout`, and resolves nothing when it took the lock. Both use `pg_try_advisory_xact_lock`, the same key hashing, and the same OKM1121 range check.
 
 ```ts title="advisory.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { Wait } from "okmodel/pg/lock";
 import { schema, table, t } from "okmodel/pg";
 
 const jobs = table("jobs", { id: t.identity(), payload: t.text() });
@@ -154,6 +155,8 @@ export async function advisory(url: string) {
     } catch (error) {
       console.log("rival gave up:", (error as Error).message);
     }
+    const taken = await db.tx((rival) => rival.advisoryLock("queue:emails", { wait: Wait.skip })); // [!code focus]
+    console.log("rival took it:", taken);
   });
 }
 ```
@@ -161,7 +164,10 @@ export async function advisory(url: string) {
 ```text title="advisory.out"
 scheduler holds queue:emails
 rival gave up: The call timed out
+rival took it: false
 ```
+
+The lock is transaction-level only. There is no session-level `advisoryLock`, and `wait` does not add one. A session lock belongs to the database connection, not to the transaction, and behind a transaction-mode pooler the next transaction can be served by a different connection. The lock would stay on the connection it was taken on, held by a session that has gone back to the pool, with nothing left that can release it. The transaction lock ends with the transaction on every connection, so a pooler cannot strand it.
 
 ### Fenced write with raw SQL
 

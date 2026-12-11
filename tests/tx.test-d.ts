@@ -30,7 +30,18 @@ void ((db: Db) => {
 // The callback's client has the tables, locks, afterCommit, advisoryLock, and nested tx.
 expectTypeOf<Has<Tx, "accounts">>().toEqualTypeOf<true>();
 expectTypeOf<Tx["afterCommit"]>().parameters.toEqualTypeOf<[fn: () => void | Promise<void>]>();
-expectTypeOf<Tx["advisoryLock"]>().returns.toEqualTypeOf<Promise<void>>();
+// A wait that does not wait is a boolean (`Wait.skip`) or the same void as ever (`Wait.nowait`).
+void ((tx: Tx) => {
+  expectTypeOf(tx.advisoryLock("k")).toEqualTypeOf<Promise<void>>();
+  expectTypeOf(tx.advisoryLock("k", { timeout: 300 })).toEqualTypeOf<Promise<void>>();
+  expectTypeOf(tx.advisoryLock("k", { wait: Wait.nowait })).toEqualTypeOf<Promise<void>>();
+  expectTypeOf(tx.advisoryLock("k", { wait: Wait.skip })).toEqualTypeOf<Promise<boolean>>();
+  expectTypeOf(tx.advisoryLock(1n, { wait: Wait.skip, timeout: "1s" })).toEqualTypeOf<
+    Promise<boolean>
+  >();
+  // @ts-expect-error `wait` is a Wait member, never a string
+  void tx.advisoryLock("k", { wait: "skip" });
+});
 expectTypeOf<Has<Tx, "tx">>().toEqualTypeOf<true>();
 expectTypeOf<Has<Tx, "batch">>().toEqualTypeOf<true>();
 // It cannot close the pool or open a tenant scope.

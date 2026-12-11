@@ -3266,9 +3266,24 @@ export type TxClient<S extends QuerySchema, Root extends boolean = false> = {
   /**
    * Takes a transaction-level advisory lock. It is released at commit or rollback.
    *
-   * A string is hashed; a number or bigint is the key itself.
+   * A string is hashed; a number or bigint is the key itself. With `wait: Wait.skip` the call
+   * does not wait: it resolves `true` when it took the lock and `false` when another session
+   * holds it. There is no session-level lock: it would outlive the transaction on a pooled connection.
    */
-  advisoryLock(key: string | number | bigint, options?: CallOptions): Promise<void>;
+  advisoryLock(
+    key: string | number | bigint,
+    options: CallOptions & { readonly wait: { readonly "~wait": "skip" } },
+  ): Promise<boolean>;
+  /**
+   * Takes a transaction-level advisory lock. It is released at commit or rollback.
+   *
+   * A string is hashed; a number or bigint is the key itself. `timeout` bounds the wait.
+   * `wait: Wait.nowait` does not wait: it fails at once, kind `lock_timeout`, when another session holds the lock.
+   */
+  advisoryLock(
+    key: string | number | bigint,
+    options?: CallOptions & { readonly wait?: { readonly "~wait": "nowait" } },
+  ): Promise<void>;
   /**
    * `pg_notify` on this transaction.
    *

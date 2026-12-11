@@ -1,5 +1,6 @@
 /**
- * Closing a client before it connects leaves no unhandled rejection (QA-M5).
+ * Closing a client before it connects leaves no unhandled rejection (QA-M5), and `connected` rejects
+ * with OKM1805, the error a call after `close()` gets: unavailable, never retryable.
  *
  * Each child process closes at once against a refused port, waits for
  * `connected`, and exits. The parent checks the exit code, the outcome text,
@@ -28,8 +29,8 @@ test("bun: an early close leaves the connect error on connected and no unhandled
   const outcome = await run(["bun", "tests/early-close.worker.ts"]);
   expect(outcome.code).toBe(0);
   expect(outcome.stderr).not.toContain("nhandled");
-  expect(outcome.stdout.startsWith("rejected:unavailable:")).toBe(true);
-  expect(outcome.stdout).toContain("closed before it connected");
+  expect(outcome.stdout.startsWith("rejected:OKM1805:unavailable:false:")).toBe(true);
+  expect(outcome.stdout).toContain("close() already ran");
 });
 
 test("node: an early close from dist leaves no unhandled rejection", async () => {
@@ -39,6 +40,6 @@ test("node: an early close from dist leaves no unhandled rejection", async () =>
   const outcome = await run(["node", "tests/early-close.node.mjs"]);
   expect(outcome.code).toBe(0);
   expect(outcome.stderr).not.toContain("nhandled");
-  expect(outcome.stdout.startsWith("rejected:unavailable:")).toBe(true);
-  expect(outcome.stdout).toContain("closed before it connected");
+  expect(outcome.stdout.startsWith("rejected:OKM1805:unavailable:false:")).toBe(true);
+  expect(outcome.stdout).toContain("close() already ran");
 });

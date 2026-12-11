@@ -2209,6 +2209,9 @@ export function registerFailFix(code: QueryCode, summary: string): void {
   FAIL_FIX[code] = summary;
 }
 
+/** The fix for a `wait` that is not a `Wait` member. `find` and `advisoryLock` share it. */
+export const WAIT_FIX = 'Pass Wait.nowait or Wait.skip from "okmodel/pg/lock".';
+
 /**
  * Throws an {@link OkmError} for a query the planner rejects.
  *

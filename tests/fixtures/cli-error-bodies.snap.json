@@ -1380,8 +1380,8 @@
     "code": "OKM1805",
     "kind": "unavailable",
     "category": "transient",
-    "summary": "A call was made after close(). It was not sent, and the database is not down. Every driver, Neon and a topology included, raises this one code.",
-    "fix": "Open a new client with connect(), or move close() after the last call. This error is never retried.",
+    "summary": "A call was made after close(), or close() ran before the startup check settled and connected rejected. It was not sent, and the database is not down. Every driver, Neon and a topology included, raises this one code.",
+    "fix": "Open a new client with connect(), or move close() after the last call. Await connected before close(). This error is never retried.",
     "retryable": false,
     "docs": "docs/errors/OKM1805.md"
   },

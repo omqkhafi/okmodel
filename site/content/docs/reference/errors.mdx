@@ -201,7 +201,7 @@ Three codes never retry, because the same call would fail the same way or may al
 
 | Code | Kind | Status | When |
 | --- | --- | --- | --- |
-| `OKM1805` | `unavailable` | 503 | A call made after `close()`. It was not sent. |
+| `OKM1805` | `unavailable` | 503 | A call made after `close()`, or `connected` after an early `close()`. It was not sent. |
 | `OKM1849` | `timeout` | 503 | A `tx()` callback made no database call for `timeouts.idleInTransaction`. The transaction was rolled back. |
 | `OKM1402` | `outcome_unknown` | 500 | A single write statement was sent and its connection was lost before the result arrived. |
 
@@ -410,7 +410,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1802" />[`OKM1802`](#okm1802) | `invalid` | The connected server is older than this schema's minPostgres. | `docs/errors/OKM1802.md` |
 | <a id="okm1803" />[`OKM1803`](#okm1803) | `invalid` | The connected server is older than PostgreSQL 15. | `docs/errors/OKM1803.md` |
 | <a id="okm1804" />[`OKM1804`](#okm1804) | `invalid` | The catalog namespace is not the first schema on the connection's search path, so an unqualified statement would read or write another schema. | `docs/errors/OKM1804.md` |
-| <a id="okm1805" />[`OKM1805`](#okm1805) | `unavailable` | A call was made after close(). It was not sent, and the database is not down. Every driver, Neon and a topology included, raises this one code. | `docs/errors/OKM1805.md` |
+| <a id="okm1805" />[`OKM1805`](#okm1805) | `unavailable` | A call was made after close(), or close() ran before the startup check settled and connected rejected. It was not sent, and the database is not down. Every driver, Neon and a topology included, raises this one code. | `docs/errors/OKM1805.md` |
 | <a id="okm1810" />[`OKM1810`](#okm1810) | `invalid` | An extension builder was used but the extension is not declared on the schema. | `docs/errors/OKM1810.md` |
 | <a id="okm1811" />[`OKM1811`](#okm1811) | `invalid` | A declared extension is not installed on the server, or okm ext test found that a type, operator, function, or index method it declares is missing or has another signature. | `docs/errors/OKM1811.md` |
 | <a id="okm1812" />[`OKM1812`](#okm1812) | `invalid` | A feature needs a newer PostgreSQL than minPostgres allows, or an extension version the server does not have. The message names the feature, the version it needs, and this schema's minimum. | `docs/errors/OKM1812.md` |

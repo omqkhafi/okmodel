@@ -255,7 +255,7 @@ OKM1520 The database is behind the app at migration provisioned@0001_init: the a
 
 ### Wait for the check: `connected`
 
-`db.connected` is a promise that resolves when the check finishes. A query, a transaction, and a batch wait for it, so most code never awaits it. Await it when the check must finish before something else, such as [`close()`](/docs/operate/connect#close) or a readiness probe. `close()` before the check settles, on a client that opened the pool, rejects `connected`. The message is `The client was closed before it connected. Await connected before close(), or do not close it before use.` The program awaits the check once, then closes a second client before its check settles.
+`db.connected` is a promise that resolves when the check finishes. A query, a transaction, and a batch wait for it, so most code never awaits it. Await it when the check must finish before something else, such as [`close()`](/docs/operate/connect#close) or a readiness probe. `close()` before the check settles, on a client that opened the pool, rejects `connected` with [OKM1805](/docs/reference/errors#okm1805), kind `unavailable`, not retryable: the error a call after `close()` gets. Await `connected` before `close()` to see the check's own result. The message is `The client is closed. close() already ran, so this call was not sent.` The program awaits the check once, then closes a second client before its check settles.
 
 ```ts title="connected.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -281,6 +281,6 @@ export async function waitForCheck(url: string) {
 
 ```text title="connected.out"
 connected resolves: true
-The client was closed before it connected. Await connected before close(), or do not close it before use.
+The client is closed. close() already ran, so this call was not sent.
 ```
 

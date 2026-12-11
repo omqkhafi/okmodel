@@ -18,6 +18,11 @@ try {
   await db.connected;
   console.log("resolved");
 } catch (error) {
-  const kind = error instanceof Error && "kind" in error ? String(error.kind) : "unknown";
-  console.log(`rejected:${kind}:${error instanceof Error ? error.message : String(error)}`);
+  const field = (name: string) =>
+    error instanceof Error && name in error
+      ? String((error as unknown as Record<string, unknown>)[name])
+      : "unknown";
+  console.log(
+    `rejected:${field("code")}:${field("kind")}:${field("retryable")}:${error instanceof Error ? error.message : String(error)}`,
+  );
 }

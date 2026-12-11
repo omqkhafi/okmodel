@@ -18,7 +18,7 @@ import { OkmError, type ErrorStatuses } from "./error.js";
 export function closedClient(options?: {
   readonly fix?: string;
   readonly cause?: unknown;
-  readonly http?: ErrorStatuses;
+  readonly http?: ErrorStatuses | undefined;
 }): OkmError {
   return new OkmError(
     "OKM1805",

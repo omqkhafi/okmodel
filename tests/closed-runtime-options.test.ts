@@ -426,7 +426,7 @@ const CLIENT: readonly Case[] = [
     (db) => db.tx((inside: any) => inside.advisoryLock(1, BAD)),
     "OKM1120",
     "advisoryLock() does not accept the option `zzz`.",
-    "Accepted options: signal, timeout, route.",
+    "Accepted options: signal, timeout, route, wait.",
   ],
   [
     "advisoryLock: timeout takes a duration",
@@ -441,6 +441,13 @@ const CLIENT: readonly Case[] = [
     "OKM1120",
     'advisoryLock() does not accept `"x"` for the option `route`.',
     'Pass "primary" or "replica".',
+  ],
+  [
+    "advisoryLock: wait takes a Wait member, never a string",
+    (db) => db.tx((inside: any) => inside.advisoryLock(1, { wait: "skip" })),
+    "OKM1120",
+    'advisoryLock() does not accept `"skip"` for the option `wait`.',
+    'Pass Wait.nowait or Wait.skip from "okmodel/pg/lock".',
   ],
   [
     "notify: a second argument is refused, not dropped",
