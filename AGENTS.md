@@ -19,7 +19,7 @@ Shards are dealt by measured time, not by name. `tests/fixtures/ci-timings/postg
 The cross-cutting tests (`bun ./scripts/ci-test-groups.ts package`) run on every pull request, not only when a change touches what they import.
 A change to public exports, `site/vercel.json`, or package files updates their snapshots in the same pull request.
 
-Do not run `bun run check` to finish a pull request. `gate / check` is the required status. Do not poll CI unless the prompt says to wait. Do not merge `main` unless the push is rejected for a real conflict. Do not push an empty commit.
+Do not run `bun run check` to finish a pull request. `gate / check` is the required status. Do not poll CI unless the prompt says to wait, except the one read of the check runs that a merge message calls for (see Merge flow). Do not merge `main` unless the push is rejected for a real conflict. Do not push an empty commit.
 
 ## Cost per public entry
 
@@ -41,13 +41,25 @@ Run these after `bun run build`. They read `dist` and need no database.
 
 ## Merge flow
 
-Agents never merge and never tag. Never publish, and never run `bun run bump release` or `bun run bump next --publish`, unless the prompt says so. Do not call the auto-merge API.
+An agent opens a pull request and stops. It never merges on its own, and it never tags. Never publish, and never run `bun run bump release` or `bun run bump next --publish`, unless the prompt says so.
+
+An agent squash-merges one pull request only when the person's message says to merge, names the pull request number, and gives the head SHA that was reviewed, for example `merge #870 at 1a2b3c4` (`decision:an-agent-squash-merges-only-on-an-explicit-merge-message`). Do these steps in this order, one read each, no polling:
+
+1. Read the pull request: `gh api repos/omqkhafi/okmodel/pulls/<n>`. It must be open, not a draft, with `head.sha` equal to the SHA in the message and `mergeable` not `false`. It must not be a release pull request: one that bumps the version or edits `changelog.md` (`gh api repos/omqkhafi/okmodel/pulls/<n>/files`).
+2. Read the check runs of that SHA: `gh api "repos/omqkhafi/okmodel/commits/<sha>/check-runs?per_page=100"`. `gate / check` must have concluded `success`. If it is still running, red, or the SHA differs, stop and say which. Do not wait and do not retry.
+3. Merge with one call: `gh api -X PUT repos/omqkhafi/okmodel/pulls/<n>/merge -f merge_method=squash -f sha=<reviewed sha> -f commit_title="<pull request title> (#<n>)" -f commit_message=<the two trailers>`. The message is exactly the two trailers in § Commits and nothing else. The pull request body never becomes the commit message.
+
+No auto-merge API (it is GraphQL and the proxy refuses it), no admin or bypass merge, no GraphQL, and no `curl` with a token. If the proxy or the branch rules refuse the call, stop, report the status code and the response text, and change nothing else. After a merge, report the merge commit SHA and stop: do not fix `main`, do not dispatch a workflow, do not open a follow-up pull request. If something is red on `main`, the person asks for a separate small fix prompt. Never merge a release pull request.
 
 A release is one `workflow_dispatch` of `release.yml`. The prompt "cut release X" authorizes only `/release X` (`.claude/commands/release.md`): that command dispatches the workflow and follows the run. It does not authorize `npm publish`, `npm dist-tag`, `git tag`, a tag push, or `bun run bump release`. The workflow tags the release commit, publishes on the `next` dist-tag, verifies, moves `latest`, and creates the GitHub Release. A failed run is re-run from the Actions tab (Re-run failed jobs). Report it and stop.
 
 A pull request has no issue, no milestone, and no `Closes #N` line. One `type:` label and at least one `area:` label. Do not add `needs: postgres` unless a Postgres test is touched. That label does not start the suite. A pull request runs Postgres 18 when the diff touches `src/dialects`, `src/adapters`, `src/runtime`, or `src/tooling/migrate`. A diff that touches a handbook page, the docs loop, or other `src/` code runs the docs loop alone on Postgres 18 (`docs loop / 18`), unless the suite already runs it.
 
 Do not edit `changelog.md` or bump the version on a pull request.
+
+## Pull request body
+
+The template `.github/pull_request_template.md` is the rule (`decision:pull-request-bodies-follow-one-structure`). Every body, small or large, has its nine sections, in order, and explains what happened without the diff or the chat. A one-line change still gets Summary, Changes with a code block, and Tests. Write the body once, after the last push: a body edit does not rerun `gate / check`. The report to the person stays at most 40 lines and links to the body for the detail.
 
 ## Workflow files
 

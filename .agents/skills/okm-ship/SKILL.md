@@ -13,7 +13,7 @@ metadata:
 
 # OKM Ship — release only
 
-A pull request does not edit `changelog.md` and does not bump `package.json`. Finish the work, run `bun run verify:fast` once, push once, and `gh pr merge --auto --squash`. Then stop.
+A pull request does not edit `changelog.md` and does not bump `package.json`. Finish the work, run `bun run verify:fast` once, push once, and stop. An agent does not merge on its own: it squash-merges one reviewed pull request only on an explicit merge message that names the number and the reviewed head SHA (`AGENTS.md` § Merge flow).
 
 ## When to run
 
