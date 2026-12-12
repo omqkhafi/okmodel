@@ -54,7 +54,15 @@ const every = await db.notes.find({ orderBy: { id: "asc" } }).all("nightly expor
 
 A call that states a `limit` or `.all(reason)` never takes a default.
 
-`.all(reason)` returns one array, and a full typed read holds the driver's rows and the decoded rows together until it returns. Memory is the cost of that, not a leak: it is released after the read. The peak was measured on 200,000 rows of about 1 KB, one connection, one fresh process per read, median of three. Against the same read made with the driver alone, the typed read peaked at 2.2 times on postgres.js (746 MB against 338 MB), 1.4 times on node-postgres (469 MB against 347 MB), and 2.6 times on Bun.sql (694 MB against 268 MB). To walk a table that size, read it with `.all(reason).stream({ size })`: the same read peaked at 67 to 88 MB on all three drivers, and that figure does not grow with the table. See [stream rows in batches](/docs/queries/read-rows#stream-rows-in-batches).
+`.all(reason)` returns one array, and a full typed read holds the driver's rows and the decoded rows together until it returns. Memory is the cost of that, not a leak: it is released after the read. Against the same read made with the driver alone, the typed read peaks at this multiple of the driver's own peak:
+
+| Driver | Typed read, as a multiple of the driver's own read |
+| --- | --- |
+| postgres.js | 1.84 to 2.2 times |
+| node-postgres | 1.28 to 1.35 times |
+| Bun.sql | 1.77 to 2.6 times |
+
+The range is the spread of two independent runs, each reporting the median of its repeats. One read 200,000 rows of about 1 KB; the other read 228 MB of rows on Postgres 17. The figure depends on the row width and on the driver, so read it as a range, not a promise. To walk a large table, read it with `.all(reason).stream({ size })`: the same read peaked at 67 to 88 MB on all three drivers, and that figure does not grow with the table. See [stream rows in batches](/docs/queries/read-rows#stream-rows-in-batches).
 
 ## Set defaults once
 

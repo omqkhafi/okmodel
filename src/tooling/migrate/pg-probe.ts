@@ -351,7 +351,7 @@ async function cleanupStep(
   if (parsed === undefined) {
     const message =
       "Index cleanup could not read the index name. Drop the INVALID index with DROP INDEX CONCURRENTLY, then run apply again.";
-    throw new PartialCleanupError(` ${message}`, message, undefined, message);
+    throw new PartialCleanupError(` ${message}`, INDEX_REPAIR_FIX, undefined, message);
   }
   const quoted = quoteIdent(parsed.name);
   const repair = indexRepair(quoted, qualifiedName(parsed.schema, parsed.name));
@@ -366,7 +366,7 @@ async function cleanupStep(
     if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted);
     // A lock that is still taken is not a failed cleanup. The lock wait retries it.
     if (isLockTimeout(error)) throw error;
-    throw new PartialCleanupError(` ${repair}`, repair, error, repair);
+    throw new PartialCleanupError(` ${repair}`, INDEX_REPAIR_FIX, error, repair);
   }
 }
 
@@ -733,14 +733,22 @@ function qualifiedName(schema: string | undefined, name: string): string {
 }
 
 /**
+ * The fix line when the INVALID index could not be dropped.
+ *
+ * The failure message carries the instruction, with the index name and the
+ * statement. The fix points at it and does not repeat it.
+ */
+const INDEX_REPAIR_FIX = "Run the drop above, then run apply again.";
+
+/**
  * The one instruction when the INVALID index could not be dropped.
  *
  * It names the index, says what to run, and says nothing about what the next
- * apply would do by itself.
+ * apply would do by itself. It appears once, in the failure message.
  *
  * @param quoted - Quoted index name, for the first sentence
  * @param label - Quoted index, schema-qualified when the table is
- * @returns One text for the message and the fix
+ * @returns The instruction for the failure message
  */
 function indexRepair(quoted: string, label: string): string {
   return `Index ${quoted} is INVALID. Drop it with DROP INDEX CONCURRENTLY ${label}, then run apply again.`;

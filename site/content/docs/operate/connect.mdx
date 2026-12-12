@@ -36,7 +36,7 @@ export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code
 
 Import `connect` from the [driver](/docs/operate/drivers) you installed. The process keeps one client. Use a TCP URL such as `postgres://localhost:5432/app`. A Windows named pipe is not a URL this version opens. The client on this page accepts <SupportPhrase />. A newer major is accepted and is untested until it appears in the tested list.
 
-Every connection the client opens reports `application_name` `okmodel` in `pg_stat_activity` and the server log, unless the URL sets another name. [Connection name](/docs/operate/session-and-pool#connection-name-application_name) lists the drivers that take one.
+Every connection the client opens reports `application_name` `okmodel` in `pg_stat_activity` and the server log, unless the URL sets another name. A migration apply (`okm migrate apply`) reports `okm apply` instead. [Connection name](/docs/operate/session-and-pool#connection-name-application_name) lists the drivers that take one.
 
 <Callout type="info" title="The schema">
 The client is typed by the schema you pass. A `Register` augmentation, which `okm init` writes, feeds the `Row`, `Insert`, and `Update` helper types when no schema is passed.
@@ -70,7 +70,7 @@ A script calls `close()` when it is done. A server keeps the client for the life
 | `using()` | Absent on that client. |
 | `with()`, `for()`, a transaction client | Resolves. These clients share the root's pool and never close it. |
 
-`await using` is that call at the end of the block. It calls the same `close()`. The client has `[Symbol.asyncDispose]` when the runtime defines that symbol. A runtime without the symbol leaves the client unchanged.
+`await using` is that call at the end of the block. It calls the same `close()`. The client has `[Symbol.asyncDispose]` when the runtime defines that symbol. A runtime without the symbol leaves the client unchanged. Node 22 cannot parse `await using`: there write `const db = connect(...)` and `try { ... } finally { await db.close() }`, as [Installation](/docs/start/installation) shows.
 
 A finished script should call `close()` or use `await using`. Set `idleTimeout: 0` only when a short script must exit without that call on a driver whose idle timer would otherwise keep the process alive.
 

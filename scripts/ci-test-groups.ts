@@ -118,6 +118,7 @@ const CONTRACTS = [
 const PACKAGE = [
   "api-surface",
   "export-shake",
+  "frameworks-examples-sync",
   "package.",
   "packed-",
   "quickstart",

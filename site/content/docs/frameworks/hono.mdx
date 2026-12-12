@@ -135,7 +135,7 @@ app.get("/notes", async (c) => {
 });
 
 app.post("/notes", async (c) => {
-  const body = await c.req.json<{ title?: string }>().catch(() => ({}));
+  const body = await c.req.json<{ title?: string }>().catch((): { title?: string } => ({}));
   const title = typeof body.title === "string" ? body.title : undefined;
   if (title === undefined || title.length === 0) {
     return c.json({ error: "title is required" }, 400);
