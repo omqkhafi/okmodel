@@ -59,7 +59,7 @@ Do not edit `changelog.md` or bump the version on a pull request.
 
 ## Pull request body
 
-The template `.github/pull_request_template.md` is the rule (`decision:pull-request-bodies-follow-one-structure`). Every body, small or large, has its nine sections, in order, and explains what happened without the diff or the chat. A one-line change still gets Summary, Changes with a code block, and Tests. Write the body once, after the last push: a body edit does not rerun `gate / check`. The report to the person stays at most 40 lines and links to the body for the detail.
+The template `.github/pull_request_template.md` is the rule (`decision:pull-request-bodies-follow-one-structure`). Every body, small or large, follows its sections in order (Measurements is left out when nothing was measured) and explains what happened without the diff or the chat. A one-line change still gets Summary, Changes with a code block, and Tests. Write the body once, after the last push: a body edit does not rerun `gate / check`. The report to the person stays at most 40 lines and links to the body for the detail.
 
 ## Workflow files
 
