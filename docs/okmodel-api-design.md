@@ -102,12 +102,12 @@ With more than one target every command that touches a database needs `--target 
 
 ### 3.2 `db/schema.ts`
 
-```ts no-check="names local table files, vector, and Register, which this fence does not define"
+```ts no-check="names local table files and Register, which this fence does not define"
 import { schema } from "okmodel/pg";
 import { columnTenancy } from "okmodel/tenancy";
 import { timestamps } from "okmodel/traits";
 import { pgTrgm } from "okmodel/pg/pg_trgm";
-import { vector } from "okmodel/pg/vector";
+import { pgvector } from "okmodel/pg/pgvector";
 import { users } from "./tables/users.ts";
 import { lists } from "./tables/lists.ts";
 import { tasks } from "./tables/tasks.ts";
@@ -116,10 +116,10 @@ import { countries } from "./tables/countries.ts";
 export const appSchema = schema({
   minPostgres: 17,                   // oldest major; omitted means 15
   casing: "snake",
-  codecs: { bigint: "string", numeric: "string", timestamps: "temporal" },
+  defaults: { bigint: "string", numeric: "string", time: "temporal" },
   traits: [timestamps()],
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
-  extensions: [extension("citext"), pgTrgm(), vector({ version: ">=0.7" })],
+  extensions: [extension("citext"), pgTrgm(), pgvector({ version: ">=0.7" })],
   functions: [touchUpdatedAt],
   triggers: [tasksTouch],
   views: [activeTasks],
@@ -292,13 +292,13 @@ Adapters by milestone: M1 `okmodel/pg/postgresjs`, `okmodel/pg/pglite` · M2 `ok
 | Source | Who writes the definition | Use |
 |---|---|---|
 | Built-in, by Postgres version (contrib) | okmodel | `import { pgTrgm } from "okmodel/pg/pg_trgm"` |
-| Built-in, outside Postgres (pgvector, PostGIS) | okmodel | `import { vector } from "okmodel/pg/vector"` |
+| Built-in, outside Postgres (pgvector, PostGIS) | okmodel | `import { pgvector } from "okmodel/pg/pgvector"` |
 | Developer-provided | the developer, or the author of an npm package (`okmodel-ext-*`) | a project file, or `bun add` and `import` |
 
 **TS is immediate.** Adding a definition to `extensions` makes its types, operators, functions and index methods available as ordinary typed TypeScript, inferred from the definition. There is no code generation for use. The extension's functions return typed SQL fragments, so they compose inside raw `sql` and the other way around.
 
 ```ts no-check="expression fragment, not a module"
-extensions: [pgTrgm(), vector({ version: ">=0.7" })],
+extensions: [pgTrgm(), pgvector({ version: ">=0.7" })],
 find({ where: { name: pgTrgm.similar(q) }, limit: 20 })
 ```
 
@@ -683,7 +683,7 @@ export const status = t
 
 ### 6.6 Codecs
 
-Set in `schema({ codecs })`, override per field: `t.bigint({ as: "number" })`. Defaults: `bigint: "string"`, `numeric: "string"`, `timestamps: "temporal"`. Projects that choose `bigint: "bigint"` use `okm.jsonReplacer` for responses because `JSON.stringify` throws on BigInt.
+Set in `schema({ defaults })`, override per field: `t.bigint({ as: "number" })`. Omitted, `bigint` and `numeric` read as `"string"` and `time` reads as `"iso"`; `time: "temporal"` needs a `Temporal` global. `schema({ codecs })` is refused. Projects that choose `bigint: "bigint"` use `jsonReplacer` from `okmodel/pg` for responses because `JSON.stringify` throws on BigInt.
 
 ### 6.7 Protected fields
 
