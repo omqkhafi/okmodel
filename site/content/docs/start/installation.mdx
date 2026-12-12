@@ -18,7 +18,11 @@ You need Bun 1.4.4 or newer (the examples use Bun commands) or Node.js 22.18 or 
 The handbook examples close the client with `await using db = connect(...)`. Node 22 cannot parse `await using`; Node 24 and 26 and Bun can. On Node 22 write the same thing with `close()`, which is what `await using` calls:
 
 ```ts title="node22-close.ts"
-const db = connect(url, { schema });
+import { connect } from "okmodel/pg/postgresjs";
+
+import schema from "./schema.ts";
+
+const db = connect(process.env.DATABASE_URL!, { schema });
 try {
   await db.notes.find({ limit: 1 });
 } finally {
