@@ -311,3 +311,50 @@ test("pull writes a view query and a function body as sql text", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("pull keeps a series when expression literal: a backslash, a backtick, and ${ stay text", () => {
+  const when = "note <> '${globalThis.x}' AND tag <> '\\`'";
+  const objects: CatalogObject[] = [
+    table({ namespace: ns, name: "issued", provenance }),
+    column({
+      parent: { namespace: ns, name: "issued" },
+      name: "id",
+      dataType: "integer",
+      nullable: false,
+      provenance,
+    }),
+    column({
+      parent: { namespace: ns, name: "issued" },
+      name: "number",
+      dataType: "bigint",
+      nullable: false,
+      provenance,
+      series: {
+        name: "docs",
+        as: "bigint",
+        start: "1",
+        increment: "1",
+        counter: true,
+        when,
+      },
+    }),
+    constraint({
+      parent: { namespace: ns, name: "issued" },
+      constraintKind: "primaryKey",
+      columns: ["id"],
+      nameKey: "pkey",
+      provenance,
+    }),
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "okm-emit-series-"));
+  try {
+    const emitted = emitPull(catalog(objects), {
+      schemaFile: join(dir, "schema.ts"),
+      tablesDir: join(dir, "tables"),
+    });
+    const text = emitted.files.map((file) => file.text).join("\n");
+    expect(text).toContain("when: () => sql`note <> '\\${globalThis.x}' AND tag <> '\\\\\\`'`");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
