@@ -46,7 +46,7 @@ I did not touch any of them.
 Nothing was changed.
 ```
 
-Apply names up to five holders, one query on `pg_locks`, `pg_stat_activity`, and `pg_blocking_pids`. It recognises another `okm apply`, autovacuum, a prepared transaction (it has no pid, so the line gives its name), and a session that is idle in a transaction. It never cancels or ends a session. The pid is there for a person to decide.
+Apply names up to five holders, one query on `pg_locks`, `pg_stat_activity`, and `pg_blocking_pids`. It recognises another `okm apply` by the `application_name` it reports: a migration apply reports `okm apply`, a plain client `okmodel`. It also recognises autovacuum, a prepared transaction (it has no pid, so the line gives its name), and a session that is idle in a transaction. It never cancels or ends a session. The pid is there for a person to decide.
 
 On a terminal, each holder's last query follows, cut to one line. It is never in `--json` and never in a log. A role that cannot read another role's query is told so.
 

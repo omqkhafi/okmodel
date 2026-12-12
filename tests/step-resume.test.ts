@@ -8,6 +8,7 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
+import { failureText } from "../src/tooling/cli/failure.js";
 import { COMMANDS, flagsFor } from "../src/tooling/cli/spec.js";
 import { exitCodeForCode } from "../src/tooling/cli/outcome.js";
 import { parseCli } from "../src/tooling/cli/parse.js";
@@ -180,7 +181,7 @@ test("cleanup failure keeps the INVALID index text", async () => {
     runError: new Error("duplicate"),
     cleanupError: new PartialCleanupError(
       ' Index "items_id_idx" is INVALID. Drop it with DROP INDEX CONCURRENTLY "items_id_idx", then run apply again.',
-      'Index "items_id_idx" is INVALID. Drop it with DROP INDEX CONCURRENTLY "items_id_idx", then run apply again.',
+      "Run the drop above, then run apply again.",
       undefined,
       'Index "items_id_idx" is INVALID. Drop it with DROP INDEX CONCURRENTLY "items_id_idx", then run apply again.',
     ),
@@ -199,7 +200,9 @@ test("cleanup failure keeps the INVALID index text", async () => {
   if (error instanceof OkmError) {
     expect(error.message.split('Index "items_id_idx" is INVALID.').length - 1).toBe(1);
     expect(error.message).not.toContain("will be dropped and rebuilt");
-    expect(error.fix.summary).toContain("DROP INDEX CONCURRENTLY");
+    expect(error.fix.summary).toBe("Run the drop above, then run apply again.");
+    // The terminal text names the drop once.
+    expect(failureText(error).split("DROP INDEX CONCURRENTLY").length - 1).toBe(1);
   }
 });
 

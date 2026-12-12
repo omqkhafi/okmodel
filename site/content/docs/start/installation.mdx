@@ -15,6 +15,21 @@ Install OKModel, point it at Postgres, and open a client.
 
 You need Bun 1.4.4 or newer (the examples use Bun commands) or Node.js 22.18 or newer. `okmodel/pg/bun` refuses an older Bun with [OKM1947](/docs/reference/errors#okm1947). <FloorPhrase />. OKModel itself runs on both runtimes. `engines` allows Node 22.18 and newer, but Node 22 and 24 have no `Temporal` global. On them a `timestamptz` [partition](/docs/schema/partitions) stops with [OKM1932](/docs/reference/errors#okm1932), and `defaults: { time: "temporal" }` stops with [OKM1210](/docs/reference/errors#okm1210), until `temporal-polyfill` is assigned to `globalThis.Temporal`. Node 26 and Bun 1.4 have it. `Bun.sql` works only on Bun. `okm` is the CLI bin shipped with the package (`bunx okm …`).
 
+The handbook examples close the client with `await using db = connect(...)`. Node 22 cannot parse `await using`; Node 24 and 26 and Bun can. On Node 22 write the same thing with `close()`, which is what `await using` calls:
+
+```ts title="node22-close.ts"
+import { connect } from "okmodel/pg/postgresjs";
+
+import schema from "./schema.ts";
+
+const db = connect(process.env.DATABASE_URL!, { schema });
+try {
+  await db.notes.find({ limit: 1 });
+} finally {
+  await db.close();
+}
+```
+
 ## Files this page writes
 
 | File | Role |

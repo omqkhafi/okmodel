@@ -88,6 +88,11 @@ test("every test file is in exactly one CI group", () => {
     groups.filter((group) => group.name === "drivers suite" || group.name === "drivers rest"),
     driverWeights,
   );
+  // The fence test reads examples/ and the framework pages without importing
+  // them, so `bun test --changed` never selects it. It runs on every pull request.
+  expect(groups.find((group) => group.name === "package")?.files).toContain(
+    "tests/frameworks-examples-sync.test.ts",
+  );
   const conformance = groups.find((group) => group.name === "drivers-conformance");
   expect(conformance?.files).toEqual(["tests/compatibility.test.ts"]);
 });
