@@ -21,7 +21,7 @@ import type { Cond, ImmutableExpr } from "./expr/index.js";
 import { definition, rejected } from "./misuse.js";
 import { quoteLiteral } from "./quote.js";
 import type { SeriesDraft } from "./series-counter.js";
-import { isSqlText } from "./sql-text.js";
+import { filled, isSqlText } from "./sql-text.js";
 import type { ColumnHandle, SqlText } from "./table.js";
 import type { TimeCodec, TimeMode, TimeSpec } from "./time.js";
 
@@ -713,7 +713,7 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
       });
     }
     if (isSqlText(value)) {
-      if (!value.text.trim()) definition("A sql default is empty.");
+      filled(value.text, "A sql default");
       return rebuild<TValue, FlagTrue<TFlags, "hasDefault">>(this.state, {
         ...DEFAULTED,
         defaultSql: value.text,

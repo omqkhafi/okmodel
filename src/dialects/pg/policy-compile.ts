@@ -145,12 +145,12 @@ function compileTable(
     }
     const expression =
       command === "insert"
-        ? printPredicate(tsName, key, check, info, objects)
-        : printPredicate(tsName, key, using, info, objects);
+        ? printPredicate(tsName, key, "check", check, info, objects)
+        : printPredicate(tsName, key, "using", using, info, objects);
     const checkText =
       command === "insert" || check === undefined
         ? undefined
-        : printPredicate(tsName, key, check, info, objects);
+        : printPredicate(tsName, key, "check", check, info, objects);
     const comment = spec.comment;
     if (comment !== undefined && typeof comment !== "string") {
       refuse(`Policy ${key} on ${tsName} comment must be text.`);
@@ -307,12 +307,13 @@ function stampRowSecurity(
 function printPredicate(
   tsName: string,
   key: string,
+  clause: "using" | "check",
   value: unknown,
   info: PolicyTableView,
   objects: readonly CatalogObject[],
 ): string {
   try {
-    return printPolicyValue(value, info, objects);
+    return printPolicyValue(value, info, objects, `Policy ${key} on ${tsName} ${clause}`);
   } catch (error) {
     if (error instanceof OkmError) throw error;
     refuse(
@@ -325,6 +326,7 @@ function printPolicyValue(
   value: unknown,
   info: PolicyTableView,
   objects: readonly CatalogObject[],
+  what: string,
 ): string {
   if (
     value !== null &&
@@ -348,7 +350,8 @@ function printPolicyValue(
       return parts.length === 1 ? (parts[0] as string) : `(${parts.join(" and ")})`;
     }
   }
-  return printIndexText(value, (name) => columnSql(info, name));
+  const columnOf = (name: string): string => columnSql(info, name);
+  return printIndexText(value, columnOf, columnOf, what);
 }
 
 function printHas(

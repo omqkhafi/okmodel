@@ -9,6 +9,7 @@
 import type { Fragment } from "../ops/fragment.js";
 import { opArg } from "./call.js";
 import { extension, type Extension, type ExtensionOptions } from "./index.js";
+import { removedIndexMethods } from "./removed.js";
 /** `hstore` plus the methods the naming overlay selected. */
 export type Hstore = Extension & {
   /**
@@ -37,6 +38,7 @@ export function hstore(options: ExtensionOptions = {}): Hstore {
   const declared = extension("hstore", options);
   return {
     ...declared,
+    ...removedIndexMethods("hstore()", ["gin", "gist"]),
     hasKey(value: string): Fragment {
       return opArg("?", value);
     },

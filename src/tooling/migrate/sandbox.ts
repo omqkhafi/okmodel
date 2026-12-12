@@ -337,6 +337,32 @@ function scratchRoutineSchemas(source: Catalog, scratch: string): ReadonlyMap<st
   return new Map(routineSchemas(source).map((name) => [name, `${scratch}_${name}`]));
 }
 
+/**
+ * The refusal for a role that cannot create the scratch schema.
+ *
+ * `create schema` needs CREATE on the database, even for a role that owns the
+ * schema it writes. `okm migrate apply` creates no schema, so only the replay does.
+ *
+ * @param error - Failure from `create schema`
+ * @returns A forbidden error that names the grant, or `undefined` for any other failure
+ */
+function scratchDenied(error: unknown): OkmError | undefined {
+  const message = error instanceof Error ? error.message : "";
+  const database = /^permission denied for database (.+)$/.exec(message)?.[1];
+  if (database === undefined) return undefined;
+  return new OkmError(
+    "forbidden",
+    `okm migrate verify replays into a scratch schema, and this role has no CREATE on the database ${database}.`,
+    {
+      kind: "forbidden",
+      cause: error,
+      fix: {
+        summary: `Run GRANT CREATE ON DATABASE ${quoteIdent(database)} TO the role, or verify with a role that has it. okm migrate apply does not need it.`,
+      },
+    },
+  );
+}
+
 async function inCheckTransaction<T>(
   url: string,
   scratch: string,
@@ -373,7 +399,7 @@ async function inCheckTransaction<T>(
     } catch (error) {
       // An event trigger on this database sees the scratch schema like any other DDL.
       const named = describeEventTriggers(events, error);
-      throw named === undefined ? error : withNote(error, named);
+      throw named === undefined ? (scratchDenied(error) ?? error) : withNote(error, named);
     }
     created = true;
     await reserved.unsafe(`set local search_path to ${quoteIdent(scratch)}`);

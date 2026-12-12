@@ -19,6 +19,7 @@
 import type { DriverConnection, ExecuteResult } from "../../contracts/driver.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { escapeRegExp } from "./escape-regexp.js";
+import { isLockTimeout } from "./lock-wait.js";
 import { PartialCleanupError, type ProbeResult, type StepEngine } from "./step-engine.js";
 
 /** Whether this kind and statement have a Postgres probe. */
@@ -331,6 +332,16 @@ async function probeEnum(connection: DriverConnection, sql: string): Promise<Pro
   return found.rows.length === 0 ? "absent" : "applied";
 }
 
+/**
+ * Drops the INVALID index a failed `create index concurrently` left.
+ *
+ * A lock timeout (55P03) from the drop passes through unchanged: the caller
+ * waits and retries it under `--lock-wait`. Any other failure is a
+ * {@link PartialCleanupError} that tells the person to run the drop.
+ *
+ * @param connection - Reserved connection
+ * @param step - Planner kind and statement
+ */
 async function cleanupStep(
   connection: DriverConnection,
   step: { readonly kind: string; readonly sql: string },
@@ -353,6 +364,8 @@ async function cleanupStep(
   } catch (error) {
     if (error instanceof PartialCleanupError) throw error;
     if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted);
+    // A lock that is still taken is not a failed cleanup. The lock wait retries it.
+    if (isLockTimeout(error)) throw error;
     throw new PartialCleanupError(` ${repair}`, repair, error, repair);
   }
 }

@@ -14,8 +14,9 @@ import { sqlName, type SchemaModel } from "./model.js";
 import { formatLifecycleReport, knownSkipExceedsBudget } from "./report.js";
 
 test("a replica expression reprint is skipped only on that channel", () => {
+  // Any case on a standby, not only a trigger `when`: the okm_steps check is reprinted too.
   const bug = matchKnownBug(
-    ["role-replica", "trigger-when"],
+    ["role-replica"],
     "OKM1896: A check or picklist is reprinted on a temporary table",
   );
   expect(bug?.id).toBe("NEW-3");
@@ -25,15 +26,9 @@ test("a replica expression reprint is skipped only on that channel", () => {
     matchKnownBug(["role-owner", "trigger-when"], "OKM1896: A check or picklist"),
   ).toBeUndefined();
   expect(matchKnownBug(["role-replica"], "OKM1851: Target default is not empty")).toBeUndefined();
-  const creator = matchKnownBug(
-    ["role-creator"],
-    "driver: permission denied for database okm_example",
-  );
-  expect(creator?.id).toBe("NEW-4");
-  expect(creator?.channel).toBe("okm migrate verify");
-  expect(creator?.repro.split("\n").length).toBeLessThanOrEqual(15);
+  // NEW-4 is a coded refusal now (creator-scratch-pg.test.ts), so it matches nothing.
   expect(
-    matchKnownBug(["role-owner"], "driver: permission denied for database okm_example"),
+    matchKnownBug(["role-creator"], "driver: permission denied for database okm_example"),
   ).toBeUndefined();
   const clash = matchKnownBug(
     ["clash-index", "role-superuser"],

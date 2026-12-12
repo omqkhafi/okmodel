@@ -12,7 +12,9 @@ import { join } from "node:path";
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { fn, trigger, triggerType } from "../src/dialects/pg/fn/index.js";
+import "../src/dialects/pg/policy.js";
 import { repoRoot } from "../scripts/root.js";
 import { okm } from "./cli-output-harness.js";
 
@@ -126,4 +128,164 @@ test("okm generate reports the empty default instead of writing `default` with n
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+const EMPTY = [sql``, sql`  `, sql`\n\t`];
+
+/** `schema()` and the first catalog read, where the lazy compilers run. */
+function compiled(build: () => ReturnType<typeof schema>): void {
+  void build().catalog;
+}
+
+test("an empty or whitespace-only sql fragment is OKM1060 at every site that takes one", () => {
+  const columns = { id: t.integer().primaryKey(), title: t.text() };
+  const notes = () => table("notes", columns);
+  const sites: readonly (readonly [string, (empty: (typeof EMPTY)[number]) => void])[] = [
+    [
+      "A generated expression is empty.",
+      (empty) =>
+        compiled(() =>
+          schema({
+            tables: [
+              table("notes", {
+                id: t.integer().primaryKey(),
+                slug: t.text().generated(() => empty),
+              }),
+            ],
+          }),
+        ),
+    ],
+    ["An index sql key is empty.", (empty) => index(empty)],
+    [
+      "An index where is empty.",
+      (empty) =>
+        compiled(() =>
+          schema({
+            tables: [
+              table("notes", columns, {
+                indexes: (handles) => [index(handles.title).where(empty)],
+              }),
+            ],
+          }),
+        ),
+    ],
+    [
+      "Exclusion notes.noDouble where is empty.",
+      (empty) =>
+        compiled(() =>
+          schema({
+            tables: [
+              table(
+                "notes",
+                { id: t.integer().primaryKey(), roomId: t.integer(), during: t.tstzrange() },
+                {
+                  exclusions: (columns) => ({
+                    noDouble: {
+                      on: [
+                        [columns.roomId, "eq"],
+                        [columns.during, "overlaps"],
+                      ],
+                      where: empty,
+                    },
+                  }),
+                },
+              ),
+            ],
+          }),
+        ),
+    ],
+    [
+      "Policy own on notes using is empty.",
+      (empty) =>
+        compiled(() =>
+          schema({
+            tables: [
+              table("notes", columns, {
+                policies: () => ({ own: { for: "select", using: empty } }),
+              }),
+            ],
+          }),
+        ),
+    ],
+    [
+      "Policy own on notes check is empty.",
+      (empty) =>
+        compiled(() =>
+          schema({
+            tables: [
+              table("notes", columns, {
+                policies: () => ({ own: { for: "insert", check: empty } }),
+              }),
+            ],
+          }),
+        ),
+    ],
+    [
+      "Trigger notes_when when is empty.",
+      (empty) =>
+        trigger("notes_when", {
+          on: notes(),
+          timing: "before",
+          events: ["update"],
+          level: "row",
+          calls: fn("touch", {
+            returns: triggerType,
+            language: "plpgsql",
+            body: sql`begin return new; end`,
+            dependsOn: [notes()],
+          }),
+          when: empty,
+        }),
+    ],
+    [
+      "Function one body is empty.",
+      (empty) => fn("one", { returns: t.integer(), language: "sql", body: empty }),
+    ],
+    [
+      "Function one body is empty.",
+      (empty) =>
+        compiled(() =>
+          schema({
+            tables: [notes()],
+            functions: [fn("one", { returns: t.integer(), language: "sql", body: () => empty })],
+          }),
+        ),
+    ],
+  ];
+  for (const [message, run] of sites) {
+    for (const empty of EMPTY) {
+      const refusal = refusalOf(() => run(empty));
+      expect(refusal?.code, message).toBe("OKM1060");
+      expect(refusal?.message).toBe(message);
+    }
+  }
+});
+
+test("a sql fragment with an expression is still accepted everywhere an empty one is refused", () => {
+  const live = sql` true `;
+  const tasks = table(
+    "tasks",
+    { id: t.integer().primaryKey(), title: t.text(), slug: t.text().generated(() => sql`'x'`) },
+    {
+      indexes: (columns) => [index(sql`lower(title)`), index(columns.title).where(live)],
+      policies: () => ({ own: { for: "select", using: live } }),
+    },
+  );
+  const touch = fn("touch", {
+    returns: triggerType,
+    language: "plpgsql",
+    body: sql`begin return new; end`,
+    dependsOn: [tasks],
+  });
+  const only = trigger("tasks_when", {
+    on: tasks,
+    timing: "before",
+    events: ["update"],
+    level: "row",
+    calls: touch,
+    when: sql`OLD.title IS DISTINCT FROM NEW.title`,
+  });
+  expect(
+    () => schema({ tables: [tasks], functions: [touch], triggers: [only] }).catalog,
+  ).not.toThrow();
 });

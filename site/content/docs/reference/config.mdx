@@ -219,7 +219,7 @@ Omit `out` and the directory is `.okm`. The directory is created when it is miss
 
 | Field | Required | Default | Role |
 | --- | --- | --- | --- |
-| `lock` | no | `1000` | `lock_timeout` for one attempt when apply omits the field and the flag. `--lock-timeout` overrides it. See [waiting for locks](/docs/migrations/waiting-for-locks). |
+| `lock` | no | `1000` | `lock_timeout` for one attempt when apply omits the field and the flag. `--lock-timeout` overrides it. See [waiting for locks](/docs/migrations/waiting-for-locks). How long apply keeps retrying is `--lock-wait`, which has no config key. |
 | `statement` | no | `30000` | `statement_timeout` when apply omits the field and the flag. `--statement-timeout` overrides it. |
 
 ```ts title="okmodel.config.ts"

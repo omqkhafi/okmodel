@@ -16,6 +16,8 @@ import { OkmError } from "../src/contracts/error.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { fuzzystrmatch } from "../src/dialects/pg/ext/fuzzystrmatch.js";
 import { hstore } from "../src/dialects/pg/ext/hstore.js";
+import { ltree } from "../src/dialects/pg/ext/ltree.js";
+import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
 import { pgcrypto } from "../src/dialects/pg/ext/pgcrypto.js";
 import { index, schema, t, table } from "../src/dialects/pg/index.js";
 import { extScaffold } from "../src/tooling/migrate/ext.js";
@@ -109,6 +111,52 @@ test("hstore hasKey is a fragment and the plan creates the extension", () => {
   const plan = planMigration({ before: catalog([]), after: app.catalog, name: "hstore" });
   expect(plan.steps.map((step) => step.sql).join("\n")).toContain('create extension "hstore"');
   expect(pack.hasKey("a")).toHaveProperty("as");
+});
+
+/** What a JavaScript caller of a removed 0.11 index method gets, instead of a raw TypeError. */
+function refusalOf(run: () => unknown): OkmError {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof OkmError) return error;
+    throw error;
+  }
+  throw new Error("the call was expected to throw");
+}
+
+test("pgTrgm, hstore, and ltree index methods from 0.11 are OKM1120 and name the ops form", () => {
+  const removed: readonly (readonly [string, Record<string, unknown>, string])[] = [
+    ["pgTrgm().gin", pgTrgm() as never, "gin"],
+    ["pgTrgm().gist", pgTrgm() as never, "gist"],
+    ["hstore().gin", hstore() as never, "gin"],
+    ["hstore().gist", hstore() as never, "gist"],
+    ["ltree().gist", ltree() as never, "gist"],
+  ];
+  for (const [call, pack, method] of removed) {
+    const owner = call.split(".")[0] ?? "";
+    const refusal = refusalOf(() => (pack[method] as (column: string) => unknown)("title"));
+    const form = `index(column.ops(${owner}.ops.${method})).using("${method}")`;
+    expect(refusal.code, call).toBe("OKM1120");
+    expect(refusal.message).toBe(`${call}() was removed. Write ${form}.`);
+    expect(refusal.fix.summary).toBe(`Write ${form}.`);
+  }
+});
+
+test("the removed index methods change nothing else: the object, the ops, and the plan", () => {
+  const trgm = pgTrgm();
+  expect(trgm.ops).toEqual({ gin: "gin_trgm_ops", gist: "gist_trgm_ops" });
+  const app = schema({
+    tables: [
+      table(
+        "docs",
+        { id: t.integer().primaryKey(), title: t.text() },
+        { indexes: (column) => [index(column.title.ops(trgm.ops.gin)).using("gin")] },
+      ),
+    ],
+    extensions: [trgm],
+  });
+  const plan = planMigration({ before: catalog([]), after: app.catalog, name: "trgm" });
+  expect(plan.steps.map((step) => step.sql).join("\n")).toContain("gin_trgm_ops");
 });
 
 test("scaffold does not overwrite", async () => {

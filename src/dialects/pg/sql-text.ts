@@ -6,6 +6,7 @@
  */
 
 import { refuseValue } from "../../contracts/option.js";
+import { definition } from "./misuse.js";
 
 const SQL = Symbol.for("okmodel.sql");
 
@@ -37,6 +38,19 @@ export function sqlText(text: string): SqlText {
 export function sqlBody(where: string, value: unknown, example: string): string {
   if (isSqlText(value)) return value.text;
   refuseValue(where, "SQL text", value, example);
+}
+
+/**
+ * Refuses SQL text with nothing in it. One check for every place that takes a fragment.
+ *
+ * @param text - The text of a `sql` fragment
+ * @param what - What the fragment is, as the start of the message: `A sql default`
+ * @returns `text`, unchanged
+ * @throws OkmError OKM1060 when `text` is empty or only whitespace
+ */
+export function filled(text: string, what: string): string {
+  if (!text.trim()) definition(`${what} is empty.`);
+  return text;
 }
 
 /**

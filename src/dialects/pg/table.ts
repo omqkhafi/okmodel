@@ -979,7 +979,7 @@ export function index(...args: readonly unknown[]): IndexChain {
         );
       }
       if (expression !== undefined) definition("index() takes one expression.");
-      expression = printIndexText(arg, fieldSql);
+      expression = printIndexText(arg, fieldSql, fieldSql, "An index sql key");
     }
     const marked = handles.some(
       (handle) =>
@@ -992,7 +992,10 @@ export function index(...args: readonly unknown[]): IndexChain {
     });
   }
   if (args.length > 1) definition("index() takes columns or one expression.");
-  return buildIndex({ columns: [], expression: printIndexText(first, fieldSql) });
+  return buildIndex({
+    columns: [],
+    expression: printIndexText(first, fieldSql, fieldSql, "An index sql key"),
+  });
 }
 
 /** Fields {@link buildIndex} stores. Methods are added by the chain. */
@@ -1116,7 +1119,10 @@ function chain(state: IndexData): IndexChain {
       return chain({ ...state, sqlName: next });
     },
     where(predicate: IndexPredicate) {
-      return chain({ ...state, predicate: printIndexText(predicate, fieldSql) });
+      return chain({
+        ...state,
+        predicate: printIndexText(predicate, fieldSql, fieldSql, "An index where"),
+      });
     },
     using<const Next extends string>(method: Next, ...extra: readonly unknown[]) {
       if (extra.length > 0) {

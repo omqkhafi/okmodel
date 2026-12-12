@@ -43,7 +43,7 @@ import { formatType, sqlOf, type ColumnState } from "../column.js";
 import type { Names } from "../casing.js";
 import { readEventCompiler, type EventTriggerOptions } from "../event/slot.js";
 import { closedKeys, refuseValue } from "../../../contracts/option.js";
-import { isSqlText, sqlBody } from "../sql-text.js";
+import { filled, isSqlText, sqlBody } from "../sql-text.js";
 import { compileBody, isStatements, statements, type CompiledBody } from "./body.js";
 
 export { statements };
@@ -1003,7 +1003,7 @@ export function trigger(name: string, options: TriggerOptions): TriggerDeclarati
       "comment",
     ]);
     const when = (options as TableTriggerOptions).when;
-    if (when !== undefined) bodyText(when);
+    if (when !== undefined) bodyText(name, when);
   }
   if (isEventKind(options)) {
     const compiler = readEventCompiler();
@@ -1052,7 +1052,7 @@ export function trigger(name: string, options: TriggerOptions): TriggerDeclarati
       if (options.referencing !== undefined) {
         assertReferencing(name, options);
       }
-      const when = options.when === undefined ? undefined : bodyText(options.when);
+      const when = options.when === undefined ? undefined : bodyText(name, options.when);
       for (const column of whenColumnNames(when)) {
         if (!hasIdentity(built, { kind: "column", parent, name: column })) {
           throw new OkmError(
@@ -1132,8 +1132,8 @@ function assertReferencing(name: string, options: TableTriggerOptions): void {
   }
 }
 
-function bodyText(body: unknown): string {
-  return sqlBody("trigger()", body, "Pass when: sql`...`.");
+function bodyText(name: string, body: unknown): string {
+  return filled(sqlBody("trigger()", body, "Pass when: sql`...`."), `Trigger ${name} when`);
 }
 
 function assertPeers(peers: unknown, option: "functions" | "triggers"): void {
