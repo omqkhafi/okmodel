@@ -14,8 +14,9 @@ import { sqlName, type SchemaModel } from "./model.js";
 import { formatLifecycleReport, knownSkipExceedsBudget } from "./report.js";
 
 test("a replica expression reprint is skipped only on that channel", () => {
+  // Any case on a standby, not only a trigger `when`: the okm_steps check is reprinted too.
   const bug = matchKnownBug(
-    ["role-replica", "trigger-when"],
+    ["role-replica"],
     "OKM1896: A check or picklist is reprinted on a temporary table",
   );
   expect(bug?.id).toBe("NEW-3");

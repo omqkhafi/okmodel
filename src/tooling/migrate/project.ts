@@ -171,7 +171,7 @@ export async function buildProject(
  * @param flags - `--replace` values
  * @param confirm - Asked about each step that `okm migrate apply` would refuse. A reason writes `-- okm-allow` on those steps. Absent without a terminal
  * @returns The SQL path and lint findings, or `undefined` when nothing changed
- * @throws OkmError OKM1510 when a step has no `--allow` reason and `confirm` is absent or declines. Nothing is written
+ * @throws OkmError OKM1510 when a step has no `--ack` reason and `confirm` is absent or declines. Nothing is written
  */
 export async function generateProject(
   project: string | ProjectContext,

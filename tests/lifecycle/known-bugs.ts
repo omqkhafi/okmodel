@@ -39,17 +39,18 @@ export type KnownBug = {
 export const KNOWN_BUGS: readonly KnownBug[] = [
   {
     id: "NEW-3",
-    feature: "okm check on a hot standby reprints an expression onto a temporary table",
+    feature: "okm check on a hot standby reprints a stored check onto a temporary table",
     tags: ["role-replica"],
     messages: ["OKM1896"],
     channel: "okm check --target replica",
     repro: [
       "// channel: okm check --target replica",
+      "// any schema, on any standby okm has applied to:",
       'const tasks = table("tasks", { id: t.identity().primaryKey(), title: t.text() });',
-      'const touch = fn("touch", { returns: triggerType, language: "plpgsql", body: sql`begin return new; end`, dependsOn: [tasks] });',
-      'const trig = trigger("tasks_when", { on: tasks, timing: "before", events: ["update"], level: "row", calls: touch, when: "OLD.title IS DISTINCT FROM NEW.title" });',
-      "export const app = schema({ tables: [tasks], functions: [touch], triggers: [trig] });",
-      "// OKM1896: hot standby cannot create the temporary table used to reprint WHEN",
+      "export const app = schema({ tables: [tasks] });",
+      "// the okm_steps check okm_steps_state is reprinted on a temporary table,",
+      "// and a hot standby cannot create one",
+      "// OKM1896: a check or picklist is reprinted on a temporary table, and this connection cannot create one",
     ].join("\n"),
   },
   {

@@ -66,6 +66,8 @@ type LockOutcome = {
   readonly ran: boolean;
   /** An earlier step or batch of this run is committed. */
   readonly earlier: boolean;
+  /** The INVALID index this step leaves for the next apply to drop and rebuild. */
+  readonly left?: string;
 };
 
 /** Locks this run waited for, over every step. */
@@ -106,7 +108,7 @@ export function lockBody(outcome: LockOutcome): {
  * @returns The same error
  */
 export function attachLock<T extends object>(error: T, outcome: LockOutcome): T {
-  Object.defineProperty(error, OUTCOME, { value: outcome, enumerable: false });
+  Object.defineProperty(error, OUTCOME, { value: outcome, enumerable: false, configurable: true });
   return error;
 }
 
@@ -448,9 +450,11 @@ export function lockFailure(
   lines.push(
     outcome.ran
       ? "The statement ran, but I could not record it. okm migrate status shows where it stands."
-      : outcome.earlier
-        ? "This step changed nothing. The steps before it stay applied."
-        : "Nothing was changed.",
+      : outcome.left !== undefined
+        ? `Index ${outcome.left} is INVALID. The next okm migrate apply drops and rebuilds it.${outcome.earlier ? " The steps before it stay applied." : ""}`
+        : outcome.earlier
+          ? "This step changed nothing. The steps before it stay applied."
+          : "Nothing was changed.",
   );
   return attachLock(
     new OkmError("OKM1952", lines.join("\n"), { cause, fix: { summary: fix }, retryable: true }),

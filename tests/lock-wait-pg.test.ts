@@ -509,6 +509,11 @@ postgresTest(
       expect(error.message).toContain("I could not get a lock after");
       expect(error.message).toContain(`pid ${String(holder)} (report-session)`);
       expect(error.message).not.toContain("Drop it with DROP INDEX CONCURRENTLY");
+      // An INVALID index remains, so the message says so and does not claim nothing changed.
+      expect(error.message).not.toContain("Nothing was changed.");
+      expect(error.message).toContain(
+        `Index "${schemaName}"."held_id" is INVALID. The next okm migrate apply drops and rebuilds it.`,
+      );
       const found = readLock(error);
       // The wait covers the blocked build and the blocked repairs, and says so.
       expect(found?.attempts).toBeGreaterThanOrEqual(3);

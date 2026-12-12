@@ -107,7 +107,7 @@ export function openLifecycleProject(
 }
 
 /**
- * The `--allow` flags that acknowledge a generate refusal.
+ * The `--ack` flags that acknowledge a generate refusal.
  *
  * `okm generate` refuses with OKM1510, writes nothing, and lists each code
  * it needs. A test that wants the file anyway passes those codes back.

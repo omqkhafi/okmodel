@@ -395,6 +395,14 @@ async function handleRunFailure(
       }
     }
   }
+  // A lock that stayed taken leaves the INVALID index. Say so, not "Nothing was changed."
+  const waited = readLock(error);
+  if (waited !== undefined && probe === "partial" && cleanup === undefined) {
+    attachLock(error as object, {
+      ...waited,
+      ...(engine.indexLabel === undefined ? {} : { left: engine.indexLabel }),
+    });
+  }
   const wrapped = presentFailure(step, wrap(error), probe, cleanup, engine.indexLabel);
   await journal
     .fail(
