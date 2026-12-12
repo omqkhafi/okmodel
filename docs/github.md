@@ -21,6 +21,7 @@ Every issue has exactly one `type:` label and at least one `area:` label. A pull
 - Title: `type(scope): summary`. That is the only requirement. The type is one of the `type:` names. The scope is a short lowercase name, such as `runtime`, `ci`, or `docs`.
 - Branch: `pNN-short-name`, the same name as the plan row.
 - No closing line and no milestone.
+- Body: the nine sections of `.github/pull_request_template.md`, in order, written once after the last push (`decision:pull-request-bodies-follow-one-structure`). Nothing reads the body: `scripts/pr-lint.ts` checks the title only.
 
 A pull request update starts one Actions run, `CI`. `label / paths` adds `area:` from the changed files and `type:` from the title (`scripts/pr-labels.ts`). `lint / pull request` checks the title and nothing else (`scripts/pr-lint.ts`). A title edit starts `CI` again and `pr-meta.yml`. `pr-meta.yml` runs those two scripts from the base branch. A body edit does not replace `gate / check`; that job repeats the last conclusion for the commit. A label added with `GITHUB_TOKEN` does not start another workflow.
 
@@ -36,7 +37,7 @@ The OKModel project has a Step field. The value is the plan id (`P64A`). Saved v
 
 ## Merges
 
-Squash only, with auto-merge. The branch does not have to be up to date with `main`. The branch is deleted on merge.
+Squash only: the repository allows no merge commit and no rebase merge, and a ruleset on `main` requires `gate / check`, a pull request, and linear history. The branch does not have to be up to date with `main`, and it is deleted on merge. The repository setting that allows auto-merge is on, but an agent does not use it: enabling it is a GraphQL call and the agent proxy refuses it. A person merges, or an agent does on an explicit merge message that names the pull request and the reviewed head SHA (`AGENTS.md` § Merge flow, `decision:an-agent-squash-merges-only-on-an-explicit-merge-message`). The squash commit takes the pull request title followed by `(#<n>)`, and its message is the two trailers of `AGENTS.md` § Commits; the body is not copied into it.
 
 ## Files
 

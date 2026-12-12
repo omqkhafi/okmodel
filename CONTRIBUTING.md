@@ -10,7 +10,7 @@ The title `type(scope): summary` is the only pull request requirement. The workf
 
 ## Checks
 
-Run `bun run verify:fast` once, push once, then `gh pr merge --auto --squash`, and stop. It checks format, lint, types, layers, purity, docs, and the readme, then runs `bun test --changed` against the merge-base with `origin/main` (Bun 1.4, the flag landed in 1.3.13). A docs-only diff passes with no tests. Do not poll CI. Do not merge `main` into the branch unless the push is rejected for a real conflict. Do not push an empty commit.
+Run `bun run verify:fast` once, push once, and stop. It checks format, lint, types, layers, purity, docs, and the readme, then runs `bun test --changed` against the merge-base with `origin/main` (Bun 1.4, the flag landed in 1.3.13). A docs-only diff passes with no tests. Do not poll CI, except the one check-run read that an explicit merge message calls for (`AGENTS.md` § Merge flow). Do not merge `main` into the branch unless the push is rejected for a real conflict. Do not push an empty commit.
 
 Do not add notes under `## Unreleased` or bump `package.json` on a pull request. A release generates the notes from merged titles. A version change that is not a prerelease publish or a release fails the release-flow check, and so does a new changelog bullet. Correcting the text of an existing shipped note is allowed when `## Unreleased` stays unchanged.
 
@@ -51,7 +51,7 @@ TypeScript 7 (`tsc`) typechecks the repository and emits declarations. Nothing i
 
 ## Releases
 
-A pull request does not edit `changelog.md` and does not bump `package.json`. Finish the work, run `bun run verify:fast` once, push once, and `gh pr merge --auto --squash`. Then stop.
+A pull request does not edit `changelog.md` and does not bump `package.json`. Finish the work, run `bun run verify:fast` once, push once, and stop. An agent does not merge on its own: it squash-merges one reviewed pull request only on an explicit merge message that names the number and the reviewed head SHA (`AGENTS.md` § Merge flow).
 
 The repository skill `.agents/skills/okm-ship/SKILL.md` is for a release only:
 
