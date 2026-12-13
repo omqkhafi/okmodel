@@ -11,6 +11,7 @@ import { expect } from "bun:test";
 import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { OkmError } from "../src/contracts/error.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
@@ -32,17 +33,24 @@ async function withWarmClient(
     cwd: string;
     admin: ReturnType<typeof openPostgres>;
     db: ReturnType<typeof open>;
-    namedConnections: () => Promise<number>;
+    namedConnections: (expected: number) => Promise<number>;
   }) => Promise<void>,
 ): Promise<void> {
   const database = await createIsolatedDatabase();
   const cwd = mkdtempSync(join(tmpdir(), "okm-recycle-"));
   const admin = openPostgres(database.url);
-  const namedConnections = async (): Promise<number> => {
-    const rows = await admin<
-      { n: string }[]
-    >`select count(*)::text as n from pg_stat_activity where application_name = 'okmodel-named' and datname = current_database()`;
-    return Number(rows[0]?.n);
+  // The server ends a backend after the client's socket closes, so a count read at once can still
+  // include it. The count is read until it equals `expected` or five seconds pass.
+  const namedConnections = async (expected: number): Promise<number> => {
+    const deadline = Date.now() + 5_000;
+    for (;;) {
+      const rows = await admin<
+        { n: string }[]
+      >`select count(*)::text as n from pg_stat_activity where application_name = 'okmodel-named' and datname = current_database()`;
+      const count = Number(rows[0]?.n);
+      if (count === expected || Date.now() >= deadline) return count;
+      await sleep(25);
+    }
   };
   const db = open(database.url);
   try {
@@ -57,7 +65,7 @@ async function withWarmClient(
     await db.pages.one({ where: { id: "w0" } });
     await db.pages.one({ where: { id: "w0" } });
     expect((await db.statements()).routed.named).toBeGreaterThan(0);
-    expect(await namedConnections()).toBe(1);
+    expect(await namedConnections(1)).toBe(1);
     await body({ cwd, admin, db, namedConnections });
   } finally {
     await db.close().catch(() => undefined);
@@ -112,11 +120,11 @@ postgresTest(
       );
       await apply({ cwd });
       // The named client is closed. Its connection and every plan on it are gone.
-      expect(await namedConnections()).toBe(0);
+      expect(await namedConnections(0)).toBe(0);
       const named_ = (await db.statements()).routed.named;
       expect((await db.pages.one({ where: { id: "w0" } }))?.title).toBe("t");
       expect((await db.statements()).routed.named).toBe(named_ + 1);
-      expect(await namedConnections()).toBe(1);
+      expect(await namedConnections(1)).toBe(1);
     }),
   90_000,
 );
