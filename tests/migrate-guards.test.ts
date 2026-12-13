@@ -51,9 +51,43 @@ test("a step labelled expand whose SQL drops a column stays contract", () => {
   expect(actedClass(step)).toBe("contract");
 });
 
+test("an explicit raw-sql kind does not hide a drop", () => {
+  const plan = parsePlan(
+    [
+      "-- class: expand",
+      "-- name: drop",
+      "",
+      "-- class: expand",
+      "-- kind: raw-sql",
+      `${DROP};`,
+      "",
+    ].join("\n"),
+  );
+  const labelled = plan.steps[0];
+  if (labelled === undefined) throw new Error("missing step");
+  expect(labelled.class).toBe("expand");
+  expect(labelled.kind).toBe("raw-sql");
+  expect(actedClass(labelled)).toBe("contract");
+  const undecided = parsePlan(
+    "-- class: expand\n-- name: read\n\n-- class: expand\n-- kind: raw-sql\nselect 1;\n",
+  );
+  const read = undecided.steps[0];
+  if (read === undefined) throw new Error("missing step");
+  expect(actedClass(read)).toBe("expand");
+});
+
 test("a headerless statement stays unclassified, and expand SQL stays expand", () => {
   const raw = parsePlan("-- class: expand\n-- name: raw\n\ncreate table notes (id integer);\n");
-  expect(raw.steps[0]?.class).toBe("unclassified");
+  const headerless = raw.steps[0];
+  if (headerless === undefined) throw new Error("missing step");
+  expect(headerless.class).toBe("unclassified");
+  expect(actedClass(headerless)).toBe("unclassified");
+  const dropped = parsePlan(
+    "-- class: expand\n-- name: raw\n\nalter table notes drop column name;\n",
+  );
+  const bareDrop = dropped.steps[0];
+  if (bareDrop === undefined) throw new Error("missing step");
+  expect(actedClass(bareDrop)).toBe("unclassified");
   const labelled = parsePlan(
     "-- class: expand\n-- name: add\n\n-- class: expand\n-- kind: create-table\ncreate table notes (id integer);\n",
   );

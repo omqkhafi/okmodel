@@ -87,6 +87,28 @@ postgresTest(
 
 postgresTest(
   gate,
+  "an explicit raw-sql kind does not let a drop through on a protected target",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      await applyTo(schemaName, [
+        migration("0001_init", [
+          step(`create table ${q(schemaName)}.notes (id integer, name text)`),
+        ]),
+      ]);
+      const disguised = dropPlan("-- class: expand", "-- kind: raw-sql");
+      const blocked = await catchError(() =>
+        applyTo(schemaName, [migration("0002_drop", disguised)], { protected: true }),
+      );
+      expect(codeOf(blocked)).toBe("OKM1850");
+      expect(messageOf(blocked)).toContain("contract is blocked");
+      expect(await columnNames(sql, schemaName)).toContain("name");
+    });
+  },
+  30_000,
+);
+
+postgresTest(
+  gate,
   "check and status print the same protected-class refusal",
   async () => {
     await withPostgresSchema(async (_sql, schemaName) => {
