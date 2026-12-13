@@ -24,7 +24,7 @@ import { maintainPartitions } from "../src/tooling/migrate/partition-maintain.js
 import { checkProject } from "../src/tooling/migrate/project.js";
 import { applyRoles } from "../src/tooling/migrate/roles-cmd.js";
 import { seedProject } from "../src/tooling/migrate/seed.js";
-import { readTargetStatus, statusProject, statusText } from "../src/tooling/migrate/status.js";
+import { readTargetStatus, statusProjectRows, statusText } from "../src/tooling/migrate/status.js";
 import { driverUrl } from "../src/tooling/migrate/driver-url.js";
 
 const gate = await loadPostgresGate();
@@ -119,7 +119,7 @@ postgresTest(
           checkProject(cwd, { allowProtected: false, allowPooler: false }),
         );
         const status = await catchError(() =>
-          statusProject(cwd, { allowProtected: false, allowPooler: false }),
+          statusProjectRows(cwd, { allowProtected: false, allowPooler: false }),
         );
         expect(codeOf(checked)).toBe("OKM1850");
         expect(codeOf(status)).toBe("OKM1850");
