@@ -18,6 +18,19 @@ import { repoRoot } from "../scripts/root.js";
 import { errorCodeRows } from "../site/lib/error-codes.js";
 import { ERROR_FIXES } from "../site/lib/generated/error-fixes.js";
 
+test("the 0.12 errors page names the removed and the new codes the registry has", () => {
+  const page = readFileSync(join(repoRoot(), "site/content/docs/reference/errors.mdx"), "utf8");
+  const line = page.split("\n").find((text) => text.startsWith("Changed in 0.12:")) ?? "";
+  const [removed = "", added = ""] = line.split(" are removed,");
+  const named = (text: string): string[] => text.match(/OKM\d{4}/g) ?? [];
+  const registry = new Set(ERROR_DOCS.map((doc) => doc.code));
+  expect(named(removed).length).toBeGreaterThan(0);
+  expect(named(added).length).toBeGreaterThan(0);
+  expect(named(removed).filter((code) => registry.has(code))).toEqual([]);
+  expect(named(added).filter((code) => !registry.has(code))).toEqual([]);
+  expect(line).not.toMatch(/\b(?:eight|nine|ten|eleven|twelve)\b/);
+});
+
 test("registry summary and fix name no bypass", () => {
   const hits: string[] = [];
   for (const doc of ERROR_DOCS) {

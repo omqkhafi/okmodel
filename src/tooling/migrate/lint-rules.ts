@@ -18,6 +18,7 @@ import type { PlanStep, StepKind } from "./plan.js";
 import { volatileDefault } from "./safe.js";
 import { statementOutsideTransaction } from "./runner.js";
 import { sqlStatements, transactionControl } from "./sql-lex.js";
+import { dropsColumn } from "../../dialects/ddl.js";
 import { typeChangeKeepsStorage } from "../../dialects/pg/type-change.js";
 import { canonicalTypeName } from "./type-name.js";
 
@@ -93,7 +94,7 @@ export const STEP_RULES: readonly StepRule[] = [
     hit(matches(input.step, "drop-table", /^drop table\b/), "drops a table"),
   ),
   rule("OKM1512", "destructive", "error", "Dropping a column destroys its values.", (input) =>
-    hit(matches(input.step, "drop-column", /^alter table\s+\S+\s+drop column\b/), "drops a column"),
+    hit(dropsColumn(input.step.sql) || input.step.kind === "drop-column", "drops a column"),
   ),
   rule(
     "OKM1513",

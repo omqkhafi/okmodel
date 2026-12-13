@@ -9,7 +9,7 @@
  * {@link DdlDialect} later without a planner edit.
  */
 
-import { dollarTag, quotedEnd } from "./sql-scan.js";
+import { dollarTag, quotedEnd, splitTop } from "./sql-scan.js";
 import type {
   Catalog,
   CatalogObject,
@@ -34,6 +34,7 @@ import {
   classOf,
   STEP_CLASS,
   STEP_KINDS,
+  strictestClass,
   type MigrationClass,
   type StepKind,
   type StepWeight,
@@ -203,16 +204,21 @@ export function sealLowered(steps: readonly DdlStep[]): readonly LoweredStep[] {
  */
 function statementMatchesKind(kind: StepKind, sql: string): boolean {
   if (!Object.hasOwn(STEP_CLASS, kind)) return false;
-  return KIND_SQL[kind].test(normalizedStatement(sql));
+  const matcher = KIND_SQL[kind];
+  const text = normalizedStatement(sql);
+  return typeof matcher === "function" ? matcher(text) : matcher.test(text);
 }
 
 /**
  * One pattern per kind, matched against {@link normalizedStatement}.
  *
  * A kind that emits more than one statement shape (a check swap, row-level
- * security, default privileges) accepts each of those shapes.
+ * security, default privileges) accepts each of those shapes. `drop-column`
+ * is a function: it reads the actions of the statement
+ * ({@link alterTableActions}), because `drop "note"` and `add column x, drop
+ * column y` are column drops that a pattern over the whole text misses.
  */
-const KIND_SQL: Readonly<Record<StepKind, RegExp>> = {
+const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>> = {
   "create-table": /^create (?:unlogged )?table\b/,
   "set-reloptions": /^alter table\b.*\b(?:set|reset)\s*\(/,
   "set-persistence": /^alter table\b.*\bset (?:unlogged|logged)\b/,
@@ -220,7 +226,7 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp>> = {
   "drop-table": /^drop table\b/,
   "add-column": /^alter table\b.*\badd column\b/,
   "add-column-required": /^alter table\b.*\badd column\b/,
-  "drop-column": /^alter table\b.*\bdrop column\b/,
+  "drop-column": (text) => alterTableActions(text)?.some(dropsColumnAction) === true,
   "set-column-type": /^alter table\b.*\bset data type\b/,
   "set-generated": /^alter table\b.*\bset expression\b/,
   "drop-expression": /^alter table\b.*\bdrop expression\b/,
@@ -314,17 +320,54 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp>> = {
 /**
  * Class `okm generate` would store for this statement.
  *
- * When `kind` is set, is not `raw-sql`, and the statement matches that kind,
- * the class is {@link classOf}. That is the planner's own classifier.
- * Otherwise every kind except `raw-sql` is matched. One shared class is
- * returned. Kinds that overlap and disagree, and a statement that matches
- * none, return `undefined` so a header is not strengthened past the SQL.
+ * An `ALTER TABLE` is read one action at a time, the actions being the
+ * top-level comma-separated parts ({@link alterTableActions}). Each action
+ * is classified on its own and the statement takes the strictest class that
+ * was decided. A column drop is contract whatever the step kind says.
+ *
+ * Any other statement: when `kind` is set, is not `raw-sql`, and the
+ * statement matches that kind, the class is {@link classOf}. That is the
+ * planner's own classifier. Otherwise every kind except `raw-sql` is
+ * matched. One shared class is returned. Kinds that overlap and disagree
+ * return `undefined` so a header is not strengthened past the SQL.
+ *
+ * A statement that no kind matches and that starts with `delete` or
+ * `truncate` is `unclassified`: it can lose rows, and the SQL does not say
+ * which. No other verb is read that way.
  *
  * @param sql - Statement text
  * @param kind - Kind from the step header, when the file has one
  * @returns The class, or `undefined` when the SQL does not decide one
  */
 export function classFromStatement(sql: string, kind?: StepKind): MigrationClass | undefined {
+  const actions = alterTableActions(normalizedStatement(sql));
+  if (actions === undefined) return classOfWhole(sql, kind);
+  const decided: MigrationClass[] = [];
+  for (const action of actions) {
+    const own = dropsColumnAction(action)
+      ? classOf("drop-column")
+      : classOfWhole(`alter table t ${action}`, kind);
+    if (own !== undefined) decided.push(own);
+  }
+  return decided.length === 0 ? undefined : strictestClass(decided);
+}
+
+/**
+ * Whether an `ALTER TABLE` statement drops a column.
+ *
+ * `lint` and the apply class share this recogniser, so OKM1512 and the
+ * protected-target refusal cannot disagree. Every action is read, so
+ * `add column x integer, drop column note` and `drop note` (no `COLUMN`) are
+ * drops.
+ *
+ * @param sql - One statement
+ * @returns `true` when any action of an `ALTER TABLE` drops a column
+ */
+export function dropsColumn(sql: string): boolean {
+  return statementMatchesKind("drop-column", sql);
+}
+
+function classOfWhole(sql: string, kind: StepKind | undefined): MigrationClass | undefined {
   if (kind !== undefined && kind !== "raw-sql" && statementMatchesKind(kind, sql)) {
     return classOf(kind);
   }
@@ -334,9 +377,40 @@ export function classFromStatement(sql: string, kind?: StepKind): MigrationClass
     found.add(classOf(candidate));
     if (found.size > 1) return undefined;
   }
-  if (found.size !== 1) return undefined;
-  const [only] = found;
-  return only;
+  if (found.size === 1) return [...found][0];
+  return /^(?:delete|truncate)\b/.test(normalizedStatement(sql)) ? "unclassified" : undefined;
+}
+
+/**
+ * The table name that follows `alter table [if exists] [only]`: quoted parts
+ * may hold spaces, dots, and doubled quotes. A trailing `*` is allowed.
+ */
+const ALTER_TABLE_HEAD =
+  /^alter table (?:if exists )?(?:only )?(?:"(?:[^"]|"")+"|[^\s".*,;()]+)(?:\.(?:"(?:[^"]|"")+"|[^\s".*,;()]+))*\*? (.+)$/;
+
+/**
+ * The actions of an `ALTER TABLE`, split at the commas outside parentheses
+ * and quoted text.
+ *
+ * @param text - One statement, in the form {@link normalizedStatement} returns
+ * @returns One text per action, or `undefined` when the text is not an `ALTER TABLE` with an action
+ */
+function alterTableActions(text: string): readonly string[] | undefined {
+  const rest = ALTER_TABLE_HEAD.exec(text)?.[1];
+  return rest === undefined ? undefined : splitTop(rest);
+}
+
+/**
+ * Whether one `ALTER TABLE` action drops a column.
+ *
+ * `DROP [COLUMN] [IF EXISTS] name` is the only action that starts with
+ * `drop` besides `DROP CONSTRAINT`. `COLUMN` is optional, so `drop note`
+ * drops a column. The other drops (`default`, `not null`, `identity`,
+ * `expression`) only exist after `alter column x`. A bare `drop identity`
+ * is a column named `identity`.
+ */
+function dropsColumnAction(action: string): boolean {
+  return /^drop\b/.test(action) && !/^drop constraint\b/.test(action);
 }
 
 /** Comments removed, whitespace collapsed, letters folded. */

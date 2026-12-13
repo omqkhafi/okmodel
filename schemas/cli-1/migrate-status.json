@@ -14,6 +14,30 @@
         "text": {
           "type": "string"
         },
+        "applyRefusals": {
+          "type": "array",
+          "description": "Targets where okm migrate apply is refused. Status itself is read-only and exits 0.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "target",
+              "code",
+              "message"
+            ],
+            "properties": {
+              "target": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        },
         "steps": {
           "type": "array",
           "items": {

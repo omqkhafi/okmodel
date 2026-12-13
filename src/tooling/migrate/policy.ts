@@ -213,9 +213,27 @@ export function assertTargetPolicy(
     });
   }
   assertStoreTerminal(target, operation, options?.tty ?? process.stdin.isTTY === true);
-  if (!target.protected || allowProtected) return;
-  if (READ.has(operation) || ALLOWED.has(operation)) return;
-  throw new OkmError(
+  if (allowProtected) return;
+  const refusal = protectedRefusal(target, operation);
+  if (refusal !== undefined) throw refusal;
+}
+
+/**
+ * The OKM1850 a protected target gives an operation, without throwing it.
+ *
+ * `okm migrate status` and `okm check` read the same refusal that `apply`
+ * throws, so they can say what apply will do and stay read-only.
+ *
+ * @param target - Name and protection flag
+ * @param operation - What the entry point is about to do
+ * @returns The refusal, or `undefined` when the target is open or the operation is allowed
+ */
+export function protectedRefusal(
+  target: PolicySubject,
+  operation: PolicyOperation,
+): OkmError | undefined {
+  if (!target.protected || READ.has(operation) || ALLOWED.has(operation)) return undefined;
+  return new OkmError(
     "OKM1850",
     `${operation} is blocked on protected target ${target.name} (${protectionReason(target)}).`,
     {

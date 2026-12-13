@@ -27,7 +27,13 @@ import type { MigrationClass } from "./plan.js";
 import type { StoredMigration } from "./files.js";
 import { loadMigrations } from "./files.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
-import { assertTargetPolicy, listTargets, type InvokeFlags, type TargetRecord } from "./policy.js";
+import {
+  assertTargetPolicy,
+  listTargets,
+  protectedRefusal,
+  type InvokeFlags,
+  type TargetRecord,
+} from "./policy.js";
 import { loadConfig } from "./project.js";
 import { catalogNamespace } from "./export.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
@@ -52,6 +58,13 @@ export type TargetStatus = {
   /** Why a {@link Compat.diverged} row cannot be lined up. */
   readonly detail?: string;
   readonly protected: boolean;
+  /**
+   * What `okm migrate apply` would refuse here, when it would.
+   *
+   * Set on a protected target with a pending contract or unclassified step.
+   * Status itself does not refuse: it stays read-only and reports this.
+   */
+  readonly applyRefusal?: ApplyRefusal;
   /** Unfinished `okm_backfill` rows for this target. A finished step is absent. */
   readonly backfills: readonly BackfillProgress[];
   /**
@@ -65,6 +78,12 @@ export type TargetStatus = {
    * Empty when every committed step is in `okm_history` or has not started.
    */
   readonly steps: readonly StepProgress[];
+};
+
+/** The code and message `apply` refuses with. */
+export type ApplyRefusal = {
+  readonly code: string;
+  readonly message: string;
 };
 
 /** One `okm_steps` row, as `okm migrate status` reports it. */
@@ -389,13 +408,44 @@ export async function statusProjectRows(
       ...(namespace === "public" ? {} : { searchPath: namespace }),
       migrations,
     });
-    if (!flags.allowProtected && target.protected) {
-      const blocked = blockedPendingOperation(migrations, row.pending);
-      if (blocked !== undefined) assertTargetPolicy(target, blocked, false);
-    }
-    rows.push(row);
+    const refusal = flags.allowProtected
+      ? undefined
+      : applyRefusalOf(target, migrations, row.pending);
+    rows.push(refusal === undefined ? row : { ...row, applyRefusal: refusal });
   }
   return rows;
+}
+
+/**
+ * What `apply` would refuse on a target, as data.
+ *
+ * `status` and `check` stay read-only on a protected target (D100). They
+ * print this next to their normal output. Only `apply` and `push` throw it.
+ *
+ * @param target - Name and protection of the target
+ * @param migrations - Files in apply order
+ * @param pending - Pending step ids from status
+ * @returns The OKM1850 code and message, or `undefined` when apply is not refused
+ */
+export function applyRefusalOf(
+  target: TargetRecord,
+  migrations: readonly StoredMigration[],
+  pending: readonly string[],
+): ApplyRefusal | undefined {
+  const blocked = blockedPendingOperation(migrations, pending);
+  if (blocked === undefined) return undefined;
+  const refusal = protectedRefusal(target, blocked);
+  return refusal === undefined ? undefined : { code: refusal.code, message: refusal.message };
+}
+
+/**
+ * The line `status` and `check` print after their output when apply is refused.
+ *
+ * @param refusal - From {@link applyRefusalOf}
+ * @returns One line, without a newline
+ */
+export function applyRefusalNote(refusal: ApplyRefusal): string {
+  return `note: apply is refused here: ${refusal.message}`;
 }
 
 /**
@@ -472,6 +522,9 @@ export function formatStatus(rows: readonly TargetStatus[]): string {
     }
   }
   lines.push("drift not compared: run okm check to compare the database with the schema");
+  for (const row of rows) {
+    if (row.applyRefusal !== undefined) lines.push(applyRefusalNote(row.applyRefusal));
+  }
   return `${lines.join("\n")}\n`;
 }
 

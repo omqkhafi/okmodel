@@ -26,6 +26,7 @@ import { applyRoles } from "../src/tooling/migrate/roles-cmd.js";
 import { seedProject } from "../src/tooling/migrate/seed.js";
 import { readTargetStatus, statusProjectRows, statusText } from "../src/tooling/migrate/status.js";
 import { driverUrl } from "../src/tooling/migrate/driver-url.js";
+import { okm } from "./cli-output-harness.js";
 
 const gate = await loadPostgresGate();
 const url = primaryUrl();
@@ -109,28 +110,224 @@ postgresTest(
 
 postgresTest(
   gate,
-  "check and status print the same protected-class refusal",
+  "a column drop in an action list or without COLUMN is refused on a protected target",
   async () => {
-    await withPostgresSchema(async (_sql, schemaName) => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      const table = `${q(schemaName)}.notes`;
+      await applyTo(schemaName, [
+        migration("0001_init", [step(`create table ${table} (id integer, note text)`)]),
+      ]);
+      await sql.unsafe(`insert into ${table} values (1, 'keep'), (2, 'me')`);
+      const shapes = [
+        `alter table ${table} add column "x" integer, drop column "note"`,
+        `alter table ${table} drop "note"`,
+        `alter table ${table} drop column "note"`,
+        `alter table ${table} drop column "note", add column "x" integer`,
+        `alter table ${table} drop column if exists "note"`,
+        `alter table only ${table} drop if exists "note" cascade`,
+        `alter table ${table} add column "x" integer; alter table ${table} drop "note"`,
+      ];
+      let index = 1;
+      for (const shape of shapes) {
+        for (const kind of [undefined, "raw-sql", "add-column"] as const) {
+          index += 1;
+          const refused = await catchError(() =>
+            applyTo(
+              schemaName,
+              [migration(`${String(index).padStart(4, "0")}_drop`, [labelled(shape, kind)])],
+              { protected: true },
+            ),
+          );
+          expect([shape, kind, codeOf(refused), messageOf(refused)]).toEqual([
+            shape,
+            kind,
+            "OKM1850",
+            expect.stringContaining("contract is blocked"),
+          ]);
+        }
+      }
+      for (const verb of [`delete from ${table}`, `truncate table ${table}`]) {
+        const refused = await catchError(() =>
+          applyTo(schemaName, [migration("0099_rows", [labelled(verb, "raw-sql")])], {
+            protected: true,
+          }),
+        );
+        expect([verb, codeOf(refused), messageOf(refused)]).toEqual([
+          verb,
+          "OKM1850",
+          expect.stringContaining("unclassified is blocked"),
+        ]);
+      }
+      expect(await columnNames(sql, schemaName)).toEqual(["id", "note"]);
+      expect(await sql`select note from ${sql(schemaName)}.notes order by id`).toHaveLength(2);
+      const history = await sql<{ migration_id: string }[]>`select migration_id from okm_history`;
+      expect(history.map((row) => row.migration_id)).toEqual(["0001_init"]);
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
+  "the same statements apply on an unprotected target, and a harmless list applies on a protected one",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      const table = `${q(schemaName)}.notes`;
+      await applyTo(schemaName, [
+        migration("0001_init", [
+          step(
+            `create table ${table} (id integer, note text, other text, constraint c check (id > 0))`,
+          ),
+        ]),
+      ]);
+      await applyTo(
+        schemaName,
+        [
+          migration("0002_harmless", [
+            labelled(
+              `alter table ${table} add column x integer, alter column id set default 1`,
+              "raw-sql",
+            ),
+            labelled(
+              `alter table ${table} drop constraint c, alter column other drop not null`,
+              "raw-sql",
+            ),
+          ]),
+        ],
+        { protected: true },
+      );
+      expect(await columnNames(sql, schemaName)).toEqual(["id", "note", "other", "x"]);
+      await applyTo(
+        schemaName,
+        [migration("0003_drop", [labelled(`alter table ${table} drop "note"`, "raw-sql")])],
+        { protected: false },
+      );
+      expect(await columnNames(sql, schemaName)).toEqual(["id", "other", "x"]);
+      await applyTo(
+        schemaName,
+        [
+          migration("0004_drop", [
+            labelled(`alter table ${table} add column y integer, drop column other`, "raw-sql"),
+          ]),
+        ],
+        { protected: false },
+      );
+      expect(await columnNames(sql, schemaName)).toEqual(["id", "x", "y"]);
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
+  "check and status stay read-only on a protected target and say what apply refuses",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      await applyTo(schemaName, [
+        migration("0001_init", [
+          step(`create table ${q(schemaName)}.notes (id integer, name text)`),
+        ]),
+      ]);
       const cwd = project(schemaName, true);
       try {
-        writeMigration(cwd, "0002_drop.sql", dropText("-- class: expand", schemaName));
-        const checked = await catchError(() =>
-          checkProject(cwd, { allowProtected: false, allowPooler: false }),
+        writeMigration(
+          cwd,
+          "0001_init.sql",
+          [
+            "-- class: expand",
+            "-- name: init",
+            "",
+            "-- class: expand",
+            "-- kind: create-table",
+            "-- action: ddl",
+            "-- lock: ACCESS EXCLUSIVE",
+            `create table ${q(schemaName)}.notes (id integer, name text);`,
+            "",
+          ].join("\n"),
         );
-        const status = await catchError(() =>
-          statusProjectRows(cwd, { allowProtected: false, allowPooler: false }),
+        const cases: readonly (readonly [string, string | undefined])[] = [
+          ["relabelled", dropText("-- class: expand", schemaName)],
+          ["unclassified", dropText(undefined, schemaName)],
+          ["contract", dropText("-- class: contract", schemaName)],
+        ];
+        for (const [label, text] of cases) {
+          if (text === undefined) throw new Error("missing text");
+          writeMigration(cwd, "0002_drop.sql", text);
+          const wanted =
+            label === "unclassified" ? "unclassified is blocked" : "contract is blocked";
+          const rows = await statusProjectRows(cwd, { allowProtected: false, allowPooler: false });
+          expect(rows[0]?.applyRefusal?.code).toBe("OKM1850");
+          expect(rows[0]?.applyRefusal?.message).toContain(wanted);
+          expect(rows[0]?.kind).toBe("contract");
+          expect(statusText(rows[0] as NonNullable<(typeof rows)[0]>)).toContain(
+            "behind by contract",
+          );
+          const status = okm(cwd, ["migrate", "status"]);
+          expect(status.code).toBe(0);
+          expect(status.stdout).toContain("behind by contract");
+          const statusNote = status.stdout.split("\n").find((line) => line.startsWith("note:"));
+          expect(statusNote).toContain(`note: apply is refused here: ${wanted.split(" ")[0]}`);
+          const json = okm(cwd, ["migrate", "status", "--json"]);
+          expect(json.code).toBe(0);
+          const body = JSON.parse(json.stdout) as {
+            ok: boolean;
+            data: { applyRefusals?: { target: string; code: string; message: string }[] };
+          };
+          expect(body.ok).toBe(true);
+          expect(body.data.applyRefusals?.[0]?.code).toBe("OKM1850");
+          expect(body.data.applyRefusals?.[0]?.message).toContain(wanted);
+          if (label === "relabelled") {
+            // The table still differs from the schema, as it did in 0.11.2: check fails with
+            // the drift (OKM1520, exit 1), and the note that apply is refused follows.
+            const drifted = okm(cwd, ["check"]);
+            expect(drifted.code).toBe(1);
+            expect(drifted.stderr).toContain("OKM1520");
+            expect(drifted.stderr).toContain(statusNote ?? "missing");
+            await sql.unsafe(
+              `alter table ${q(schemaName)}.notes alter column id set not null, alter column name set not null`,
+            );
+          }
+          const checked = await checkProject(cwd, { allowProtected: false, allowPooler: false });
+          expect(checked.applyNote).toBe(
+            `note: apply is refused here: ${rows[0]?.applyRefusal?.message}`,
+          );
+          expect(checked.applyNote).toBe(statusNote);
+          const check = okm(cwd, ["check"]);
+          expect(check.code).toBe(0);
+          expect(check.stdout).toContain(statusNote ?? "missing");
+          const cliApply = okm(cwd, ["migrate", "apply"]);
+          expect(cliApply.code).toBe(4);
+          expect(cliApply.stderr).toContain("OKM1850");
+          expect(cliApply.stderr).toContain(rows[0]?.applyRefusal?.message ?? "missing");
+        }
+        writeMigration(
+          cwd,
+          "0002_drop.sql",
+          [
+            "-- class: expand",
+            "-- name: add",
+            "",
+            "-- class: expand",
+            "-- kind: add-column",
+            "-- action: ddl",
+            "-- lock: ACCESS EXCLUSIVE",
+            `alter table ${q(schemaName)}.notes add column extra integer;`,
+            "",
+          ].join("\n"),
         );
-        expect(codeOf(checked)).toBe("OKM1850");
-        expect(codeOf(status)).toBe("OKM1850");
-        expect(messageOf(checked)).toBe(messageOf(status));
-        expect(messageOf(checked)).toContain("contract is blocked");
+        const plain = okm(cwd, ["migrate", "status"]);
+        expect(plain.code).toBe(0);
+        expect(plain.stdout).not.toContain("note:");
+        const rows = await statusProjectRows(cwd, { allowProtected: false, allowPooler: false });
+        expect(rows[0]?.applyRefusal).toBeUndefined();
+        const open = await statusProjectRows(cwd, { allowProtected: true, allowPooler: false });
+        expect(open[0]?.applyRefusal).toBeUndefined();
       } finally {
         rmSync(cwd, { recursive: true, force: true });
       }
     });
   },
-  40_000,
+  120_000,
 );
 
 postgresTest(
@@ -309,13 +506,12 @@ postgresTest(
   30_000,
 );
 
-function dropText(stepClass: string, schemaName: string): string {
+function dropText(stepClass: string | undefined, schemaName: string): string {
   return [
     "-- class: contract",
     "-- name: drop",
     "",
-    stepClass,
-    "-- kind: drop-column",
+    ...(stepClass === undefined ? [] : [stepClass, "-- kind: drop-column"]),
     "-- action: ddl",
     "-- lock: ACCESS EXCLUSIVE",
     "-- okm-allow OKM1512: drop the old column",
@@ -434,6 +630,11 @@ function migration(id: string, steps: readonly PlanStep[]): StoredMigration {
 
 function step(sql: string, stepClass: PlanStep["class"] = "expand"): PlanStep {
   return { sql, class: stepClass, action: "ddl", lock: "ACCESS EXCLUSIVE", transactional: true };
+}
+
+/** A step the file labels `expand`, with a kind line when `kind` is set. */
+function labelled(sql: string, kind?: PlanStep["kind"]): PlanStep {
+  return { ...step(sql, "expand"), ...(kind === undefined ? {} : { kind }) };
 }
 
 function q(name: string): string {

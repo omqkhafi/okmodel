@@ -697,6 +697,12 @@ export type CheckProjectResult = {
    * `findings`.
    */
   readonly allows: readonly AllowEntry[];
+  /**
+   * `note: apply is refused here: ...`, on a protected target where apply
+   * would refuse a pending contract or unclassified step. `check` itself
+   * stays read-only and does not refuse.
+   */
+  readonly applyNote?: string;
 };
 
 /**
@@ -723,6 +729,22 @@ export async function checkProject(
   project: string | ProjectContext,
   flags?: InvokeFlags,
   options?: { readonly lintOnly?: boolean },
+): Promise<CheckProjectResult> {
+  const noted: { applyNote?: string } = {};
+  try {
+    return await checkOpenedProject(project, flags, options, noted);
+  } catch (error) {
+    // A drift failure is the output. The note that apply is refused follows it.
+    if (noted.applyNote !== undefined) cliNote(noted.applyNote);
+    throw error;
+  }
+}
+
+async function checkOpenedProject(
+  project: string | ProjectContext,
+  flags: InvokeFlags | undefined,
+  options: { readonly lintOnly?: boolean } | undefined,
+  noted: { applyNote?: string },
 ): Promise<CheckProjectResult> {
   const opened = await openProject(project);
   const { cwd } = opened;
@@ -773,6 +795,7 @@ export async function checkProject(
       ...(advice.length > 0 ? { advice } : {}),
       ...(unverified.length > 0 ? { unverified } : {}),
       ...(ignores.length > 0 ? { ignores } : {}),
+      ...(noted.applyNote !== undefined ? { applyNote: noted.applyNote } : {}),
       allows,
     };
     return checked(listed, emulation);
@@ -798,7 +821,7 @@ export async function checkProject(
   assertTargetPolicy(target, "check", flags?.allowProtected ?? false);
   assertTargetPolicy(target, "drift", flags?.allowProtected ?? false);
   if (target.protected && flags?.allowProtected !== true) {
-    const { blockedPendingOperation, readTargetStatus } = await import("./status.js");
+    const { applyRefusalNote, applyRefusalOf, readTargetStatus } = await import("./status.js");
     const migrations = loadMigrations(migrationsDirectory);
     const namespace = catalogNamespace(opened.config);
     const row = await readTargetStatus({
@@ -808,8 +831,8 @@ export async function checkProject(
       migrations,
       ...(namespace === "public" ? {} : { searchPath: namespace }),
     });
-    const blocked = blockedPendingOperation(migrations, row.pending);
-    if (blocked !== undefined) assertTargetPolicy(target, blocked, false);
+    const refusal = applyRefusalOf(target, migrations, row.pending);
+    if (refusal !== undefined) noted.applyNote = applyRefusalNote(refusal);
   }
   const { assertAuthorDrift } = await import("./drift.js");
   const allowPooler = flags?.allowPooler === true || opened.config.allowPooler === true;
