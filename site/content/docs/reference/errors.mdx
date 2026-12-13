@@ -19,7 +19,7 @@ export function respond(error: unknown) {
 }
 ```
 
-`code` is an `OKM1xxx` guard, or the kind name when that kind has no number. `kind` selects the category. `summary` is the same text as `message`.
+`error.code` is `OKM1xxx` when the spec numbers that kind, and the kind word (for example `cancelled` or `timeout`) when it does not. `kind` selects the category. `summary` is the same text as `message`.
 
 ## Fields
 

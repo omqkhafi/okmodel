@@ -59,16 +59,6 @@ export function serverChecksSkippedNotice(count: number): string {
 }
 
 /**
- * The line `okm check` prints when no target is configured, so lint ran and
- * the database comparison did not.
- *
- * @returns One line, including the trailing newline
- */
-export function comparisonSkippedNotice(): string {
-  return "database comparison skipped: no target is configured, so only lint ran. Set database or targets in okmodel.config.ts (DATABASE_URL is empty or unset?) to compare.\n";
-}
-
-/**
  * The line `okm check` and `okm doctor` print when the target has no `okm_meta`, so the schema was
  * read from the database and not compared with it.
  *
@@ -185,31 +175,7 @@ export async function assertSchemaExtensions(
 }
 
 /**
- * Major then extensions. Prefer the split helpers when drift runs between.
- *
- * @param url - Target URL
- * @param schema - Schema `describe` reads
- * @param migrationsDirectory - Migrations directory
- * @throws OkmError OKM1802, OKM1803, or OKM1811
- */
-export async function assertSchemaRequirements(
-  url: string,
-  schema: RequirementsSchema,
-  migrationsDirectory: string,
-  ledgerSchema = "public",
-): Promise<void> {
-  const pool = open({ url: driverUrl(url), max: 1 });
-  try {
-    await assertAgainstPool(pool, schema, migrationsDirectory, ledgerSchema);
-  } catch (error) {
-    throw sessionFailure(error) ?? error;
-  } finally {
-    await finishQuiet(() => pool.close());
-  }
-}
-
-/**
- * Same checks as {@link assertSchemaRequirements} on an open pool.
+ * Server major, then extensions, on an open pool.
  *
  * @param pool - Open connection
  * @param schema - Schema `describe` reads

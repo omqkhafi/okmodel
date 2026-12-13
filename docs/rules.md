@@ -7,7 +7,7 @@ What an agent must follow. Each rule cites the decision that records it. A cited
 3. Type correctness is `expectTypeOf` in `*.test-d.ts` files compiled by that typecheck (D114).
 4. Imports go down the five layers: contracts, dialects, adapters, runtime, tooling. Adapters import contracts or other adapter files, not dialects (D81). `bun run layers-check` enforces it.
 5. No `node:*` in the core, and no runtime dependencies (D74). The postgres.js adapter may import `node:net` to unref an idle pool socket. The node-postgres adapter may import it to cancel a query. `src/dialects/pg/catalog-require.js` may import `node:module` so the catalog compiler loads on the first `.catalog` read.
-6. One `OkmError`. Codes are `OKM1xxx` (D20, D110).
+6. One `OkmError`. `error.code` is `OKM1xxx`, or the kind word when spec §21 does not number that kind (D20, D110, `decision:an-error-code-is-the-kind-word-where-the-spec-has-no-number`).
 7. The published package is ESM only. There is no CommonJS build (D112).
 8. Build for performance, speed, lightness, and cold start. Nothing enters the runtime entry without need. No module-level computation. Lazy work. One helper, one place. No second shape that means the same thing. A step ends by removing the dead path it replaced (D129).
 9. Size and type cost are reports. The scripts exit 0. There is no byte ceiling and no type-cost ceiling. `layers-check`, `core-purity`, and `bundle-purity` stay structural guards (D354).
