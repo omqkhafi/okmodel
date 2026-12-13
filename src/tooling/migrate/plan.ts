@@ -26,7 +26,6 @@ import { fitIdentifier, identitySequenceName } from "../../contracts/catalog/ide
 import { identityKey, identityLabel, staticNamespace } from "../../contracts/catalog/identity.js";
 import { compareText } from "../../contracts/catalog/object.js";
 import { isGeneratedPolicy } from "../../contracts/catalog/policy.js";
-import { classFromStatement } from "../../dialects/ddl.js";
 import { ddlStep } from "../../dialects/ddl-step.js";
 import {
   alterSequence,
@@ -1270,10 +1269,9 @@ export function formatPlan(plan: MigrationPlan, lockText?: (step: PlanStep) => s
  * UTF-16 is refused.
  *
  * An unknown `-- class:` value is OKM1953 and names the file, the line, and
- * `expand`, `contract`, and `unclassified`. A step line is a claim. The
- * class stored on that step is the stronger of the claim and the class
- * {@link classFromStatement} reads from the SQL, which is the classifier
- * `okm generate` uses. A step with no `-- class:` line stays `unclassified`.
+ * `expand`, `contract`, and `unclassified`. A step line is a claim, and that
+ * claim is the class stored on the step, so verify can still see a
+ * hand-edited `expand`. A step with no `-- class:` line stays `unclassified`.
  * The file header is the plan class only when the file has no steps.
  *
  * @param text - SQL file text
@@ -1377,24 +1375,6 @@ function readAllow(line: string): StepAllow {
 }
 
 const CLASS_VALUES = "expand, contract, or unclassified";
-
-/**
- * The class apply acts on.
- *
- * The class stored on the step stays the file's line, so `okm migrate verify`
- * can still see a hand-edited `expand`. Apply uses the stronger of that line
- * and the SQL when the step declared a class. A step with no class line is
- * `raw-sql` and stays unclassified.
- *
- * @param step - One parsed step
- * @returns The class policy and history use
- */
-export function actedClass(step: PlanStep): MigrationClass {
-  if (step.kind === "raw-sql") return step.class;
-  const fromSql = classFromStatement(step.sql, step.kind);
-  if (fromSql === undefined) return step.class;
-  return strictestClass([step.class, fromSql]);
-}
 
 function readClass(value: string, file: string, line: number): MigrationClass {
   const token = value.trim();

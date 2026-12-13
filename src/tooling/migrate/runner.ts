@@ -24,7 +24,8 @@ import {
   type BackfillColumn,
   type BackfillSpec,
 } from "./backfill.js";
-import { actedClass, type PlanStep } from "./plan.js";
+import { actedClass } from "./acted-class.js";
+import type { PlanStep } from "./plan.js";
 import { guardExclusion } from "./exclusion-probe.js";
 import { ensureExtensionSchemaSql, rememberExtensionSchema } from "./extensions.js";
 import { sessionFailure } from "./lost.js";

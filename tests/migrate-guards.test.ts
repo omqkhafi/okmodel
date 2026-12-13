@@ -6,7 +6,8 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { appliedHistoryGap } from "../src/tooling/migrate/applied-history.js";
-import { actedClass, parsePlan } from "../src/tooling/migrate/plan.js";
+import { actedClass } from "../src/tooling/migrate/acted-class.js";
+import { parsePlan } from "../src/tooling/migrate/plan.js";
 
 const DROP = "alter table notes drop column name";
 

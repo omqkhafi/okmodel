@@ -22,7 +22,8 @@ import {
   Compat,
   type CompatState,
 } from "../../runtime/compat-words.js";
-import { actedClass, type MigrationClass } from "./plan.js";
+import { actedClass } from "./acted-class.js";
+import type { MigrationClass } from "./plan.js";
 import type { StoredMigration } from "./files.js";
 import { loadMigrations } from "./files.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
