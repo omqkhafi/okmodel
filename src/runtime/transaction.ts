@@ -362,15 +362,16 @@ async function once(
     deadline === undefined
       ? undefined
       : setTimeout(() => frame.stop(timedOut()), deadline - Date.now());
-  // An abort that already happened does not fire the listener just added.
-  if (isAborted(signal)) throw cancelled();
-  if (deadline !== undefined && Date.now() >= deadline) throw timedOut();
   let began = false;
   let committing = false;
   let committed = false;
   // Set when the server settled a COMMIT whose answer was lost (`onLostCommit: LostCommit.resolve`).
   const settled: { resolved?: "committed" | "rolled_back" } = {};
   try {
+    // An abort that already happened does not fire the listener just added.
+    // These throws stay inside the try so finally releases the connection and clears the timer.
+    if (isAborted(signal)) throw cancelled();
+    if (deadline !== undefined && Date.now() >= deadline) throw timedOut();
     await step(
       session,
       frame,

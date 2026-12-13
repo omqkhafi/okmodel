@@ -194,3 +194,49 @@ test("a row lock outside tx is OKM1830 before any statement is sent", async () =
   expect(error.code).toBe("OKM1830");
   expect(executes).toHaveLength(0);
 });
+
+test("an abort in the microtask after reserve releases the connection and skips BEGIN", async () => {
+  const controller = new AbortController();
+  let releases = 0;
+  let began = false;
+  let ran = false;
+  const connection = {
+    execute(text: string) {
+      if (text.startsWith("BEGIN")) began = true;
+      return Promise.resolve(ONE);
+    },
+    batch: () => Promise.resolve([] as ExecuteResult[]),
+    release() {
+      releases += 1;
+      return Promise.resolve();
+    },
+  };
+  const pool: DriverPool = {
+    capabilities: { ...POSTGRESJS_CAPABILITIES, transactions: "interactive" },
+    execute: () => Promise.resolve(VERSION),
+    batch: () => Promise.resolve([]),
+    reserve() {
+      const reserved = Promise.resolve(connection);
+      // claim() accepts this connection on the next turn. One more turn aborts
+      // after that accept and before BEGIN. One queueMicrotask is still inside claim().
+      void reserved.then(() => {
+        queueMicrotask(() => {
+          queueMicrotask(() => controller.abort());
+        });
+      });
+      return reserved;
+    },
+    stats: () => ({ size: 1, idle: 1, inflight: 0, waiting: 0 }),
+    close: () => Promise.resolve(),
+  };
+  const db = createClient(app, pool, { ownsPool: false });
+  const error = await rejection(
+    db.tx({ signal: controller.signal }, async () => {
+      ran = true;
+    }),
+  );
+  expect(error.kind).toBe("cancelled");
+  expect(ran).toBe(false);
+  expect(began).toBe(false);
+  expect(releases).toBe(1);
+});
