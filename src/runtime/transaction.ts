@@ -323,6 +323,11 @@ function cancelled(): OkmError {
   return new OkmError("cancelled", "The transaction was cancelled.", { kind: "cancelled" });
 }
 
+/** Reads `aborted` again. A narrowed check does not see an abort that landed during `await`. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
 function timedOut(): OkmError {
   return new OkmError("timeout", "The transaction timed out.", { kind: "timeout" });
 }
@@ -339,7 +344,7 @@ async function once(
   const signal = options.signal;
   if (signal?.aborted === true) throw cancelled();
   if (deadline !== undefined && Date.now() >= deadline) throw timedOut();
-  const conn = await reserve(session);
+  const conn = await claim(session, signal, deadline);
   const frame = new Frame(
     conn,
     session.timeouts?.idleInTransaction,
@@ -357,6 +362,9 @@ async function once(
     deadline === undefined
       ? undefined
       : setTimeout(() => frame.stop(timedOut()), deadline - Date.now());
+  // An abort that already happened does not fire the listener just added.
+  if (isAborted(signal)) throw cancelled();
+  if (deadline !== undefined && Date.now() >= deadline) throw timedOut();
   let began = false;
   let committing = false;
   let committed = false;
@@ -412,6 +420,56 @@ async function once(
       await run(session, after, hear);
     }
   }
+}
+
+/** Reserves, or rejects on abort or deadline during the wait. A late connection is released without BEGIN. */
+function claim(
+  session: Session,
+  signal: AbortSignal | undefined,
+  deadline: number | undefined,
+): Promise<DriverConnection> {
+  if (signal === undefined && deadline === undefined) return reserve(session);
+  let settled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const pending = reserve(session);
+  void pending.catch(() => undefined);
+  return new Promise((resolve, reject) => {
+    const clear = (): void => {
+      signal?.removeEventListener("abort", onAbort);
+      if (timer !== undefined) clearTimeout(timer);
+    };
+    const lose = (error: OkmError): void => {
+      if (settled) return;
+      settled = true;
+      clear();
+      reject(error);
+    };
+    const onAbort = (): void => lose(cancelled());
+    if (deadline !== undefined) {
+      timer = setTimeout(() => lose(timedOut()), Math.max(0, deadline - Date.now()));
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    pending.then(
+      (connection) => {
+        const late =
+          settled || signal?.aborted === true || (deadline !== undefined && Date.now() >= deadline);
+        if (!late) {
+          settled = true;
+          clear();
+          resolve(connection);
+          return;
+        }
+        void connection.release().catch(() => undefined);
+        if (!settled) lose(signal?.aborted === true ? cancelled() : timedOut());
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        clear();
+        reject(error);
+      },
+    );
+  });
 }
 
 /** Reserves the connection. A failure is mapped here: OKM1846 passes through, anything else is a driver error. */
