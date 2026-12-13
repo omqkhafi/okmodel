@@ -1396,7 +1396,7 @@ Codes already used in this range, and not new linter rules, are OKM1520 (drift),
 ### 19.2 Applying
 
 - Runs as a deploy-pipeline step, never at application boot; refuses known pooler URLs unless told otherwise.
-- **One apply per target at a time.** `apply` takes a session-level advisory lock on the target for its whole run; a second concurrent apply fails at once with OKM1522 instead of racing (the direct connection it requires is what makes a session lock reliable).
+- **One apply per database at a time.** `apply` takes a session-level advisory lock for the database, not for the target name, for its whole run. Push, baseline, resolve, seed, roles apply, and partitions maintain take the same lock. A second writer fails at once with OKM1522 instead of racing (the direct connection it requires is what makes a session lock reliable). The message names the command that holds the lock when that session's name is known.
 - Sets `lock_timeout` and `statement_timeout`; retries lock timeouts with backoff.
 - **Failure inside one migration.** A migration runs atomically in one transaction wherever PostgreSQL allows it. Steps that cannot run inside a transaction (`CREATE INDEX CONCURRENTLY`, `ALTER TYPE … ADD VALUE` before use, `VACUUM`, and a backfill step) are split out by the planner as separate steps and marked so in the plan. Every step records a checkpoint in the target's history. On failure the run stops at the failing step, reports it and leaves the target at its last checkpoint; running `apply` again resumes from that step and repeats nothing that finished. A failed concurrent index is dropped before the error returns. A later apply still drops an invalid index that remains and rebuilds it. When the drop fails, the error names the index and the `DROP INDEX CONCURRENTLY` statement.
 - **Forward-only.** There are no down migrations: they are rarely correct on real data, above all after a `contract`. Recovery is a new forward migration, or rolling the application back, which is safe because `expand` migrations keep the previous release working. `contract` is applied only after the new release is confirmed, and on protected targets it needs `--allow-protected`.
@@ -1605,7 +1605,7 @@ test("today view runs one query", async () => {
 | Rename column | lint | OKM1519 |
 | Drift beyond expand compatibility | startup | OKM1520 |
 | Snapshot provisioning differs from replayed history | `okm migrate verify --provision` | OKM1521 |
-| Another apply holds the target's lock | CLI / engine | OKM1522 |
+| Another command holds the apply lock for this database | CLI / engine | OKM1522 |
 | Rename table | lint | OKM1523 |
 | Column type change | lint | OKM1524 |
 | New NOT NULL column with no default on an existing table | lint | OKM1525 |

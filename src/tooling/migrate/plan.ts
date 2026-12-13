@@ -1268,10 +1268,17 @@ export function formatPlan(plan: MigrationPlan, lockText?: (step: PlanStep) => s
  * `\r\n` and a lone `\r` are read as `\n`. A leading UTF-8 BOM is stripped.
  * UTF-16 is refused.
  *
+ * An unknown `-- class:` value is OKM1953 and names the file, the line, and
+ * `expand`, `contract`, and `unclassified`. A step line is a claim, and that
+ * claim is the class stored on the step, so verify can still see a
+ * hand-edited `expand`. A step with no `-- class:` line stays `unclassified`.
+ * The file header is the plan class only when the file has no steps.
+ *
  * @param text - SQL file text
+ * @param file - Path or name named by OKM1953. Callers that have a path pass it
  * @returns The plan. The header class is kept when the file has no steps
  */
-export function parsePlan(text: string): MigrationPlan {
+export function parsePlan(text: string, file = "migration"): MigrationPlan {
   const lines = prepareMigrationText(text).split("\n");
   let name = "migration";
   let planClass: MigrationClass = "expand";
@@ -1279,7 +1286,9 @@ export function parsePlan(text: string): MigrationPlan {
   while (index < lines.length && lines[index] !== "") {
     const line = lines[index] ?? "";
     if (line.startsWith("-- name: ")) name = line.slice("-- name: ".length);
-    if (line.startsWith("-- class: ")) planClass = readClass(line.slice("-- class: ".length));
+    if (line.startsWith("-- class: ")) {
+      planClass = readClass(line.slice("-- class: ".length), file, index + 1);
+    }
     index += 1;
   }
   const steps: PlanStep[] = [];
@@ -1312,7 +1321,7 @@ export function parsePlan(text: string): MigrationPlan {
         continue;
       }
       if (line.startsWith("-- class: ")) {
-        stepClass = readClass(line.slice("-- class: ".length));
+        stepClass = readClass(line.slice("-- class: ".length), file, index);
         sawClass = true;
       } else if (line.startsWith("-- kind: ")) {
         const kind = line.slice("-- kind: ".length);
@@ -1337,10 +1346,10 @@ export function parsePlan(text: string): MigrationPlan {
     const statement = sql.join("\n").replace(/;\s*$/, "");
     if (statement.length > 0) {
       const kind = sawClass ? stepKind : "raw-sql";
-      const classification = sawClass ? stepClass : "unclassified";
+      const claimed = sawClass ? stepClass : "unclassified";
       steps.push({
         sql: statement,
-        class: classification,
+        class: claimed,
         ...(kind !== undefined ? { kind } : {}),
         action,
         lock,
@@ -1365,9 +1374,17 @@ function readAllow(line: string): StepAllow {
   return { code: match[1] ?? "", reason: (match[2] ?? "").trim() };
 }
 
-function readClass(value: string): MigrationClass {
-  if (value === "contract" || value === "unclassified") return value;
-  return "expand";
+const CLASS_VALUES = "expand, contract, or unclassified";
+
+function readClass(value: string, file: string, line: number): MigrationClass {
+  const token = value.trim();
+  if (token === "expand" || token === "contract" || token === "unclassified") return token;
+  const shown = token.length === 0 ? "empty" : token.length > 40 ? `${token.slice(0, 40)}…` : token;
+  throw new OkmError(
+    "OKM1953",
+    `Migration ${file} line ${line} has class "${shown}". The class is ${CLASS_VALUES}.`,
+    { fix: { summary: `Write ${CLASS_VALUES} on that line.` } },
+  );
 }
 
 /**

@@ -12,7 +12,7 @@ Numbers are one run on this machine. The catalogs are one `items` table and, whe
 - Schema-per-tenant resolves every tenant to the shared database and a `tenant_<id>` schema. Database-per-tenant `create(id)` runs `CREATE DATABASE` and resolves that database. Tenant ids are a slug or a UUID. Anything else is OKM1120.
 - A pool keyed by the resolved URL, capped at 8, with an idle sweep, held 200 database-per-tenant targets at 8 open pools and 8 backends. Reserved connections were not evicted. After the idle timeout the backends went to 0.
 - The runner applied one catalog to 3 schemas and 3 databases. Expand runs shared, then tenants. Contract runs tenants, then shared. `--canary 1` stops after the first tenant. `--class` limits the set. `--max-failures 3` left the rest pending and exited non-zero. A tenant created after the run's first snapshot is picked up on a second pass. A protected tenant whose contract step is blocked (OKM1850) does not fail the other tenants, and the shared contract waits.
-- A failed transactional step rolls back. Resume repeats nothing that was checkpointed. A failed `CREATE UNIQUE INDEX CONCURRENTLY` leaves an invalid index; resume drops it and rebuilds it. Run state is rows in the control database, with no connection columns. A second runner on the same target gets OKM1522 immediately from `pg_try_advisory_lock`.
+- A failed transactional step rolls back. Resume repeats nothing that was checkpointed. A failed `CREATE UNIQUE INDEX CONCURRENTLY` leaves an invalid index; resume drops it and rebuilds it. Run state is rows in the control database, with no connection columns. A second runner on the same database gets OKM1522 immediately from `pg_try_advisory_lock`.
 - Killing the runner after the first migration's checkpoint, then resuming, continued from that checkpoint. Resume cost was 31.1 ms.
 - An empty schema and an empty database provisioned from `renderCatalog` of head, plus `reference` rows, introspected equal to a schema and a database that had replayed v1 and then the v1→v2 plan (`provision.equivalence`). History on the provisioned side is `provisioned@m2` only. A schema that already has a table and no `okm_meta` is OKM1851.
 - Preview is that provision on a new database. A clone rehearsal copies a populated database with `CREATE DATABASE ... TEMPLATE`, refuses a `NOT NULL` column add that existing rows cannot satisfy, then applies a nullable add. The inserted row is still there. The step reports `AccessExclusiveLock`.
@@ -70,7 +70,7 @@ The prompt also said two logical targets on one physical database must be refuse
 
 ## Decisions
 
-- The per-target lock refuses at once (OKM1522). It does not wait.
+- The database lock refuses at once (OKM1522). It does not wait.
 - Several named targets and no `--target` is OKM1853, unless the command is a tenant rollout (`--class tenant` or a tenant registry with no named map). Tenant rollout defaults to every tenant.
 - `drop` and `rollback` are refused on protected and unprotected targets. `--allow-protected` does not lift them.
 - `reference` stays insert-if-missing. "Kept in sync" is not an update.

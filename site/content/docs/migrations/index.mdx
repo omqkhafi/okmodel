@@ -7,6 +7,8 @@ status: stable
 ---
 A migration is reviewed SQL from one catalog snapshot to the next. Generate writes the file; plan prints the steps; apply runs them on a target; check reports live drift.
 
+Apply refuses an unknown `-- class:` value (OKM1953) and, on a protected target, a step whose SQL is contract even when the step header says expand (OKM1850). It also refuses a missing applied file that sorts before the last file in this checkout (OKM1954) and a pending file that sorts before the last applied one (OKM1955). A missing file that sorts after every remaining file is the same fact as ahead by expand: this checkout does not have the newest migration. Apply does not hash the SQL, so an edit to a file that already ran is invisible here and in status. `okm migrate verify` is the command that replays each file and compares catalogs (OKM1547, OKM1548). One advisory lock covers the database: apply, push, baseline, resolve, seed, roles apply, and partitions maintain share it (OKM1522).
+
 Start with [First migration](/docs/start/first-migration) when the database is empty. An existing database starts at [Existing database](/docs/migrations/adopt-existing-database). A Drizzle schema starts at [From Drizzle](/docs/migrations/from-drizzle).
 
 | Page | You use it for |

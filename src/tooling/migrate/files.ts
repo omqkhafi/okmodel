@@ -78,6 +78,29 @@ const CATALOG_ONLY_STEP: PlanStep = {
 };
 
 /**
+ * Refuses a migration whose `-- class:` value is not expand, contract, or unclassified.
+ *
+ * A file the parser refuses for any other reason is left for the command that
+ * reads it. `okm check` calls this before it lists allows, so OKM1953 is not
+ * swallowed.
+ *
+ * @param directory - Migrations directory. Missing means there are none
+ */
+export function assertKnownClasses(directory: string): void {
+  if (!existsSync(directory)) return;
+  const names = readdirSync(directory)
+    .filter((file) => file.endsWith(".sql"))
+    .sort();
+  for (const file of names) {
+    try {
+      readMigrationPlan(join(directory, file));
+    } catch (error) {
+      if (error instanceof OkmError && error.code === "OKM1953") throw error;
+    }
+  }
+}
+
+/**
  * Reads one migration SQL file.
  *
  * Line endings and a UTF-8 BOM are normalized. A non-empty file with no steps
@@ -88,7 +111,7 @@ const CATALOG_ONLY_STEP: PlanStep = {
  */
 export function readMigrationPlan(path: string): MigrationPlan {
   const text = prepareMigrationText(readFileSync(path, "utf8"), path);
-  const plan = parsePlan(text);
+  const plan = parsePlan(text, path);
   assertMigrationSteps(text, plan.steps.length, path);
   return plan;
 }

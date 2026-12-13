@@ -411,8 +411,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
   {
     code: "OKM1522",
     title: "Apply lock held",
-    summary: "Another apply already holds the target's migration lock.",
-    fix: "Wait for that apply to finish. Do not start a second apply against the same target.",
+    summary: "Another command holds the apply lock for this database.",
+    fix: "Wait for that command to finish. Do not start another writer against this database.",
   },
   {
     code: "OKM1523",
@@ -892,6 +892,30 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     summary:
       "okm migrate apply could not get the lock a step needs within `--lock-wait`. The message names the sessions that hold it (pid, application, state, age) and does not touch them. The step stays as written and nothing is recorded for it, so a later apply starts at the same step. The error is retryable.",
     fix: "Apply again with okm migrate apply when the holder is done. Steps committed earlier are not repeated. A step that rolled back with its transaction runs again. To wait longer, pass --lock-wait; to take one attempt at a time for longer, pass --lock-timeout. Ending a holding session is for a person to decide.",
+    since: "0.12",
+  },
+  {
+    code: "OKM1953",
+    title: "Unknown migration class",
+    summary:
+      "A migration file has a -- class: value that is not expand, contract, or unclassified. The message names the file and the line.",
+    fix: "Write expand, contract, or unclassified on that line.",
+    since: "0.12",
+  },
+  {
+    code: "OKM1954",
+    title: "Applied file is missing",
+    summary:
+      "okm_history names a migration whose file is not in this checkout, and that id sorts before the last file that is. A file that sorts after every remaining file is the database being ahead of this checkout.",
+    fix: "Restore that file, or check out the release that applied it.",
+    since: "0.12",
+  },
+  {
+    code: "OKM1955",
+    title: "Migration is out of order",
+    summary:
+      "A pending migration sorts before one this database has already applied. Apply stops before that file.",
+    fix: "Rename the file so it sorts after the last applied migration.",
     since: "0.12",
   },
   {

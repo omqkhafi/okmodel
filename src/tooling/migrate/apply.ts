@@ -1,7 +1,7 @@
 /**
  * Applies migrations on one target.
  *
- * A run holds a session advisory lock. Transactional steps of one migration
+ * A run holds one session advisory lock for the database. Transactional steps of one migration
  * share a transaction. Steps Postgres cannot run there (`CREATE INDEX
  * CONCURRENTLY`, `ADD VALUE`, `VACUUM`) and backfill steps are their own
  * units. {@link runTarget} runs those units. Each finished step is a history
@@ -99,6 +99,8 @@ import {
 } from "./policy.js";
 import { detectPooler, type PoolerDetection } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
+import { appliedHistoryGap, appliedHistoryMessage } from "./applied-history.js";
+import { driverLock, lockDatabase, lockKey, unlockDatabase } from "./database-lock.js";
 import {
   APPLY_APPLICATION,
   DEFAULT_LOCK_WAIT_MS,
@@ -145,6 +147,14 @@ export type ApplyRequest = {
   /** How long a blocked step keeps retrying, in milliseconds. 0 tries once. */
   readonly lockWaitMs?: number;
   readonly migrations: readonly StoredMigration[];
+  /**
+   * `migrations` is every file in the directory.
+   *
+   * Apply then refuses a missing file that sorts before the last file, and
+   * a pending file that sorts before the last applied file. A caller that
+   * passes a subset leaves this unset.
+   */
+  readonly directoryComplete?: boolean;
   /** Runs after the advisory lock is held and before the first step. */
   readonly onLocked?: () => void;
   /**
@@ -405,10 +415,11 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
   try {
     if (request.roles !== undefined) await assertRoleHealth(connection, request.roles, []);
     await assertStandardStrings(connection);
-    await lockTarget(connection, request.target);
+    await lockDatabase(driverLock(connection));
     locked = true;
     request.onLocked?.();
     await refuseMarkGap(connection, request);
+    await refuseAppliedHistory(connection, request);
     await refuseEmptyRequired(connection, request);
     await refuseHeavySteps(connection, request);
     await refuseGeneratedApply(connection, request);
@@ -498,9 +509,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     return stamped.length === 0 ? report : { ...report, restamped: stamped };
   } finally {
     if (locked) {
-      await finishQuiet(() =>
-        connection.execute("select pg_advisory_unlock(hashtext($1))", [lockKey(request.target)]),
-      );
+      await finishQuiet(() => unlockDatabase(driverLock(connection)));
     }
     const clean = direct === undefined ? true : await direct.end();
     if (clean) await finishQuiet(() => connection.release());
@@ -687,6 +696,7 @@ async function runResolved(
     ...(flags.lockWaitMs !== undefined ? { lockWaitMs: flags.lockWaitMs } : {}),
     ...backfillTiming(config.backfill),
     migrations,
+    directoryComplete: true,
     snapshot: {
       catalog: head.catalog,
       migrationId: head.id,
@@ -885,7 +895,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
   let poolerDetail: string | undefined;
   try {
     await assertStandardStrings(connection);
-    await lockTarget(connection, request.target);
+    await lockDatabase(driverLock(connection));
     locked = true;
     const session: { setRole?: string } = {};
     const schema = request.schema ?? "public";
@@ -1084,9 +1094,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     return { ...report, planned: [pushId] };
   } finally {
     if (locked) {
-      await finishQuiet(() =>
-        connection.execute("select pg_advisory_unlock(hashtext($1))", [lockKey(request.target)]),
-      );
+      await finishQuiet(() => unlockDatabase(driverLock(connection)));
     }
     const clean = direct === undefined ? true : await direct.end();
     if (clean) await finishQuiet(() => connection.release());
@@ -1485,24 +1493,7 @@ function directFields(
     : { poolerReason };
 }
 
-export async function lockTarget(connection: DriverConnection, target: string): Promise<void> {
-  const result = await connection.execute("select pg_try_advisory_lock(hashtext($1))", [
-    lockKey(target),
-  ]);
-  if (!wireTrue(result.rows[0]?.[0])) {
-    throw new OkmError("OKM1522", `Another apply holds the lock for ${target}.`, {
-      kind: "conflict",
-      fix: {
-        summary:
-          "Wait for that apply to finish. Do not start a second apply against the same target.",
-      },
-    });
-  }
-}
-
-export function lockKey(target: string): string {
-  return `okm:${target}`;
-}
+export { lockDatabase, lockKey, unlockDatabase };
 
 /**
  * Refuses when a migration that still has a step to run has an error finding.
@@ -1613,6 +1604,21 @@ async function refuseMarkGap(connection: DriverConnection, request: ApplyRequest
   throw new OkmError(gap.kind === "gone" ? "OKM1951" : "OKM1548", text.message, {
     fix: { summary: text.fix },
   });
+}
+
+async function refuseAppliedHistory(
+  connection: DriverConnection,
+  request: ApplyRequest,
+): Promise<void> {
+  if (request.directoryComplete !== true) return;
+  const { ids } = await readHistory(connection, concreteSchema(request), true);
+  const gap = appliedHistoryGap(
+    request.migrations.map((migration) => migration.id),
+    ids,
+  );
+  if (gap === undefined) return;
+  const text = appliedHistoryMessage(gap);
+  throw new OkmError(text.code, text.summary, { fix: { summary: text.fix } });
 }
 
 /**

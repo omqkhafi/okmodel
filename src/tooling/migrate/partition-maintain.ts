@@ -26,6 +26,7 @@ import {
   sameBound,
 } from "../../dialects/pg/partition-compile.js";
 import { liveAttachStatements } from "../../dialects/pg/partition-sql.js";
+import { LOCK_COMMAND, lockDatabase, unlockDatabase, type LockRunner } from "./database-lock.js";
 import { driverUrl } from "./driver-url.js";
 import { lockWaiter, type LockTally } from "./lock-wait.js";
 import { refusePooler } from "./pooler.js";
@@ -51,8 +52,12 @@ export type PartitionReport = {
   readonly children: readonly PartitionReportChild[];
 };
 
-function client(url: string): Sql {
-  return postgres(driverUrl(url), { max: 1, idle_timeout: 1 });
+function client(url: string, application?: string): Sql {
+  return postgres(driverUrl(url, application), { max: 1, idle_timeout: 1 });
+}
+
+function sqlLock(sql: Sql): LockRunner {
+  return (text, params) => sql.unsafe(text, params as string[]);
 }
 
 /**
@@ -133,8 +138,11 @@ export async function maintainPartitions(input: {
       { fix: { summary: 'Declare a rule, or leave children: "external" to another tool.' } },
     );
   }
-  const sql = client(input.url);
+  const sql = client(input.url, LOCK_COMMAND.partitions);
+  let locked = false;
   try {
+    await lockDatabase(sqlLock(sql));
+    locked = true;
     await assertPartitioned(sql, input.schema, input.table);
     const statements = [
       ...(await missingStatements(sql, input.schema, input.table, input.catalog)),
@@ -145,6 +153,7 @@ export async function maintainPartitions(input: {
     }
     return { statements, ran: !input.dryRun };
   } finally {
+    if (locked) await unlockDatabase(sqlLock(sql)).catch(() => undefined);
     await sql.end({ timeout: 5 });
   }
 }
