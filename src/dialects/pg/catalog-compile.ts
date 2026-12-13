@@ -374,18 +374,20 @@ function pushCompiled(
 
 function rememberSequenceGrants(prepared: readonly CompileTable[]): void {
   for (const item of prepared) {
+    const schemaName = sequenceSchema(item);
     for (const column of item.columns) {
       const grants = column.state.identity?.grants;
       if (grants === undefined) continue;
       rememberGrants(
         "sequence",
-        "public",
+        schemaName,
         identitySequenceName(item.sqlName, column.sqlName),
         grants,
       );
     }
   }
   for (const item of prepared) {
+    const schemaName = sequenceSchema(item);
     for (const column of item.columns) {
       const draft = column.state.seriesDraft;
       if (
@@ -398,9 +400,15 @@ function rememberSequenceGrants(prepared: readonly CompileTable[]): void {
       }
       const name =
         draft.name.length > 0 ? draft.name : identitySequenceName(item.sqlName, column.sqlName);
-      rememberGrants("sequence", "public", name, draft.grants);
+      rememberGrants("sequence", schemaName, name, draft.grants);
     }
   }
+}
+
+/** Schema the sequence object is compiled into. A non-static namespace stays `public`. */
+function sequenceSchema(item: CompileTable): string {
+  const namespace = item.parent.namespace;
+  return namespace.form === "static" ? namespace.name : "public";
 }
 
 /**

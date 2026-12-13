@@ -43,3 +43,24 @@ export function rememberGrants(kind: string, schema: string, name: string, grant
 export function readGrants(kind: string, schema: string, name: string): unknown {
   return slots.get(`${kind}\0${schema}\0${name}`);
 }
+
+/**
+ * Moves sequence grants remembered under one schema into another.
+ *
+ * `placeCatalog` moves the sequence object. The slot is not a catalog object,
+ * so the lookup after placement uses the new schema. Without this move the
+ * declared grants stay under the schema `schema()` compiled, and only the
+ * baseline `USAGE` and `SELECT` are attached.
+ *
+ * @param name - Sequence name
+ * @param from - Schema the grants were remembered under
+ * @param to - Schema the sequence was placed in
+ */
+export function moveSequenceGrants(name: string, from: string, to: string): void {
+  if (from === to) return;
+  const key = `sequence\0${from}\0${name}`;
+  const grants = slots.get(key);
+  if (grants === undefined) return;
+  slots.delete(key);
+  slots.set(`sequence\0${to}\0${name}`, grants);
+}

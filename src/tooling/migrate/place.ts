@@ -8,6 +8,7 @@
  */
 
 import { catalog } from "../../contracts/catalog/build.js";
+import { moveSequenceGrants } from "../../dialects/pg/role/grant-slot.js";
 import { staticNamespace } from "../../contracts/catalog/identity.js";
 import type {
   Catalog,
@@ -41,7 +42,36 @@ export function placeCatalog(
     return next;
   });
   if (!changed) return source;
+  retargetSequenceGrants(source.objects, objects);
   return catalog(objects);
+}
+
+/**
+ * Copies sequence grant slots onto the schema `placeCatalog` just gave the sequence.
+ *
+ * The slot is keyed by schema and name while `schema()` compiles, which is
+ * `public` unless the table's namespace says otherwise. Placement changes the
+ * sequence's schema and does not rewrite the slot.
+ *
+ * @param before - Catalog objects before placement
+ * @param after - The same objects after placement
+ */
+function retargetSequenceGrants(
+  before: readonly CatalogObject[],
+  after: readonly CatalogObject[],
+): void {
+  const prior = new Map<string, string>();
+  for (const object of before) {
+    if (object.kind !== "sequence" || object.identity.namespace.form !== "static") continue;
+    prior.set(object.identity.name, object.identity.namespace.name);
+  }
+  for (const object of after) {
+    if (object.kind !== "sequence" || object.identity.namespace.form !== "static") continue;
+    const from = prior.get(object.identity.name);
+    const to = object.identity.namespace.name;
+    if (from === undefined || from === to) continue;
+    moveSequenceGrants(object.identity.name, from, to);
+  }
 }
 
 function tableHomes(
