@@ -18,7 +18,7 @@ import { repoRoot } from "../scripts/root.js";
 import { applyTarget, ensureMigrationTables } from "../src/tooling/migrate/apply.js";
 import type { MigrateConfig } from "../src/tooling/migrate/config.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
-import { parsePlan, type PlanStep } from "../src/tooling/migrate/plan.js";
+import { actedClass, parsePlan, type PlanStep } from "../src/tooling/migrate/plan.js";
 import { maintainPartitions } from "../src/tooling/migrate/partition-maintain.js";
 import { checkProject } from "../src/tooling/migrate/project.js";
 import { applyRoles } from "../src/tooling/migrate/roles-cmd.js";
@@ -47,7 +47,10 @@ postgresTest(
       expect(codeOf(blocked)).toBe("OKM1850");
       expect(messageOf(blocked)).toContain("contract is blocked");
       const relabelled = dropPlan("-- class: expand", "-- kind: drop-column");
-      expect(relabelled[0]?.class).toBe("contract");
+      expect(relabelled[0]?.class).toBe("expand");
+      const relabelledStep = relabelled[0];
+      if (relabelledStep === undefined) throw new Error("missing step");
+      expect(actedClass(relabelledStep)).toBe("contract");
       const again = await catchError(() =>
         applyTo(schemaName, [migration("0002_drop", relabelled)], { protected: true }),
       );

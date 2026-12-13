@@ -24,7 +24,7 @@ import {
   type BackfillColumn,
   type BackfillSpec,
 } from "./backfill.js";
-import type { PlanStep } from "./plan.js";
+import { actedClass, type PlanStep } from "./plan.js";
 import { guardExclusion } from "./exclusion-probe.js";
 import { ensureExtensionSchemaSql, rememberExtensionSchema } from "./extensions.js";
 import { sessionFailure } from "./lost.js";
@@ -529,7 +529,7 @@ function committedOf(unit: RunnableUnit, item: RunnableStep): CommittedStep {
     kind: item.step.kind ?? "raw-sql",
     sql: item.step.sql,
     sqlHash: stepSqlHash(item.step.sql),
-    stepClass: item.step.class,
+    stepClass: actedClass(item.step),
     catalogHash: unit.catalogHash,
     finishes: unit.finishes,
   };
@@ -607,7 +607,7 @@ async function runBackfill(
     await connection.execute(
       `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, $2, $3, $4)
        on conflict (migration_id, step_index) do nothing`,
-      [unit.migrationId, String(item.index), item.step.class, unit.catalogHash],
+      [unit.migrationId, String(item.index), actedClass(item.step), unit.catalogHash],
     );
     if (unit.finishes) await writeMeta(connection, ledger, unit);
     await connection.execute("commit");
@@ -894,7 +894,7 @@ async function writeStep(
 ): Promise<void> {
   await connection.execute(
     `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, $2, $3, $4)`,
-    [unit.migrationId, String(item.index), item.step.class, unit.catalogHash],
+    [unit.migrationId, String(item.index), actedClass(item.step), unit.catalogHash],
   );
 }
 
@@ -1272,8 +1272,9 @@ function assertUnitPolicy(policy: RunPolicy, unit: RunnableUnit): void {
       operation = "backfill";
       break;
     }
-    if (item.step.class === "contract" || item.step.class === "unclassified") {
-      operation = item.step.class;
+    const stepClass = actedClass(item.step);
+    if (stepClass === "contract" || stepClass === "unclassified") {
+      operation = stepClass;
     }
   }
   assertTargetPolicy(

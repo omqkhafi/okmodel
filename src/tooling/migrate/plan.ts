@@ -1349,11 +1349,9 @@ export function parsePlan(text: string, file = "migration"): MigrationPlan {
     if (statement.length > 0) {
       const kind = sawClass ? stepKind : "raw-sql";
       const claimed = sawClass ? stepClass : "unclassified";
-      const fromSql = sawClass ? classFromStatement(statement, stepKind) : undefined;
-      const classification = fromSql === undefined ? claimed : strictestClass([claimed, fromSql]);
       steps.push({
         sql: statement,
-        class: classification,
+        class: claimed,
         ...(kind !== undefined ? { kind } : {}),
         action,
         lock,
@@ -1379,6 +1377,24 @@ function readAllow(line: string): StepAllow {
 }
 
 const CLASS_VALUES = "expand, contract, or unclassified";
+
+/**
+ * The class apply acts on.
+ *
+ * The class stored on the step stays the file's line, so `okm migrate verify`
+ * can still see a hand-edited `expand`. Apply uses the stronger of that line
+ * and the SQL when the step declared a class. A step with no class line is
+ * `raw-sql` and stays unclassified.
+ *
+ * @param step - One parsed step
+ * @returns The class policy and history use
+ */
+export function actedClass(step: PlanStep): MigrationClass {
+  if (step.kind === "raw-sql") return step.class;
+  const fromSql = classFromStatement(step.sql, step.kind);
+  if (fromSql === undefined) return step.class;
+  return strictestClass([step.class, fromSql]);
+}
 
 function readClass(value: string, file: string, line: number): MigrationClass {
   const token = value.trim();

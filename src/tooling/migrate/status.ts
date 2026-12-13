@@ -22,7 +22,7 @@ import {
   Compat,
   type CompatState,
 } from "../../runtime/compat-words.js";
-import type { MigrationClass } from "./plan.js";
+import { actedClass, type MigrationClass } from "./plan.js";
 import type { StoredMigration } from "./files.js";
 import { loadMigrations } from "./files.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
@@ -203,7 +203,7 @@ export function describeStatus(
   }
   if (pending.length > 0) {
     const contract = pending.some((migration) =>
-      migration.steps.some((step) => step.class !== "expand"),
+      migration.steps.some((step) => actedClass(step) !== "expand"),
     );
     return {
       version,
@@ -431,8 +431,9 @@ export function blockedPendingOperation(
   for (const migration of migrations) {
     migration.steps.forEach((step, index) => {
       if (!ids.has(`${migration.id}:${String(index)}`)) return;
-      if (step.class === "contract") blocked = "contract";
-      else if (step.class === "unclassified" && blocked !== "contract") blocked = "unclassified";
+      const stepClass = actedClass(step);
+      if (stepClass === "contract") blocked = "contract";
+      else if (stepClass === "unclassified" && blocked !== "contract") blocked = "unclassified";
     });
   }
   return blocked;

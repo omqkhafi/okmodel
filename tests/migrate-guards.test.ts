@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { appliedHistoryGap } from "../src/tooling/migrate/applied-history.js";
-import { parsePlan } from "../src/tooling/migrate/plan.js";
+import { actedClass, parsePlan } from "../src/tooling/migrate/plan.js";
 
 const DROP = "alter table notes drop column name";
 
@@ -43,8 +43,11 @@ test("a step labelled expand whose SQL drops a column stays contract", () => {
     ].join("\n"),
     "0002_drop.sql",
   );
-  expect(plan.steps[0]?.class).toBe("contract");
-  expect(plan.class).toBe("contract");
+  expect(plan.steps[0]?.class).toBe("expand");
+  expect(plan.class).toBe("expand");
+  const step = plan.steps[0];
+  if (step === undefined) throw new Error("missing step");
+  expect(actedClass(step)).toBe("contract");
 });
 
 test("a headerless statement stays unclassified, and expand SQL stays expand", () => {
