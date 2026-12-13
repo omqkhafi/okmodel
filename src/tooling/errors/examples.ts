@@ -193,6 +193,8 @@ export const NEEDS_DATABASE = [
   "OKM1940",
   "OKM1951",
   "OKM1952",
+  "OKM1954",
+  "OKM1955",
   "OKM2212",
 ] as const;
 
@@ -365,6 +367,16 @@ function appliedEngine(): StepEngine {
     run: () => Promise.resolve(),
   };
 }
+
+thrown(
+  "OKM1953",
+  () => {
+    parsePlan("-- class: contarct\n-- name: bad\n", "0001_bad.sql");
+  },
+  () => {
+    parsePlan("-- class: expand\n-- name: ok\n\n-- no steps\n", "0001_ok.sql");
+  },
+);
 
 function hand(sql: string, before: Catalog = empty): readonly string[] {
   return lintPlan(parsePlan(`-- class: contract\n\n${sql}\n`), before, before).map(

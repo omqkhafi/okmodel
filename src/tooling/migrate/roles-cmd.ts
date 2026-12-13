@@ -19,6 +19,9 @@ import {
 } from "../../dialects/pg/role/config.js";
 import type { DriverPool } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
+import { driverLock, LOCK_COMMAND, lockDatabase, unlockDatabase } from "./database-lock.js";
+import { driverUrl } from "./driver-url.js";
+import { finishQuiet } from "./lost.js";
 import type { MigrateConfig } from "./config.js";
 import { detectPooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
@@ -102,8 +105,18 @@ export async function applyRoles(
   prompt?: (question: string) => Promise<string>,
 ): Promise<string> {
   const roles = requireRoles(config);
-  const pool = open({ url: adminUrl(adminEnv), max: 1 });
+  const pool = open({ url: driverUrl(adminUrl(adminEnv), LOCK_COMMAND.roles), max: 2 });
+  if (pool.reserve === undefined) {
+    await pool.close();
+    throw new OkmError("invalid", "The driver cannot reserve a connection.", {
+      fix: { summary: "Roles apply needs a driver with interactive transactions." },
+    });
+  }
+  const guard = await pool.reserve();
+  let locked = false;
   try {
+    await lockDatabase(driverLock(guard));
+    locked = true;
     const version = await serverVersion(pool);
     assertMembershipVersion(roles, version);
     const request = schemaRequest(config, roles, adminEnv, flags, terminal, prompt);
@@ -123,6 +136,8 @@ export async function applyRoles(
     }
     return `${lines.join("\n")}\n${await grantSchemaAccess(pool, request)}`;
   } finally {
+    if (locked) await finishQuiet(() => unlockDatabase(driverLock(guard)));
+    await finishQuiet(() => guard.release());
     await pool.close();
   }
 }

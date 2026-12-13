@@ -16,7 +16,8 @@ import { driverUrl } from "./driver-url.js";
 import { catalogNamespace } from "./export.js";
 import { loadMigrations } from "./files.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
-import { ensureMigrationTables, lockKey, lockTarget } from "./apply.js";
+import { ensureMigrationTables } from "./apply.js";
+import { driverLock, LOCK_COMMAND, lockDatabase, unlockDatabase } from "./database-lock.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
 import { assertTargetPolicy, selectTarget, type InvokeFlags } from "./policy.js";
 import { refusePooler } from "./pooler.js";
@@ -143,7 +144,7 @@ async function resolveOnTarget(input: {
 }): Promise<ResolveResult> {
   refusePooler(await resolvePooler(input.url, input.allowPooler), input.allowPooler);
   const pool = open({
-    url: driverUrl(input.url),
+    url: driverUrl(input.url, LOCK_COMMAND.resolve),
     max: 1,
     ...(input.searchPath !== undefined ? { searchPath: input.searchPath } : {}),
   });
@@ -157,7 +158,7 @@ async function resolveOnTarget(input: {
   let locked = false;
   try {
     await connection.execute("select set_config('lock_timeout', '5000', false)");
-    await lockTarget(connection, input.target);
+    await lockDatabase(driverLock(connection));
     locked = true;
     if (input.searchPath !== undefined && input.searchPath !== "public") {
       await connection.execute(`set search_path to ${quoteIdent(input.searchPath)}`);
@@ -196,9 +197,7 @@ async function resolveOnTarget(input: {
     throw sessionFailure(error) ?? error;
   } finally {
     if (locked) {
-      await finishQuiet(() =>
-        connection.execute("select pg_advisory_unlock(hashtext($1))", [lockKey(input.target)]),
-      );
+      await finishQuiet(() => unlockDatabase(driverLock(connection)));
     }
     await finishQuiet(() => connection.release());
     await finishQuiet(() => pool.close());

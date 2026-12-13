@@ -18,6 +18,7 @@ import { testing } from "../testing/index.js";
 import { assertTargetPolicy, selectTarget, type InvokeFlags } from "./policy.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
+import { driverLock, LOCK_COMMAND, lockDatabase, unlockDatabase } from "./database-lock.js";
 import { driverUrl } from "./driver-url.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { loadConfig, loadSchema } from "./project.js";
@@ -51,9 +52,19 @@ export async function seedProject(
   const allowPooler = flags.allowPooler || config.allowPooler === true;
   refusePooler(await resolvePooler(target.url, allowPooler), allowPooler);
   const schema = await loadSchema(cwd, config.schema);
-  const pool = open({ url: driverUrl(target.url), max: 1 });
+  const pool = open({ url: driverUrl(target.url, LOCK_COMMAND.seed), max: 2 });
+  if (pool.reserve === undefined) {
+    await pool.close();
+    throw new OkmError("invalid", "The driver cannot reserve a connection.", {
+      fix: { summary: "Seed needs a driver with interactive transactions." },
+    });
+  }
+  const guard = await pool.reserve();
+  let locked = false;
   let harness: Awaited<ReturnType<typeof testing>> | undefined;
   try {
+    await lockDatabase(driverLock(guard));
+    locked = true;
     harness = await testing(pool, { schema, migrate: false });
     const imported = await importSeed(file, path);
     const seed = isRecord(imported) ? imported.default : undefined;
@@ -67,6 +78,8 @@ export async function seedProject(
   } catch (error) {
     throw sessionFailure(error) ?? error;
   } finally {
+    if (locked) await finishQuiet(() => unlockDatabase(driverLock(guard)));
+    await finishQuiet(() => guard.release());
     const opened = harness;
     if (opened !== undefined) await finishQuiet(() => opened.close());
     else await finishQuiet(() => pool.close());

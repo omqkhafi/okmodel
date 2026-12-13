@@ -30,6 +30,7 @@ import {
   ledgerTables,
   otherMetaReaders,
 } from "./ledger.js";
+import { driverLock, LOCK_COMMAND, lockDatabase, unlockDatabase } from "./database-lock.js";
 import { driverUrl } from "./driver-url.js";
 import {
   catalogQuery,
@@ -117,7 +118,7 @@ export async function runBaseline(
   const catalogHash = head.catalogHash;
   const model = startupCatalog(head.catalog);
   const namespace = catalogNamespace(config);
-  const url = driverUrl(target.url);
+  const url = driverUrl(target.url, LOCK_COMMAND.baseline);
   const pool = open({
     url,
     max: 1,
@@ -133,7 +134,7 @@ export async function runBaseline(
   let locked = false;
   try {
     await enterCatalogSchema(connection, namespace);
-    await lockTarget(connection, target.name);
+    await lockDatabase(driverLock(connection));
     locked = true;
     const existing = await readExisting(connection, namespace);
     if (existing !== undefined) {
@@ -213,9 +214,7 @@ export async function runBaseline(
     throw sessionFailure(error) ?? error;
   } finally {
     if (locked) {
-      await finishQuiet(() =>
-        connection.execute("select pg_advisory_unlock(hashtext($1))", [`okm:${target.name}`]),
-      );
+      await finishQuiet(() => unlockDatabase(driverLock(connection)));
     }
     await finishQuiet(() => connection.release());
     await finishQuiet(() => pool.close());
@@ -431,21 +430,6 @@ async function readExisting(
   }
   // Empty bootstrap tables: treat as no history so baseline can write.
   return undefined;
-}
-
-async function lockTarget(connection: DriverConnection, target: string): Promise<void> {
-  const result = await connection.execute("select pg_try_advisory_lock(hashtext($1))", [
-    `okm:${target}`,
-  ]);
-  if (!wireTrue(result.rows[0]?.[0])) {
-    throw new OkmError("OKM1522", `Another apply holds the lock for ${target}.`, {
-      kind: "conflict",
-      fix: {
-        summary:
-          "Wait for that apply to finish. Do not start a second baseline against the same target.",
-      },
-    });
-  }
 }
 
 function wireTrue(value: string | boolean | null | undefined): boolean {

@@ -35,6 +35,8 @@ export type KnownBug = {
  * own-column exemption), and N-135 (INVALID index after a killed build) are
  * real bugs this grammar does not generate. NEW-2 (quoted generated
  * expression) is reprinted on a scratch column, so it is not listed.
+ * NEW-7 records that apply accepts an edit to SQL that already ran. The
+ * grammar does not edit an applied file, so the tag matches no case.
  */
 export const KNOWN_BUGS: readonly KnownBug[] = [
   {
@@ -83,6 +85,21 @@ export const KNOWN_BUGS: readonly KnownBug[] = [
       "export const app = schema({ tables: [tasks], views: [ids] });",
       "// driver: cannot execute CREATE SCHEMA in a read-only transaction",
       "// check creates schema okm_view_seal to seal the view",
+    ].join("\n"),
+  },
+  {
+    id: "NEW-7",
+    feature: "apply and status accept an edit to SQL that okm_history already recorded",
+    tags: ["edited-applied-ddl"],
+    messages: ["edited applied SQL was accepted"],
+    channel: "okm migrate apply",
+    repro: [
+      "// channel: okm migrate apply",
+      "// 0001_init.sql was applied, then its statement was edited",
+      "// okm_history has no hash of the SQL",
+      "// apply exits 0 and does not run the new statement",
+      "// status stays current",
+      "// okm migrate verify is the command that compares the replay",
     ].join("\n"),
   },
 ];

@@ -63,7 +63,7 @@ import {
   renderExport,
 } from "./export.js";
 import { strictestClass } from "./classify.js";
-import { loadMigrations } from "./files.js";
+import { assertKnownClasses, loadMigrations } from "./files.js";
 import { placeCatalog } from "./place.js";
 import { stepTables } from "./weight.js";
 import { annotateLock, readRowEstimates, renameAliases, type RowEstimate } from "./estimate.js";
@@ -744,8 +744,10 @@ export async function checkProject(
     }
   }
   assertSnapshots(cwd, opened.config, opened.built.catalog);
+  const migrationsDirectory = projectPath(cwd, opened.config.migrations ?? "migrations");
+  assertKnownClasses(migrationsDirectory);
   const { rawOnlineCheck } = await import("../describe/command.js");
-  const allows = listAllows(projectPath(cwd, opened.config.migrations ?? "migrations"));
+  const allows = listAllows(migrationsDirectory);
   const findings = [...(await offlineFindings(opened))];
   if (hasError(findings)) throw lintRefusal(findings);
   findings.push(...allowFindings(allows));
@@ -795,6 +797,20 @@ export async function checkProject(
   const target = selectTarget(opened.config, named);
   assertTargetPolicy(target, "check", flags?.allowProtected ?? false);
   assertTargetPolicy(target, "drift", flags?.allowProtected ?? false);
+  if (target.protected && flags?.allowProtected !== true) {
+    const { blockedPendingOperation, readTargetStatus } = await import("./status.js");
+    const migrations = loadMigrations(migrationsDirectory);
+    const namespace = catalogNamespace(opened.config);
+    const row = await readTargetStatus({
+      url: target.url,
+      target: target.name,
+      protected: true,
+      migrations,
+      ...(namespace === "public" ? {} : { searchPath: namespace }),
+    });
+    const blocked = blockedPendingOperation(migrations, row.pending);
+    if (blocked !== undefined) assertTargetPolicy(target, blocked, false);
+  }
   const { assertAuthorDrift } = await import("./drift.js");
   const allowPooler = flags?.allowPooler === true || opened.config.allowPooler === true;
   await assertLiveExternal(target.url, opened.built.catalog, loadSnapshots(cwd, opened.config));

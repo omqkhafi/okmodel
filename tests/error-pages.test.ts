@@ -90,6 +90,8 @@ test("every code is an offline pair or needs a database", async () => {
     "OKM1940",
     "OKM1951",
     "OKM1952",
+    "OKM1954",
+    "OKM1955",
     "OKM2212",
   ]);
   expect(offline.length + database.length).toBe(ERROR_DOCS.length);

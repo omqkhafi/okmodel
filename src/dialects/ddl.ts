@@ -33,6 +33,7 @@ import { OkmError } from "../contracts/error.js";
 import {
   classOf,
   STEP_CLASS,
+  STEP_KINDS,
   type MigrationClass,
   type StepKind,
   type StepWeight,
@@ -309,6 +310,34 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp>> = {
   "disable-rls": /^alter table\b.*\b(?:disable row level security|no force row level security)\b/,
   "raw-sql": /.+/,
 };
+
+/**
+ * Class `okm generate` would store for this statement.
+ *
+ * When `kind` is set, is not `raw-sql`, and the statement matches that kind,
+ * the class is {@link classOf}. That is the planner's own classifier.
+ * Otherwise every kind except `raw-sql` is matched. One shared class is
+ * returned. Kinds that overlap and disagree, and a statement that matches
+ * none, return `undefined` so a header is not strengthened past the SQL.
+ *
+ * @param sql - Statement text
+ * @param kind - Kind from the step header, when the file has one
+ * @returns The class, or `undefined` when the SQL does not decide one
+ */
+export function classFromStatement(sql: string, kind?: StepKind): MigrationClass | undefined {
+  if (kind !== undefined && kind !== "raw-sql" && statementMatchesKind(kind, sql)) {
+    return classOf(kind);
+  }
+  const found = new Set<MigrationClass>();
+  for (const candidate of STEP_KINDS) {
+    if (candidate === "raw-sql" || !statementMatchesKind(candidate, sql)) continue;
+    found.add(classOf(candidate));
+    if (found.size > 1) return undefined;
+  }
+  if (found.size !== 1) return undefined;
+  const [only] = found;
+  return only;
+}
 
 /** Comments removed, whitespace collapsed, letters folded. */
 function normalizedStatement(sql: string): string {

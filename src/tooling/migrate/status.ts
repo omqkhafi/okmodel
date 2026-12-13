@@ -30,6 +30,7 @@ import { assertTargetPolicy, listTargets, type InvokeFlags, type TargetRecord } 
 import { loadConfig } from "./project.js";
 import { catalogNamespace } from "./export.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
+import { appliedHistoryDetail, appliedHistoryGap } from "./applied-history.js";
 import { markGap, markGapBlocks } from "./siblings.js";
 import { expandProvisioned, isRestampHistoryId, provisionHistoryIsKnown } from "./snapshot.js";
 import { postgresHasProbe } from "./pg-probe.js";
@@ -103,9 +104,11 @@ export type StatusHistory = {
  * apply's `failed at step N`. History does not record a step that rolled
  * back with its group, so the line does not guess which statement threw.
  * History the files do not contain is ahead by expand, or ahead by contract
- * when a stored class is not expand. Pending files are behind by expand, or
- * by contract when any pending step is not expand. The class is the one
- * stored on the file or in `okm_history`.
+ * when a stored class is not expand. A numbered id that sorts before the
+ * last file, and a pending file that sorts before the last applied file,
+ * are diverged. Pending files are behind by expand, or by contract when any
+ * pending step is not expand. The class is the one stored on the file or in
+ * `okm_history`.
  *
  * @param migrations - Files in apply order
  * @param history - Checkpoint rows
@@ -152,6 +155,19 @@ export function describeStatus(
       catalogHash: recorded?.hash ?? "-",
       state: Compat.diverged,
       detail,
+      pending: pendingIds,
+    };
+  }
+  const historyGap = appliedHistoryGap(
+    migrations.map((migration) => migration.id),
+    history.map((row) => row.migrationId),
+  );
+  if (historyGap !== undefined) {
+    return {
+      version: recorded?.version ?? historyGap.id,
+      catalogHash: recorded?.hash ?? "-",
+      state: Compat.diverged,
+      detail: appliedHistoryDetail(historyGap),
       pending: pendingIds,
     };
   }
@@ -381,17 +397,45 @@ export async function statusProjectRows(
   const migrations = loadMigrations(projectPath(cwd, config.migrations ?? "migrations"));
   const rows: TargetStatus[] = [];
   for (const target of targets) {
-    rows.push(
-      await readTargetStatus({
-        url: target.url,
-        target: target.name,
-        protected: target.protected,
-        ...(namespace === "public" ? {} : { searchPath: namespace }),
-        migrations,
-      }),
-    );
+    const row = await readTargetStatus({
+      url: target.url,
+      target: target.name,
+      protected: target.protected,
+      ...(namespace === "public" ? {} : { searchPath: namespace }),
+      migrations,
+    });
+    if (!flags.allowProtected && target.protected) {
+      const blocked = blockedPendingOperation(migrations, row.pending);
+      if (blocked !== undefined) assertTargetPolicy(target, blocked, false);
+    }
+    rows.push(row);
   }
   return rows;
+}
+
+/**
+ * Class of a pending step that a protected target refuses.
+ *
+ * Contract wins over unclassified. Expand is allowed.
+ *
+ * @param migrations - Files in apply order
+ * @param pending - Pending step ids from status
+ * @returns The operation {@link assertTargetPolicy} refuses, or `undefined`
+ */
+export function blockedPendingOperation(
+  migrations: readonly StoredMigration[],
+  pending: readonly string[],
+): "contract" | "unclassified" | undefined {
+  const ids = new Set(pending);
+  let blocked: "contract" | "unclassified" | undefined;
+  for (const migration of migrations) {
+    migration.steps.forEach((step, index) => {
+      if (!ids.has(`${migration.id}:${String(index)}`)) return;
+      if (step.class === "contract") blocked = "contract";
+      else if (step.class === "unclassified" && blocked !== "contract") blocked = "unclassified";
+    });
+  }
+  return blocked;
 }
 
 /**
