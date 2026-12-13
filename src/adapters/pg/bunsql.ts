@@ -5,7 +5,7 @@
  * only place that imports `bun`. It runs on Bun; another runtime cannot load
  * that import.
  *
- * `idleTimeout` follows `idleTimeoutMs` (default 30 s; `0` disables). A
+ * `idleTimeout` is a duration (default 30 s; `0` disables). A
  * finished script that sets `0` exits without `close()`. `Query.cancel()` does
  * not abort the backend, so `cancel` is false. Server notices are not surfaced.
  */
@@ -24,13 +24,13 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import type { NamedFeature } from "../../contracts/feature.js";
-import { namedMode } from "../../contracts/option.js";
+import { namedMode, type Duration } from "../../contracts/option.js";
 import { BUNSQL_CAPABILITIES, markPushDriver } from "../capabilities.js";
 import { rejectClosed } from "../failure.js";
 import { assertBunFloor } from "./bun-floor.js";
 import { closeWithin } from "./bun-close.js";
 import { runCall, type Watch } from "./call.js";
-import { idleMs } from "./idle-ms.js";
+import { idleMs, readIdleTimeout } from "./idle-ms.js";
 import { noTimeout } from "./no-inflight-timeout.js";
 import type { Named, Sender } from "./bunsql-named.js";
 import type { NamedHint } from "./bunsql-shared.js";
@@ -53,12 +53,13 @@ export type BunSqlConfig = DriverPoolConfig & {
   /** Connection URL for this endpoint. */
   readonly url: string;
   /**
-   * How long a pool connection may sit idle before Bun.sql closes it.
+   * How long a pool connection may sit unused before Bun.sql closes it.
    *
-   * Milliseconds. Omitted means 30 seconds. `0` keeps idle connections until
-   * the pool closes.
+   * A duration: a number of milliseconds, or digits and `ms`, `s`, `m`, `h`, or `d`.
+   * Omitted means 30 seconds. `0` keeps idle connections until the pool closes.
+   * The same parser as `connect({ idleTimeout })`. Bun.sql receives that many seconds.
    */
-  readonly idleTimeoutMs?: number;
+  readonly idleTimeout?: Duration;
   /**
    * The unnamed protocol (`prepare: false`). It is the default.
    *
@@ -133,14 +134,61 @@ export type Counters = {
   waiting: number;
 };
 
+/** Keys the public `open()` takes. The URL parser may also set `channelBinding`. */
+const PUBLIC_OPEN_KEYS = [
+  "url",
+  "max",
+  "idleTimeout",
+  "timeouts",
+  "prepared",
+  "searchPath",
+  "ssl",
+  "driver",
+] as const;
+
+/**
+ * Refuses a key the public `open()` does not take.
+ *
+ * @param config - What the public `open()` was given, without topology fields
+ * @throws OKM1120 for an unknown key, `idleTimeoutMs`, or a bad `idleTimeout`
+ */
+export function acceptOpen(config: object): void {
+  readIdleTimeout(config, PUBLIC_OPEN_KEYS);
+}
+
+/**
+ * Seconds Bun.sql stores for `idleTimeout`.
+ *
+ * Bun.sql takes seconds, not milliseconds. Omitted is 30. `0` keeps idle connections.
+ * `open()` passes this value to the client.
+ *
+ * @param config - What `open()` was given
+ * @returns Seconds passed to the Bun.sql client
+ * @throws OKM1120 for an unknown key or a bad `idleTimeout`
+ */
+export function mappedIdleSeconds(config: BunSqlConfig): number {
+  return resolvedIdle(config).seconds;
+}
+
+/** Milliseconds for the named pool, and seconds for the Bun.sql client. */
+function resolvedIdle(config: BunSqlConfig): { readonly ms: number; readonly seconds: number } {
+  const ms = idleMs(readIdleTimeout(config, [...PUBLIC_OPEN_KEYS, "channelBinding"]));
+  return { ms, seconds: ms / 1_000 };
+}
+
 /**
  * Opens a Bun.sql pool for one endpoint.
  *
- * @param config - URL, pool size, and acquire timeout
+ * `idleTimeout` is a duration, the same as `connect()`. An unknown key,
+ * including `idleTimeoutMs`, is OKM1120. Bun.sql stores the value in seconds.
+ *
+ * @param config - URL, pool size, idle timeout, and TLS
  * @returns The pool
  * @throws OkmError OKM1947 on a Bun below the floor
+ * @throws OKM1120 for an unknown key or a bad `idleTimeout`
  */
 export function open(config: BunSqlConfig): DriverPool {
+  const { ms: idle, seconds } = resolvedIdle(config);
   assertBunFloor(Bun.version);
   const max = config.max ?? 10;
   const acquireMs = config.timeouts?.acquire;
@@ -163,7 +211,7 @@ export function open(config: BunSqlConfig): DriverPool {
       mod.createNamed({
         url: config.url,
         max: feature!.max ?? Math.min(max, 4),
-        idleTimeoutMs: config.idleTimeoutMs,
+        idleTimeoutMs: idle,
         searchPath: config.searchPath,
         ssl: config.ssl,
         ...(config.channelBinding !== undefined ? { channelBinding: config.channelBinding } : {}),
@@ -174,7 +222,7 @@ export function open(config: BunSqlConfig): DriverPool {
   const make = (): SQL =>
     new BunSQL(config.url, {
       max,
-      idleTimeout: idleMs(config.idleTimeoutMs) / 1_000,
+      idleTimeout: seconds,
       maxLifetime: 0,
       prepare: false,
       bigint: false,

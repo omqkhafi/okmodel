@@ -9,6 +9,7 @@
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import {
+  acceptOpen,
   capabilities,
   open as openPool,
   type NodePostgresConfig,
@@ -28,6 +29,7 @@ import {
   openDeferred,
   plainSession,
   poolConfig,
+  poolOpenConfig,
   sslFor,
   targetNeedsParser,
   type SslMode,
@@ -53,7 +55,7 @@ export type NodePostgresConnectOptions<
   C = undefined,
   D extends Limits = Limits,
 > = ConnectOptions<S, C, D> &
-  Omit<NodePostgresConfig, "url" | "timeouts" | "idleTimeoutMs" | "ssl"> & {
+  Omit<NodePostgresConfig, "url" | "timeouts" | "ssl"> & {
     readonly ssl?: SslOption;
   };
 
@@ -66,15 +68,20 @@ export type NodePostgresOpenOptions = Omit<NodePostgresConfig, "ssl"> & {
  * Opens a node-postgres pool.
  *
  * `ssl` is an {@link Ssl} member or a closed object. A URL's TLS parameters are
- * read here and passed as the driver's native options.
+ * read here and passed as the driver's native options. `idleTimeout` is a
+ * duration, the same as `connect()`. An unknown key, including `idleTimeoutMs`,
+ * is OKM1120.
  *
- * @param config - URL, pool size, and TLS
+ * @param config - URL, pool size, idle timeout, and TLS
  * @returns The pool `connect` accepts
+ * @throws OKM1120 for an unknown key or a bad `idleTimeout`
  */
 export function open(config: NodePostgresOpenOptions): DriverPool {
-  if (!connectionNeedsWork(config.url, config.ssl)) return openFast(config);
-  return openDeferred("pg", 2, config, capabilities, (ready) =>
-    openPool(ready as NodePostgresConfig),
+  const ready = poolOpenConfig(config);
+  acceptOpen(ready);
+  if (!connectionNeedsWork(ready.url, ready.ssl)) return openFast(ready);
+  return openDeferred("pg", 2, ready, capabilities, (readyConfig) =>
+    openPool(readyConfig as NodePostgresConfig),
   );
 }
 
@@ -145,7 +152,7 @@ export function connect<
     ? open({
         url: target,
         max: options.max,
-        idleTimeoutMs: bounds.idleTimeoutMs,
+        idleTimeout: bounds.idleTimeoutMs,
         timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),

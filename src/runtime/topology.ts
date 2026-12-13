@@ -1009,7 +1009,7 @@ async function openEndpoint(
     dataDir: url,
     role,
     ...(max !== undefined ? { max } : {}),
-    ...(defaults.idleTimeoutMs !== undefined ? { idleTimeoutMs: defaults.idleTimeoutMs } : {}),
+    ...(defaults.idleTimeoutMs !== undefined ? { idleTimeout: defaults.idleTimeoutMs } : {}),
     ...(defaults.timeouts !== undefined ? { timeouts: defaults.timeouts } : {}),
     ...(defaults.prepared !== undefined ? { prepared: defaults.prepared } : {}),
     ...(defaults.searchPath !== undefined ? { searchPath: defaults.searchPath } : {}),

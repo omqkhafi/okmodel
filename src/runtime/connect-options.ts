@@ -433,6 +433,23 @@ function objectOf(
 }
 
 /**
+ * Drops `dataDir` and `role` that a topology passes into every driver's `open`.
+ *
+ * postgres.js, node-postgres, and Bun.sql refuse a key they do not take.
+ * `dataDir` belongs to PGlite and `role` belongs to routing.
+ *
+ * @param config - The object about to be checked and opened
+ * @returns The same object when those keys are absent
+ */
+export function poolOpenConfig<T extends object>(config: T): T {
+  if (!("dataDir" in config) && !("role" in config)) return config;
+  const next = { ...(config as Record<string, unknown>) };
+  delete next.dataDir;
+  delete next.role;
+  return next as T;
+}
+
+/**
  * Durations `connect` reads, as milliseconds.
  *
  * `startup` is `timeout`, and it bounds only the startup check. `idleTimeoutMs` is `idleTimeout`.

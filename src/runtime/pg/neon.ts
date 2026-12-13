@@ -49,7 +49,7 @@ export type NeonConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<NeonConfig, "url" | "timeouts" | "idleTimeoutMs">;
+> = ConnectOptions<S, C, D> & Omit<NeonConfig, "url" | "timeouts">;
 
 /**
  * Connects one Neon endpoint, or a primary and its replicas.
@@ -171,7 +171,7 @@ export function connect<
               url,
               transport: options.transport,
               max: config.max,
-              idleTimeoutMs: config.idleTimeoutMs,
+              idleTimeout: config.idleTimeout,
               timeouts: config.timeouts,
               prepared: config.prepared,
               searchPath: config.searchPath,
@@ -200,7 +200,7 @@ export function connect<
           url: url ?? (target as string),
           transport: options.transport,
           max: options.max,
-          idleTimeoutMs: bounds.idleTimeoutMs,
+          idleTimeout: bounds.idleTimeoutMs,
           timeouts: bounds.timeouts,
           prepared: options.prepared,
           searchPath: startupSearchPath(options),
