@@ -108,7 +108,7 @@ test("Neon HTTP open refuses an explicit idleTimeout with OKM1111", async () => 
   const error = await openNeon({
     url: "postgresql://user:pass@example.neon.tech/db",
     transport: Neon.http,
-    idleTimeoutMs: 1_000,
+    idleTimeout: 1_000,
   }).then(
     () => {
       throw new Error("expected OKM1111");
@@ -118,16 +118,23 @@ test("Neon HTTP open refuses an explicit idleTimeout with OKM1111", async () => 
   expect(error).toBeInstanceOf(OkmError);
   if (!(error instanceof OkmError)) return;
   expect(error.code).toBe("OKM1111");
-  expect(error.message).toContain("`idleTimeoutMs`");
+  expect(error.message).toContain("`idleTimeout`");
 });
+
+postgresTest(
+  gate,
+  "postgres.js closes idle pool connections after idleTimeout 1s",
+  async () => {
+    await assertIdleCloses((url) => openJs({ url, max: 4, idleTimeout: "1s" }));
+  },
+  30_000,
+);
 
 postgresTest(
   gate,
   "postgres.js closes idle pool connections after a short idleTimeout",
   async () => {
-    await assertIdleCloses((url, idleTimeout) =>
-      openJs({ url, max: 4, idleTimeoutMs: idleTimeout }),
-    );
+    await assertIdleCloses((url, idleTimeout) => openJs({ url, max: 4, idleTimeout: idleTimeout }));
   },
   30_000,
 );
@@ -136,7 +143,7 @@ postgresTest(
   gate,
   "postgres.js idleTimeout 0 keeps idle connections",
   async () => {
-    await assertIdleKeeps((url) => openJs({ url, max: 4, idleTimeoutMs: 0 }));
+    await assertIdleKeeps((url) => openJs({ url, max: 4, idleTimeout: 0 }));
   },
   20_000,
 );
@@ -145,9 +152,7 @@ postgresTest(
   gate,
   "node-postgres closes idle pool connections after a short idleTimeout",
   async () => {
-    await assertIdleCloses((url, idleTimeout) =>
-      openPg({ url, max: 4, idleTimeoutMs: idleTimeout }),
-    );
+    await assertIdleCloses((url, idleTimeout) => openPg({ url, max: 4, idleTimeout: idleTimeout }));
   },
   30_000,
 );
@@ -156,7 +161,7 @@ postgresTest(
   gate,
   "node-postgres idleTimeout 0 keeps idle connections",
   async () => {
-    await assertIdleKeeps((url) => openPg({ url, max: 4, idleTimeoutMs: 0 }));
+    await assertIdleKeeps((url) => openPg({ url, max: 4, idleTimeout: 0 }));
   },
   20_000,
 );
@@ -169,7 +174,7 @@ postgresTest(
       throw new Error("Bun.sql runs only under Bun");
     }
     await assertIdleCloses((url, idleTimeout) =>
-      openBun({ url, max: 4, idleTimeoutMs: idleTimeout }),
+      openBun({ url, max: 4, idleTimeout: idleTimeout }),
     );
   },
   30_000,
@@ -182,7 +187,7 @@ postgresTest(
     if (typeof Bun === "undefined" || typeof Bun.SQL !== "function") {
       throw new Error("Bun.sql runs only under Bun");
     }
-    await assertIdleKeeps((url) => openBun({ url, max: 4, idleTimeoutMs: 0 }));
+    await assertIdleKeeps((url) => openBun({ url, max: 4, idleTimeout: 0 }));
   },
   20_000,
 );
@@ -271,7 +276,7 @@ async function assertIdleCloses(
   openPool: (url: string, idleTimeout: number) => TestPool,
 ): Promise<void> {
   const isolated = await createIsolatedDatabase();
-  const admin = openJs({ url: primaryUrl(), max: 1, idleTimeoutMs: 0 });
+  const admin = openJs({ url: primaryUrl(), max: 1, idleTimeout: 0 });
   const pool = openPool(isolated.url, 1_000);
   try {
     await warm(pool, 3);
@@ -291,7 +296,7 @@ async function assertIdleCloses(
  */
 async function assertIdleKeeps(openPool: (url: string) => TestPool): Promise<void> {
   const isolated = await createIsolatedDatabase();
-  const admin = openJs({ url: primaryUrl(), max: 1, idleTimeoutMs: 0 });
+  const admin = openJs({ url: primaryUrl(), max: 1, idleTimeout: 0 });
   const pool = openPool(isolated.url);
   try {
     await warm(pool, 3);

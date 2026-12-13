@@ -56,7 +56,7 @@ export function connectBounded<S extends QuerySchema, C extends SessionContext |
     url: target,
     transport: options.transport,
     max: options.max,
-    idleTimeoutMs: bounds.idleTimeoutMs,
+    idleTimeout: bounds.idleTimeoutMs,
     timeouts: bounds.timeouts,
     prepared: options.prepared,
     searchPath: startupSearchPath(options),

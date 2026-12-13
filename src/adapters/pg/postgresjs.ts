@@ -18,12 +18,12 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import type { NamedFeature } from "../../contracts/feature.js";
-import { namedMode } from "../../contracts/option.js";
+import { namedMode, type Duration } from "../../contracts/option.js";
 import { markPushDriver, POSTGRESJS_CAPABILITIES } from "../capabilities.js";
 import { mapFailure, rejectClosed } from "../failure.js";
 import type { BatchSession } from "./batch.js";
 import { nextTransactionDepth, runCall, type Watch } from "./call.js";
-import { idleMs } from "./idle-ms.js";
+import { idleMs, readIdleTimeout } from "./idle-ms.js";
 import { EMPTY_NOTICES, resultFrom } from "./result.js";
 
 export { POSTGRESJS_CAPABILITIES as capabilities } from "../capabilities.js";
@@ -33,12 +33,13 @@ export type PostgresJsConfig = DriverPoolConfig & {
   /** Connection URL for this endpoint. */
   readonly url: string;
   /**
-   * How long a pool connection may sit idle before postgres.js closes it.
+   * How long a pool connection may sit unused before postgres.js closes it.
    *
-   * Milliseconds. Omitted means 30 seconds. `0` keeps idle connections until
-   * the pool closes.
+   * A duration: a number of milliseconds, or digits and `ms`, `s`, `m`, `h`, or `d`.
+   * Omitted means 30 seconds. `0` keeps idle connections until the pool closes.
+   * The same parser as `connect({ idleTimeout })`.
    */
-  readonly idleTimeoutMs?: number;
+  readonly idleTimeout?: Duration;
   /**
    * Named prepared statements.
    *
@@ -191,13 +192,43 @@ function driverOptions(
   };
 }
 
+/** Keys the public `open()` takes. The URL parser may also set `channelBinding`. */
+const PUBLIC_OPEN_KEYS = [
+  "url",
+  "max",
+  "idleTimeout",
+  "timeouts",
+  "prepared",
+  "searchPath",
+  "ssl",
+  "driver",
+] as const;
+
+/**
+ * Refuses a key the public `open()` does not take.
+ *
+ * Called before a deferred open so the refusal is at the call. {@link open}
+ * checks again, and that check allows `channelBinding`.
+ *
+ * @param config - What the public `open()` was given, without topology fields
+ * @throws OKM1120 for an unknown key, `idleTimeoutMs`, or a bad `idleTimeout`
+ */
+export function acceptOpen(config: object): void {
+  readIdleTimeout(config, PUBLIC_OPEN_KEYS);
+}
+
 /**
  * Opens a postgres.js pool for one endpoint.
  *
- * @param config - URL, pool size, and acquire timeout
+ * `idleTimeout` is a duration, the same as `connect()`. An unknown key,
+ * including `idleTimeoutMs`, is OKM1120.
+ *
+ * @param config - URL, pool size, idle timeout, and TLS
  * @returns The pool
+ * @throws OKM1120 for an unknown key or a bad `idleTimeout`
  */
 export function open(config: PostgresJsConfig): DriverPool {
+  const idle = readIdleTimeout(config, [...PUBLIC_OPEN_KEYS, "channelBinding"]);
   const max = config.max ?? 10;
   const acquireMs = config.timeouts?.acquire ?? 1e4;
   const counters: Counters = { reserved: 0, busy: 0, reservedBusy: 0, waiting: 0 };
@@ -209,11 +240,11 @@ export function open(config: PostgresJsConfig): DriverPool {
   const named = namedMode(config.prepared, "open()") !== undefined;
   // postgres.js keeps a referenced idle timer and a lifetime timer. Neither
   // object is reachable, so they cannot be unref'd. A plain pool opens its own
-  // sockets and unrefs them while idle; `idleTimeoutMs: 0` also skips the idle
+  // sockets and unrefs them while idle; `idleTimeout: 0` also skips the idle
   // timer so a finished script can exit without `close()`. The default is 30 s.
   // `ssl` still uses the driver's socket.
   const plain = config.ssl === undefined;
-  const idleSeconds = idleMs(config.idleTimeoutMs) / 1_000;
+  const idleSeconds = idleMs(idle) / 1_000;
   const sockets = new PoolSockets();
   const opts = { max, named, plain, idleSeconds, notices, sockets };
   const make = (): Sql => postgres(config.url, driverOptions(config, opts));

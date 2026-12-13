@@ -26,11 +26,11 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import type { NamedFeature } from "../../contracts/feature.js";
-import { namedMode, readTag, refuseValue } from "../../contracts/option.js";
+import { namedMode, readTag, refuseValue, type Duration } from "../../contracts/option.js";
 import { NEON_WEBSOCKET_CAPABILITIES } from "../capabilities.js";
 import { driverErrors, mapFailure, rejectCancelled, rejectClosed } from "../failure.js";
 import { runCall } from "./call.js";
-import { idleMs } from "./idle-ms.js";
+import { idleMs, readIdleTimeout } from "./idle-ms.js";
 import { noTimeout } from "./no-inflight-timeout.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 import { searchPathOptions } from "./search-path.js";
@@ -83,12 +83,14 @@ export type NeonConfig = DriverPoolConfig & {
    */
   readonly transport?: NeonTransport;
   /**
-   * How long a WebSocket pool connection may sit idle before it closes.
+   * How long a WebSocket pool connection may sit unused before it closes.
    *
-   * Milliseconds. Omitted means 30 seconds. `0` keeps idle connections until
-   * the pool closes. HTTP mode refuses an explicit value with OKM1111.
+   * A duration: a number of milliseconds, or digits and `ms`, `s`, `m`, `h`, or `d`.
+   * Omitted means 30 seconds. `0` keeps idle connections until the pool closes.
+   * The same parser as `connect({ idleTimeout })`. HTTP mode refuses an explicit
+   * value with OKM1111.
    */
-  readonly idleTimeoutMs?: number;
+  readonly idleTimeout?: Duration;
   /**
    * Named prepared statements. Leave this out for the unnamed protocol.
    *
@@ -158,20 +160,35 @@ export const WIRE = {
 
 const names = new Map<string, string>();
 
+/** Keys {@link open} takes. */
+const OPEN_KEYS = [
+  "url",
+  "transport",
+  "max",
+  "idleTimeout",
+  "timeouts",
+  "prepared",
+  "searchPath",
+  "driver",
+] as const;
+
 /**
  * Opens a Neon pool for one endpoint.
  *
  * WebSocket mode connects once before returning, so a later short acquire
  * timeout measures the queue and not a cold start. HTTP mode does not open a
- * socket. HTTP mode refuses `idleTimeoutMs` and `searchPath` with OKM1111.
+ * socket. HTTP mode refuses `idleTimeout` and `searchPath` with OKM1111.
+ * An unknown key, including `idleTimeoutMs`, is OKM1120.
  *
- * @param config - URL, transport, pool size, and acquire timeout
+ * @param config - URL, transport, pool size, and idle timeout
  * @returns The pool
+ * @throws OKM1120 for an unknown key or a bad `idleTimeout`
  */
 export async function open(config: NeonConfig): Promise<DriverPool> {
+  const idle = readIdleTimeout(config, OPEN_KEYS);
   if (neonTransport(config.transport) === "http") {
-    if (config.idleTimeoutMs != null) {
-      return import("../lazy-errors.js").then((mod) => mod.refused("idleTimeoutMs"));
+    if (idle !== undefined) {
+      return import("../lazy-errors.js").then((mod) => mod.refused("idleTimeout"));
     }
     // HTTP is one request per statement. The driver also drops startup options.
     if (config.searchPath !== undefined) {
@@ -179,7 +196,7 @@ export async function open(config: NeonConfig): Promise<DriverPool> {
     }
     return import("./neon-http.js").then((mod) => mod.openHttp(config));
   }
-  return openWebSocket(config, true);
+  return openWebSocket(config, true, idle);
 }
 
 /**
@@ -195,7 +212,7 @@ export async function open(config: NeonConfig): Promise<DriverPool> {
  */
 export function openReplica(config: NeonConfig): Promise<DriverPool> {
   if (neonTransport(config.transport) === "http") return open(config);
-  return openWebSocket(config, false);
+  return openWebSocket(config, false, readIdleTimeout(config, OPEN_KEYS));
 }
 
 /**
@@ -273,7 +290,11 @@ export function send(
   return runner.query(query) as WireQuery;
 }
 
-async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverPool> {
+async function openWebSocket(
+  config: NeonConfig,
+  warm: boolean,
+  idle: number | undefined,
+): Promise<DriverPool> {
   ensureWebSocket();
   const max = config.max ?? 10;
   const acquireMs = config.timeouts?.acquire;
@@ -286,7 +307,7 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
   const pool = new Pool({
     connectionString: config.url,
     max,
-    idleTimeoutMillis: idleMs(config.idleTimeoutMs),
+    idleTimeoutMillis: idleMs(idle),
     allowExitOnIdle: true,
     connectionTimeoutMillis: CONNECT_MS,
     application_name: "okmodel",

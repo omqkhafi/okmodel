@@ -17,6 +17,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { loadStringsOff, stringsTest } from "../packages/harness/src/strings-off.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { sealAuthored } from "../src/tooling/migrate/drift.js";
+import { placeCatalog } from "../src/tooling/migrate/place.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { readOnly } from "../src/tooling/migrate/doctor-production.js";
 import { sequenceFindings } from "../src/tooling/migrate/series-doctor.js";
@@ -297,6 +298,55 @@ postgresTest(
       const plan = planMigration({ before: after, after: next, name: "revoke" });
       for (const step of plan.steps) await sql.unsafe(step.sql);
       expect(await privileges(sql)).toEqual(["USAGE"]);
+    } finally {
+      await sql.end({ timeout: 5 });
+      await database.close();
+    }
+  },
+  180_000,
+);
+
+postgresTest(
+  gate,
+  "identity and series grants follow a non-public namespace",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const sql = openPostgres(database.url);
+    const roles = {
+      migration: { name: "okm_migrate" },
+      app: { name: "okm_app" },
+    };
+    try {
+      await sql.unsafe(
+        "do $$ begin if not exists (select 1 from pg_roles where rolname = 'okm_app') then create role okm_app; end if; end $$",
+      );
+      await sql.unsafe("create schema billing");
+      await sql.unsafe("set search_path to billing, public");
+      const built = schema({
+        tables: [
+          table("invoices", {
+            id: t.identity({ grants: { app: ["usage", "select", "update"] } }),
+          }),
+          table("notes", {
+            number: sequence({ grants: { app: ["usage", "select", "update"] } }).column(),
+            title: t.text(),
+          }),
+        ],
+      });
+      const placed = placeCatalog(built.catalog, "billing", new Map());
+      const after = attachRoles(placed, roles);
+      const plan = planMigration({ before: catalog([]), after, name: "apply", schema: "billing" });
+      for (const step of plan.steps) await sql.unsafe(step.sql);
+      const rows = await sql<{ name: string; can_update: boolean }[]>`
+        select c.relname as name,
+               has_sequence_privilege('okm_app', format('%I.%I', n.nspname, c.relname), 'UPDATE') as can_update
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'billing' and c.relkind = 'S'
+        order by c.relname
+      `;
+      expect(rows.map((row) => row.name)).toEqual(["invoices_id_seq", "notes_number_seq"]);
+      expect(rows.every((row) => row.can_update === true)).toBe(true);
     } finally {
       await sql.end({ timeout: 5 });
       await database.close();

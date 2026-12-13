@@ -490,7 +490,7 @@ export function openParsed(
   return open({
     url: prepared.wire,
     max: options.max,
-    idleTimeoutMs: bounds.idleTimeoutMs,
+    idleTimeout: bounds.idleTimeoutMs,
     timeouts: bounds.timeouts,
     prepared: options.prepared,
     searchPath,

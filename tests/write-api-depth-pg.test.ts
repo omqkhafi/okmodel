@@ -87,7 +87,7 @@ postgresTest(
         url: primaryUrl(),
         searchPath: schemaName,
         max: 4,
-        idleTimeoutMs: 0,
+        idleTimeout: 0,
       });
       const harness = await testing(Promise.resolve(pool), { schema: counterApp, migrate: false });
       try {
@@ -125,7 +125,7 @@ postgresTest(
         await sql.unsafe(statement);
       }
       const db = connectPostgres(
-        openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 8, idleTimeoutMs: 0 }),
+        openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 8, idleTimeout: 0 }),
         { schema: counterApp },
       );
       try {
@@ -162,7 +162,7 @@ postgresTest(
       );
       await sql.unsafe(`analyze ${schemaName}."events"`);
       const db = connectPostgres(
-        openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 1, idleTimeoutMs: 0 }),
+        openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 1, idleTimeout: 0 }),
         { schema: eventApp },
       );
       try {
@@ -199,19 +199,19 @@ const DRIVERS = [
   {
     name: "postgres.js",
     open: (searchPath: string) =>
-      openPostgres({ url: primaryUrl(), searchPath, max: 1, idleTimeoutMs: 0 }),
+      openPostgres({ url: primaryUrl(), searchPath, max: 1, idleTimeout: 0 }),
     connect: (pool: DriverPool) => connectPostgres(pool, { schema: eventApp }),
   },
   {
     name: "node-postgres",
     open: (searchPath: string) =>
-      openNode({ url: primaryUrl(), searchPath, max: 1, idleTimeoutMs: 0 }),
+      openNode({ url: primaryUrl(), searchPath, max: 1, idleTimeout: 0 }),
     connect: (pool: DriverPool) => connectNode(pool, { schema: eventApp }),
   },
   {
     name: "bun.sql",
     open: (searchPath: string) =>
-      openBun({ url: primaryUrl(), searchPath, max: 1, idleTimeoutMs: 0 }),
+      openBun({ url: primaryUrl(), searchPath, max: 1, idleTimeout: 0 }),
     connect: (pool: DriverPool) => connectBun(pool, { schema: eventApp }),
   },
 ] as const;
@@ -299,7 +299,7 @@ postgresTest(
         await sql.unsafe(statement);
       }
       const db = connectPostgres(
-        openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 1, idleTimeoutMs: 0 }),
+        openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 1, idleTimeout: 0 }),
         { schema: noteApp },
       );
       try {

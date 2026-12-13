@@ -9,6 +9,7 @@
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import {
+  acceptOpen,
   capabilities,
   markClientPool,
   open as openPool,
@@ -28,6 +29,7 @@ import {
   openDeferred,
   plainSession,
   poolConfig,
+  poolOpenConfig,
   sslFor,
   targetNeedsParser,
   type SslMode,
@@ -53,7 +55,7 @@ export type BunSqlConnectOptions<
   C = undefined,
   D extends Limits = Limits,
 > = ConnectOptions<S, C, D> &
-  Omit<BunSqlConfig, "url" | "timeouts" | "idleTimeoutMs" | "ssl" | "channelBinding"> & {
+  Omit<BunSqlConfig, "url" | "timeouts" | "ssl" | "channelBinding"> & {
     readonly ssl?: SslOption;
   };
 
@@ -66,23 +68,28 @@ export type BunSqlOpenOptions = Omit<BunSqlConfig, "ssl" | "channelBinding"> & {
  * Opens a Bun.sql pool.
  *
  * `ssl` is an {@link Ssl} member or a closed object. A URL's TLS parameters are
- * read here and passed as the driver's native options.
+ * read here and passed as the driver's native options. `idleTimeout` is a
+ * duration, the same as `connect()`. An unknown key, including `idleTimeoutMs`,
+ * is OKM1120. Bun.sql stores that duration in seconds.
  *
- * @param config - URL, pool size, and TLS
+ * @param config - URL, pool size, idle timeout, and TLS
  * @returns The pool `connect` accepts
+ * @throws OKM1120 for an unknown key or a bad `idleTimeout`
  */
 export function open(config: BunSqlOpenOptions): DriverPool {
-  if (!connectionNeedsWork(config.url, config.ssl)) {
-    const pool = openFast(config);
+  const ready = poolOpenConfig(config);
+  acceptOpen(ready);
+  if (!connectionNeedsWork(ready.url, ready.ssl)) {
+    const pool = openFast(ready);
     markClientPool(pool);
     return pool;
   }
   return openDeferred(
     "bun",
     4,
-    config,
+    ready,
     capabilities,
-    (ready) => openPool(ready as BunSqlConfig),
+    (readyConfig) => openPool(readyConfig as BunSqlConfig),
     markClientPool,
   );
 }
@@ -165,7 +172,7 @@ export function connect<
     ? open({
         url: target,
         max: options.max,
-        idleTimeoutMs: bounds.idleTimeoutMs,
+        idleTimeout: bounds.idleTimeoutMs,
         timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),

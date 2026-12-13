@@ -348,22 +348,6 @@ export async function inspectTargetHistory(
 }
 
 /**
- * Prints status for every target, or for `--target` when it is passed.
- *
- * Several targets do not require `--target` here: the command lists them.
- *
- * @param project - Project directory or {@link ProjectContext}
- * @param flags - Optional target name
- * @returns Tab-separated text, with a header
- */
-export async function statusProject(
-  project: string | ProjectContext,
-  flags: InvokeFlags,
-): Promise<string> {
-  return formatStatus(await statusProjectRows(project, flags));
-}
-
-/**
  * Reads status rows for every selected target (D298).
  *
  * @param project - Project directory or {@link ProjectContext}

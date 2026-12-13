@@ -3,7 +3,7 @@
  *
  * One pool per `open` call. `pg` is an optional peer of this entry.
  * Idle clients are unref'd (`allowExitOnIdle`). The pool closes an idle
- * client after `idleTimeoutMs` (default 30 s; `0` keeps it). Cancel sends a
+ * client after `idleTimeout` (default 30 s; `0` keeps it). Cancel sends a
  * Postgres CancelRequest on a side socket. That socket is unref'd.
  */
 
@@ -18,7 +18,7 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import type { NamedFeature } from "../../contracts/feature.js";
-import { namedMode } from "../../contracts/option.js";
+import { namedMode, type Duration } from "../../contracts/option.js";
 import { markPushDriver, NODE_POSTGRES_CAPABILITIES } from "../capabilities.js";
 import {
   driverErrors,
@@ -28,7 +28,7 @@ import {
   rejectTimedOut,
 } from "../failure.js";
 import { runCall } from "./call.js";
-import { idleMs } from "./idle-ms.js";
+import { idleMs, readIdleTimeout } from "./idle-ms.js";
 import { searchPathOptions } from "./search-path.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 
@@ -39,12 +39,13 @@ export type NodePostgresConfig = DriverPoolConfig & {
   /** Connection URL for this endpoint. */
   readonly url: string;
   /**
-   * How long a pool connection may sit idle before node-postgres closes it.
+   * How long a pool connection may sit unused before node-postgres closes it.
    *
-   * Milliseconds. Omitted means 30 seconds. `0` keeps idle connections until
-   * the pool closes.
+   * A duration: a number of milliseconds, or digits and `ms`, `s`, `m`, `h`, or `d`.
+   * Omitted means 30 seconds. `0` keeps idle connections until the pool closes.
+   * The same parser as `connect({ idleTimeout })`.
    */
-  readonly idleTimeoutMs?: number;
+  readonly idleTimeout?: Duration;
   /**
    * Named prepared statements. Leave this out for the unnamed protocol.
    *
@@ -139,13 +140,40 @@ const WIRE = {
   },
 };
 
+/** Keys {@link open} takes. */
+const OPEN_KEYS = [
+  "url",
+  "max",
+  "idleTimeout",
+  "timeouts",
+  "prepared",
+  "searchPath",
+  "ssl",
+  "driver",
+] as const;
+
+/**
+ * Refuses a key the public `open()` does not take.
+ *
+ * @param config - What the public `open()` was given, without topology fields
+ * @throws OKM1120 for an unknown key, `idleTimeoutMs`, or a bad `idleTimeout`
+ */
+export function acceptOpen(config: object): void {
+  readIdleTimeout(config, OPEN_KEYS);
+}
+
 /**
  * Opens a node-postgres pool for one endpoint.
  *
- * @param config - URL, pool size, and acquire timeout
+ * `idleTimeout` is a duration, the same as `connect()`. An unknown key,
+ * including `idleTimeoutMs`, is OKM1120.
+ *
+ * @param config - URL, pool size, idle timeout, and TLS
  * @returns The pool
+ * @throws OKM1120 for an unknown key or a bad `idleTimeout`
  */
 export function open(config: NodePostgresConfig): DriverPool {
+  const idle = readIdleTimeout(config, OPEN_KEYS);
   const max = config.max ?? 10;
   // Default 10 s so a storm cannot leave reserve() unsettled (B-44 companion).
   const acquireMs = config.timeouts?.acquire ?? 1e4;
@@ -159,7 +187,7 @@ export function open(config: NodePostgresConfig): DriverPool {
   const pool = new pg.Pool({
     connectionString: config.url,
     max,
-    idleTimeoutMillis: idleMs(config.idleTimeoutMs),
+    idleTimeoutMillis: idleMs(idle),
     allowExitOnIdle: true,
     connectionTimeoutMillis: acquireMs,
     application_name: "okmodel",
