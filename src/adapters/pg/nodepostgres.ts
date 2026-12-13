@@ -4,7 +4,9 @@
  * One pool per `open` call. `pg` is an optional peer of this entry.
  * Idle clients are unref'd (`allowExitOnIdle`). The pool closes an idle
  * client after `idleTimeout` (default 30 s; `0` keeps it). Cancel sends a
- * Postgres CancelRequest on a side socket. That socket is unref'd.
+ * Postgres CancelRequest on a side socket. That socket is unref'd. A
+ * connection that was sent a cancel is closed when it is released and is never
+ * returned to the pool (see {@link sentCancel}).
  */
 
 import net from "node:net";
@@ -85,11 +87,31 @@ const CANCEL_CODE = 80877102;
  * After a call aborts, how long the query may still settle before the
  * checked-out client is destroyed.
  *
- * Cancel should finish as `57014` and return the connection. A backend that
- * is already gone never answers; leaving that client checked out pins a pool
- * slot until the socket times out.
+ * Cancel should finish as `57014`, and the connection is then closed. A
+ * backend that is already gone never answers; leaving that client checked out
+ * pins a pool slot until the socket times out.
  */
 const ABORT_GRACE_MS = 250;
+
+/**
+ * Clients that were sent a CancelRequest.
+ *
+ * PostgreSQL delivers a cancel to the backend, not to a statement. One that
+ * arrives after the statement finished lands on whatever the connection runs
+ * next, and that statement fails with `57014`. The caller cannot tell the two
+ * apart, so a client in this set is closed on release, not reused.
+ */
+const cancelled = new WeakSet<object>();
+
+/**
+ * Whether a CancelRequest was sent for this client.
+ *
+ * @param client - A checked-out client
+ * @returns `true` when release must close it instead of returning it to the pool
+ */
+export function sentCancel(client: object): boolean {
+  return cancelled.has(client);
+}
 
 const identity = (value: string): string => value;
 
@@ -350,7 +372,8 @@ function statementName(text: string): string {
  * Sends a CancelRequest on a new socket and drops it.
  *
  * The query connection stays up and receives `57014`. The side socket is
- * unref'd so it does not keep a finished script alive.
+ * unref'd so it does not keep a finished script alive. The client is marked
+ * ({@link sentCancel}): whoever releases it closes it.
  *
  * @param client - The backend running the statement
  */
@@ -358,6 +381,7 @@ function cancelBackend(client: PoolClient): void {
   const pid = client.processID;
   const secret = client.secretKey;
   if (typeof pid !== "number" || typeof secret !== "number") return;
+  cancelled.add(client);
   const socket =
     client.host.startsWith("/") === true
       ? net.connect(client.host)
@@ -380,8 +404,9 @@ function cancelBackend(client: PoolClient): void {
  * Tracks one checked-out client until the timed call finishes.
  *
  * A connection `error` destroys the client on release instead of returning it
- * to the pool. If the call aborts and the query does not settle, the client
- * is destroyed after {@link ABORT_GRACE_MS} so the slot cannot stay pinned.
+ * to the pool, and so does a sent cancel ({@link sentCancel}). If the call
+ * aborts and the query does not settle, the client is destroyed after
+ * {@link ABORT_GRACE_MS} so the slot cannot stay pinned.
  *
  * @param client - The checked-out client
  * @param done - Runs once, when the checkout is released
@@ -405,7 +430,7 @@ function trackCheckout(client: PoolClient, done: () => void): { abandon(): void;
     if (grace !== undefined) clearTimeout(grace);
     events.removeListener("error", onError);
     done();
-    client.release(dead ? true : undefined);
+    client.release(dead || sentCancel(client) ? true : undefined);
   };
   return {
     abandon() {

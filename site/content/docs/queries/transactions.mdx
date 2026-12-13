@@ -438,6 +438,8 @@ A positive `timeout` is [OKM1111](/docs/reference/errors#okm1111), and the messa
 
 `timeout` on `tx()` bounds the whole call, including retries. An aborted `signal` ends the call as kind `cancelled`. Omit it and the bound is `timeouts.transaction`. `timeouts.idleInTransaction` bounds the gap between statements, so a callback that waits on a slow HTTP call while holding a connection is cut off. That failure is [OKM1849](/docs/reference/errors#okm1849), and it is never retried: move the awaits that are not database calls out of the callback, or raise the timeout. The keys and the messages are [Pool](/docs/operate/session-and-pool#pool-deadlines-timeouts).
 
+On postgres.js and node-postgres, a `tx()` that is aborted or times out while a statement runs closes its connection instead of returning it to the pool, because PostgreSQL delivers a cancel to the connection and a late one could fail the next unrelated query with `57014`; the pool opens a replacement on demand, so an aborted `tx()` costs one reconnect.
+
 ```ts title="tx-timeouts.ts"
 import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";

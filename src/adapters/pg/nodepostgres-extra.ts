@@ -16,6 +16,7 @@ import {
   connectClient,
   logClientError,
   send,
+  sentCancel,
   type HeldPool,
   type NodePostgresConfig,
 } from "./nodepostgres.js";
@@ -26,6 +27,8 @@ import { WireSession, type WireQuery } from "./session.js";
 
 /**
  * Checks out one client and clears it on release.
+ *
+ * A client that was sent a cancel is closed on release, not cleared and reused.
  *
  * A client whose connection is gone is destroyed on release, and nothing more is
  * sent to it. A checked-out client has no pool error listener, so one is set here:
@@ -109,6 +112,10 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
     async release() {
       if (released) return;
       released = true;
+      // A cancel can land on the next statement this connection runs, so a
+      // connection that was sent one is closed. The server rolls back what it
+      // left open, so nothing is reset first.
+      if (sentCancel(client)) lost = true;
       try {
         if (!lost && !cleaned) await reset(session, client, held.searchPath);
       } catch {

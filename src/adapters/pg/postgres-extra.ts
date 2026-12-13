@@ -117,7 +117,8 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
       released = true;
       const ms = limit;
       try {
-        if (!lost.on && !cleaned)
+        // A connection that was sent a cancel is closed, not reset: the server rolls back what is open.
+        if (!lost.on && !cleaned && session.retired.size === 0)
           await deadline(ms, () => resetConnection(reserved, session.depth(), pool.searchPath));
       } catch {
         lost.on = true;
@@ -128,7 +129,10 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
         // The fatal ErrorResponse can still be sitting on that connection and is delivered to the
         // next query. A discarded statement consumes it. The call timeout covers that wait.
         if (lost.on) await deadline(ms, () => pool.sql.unsafe("select 1")).catch(discard);
-        else reserved.release();
+        else {
+          for (const sent of session.retired) void sent.close();
+          reserved.release();
+        }
       }
     },
   };
