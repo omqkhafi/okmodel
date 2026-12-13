@@ -597,7 +597,16 @@ export function loadConnectionUrl(): Promise<typeof import("./connection-url.js"
 }
 
 const IDLE_STATS: DriverStats = { size: 0, idle: 0, inflight: 0, waiting: 0 };
-const FORWARDED = ["execute", "batch", "reserve", "describe", "listen", "outcome"] as const;
+const FORWARDED = ["execute", "batch", "reserve", "listen", "outcome"] as const;
+/** Only the postgres.js pool describes a statement, so only its waiting pool carries `describe`. */
+const FORWARDED_POSTGRES = [
+  "execute",
+  "batch",
+  "reserve",
+  "listen",
+  "outcome",
+  "describe",
+] as const;
 
 /** A pool method the client calls, forwarded once the real pool exists. */
 type Forwarded = (...args: unknown[]) => unknown;
@@ -642,7 +651,7 @@ export function deferPool(
         () => undefined,
       ),
   };
-  for (const name of FORWARDED) {
+  for (const name of kind === 1 ? FORWARDED_POSTGRES : FORWARDED) {
     pool[name] = (...args: unknown[]) =>
       settled.then((opened) => (opened[name] as Forwarded)(...args));
   }
