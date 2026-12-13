@@ -220,6 +220,43 @@ postgresTest(
 
 postgresTest(
   gate,
+  "an unknown drop is refused on a protected target and applies on an unprotected one",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      const victim = `${schemaName}_victim`;
+      await applyTo(schemaName, [
+        migration("0001_init", [step(`create table ${q(schemaName)}.notes (id integer)`)]),
+      ]);
+      try {
+        await sql.unsafe(`create schema ${q(victim)}`);
+        await sql.unsafe(`create table ${q(victim)}.rows (id integer)`);
+        await sql.unsafe(`insert into ${q(victim)}.rows values (1), (2)`);
+        const drop = labelled(`drop schema ${q(victim)} cascade`, "raw-sql");
+        const refused = await catchError(() =>
+          applyTo(schemaName, [migration("0002_drop", [drop])], { protected: true }),
+        );
+        expect([codeOf(refused), messageOf(refused)]).toEqual([
+          "OKM1850",
+          expect.stringContaining("unclassified is blocked"),
+        ]);
+        expect(await sql.unsafe(`select id from ${q(victim)}.rows order by id`)).toHaveLength(2);
+        const history = await sql<{ migration_id: string }[]>`select migration_id from okm_history`;
+        expect(history.map((row) => row.migration_id)).toEqual(["0001_init"]);
+        await applyTo(schemaName, [migration("0002_drop", [drop])], { protected: false });
+        const left = await sql<{ schema_name: string }[]>`
+          select schema_name from information_schema.schemata where schema_name = ${victim}
+        `;
+        expect(left).toHaveLength(0);
+      } finally {
+        await sql.unsafe(`drop schema if exists ${q(victim)} cascade`);
+      }
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
   "check and status stay read-only on a protected target and say what apply refuses",
   async () => {
     await withPostgresSchema(async (sql, schemaName) => {

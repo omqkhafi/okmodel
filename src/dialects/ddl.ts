@@ -331,9 +331,11 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
  * matched. One shared class is returned. Kinds that overlap and disagree
  * return `undefined` so a header is not strengthened past the SQL.
  *
- * A statement that no kind matches and that starts with `delete` or
- * `truncate` is `unclassified`: it can lose rows, and the SQL does not say
- * which. No other verb is read that way.
+ * A statement that no kind matches and that starts with `delete`,
+ * `truncate`, or `drop` is `unclassified`: it can lose data, and the SQL
+ * does not say what. `drop schema`, `drop owned`, `drop role`, and `drop rule`
+ * are such statements, and every `drop` the planner emits matches a kind. No
+ * other verb is read that way.
  *
  * @param sql - Statement text
  * @param kind - Kind from the step header, when the file has one
@@ -378,7 +380,7 @@ function classOfWhole(sql: string, kind: StepKind | undefined): MigrationClass |
     if (found.size > 1) return undefined;
   }
   if (found.size === 1) return [...found][0];
-  return /^(?:delete|truncate)\b/.test(normalizedStatement(sql)) ? "unclassified" : undefined;
+  return /^(?:delete|truncate|drop)\b/.test(normalizedStatement(sql)) ? "unclassified" : undefined;
 }
 
 /**

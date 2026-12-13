@@ -39,6 +39,8 @@ export type KnownBug = {
  * grammar does not edit an applied file, so the tag matches no case.
  * NEW-8 and NEW-9 are recorded limits. The grammar never deletes the first
  * file or runs `okm roles apply`, so their tags match no case. They are not fixed.
+ * NEW-10 is the same kind of recorded limit: a `-- kind:` header is trusted when
+ * the SQL matches its pattern. The grammar writes no `-- kind:` header by hand.
  */
 export const KNOWN_BUGS: readonly KnownBug[] = [
   {
@@ -130,6 +132,25 @@ export const KNOWN_BUGS: readonly KnownBug[] = [
       "// okm roles apply, then okm migrate apply",
       "// okm check prints a USAGE or CREATE grant on the schema as drift",
       "// the same happens on 0.11.2",
+    ].join("\n"),
+  },
+  {
+    id: "NEW-10",
+    feature:
+      "a -- kind: header that the SQL matches keeps the class of that kind, so a type change under set-enum-column stays expand",
+    tags: ["kind-header-trusted"],
+    messages: ["OKM1850"],
+    channel: "okm migrate apply",
+    repro: [
+      "// channel: okm migrate apply, protected target",
+      "-- class: expand",
+      "-- name: retype",
+      "",
+      "-- class: expand",
+      "-- kind: set-enum-column",
+      "alter table t alter column b type text using b::text;",
+      "// the class apply acts on is expand: the SQL matches the header kind's pattern",
+      "// the planner emits that kind for an enum column only, so the header is a claim",
     ].join("\n"),
   },
 ];
