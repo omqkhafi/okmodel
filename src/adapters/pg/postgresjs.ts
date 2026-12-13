@@ -66,6 +66,15 @@ export type Canceller = {
 
 type Pending = Canceller & Promise<unknown>;
 
+/**
+ * The postgres.js connection a query runs on.
+ *
+ * postgres.js sets `connection` on a query when it hands it to a connection.
+ * `close()` stops the pool from routing new queries there and ends the
+ * connection once it is idle. The pool opens a replacement on demand.
+ */
+type Retirable = { close(): unknown };
+
 /** Pool occupancy. Shared by execute and by a reserved connection. */
 export type Counters = {
   reserved: number;
@@ -116,6 +125,11 @@ class PoolSockets {
     const port = ports[index] ?? ports[0] ?? 5432;
     const socket = path !== undefined ? net.connect(path) : net.connect(port, host);
     this.held.push(socket);
+    // A connection retired after a cancel is replaced; do not keep its socket.
+    socket.once("close", () => {
+      const at = this.held.indexOf(socket);
+      if (at !== -1) this.held.splice(at, 1);
+    });
     // `net.Socket.end` also takes the `Uint8Array` form `SocketLike` names.
     return socket as unknown as postgres.SocketLike;
   }
@@ -359,6 +373,8 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
   private readonly named: boolean;
   /** Pool acquire deadline. Absent on a reserved connection, which already has one. */
   private readonly acquireMs: number | undefined;
+  /** Connections this reserved session sent a cancel to. The checkout closes them on release. */
+  readonly retired = new Set<Retirable>();
 
   /**
    * @param sql - Root client or a reserved connection
@@ -424,6 +440,20 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
     }
     this.local.add(pending);
     this.shared?.add(pending);
+    // PostgreSQL delivers a cancel to the backend, not to one statement. One that arrives after
+    // the statement finished fails the next query on that connection with `57014`, so the
+    // connection a cancel was sent to is closed. A pool statement closes it at once. A reserved
+    // one closes it on release, because the transaction still needs it for `ROLLBACK`. A query
+    // still waiting for a connection has none.
+    const cancel = pending.cancel.bind(pending) as () => unknown;
+    (pending as { cancel(): unknown }).cancel = () => {
+      const connection = (pending as { connection?: Retirable }).connection;
+      const answer = cancel();
+      if (connection === undefined) return answer;
+      if (this.scope === "pool") void connection.close();
+      else this.retired.add(connection);
+      return answer;
+    };
     const onAbort = (): void => {
       pending.cancel();
     };

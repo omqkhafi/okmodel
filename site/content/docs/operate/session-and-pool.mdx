@@ -506,6 +506,8 @@ On Bun.sql and PGlite a positive `timeout` on this check is OKM1111, because the
 
 A positive `timeout` on a call, on `tx()`, on `batch()`, or on class-form `raw` is refused on Bun.sql, PGlite, and Neon. Those drivers cannot cancel a statement that is already running. `timeouts.statement` is that number when the call sets none, so a positive `statement` is refused when the call runs. Connect still accepts the object. Neon WebSocket has the same acquire gap as Bun.sql: `tx` honours `acquire`, and `find`, `insert`, and `count` wait in the driver queue. postgres.js and node-postgres accept a positive timeout. `timeouts.transaction` and `timeouts.idleInTransaction` stay kind `timeout`, including on Bun.sql and PGlite.
 
+On postgres.js and node-postgres, a call that is aborted or times out after its statement was sent closes the connection it ran on instead of returning it to the pool, because PostgreSQL delivers a cancel to the connection, not to a statement, and a late one could fail the next unrelated query with `57014`; the pool opens a replacement on demand, so an aborted or timed-out call costs one reconnect.
+
 <Callout type="error" title="OKM1120">
 The message is `timeout`. The kind is `invalid`. A call or a `batch()` whose timeout is 0 fails at once as kind `timeout`, and the message is `The call timed out`. `signal` is left as the caller set it. This refusal reads only `timeout`.
 </Callout>
