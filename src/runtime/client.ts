@@ -774,7 +774,8 @@ export function registerListenDriver(kind: number, open: OpenListen): void {
  * Starts loading a listen opener.
  *
  * The connect entry passes a dynamic import, so the opener stays off the
- * startup graph. {@link openRegisteredListen} waits for it.
+ * startup graph. {@link openRegisteredListen} waits for it, and a load that
+ * fails rejects that call.
  *
  * @param kind - Driver mark
  * @param load - Loads the opener
@@ -783,6 +784,8 @@ export function armListen(kind: number, load: () => Promise<OpenListen>): void {
   const work = load().then((open) => {
     listenDrivers.set(kind, open);
   });
+  // A chunk that fails to load is reported by the listen that waits for it, not as an unhandled rejection at import.
+  work.catch(() => undefined);
   listenPending.set(kind, work);
 }
 
