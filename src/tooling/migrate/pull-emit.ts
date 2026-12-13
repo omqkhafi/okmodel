@@ -1145,7 +1145,7 @@ function columnSource(
     }
     if (column.definition.generated !== undefined) {
       const stored = column.definition.generated.stored ? "" : ", { stored: false }";
-      call += `.generated((columns) => sql\`${sqlBody(column.definition.generated.expression)}\`${stored})`;
+      call += `.generated((columns) => ${sqlTemplate(column.definition.generated.expression)}${stored})`;
     }
     if (column.comment !== undefined) call += `.comment(${JSON.stringify(column.comment)})`;
     return call;
@@ -1170,7 +1170,7 @@ function columnSource(
   } else if (domain !== undefined) {
     const base = builderCall(domain.base, 0);
     if (base === undefined) return undefined;
-    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, sql\`${sqlBody(domain.check)}\`${typeCommentArg(typeComment.get(dataType))})`;
+    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, ${sqlTemplate(domain.check)}${typeCommentArg(typeComment.get(dataType))})`;
   } else {
     call = builderFor(column.definition.dataType);
     if (bigintAs !== undefined && column.definition.dataType === "bigint") {
@@ -1183,11 +1183,11 @@ function columnSource(
     call += ".nullable()";
   }
   if (column.definition.defaultExpression !== undefined) {
-    call += `.default(sql\`${sqlBody(column.definition.defaultExpression)}\`)`;
+    call += `.default(${sqlTemplate(column.definition.defaultExpression)})`;
   }
   if (column.definition.generated !== undefined) {
     const stored = column.definition.generated.stored ? "" : ", { stored: false }";
-    call += `.generated((columns) => sql\`${sqlBody(column.definition.generated.expression)}\`${stored})`;
+    call += `.generated((columns) => ${sqlTemplate(column.definition.generated.expression)}${stored})`;
   }
   if (column.comment !== undefined) call += `.comment(${JSON.stringify(column.comment)})`;
   if (column.definition.collation !== undefined) return undefined;
@@ -1300,7 +1300,7 @@ function indexCall(index: IndexObject, fields: ReadonlyMap<string, string>): str
     return text;
   };
   const expression =
-    definition.expression !== undefined ? `sql\`${sqlBody(definition.expression)}\`` : undefined;
+    definition.expression !== undefined ? sqlTemplate(definition.expression) : undefined;
   const args = [
     ...definition.columns.map((name) => columnArg(name)),
     ...(expression !== undefined ? [expression] : []),
@@ -1325,16 +1325,12 @@ function indexCall(index: IndexObject, fields: ReadonlyMap<string, string>): str
   }
   if (definition.storage !== undefined) call += `.with(${storageLiteral(definition.storage)})`;
   if (definition.predicate !== undefined) {
-    call += `.where(sql\`${sqlBody(definition.predicate)}\`)`;
+    call += `.where(${sqlTemplate(definition.predicate)})`;
   }
   if (index.comment !== undefined) call += `.comment(${JSON.stringify(index.comment)})`;
   const sqlName = customIndexName(index);
   if (sqlName !== undefined) call += `.name(${JSON.stringify(sqlName)})`;
   return call;
-}
-
-function sqlBody(expression: string): string {
-  return expression.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
 }
 
 function storageLiteral(storage: Readonly<Record<string, string>>): string {
@@ -1509,8 +1505,7 @@ function seriesColumnOptions(series: NonNullable<ColumnObject["definition"]["ser
   if (series.scope !== undefined && series.scope.length > 0) {
     parts.push(`scope: [${series.scope.map((item) => JSON.stringify(item.name)).join(", ")}]`);
   }
-  if (series.when !== undefined)
-    parts.push(`when: () => sql\`${series.when.replaceAll("`", "\\`")}\``);
+  if (series.when !== undefined) parts.push(`when: () => ${sqlTemplate(series.when)}`);
   if (series.moves === "renumber") parts.push("moves: Moves.renumber");
   return parts.length === 0 ? "" : `{ ${parts.join(", ")} }`;
 }
@@ -1882,9 +1877,9 @@ function policyOptions(
     if (definition.restrictive === true) fields.push('as: "restrictive"');
     const roles = definition.roles;
     fields.push(roles === undefined ? 'to: "public"' : `to: ${roleLiteral(roles)}`);
-    if (definition.checkOnly === true) fields.push(`check: ${sqlFence(definition.expression)}`);
-    else fields.push(`using: ${sqlFence(definition.expression)}`);
-    if (definition.check !== undefined) fields.push(`check: ${sqlFence(definition.check)}`);
+    if (definition.checkOnly === true) fields.push(`check: ${sqlTemplate(definition.expression)}`);
+    else fields.push(`using: ${sqlTemplate(definition.expression)}`);
+    if (definition.check !== undefined) fields.push(`check: ${sqlTemplate(definition.check)}`);
     if (policy.comment !== undefined) fields.push(`comment: ${JSON.stringify(policy.comment)}`);
     lines.push(`      ${definitionKey(policy.identity.name)}: { ${fields.join(", ")} },`);
   }
@@ -1902,10 +1897,6 @@ function definitionKey(name: string): string {
 function roleLiteral(roles: readonly string[]): string {
   if (roles.length === 1) return JSON.stringify(roles[0]);
   return `[${roles.map((role) => JSON.stringify(role)).join(", ")}]`;
-}
-
-function sqlFence(text: string): string {
-  return `sql\`${text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")}\``;
 }
 
 /**
