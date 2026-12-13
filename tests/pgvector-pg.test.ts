@@ -455,9 +455,14 @@ else
       await withDatabase(async (sql) => {
         await sql.unsafe("create extension vector");
         await sql.unsafe("create table sample (id int primary key, embedding vector(128))");
-        await sql.unsafe(
-          "insert into sample (id, embedding) select i, array(select random() from generate_series(1, 128))::vector from generate_series(1, 50000) as i",
-        );
+        // The same vectors on every run: each component is the first 32 bits of md5(id:dimension).
+        await sql.unsafe(`
+          insert into sample (id, embedding)
+          select i, array(
+            select (('x' || substr(md5(i::text || ':' || j::text), 1, 8))::bit(32)::bigint / 4294967296.0)::float4
+            from generate_series(1, 128) as j order by j
+          )::vector
+          from generate_series(1, 50000) as i`);
         await sql.unsafe("set maintenance_work_mem = '64MB'");
         // A parallel hnsw build asks for a shared memory segment as large as maintenance_work_mem,
         // and the 64 MB /dev/shm of a CI container cannot always hold it.
@@ -465,32 +470,54 @@ else
         await sql.unsafe(
           "create index sample_embedding_idx on sample using hnsw (embedding vector_l2_ops) with (m = 16, ef_construction = 64)",
         );
+        await sql.unsafe("analyze sample");
         const queries = await sql<
           { embedding: string }[]
         >`select embedding::text from sample order by id limit 100`;
+        const nearest = "select id from sample order by embedding <-> $1::vector, id limit 10";
+        // Each query runs in its own transaction with `set local`, so its settings are on
+        // the connection that runs it. `unsafe` sends an unnamed statement, planned for the
+        // settings in force, never a cached generic plan. The first query of a pass also
+        // reads the setting and the plan back.
+        const run = (settings: string[], embedding: string, expectIndex?: { ef: number }) =>
+          sql.begin(async (tx) => {
+            for (const setting of settings) await tx.unsafe(`set local ${setting}`);
+            if (expectIndex !== undefined) {
+              const seen = (
+                await tx.unsafe<{ ef: string }[]>("select current_setting('hnsw.ef_search') as ef")
+              )[0]?.ef;
+              const plan = (await tx.unsafe(`explain ${nearest}`, [embedding]))
+                .map((row) => String(row["QUERY PLAN"]))
+                .join("\n");
+              if (seen !== String(expectIndex.ef) || !plan.includes("sample_embedding_idx")) {
+                throw new Error(`hnsw.ef_search=${String(seen)}, plan:\n${plan}`);
+              }
+            }
+            return (await tx.unsafe<{ id: number }[]>(nearest, [embedding])).map((row) => row.id);
+          });
+        // The truth does not depend on ef: an exact scan, ties broken by id.
+        const exactSettings = [
+          "enable_indexscan = off",
+          "enable_indexonlyscan = off",
+          "enable_bitmapscan = off",
+        ];
+        const truths: Set<number>[] = [];
+        for (const query of queries) {
+          truths.push(new Set(await run(exactSettings, query.embedding)));
+        }
         const recalls: Record<string, number> = {};
         for (const ef of [40, 100, 400]) {
           let hit = 0;
           let total = 0;
-          await sql.unsafe(`set hnsw.ef_search = ${String(ef)}`);
-          for (const query of queries) {
-            await sql.unsafe("set enable_indexscan = off");
-            await sql.unsafe("set enable_indexonlyscan = off");
-            await sql.unsafe("set enable_bitmapscan = off");
-            const exact = await sql<{ id: number }[]>`
-          select id from sample order by embedding <-> ${query.embedding}::vector limit 10
-        `;
-            await sql.unsafe("set enable_indexscan = on");
-            await sql.unsafe("set enable_indexonlyscan = on");
-            await sql.unsafe("set enable_bitmapscan = on");
-            await sql.unsafe("set enable_seqscan = off");
-            const approx = await sql<{ id: number }[]>`
-          select id from sample order by embedding <-> ${query.embedding}::vector limit 10
-        `;
-            await sql.unsafe("set enable_seqscan = on");
-            const truth = new Set(exact.map((row) => row.id));
+          for (const [at, query] of queries.entries()) {
+            const approx = await run(
+              ["enable_seqscan = off", `hnsw.ef_search = ${String(ef)}`],
+              query.embedding,
+              at === 0 ? { ef } : undefined,
+            );
+            const truth = truths[at] ?? new Set<number>();
             total += truth.size;
-            hit += approx.filter((row) => truth.has(row.id)).length;
+            hit += approx.filter((id) => truth.has(id)).length;
           }
           recalls[String(ef)] = total === 0 ? 0 : hit / total;
         }

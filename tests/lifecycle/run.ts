@@ -11,6 +11,7 @@ import { PLANTED_SCRATCH_SCHEMA, prepareDatabase, seedThousand } from "./hostile
 import { matchKnownBug } from "./known-bugs.js";
 import { sqlName, type Evolution, type LifecycleCase, type SchemaModel } from "./model.js";
 import { formatRepro, renderSchema } from "./render.js";
+import { watchStall } from "./stall-watchdog.js";
 
 /** Outcome of one case. */
 export type LifecycleOutcome =
@@ -52,7 +53,7 @@ export async function runLifecycleCase(
 async function runApplyPath(root: string, item: LifecycleCase): Promise<void> {
   const database = await createIsolatedDatabase();
   const prepared = await prepareDatabase(database.url, item);
-  const project = openLifecycleProject(root, "lifecycle-apply", item.place);
+  const project = watchStall(openLifecycleProject(root, "lifecycle-apply", item.place));
   try {
     project.writeConfig(prepared.writeUrl, item.initial.namespace, prepared.replicaUrl);
     let model = item.initial;
@@ -95,7 +96,7 @@ async function runApplyPath(root: string, item: LifecycleCase): Promise<void> {
 async function runPushPath(root: string, item: LifecycleCase): Promise<void> {
   const database = await createIsolatedDatabase();
   const prepared = await prepareDatabase(database.url, item);
-  const project = openLifecycleProject(root, "lifecycle-push", item.place);
+  const project = watchStall(openLifecycleProject(root, "lifecycle-push", item.place));
   try {
     project.writeConfig(prepared.writeUrl, item.initial.namespace, prepared.replicaUrl);
     let model = item.initial;
