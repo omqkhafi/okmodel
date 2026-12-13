@@ -437,6 +437,7 @@ async function check(
   const listed = checked.ignores ?? [];
   for (const item of listed) text += `${ignoreLine(item)}\n`;
   text += parsed.lintOnly ? "ok (lint only)\n" : "ok\n";
+  if (checked.applyNote !== undefined) text += `${checked.applyNote}\n`;
   human(text);
   const data: {
     status: "ok";
@@ -984,10 +985,14 @@ async function statusCommand(
   const rows = await statusProjectRows(project, invokeOf(parsed));
   const text = formatStatus(rows);
   human(text);
+  const applyRefusals = rows.flatMap((row) =>
+    row.applyRefusal === undefined ? [] : [{ target: row.target, ...row.applyRefusal }],
+  );
   return {
     text,
     data: {
       text,
+      ...(applyRefusals.length > 0 ? { applyRefusals } : {}),
       steps: rows.flatMap((row) =>
         row.steps.map((step) => ({
           id: untrustedText(step.id, "db.object-name"),

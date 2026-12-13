@@ -5,6 +5,8 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
+import { schema } from "../src/dialects/pg/index.js";
+import { lintPlan } from "../src/tooling/migrate/lint.js";
 import { appliedHistoryGap } from "../src/tooling/migrate/applied-history.js";
 import { actedClass } from "../src/tooling/migrate/acted-class.js";
 import { parsePlan } from "../src/tooling/migrate/plan.js";
@@ -111,6 +113,117 @@ test("history gaps leave an ahead id and a sibling number alone", () => {
     id: "0001b_early",
     applied: "0002_add",
   });
+});
+
+/** One step labelled `expand` with the given SQL and kind line. */
+function labelled(sql: string, kind?: string): ReturnType<typeof actedClass> {
+  const plan = parsePlan(
+    [
+      "-- class: expand",
+      "-- name: x",
+      "",
+      "-- class: expand",
+      ...(kind === undefined ? [] : [`-- kind: ${kind}`]),
+      `${sql};`,
+      "",
+    ].join("\n"),
+  );
+  const found = plan.steps[0];
+  if (found === undefined) throw new Error("missing step");
+  return actedClass(found);
+}
+
+const COLUMN_DROPS = [
+  'alter table "public"."t" add column "x" integer, drop column "note"',
+  'alter table "public"."t" drop "note"',
+  'alter table "public"."t" drop column "note"',
+  'alter table "public"."t" drop column if exists "note"',
+  'alter table "public"."t" drop "note" cascade',
+  'alter table "public"."t" drop column "note", add column "x" integer',
+  'alter table only "public"."t" drop "note"',
+  'alter table if exists only "public"."t" drop if exists "note"',
+  'alter table "a b"."odd . name" drop "x , y"',
+  'alter table "public"."t" add column "x" numeric(10, 2) default 1, drop column "note"',
+  'alter table "public"."t" add column "x" text default \'a, drop column b\', drop column "note"',
+  "alter table public.t drop identity",
+  'alter table "public"."t" /* drop constraint */ drop "note"',
+  "alter table t add column a integer; alter table t drop column b",
+  "select 1; alter table t drop note",
+];
+
+test("every shape of a column drop is contract under every expand label", () => {
+  for (const sql of COLUMN_DROPS) {
+    for (const kind of [undefined, "raw-sql", "add-column", "drop-column"]) {
+      expect([sql, kind, labelled(sql, kind)]).toEqual([sql, kind, "contract"]);
+    }
+  }
+});
+
+test("a statement with no column drop in its action list stays expand", () => {
+  for (const sql of [
+    'alter table "public"."t" add column "x" integer, alter column "y" set default 1',
+    'alter table "public"."t" drop constraint "c", alter column "z" drop not null',
+    'alter table "public"."t" drop constraint "c", alter column "z" drop expression',
+    "alter table t add column x text default 'drop column y'",
+    'alter table t add column "drop column" integer',
+    "alter table t add constraint c unique (a, b), add column x integer",
+    "select 1",
+  ]) {
+    for (const kind of [undefined, "raw-sql", "add-column"]) {
+      expect([sql, kind, labelled(sql, kind)]).toEqual([sql, kind, "expand"]);
+    }
+  }
+});
+
+test("a drop that is not a column drop keeps the class the planner gives it", () => {
+  const empty = schema({ tables: [] }).catalog;
+  for (const sql of [
+    'alter table t drop constraint "c"',
+    "alter table t alter column y drop default",
+    "alter table t alter column z drop not null",
+  ]) {
+    const plan = parsePlan(
+      `-- class: expand\n-- name: x\n\n-- class: expand\n-- kind: raw-sql\n${sql};\n`,
+    );
+    expect(lintPlan(plan, empty, empty).map((item) => item.code)).not.toContain("OKM1512");
+  }
+  expect(labelled("alter table t alter column y drop default", "raw-sql")).toBe("contract");
+  expect(labelled("alter table t alter column z drop not null", "raw-sql")).toBe("expand");
+});
+
+test("delete and truncate are at least unclassified, and no other verb is", () => {
+  for (const sql of [
+    "delete from t",
+    "truncate t",
+    "truncate table only t",
+    "delete from t where id = 1",
+  ]) {
+    expect([sql, labelled(sql, "raw-sql")]).toEqual([sql, "unclassified"]);
+    expect([sql, labelled(sql)]).toEqual([sql, "unclassified"]);
+  }
+  for (const sql of ["select 1", "insert into t values (1)", "vacuum t"]) {
+    expect([sql, labelled(sql, "raw-sql")]).toEqual([sql, "expand"]);
+  }
+});
+
+test("a DO block and dynamic SQL are not read", () => {
+  expect(labelled("do $$ begin alter table t drop column x; end $$", "raw-sql")).toBe("expand");
+  expect(labelled("select format('alter table t drop column %I', 'x')", "raw-sql")).toBe("expand");
+});
+
+test("OKM1512 reads the same column drops as the class", () => {
+  const empty = schema({ tables: [] }).catalog;
+  for (const sql of COLUMN_DROPS.slice(0, 11)) {
+    const plan = parsePlan(
+      `-- class: expand\n-- name: x\n\n-- class: expand\n-- kind: raw-sql\n${sql};\n`,
+    );
+    const codes = lintPlan(plan, empty, empty).map((item) => item.code);
+    expect([sql, codes.includes("OKM1512")]).toEqual([sql, true]);
+  }
+  const harmless = parsePlan(
+    "-- class: expand\n-- name: x\n\n-- class: expand\n-- kind: raw-sql\nalter table t add column x integer, alter column y set default 1;\n",
+  );
+  expect(lintPlan(harmless, empty, empty).map((item) => item.code)).not.toContain("OKM1512");
 });
 
 function catchPlan(text: string): unknown {

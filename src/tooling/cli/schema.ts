@@ -333,6 +333,16 @@ const SCHEMAS: Readonly<Record<string, JsonSchema>> = {
   "migrate status": fleetSchema(
     object("migrate status", "okm migrate status data", ["text", "steps"], {
       text: { type: "string" },
+      applyRefusals: {
+        type: "array",
+        description:
+          "Targets where okm migrate apply is refused. Status itself is read-only and exits 0.",
+        items: objectNode(["target", "code", "message"], {
+          target: { type: "string" },
+          code: { type: "string" },
+          message: { type: "string" },
+        }),
+      },
       steps: {
         type: "array",
         items: {

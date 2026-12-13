@@ -130,7 +130,7 @@ export const catalog = buildCatalog(JSON.parse(JSON.stringify(description)));
 
 `apply(options?)` returns `target`, `applied`, and `text`. Pass `onProgress` to receive each backfill progress line.
 
-`status(options?)` returns one row per configured target (or the selected `--target`), with the same columns the CLI prints.
+`status(options?)` returns one row per configured target (or the selected `--target`), with the same columns the CLI prints. On a protected target where `apply` would be refused, the row also has `applyRefusal` with the `code` and `message` of that OKM1850. `status` itself does not throw it.
 
 ```ts title="migrate-api.ts"
 import { apply, plan, status } from "okmodel/migrate";

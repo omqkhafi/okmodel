@@ -113,6 +113,12 @@ export type StatusResult = {
   readonly resume?: { readonly step: number; readonly recorded: number };
   /** Stable pending step ids (`${migrationId}:${stepIndex}`). */
   readonly pending: readonly string[];
+  /**
+   * The code and message `apply` refuses with on this target, when it would.
+   *
+   * Status stays read-only on a protected target. It does not throw this.
+   */
+  readonly applyRefusal?: { readonly code: string; readonly message: string };
   /** The same text `okm migrate status` prints for the selected targets. */
   readonly text: string;
 };
@@ -198,6 +204,7 @@ export async function status(options: MigrateOptions = {}): Promise<readonly Sta
     ...(row.kind !== undefined ? { kind: row.kind } : {}),
     ...(row.resume !== undefined ? { resume: row.resume } : {}),
     pending: row.pending,
+    ...(row.applyRefusal !== undefined ? { applyRefusal: row.applyRefusal } : {}),
     text,
   }));
 }

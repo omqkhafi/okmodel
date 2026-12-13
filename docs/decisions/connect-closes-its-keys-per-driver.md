@@ -8,7 +8,7 @@
 
 An option object is closed. A key it does not take, and a value an option does not take, are OKM1120. The message names the key. The fix lists the accepted set and the nearest name. A boolean takes `true` or `false`. An enum names its values. See decision:a-boolean-or-enum-option-names-its-values.
 
-`connect` closes its top-level keys per driver. The lists in `connect-options.ts` are that set, plus `driver`. A key the driver cannot use is refused: PGlite does not take `max`, `ssl`, `idleTimeoutMs`, or `listenUrl`. A library option okmodel does not model goes in `driver` and is passed through when `connect` opens the pool. A pool passed as the target keeps the options it was opened with, the same as `max`. A typo at the top level is no longer left for the driver.
+`connect` closes its top-level keys per driver. The lists in `connect-options.ts` are that set, plus `driver`. A key the driver cannot use is refused: PGlite does not take `max`, `ssl`, `idleTimeout`, or `listenUrl`. A library option okmodel does not model goes in `driver` and is passed through when `connect` opens the pool. A pool passed as the target keeps the options it was opened with, the same as `max`. A typo at the top level is no longer left for the driver.
 
 `connect(target)` and `connect(target, {})` are both OKM1120: the call needs a schema. `.generated()` refuses a build that is not a function at the call.
 

@@ -37,6 +37,8 @@ export type KnownBug = {
  * expression) is reprinted on a scratch column, so it is not listed.
  * NEW-7 records that apply accepts an edit to SQL that already ran. The
  * grammar does not edit an applied file, so the tag matches no case.
+ * NEW-8 and NEW-9 are recorded limits. The grammar never deletes the first
+ * file or runs `okm roles apply`, so their tags match no case. They are not fixed.
  */
 export const KNOWN_BUGS: readonly KnownBug[] = [
   {
@@ -100,6 +102,34 @@ export const KNOWN_BUGS: readonly KnownBug[] = [
       "// apply exits 0 and does not run the new statement",
       "// status stays current",
       "// okm migrate verify is the command that compares the replay",
+    ].join("\n"),
+  },
+  {
+    id: "NEW-8",
+    feature: "apply and status do not see that the first migration file was deleted",
+    tags: ["deleted-first-migration"],
+    messages: ["deleted first migration was accepted"],
+    channel: "okm migrate apply",
+    repro: [
+      "// channel: okm migrate apply",
+      "// the target was provisioned from 0001_init: okm_history holds provisioned@0001_init",
+      "// 0001_init.sql is deleted from the checkout",
+      "// apply exits 0 and status does not name the gap",
+      "// the history id is a mark, not a file, so neither command compares it with the directory",
+    ].join("\n"),
+  },
+  {
+    id: "NEW-9",
+    feature:
+      "okm check prints schema USAGE or CREATE grant drift after roles apply and migrate apply",
+    tags: ["roles-then-apply"],
+    messages: ["schema usage grant drift", "schema create grant drift"],
+    channel: "okm check",
+    repro: [
+      "// channel: okm check",
+      "// okm roles apply, then okm migrate apply",
+      "// okm check prints a USAGE or CREATE grant on the schema as drift",
+      "// the same happens on 0.11.2",
     ].join("\n"),
   },
 ];
