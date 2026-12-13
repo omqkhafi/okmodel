@@ -191,7 +191,7 @@ test("a drop that is not a column drop keeps the class the planner gives it", ()
   expect(labelled("alter table t alter column z drop not null", "raw-sql")).toBe("expand");
 });
 
-test("delete and truncate are at least unclassified, and no other verb is", () => {
+test("delete and truncate are at least unclassified, and a read or a write is not", () => {
   for (const sql of [
     "delete from t",
     "truncate t",
@@ -203,6 +203,46 @@ test("delete and truncate are at least unclassified, and no other verb is", () =
   }
   for (const sql of ["select 1", "insert into t values (1)", "vacuum t"]) {
     expect([sql, labelled(sql, "raw-sql")]).toEqual([sql, "expand"]);
+  }
+});
+
+test("a drop that no step kind matches is at least unclassified", () => {
+  for (const sql of [
+    "drop schema s cascade",
+    "drop schema if exists s",
+    "drop owned by r",
+    "drop role r",
+    "drop rule r on t",
+    "select 1; drop schema s cascade",
+  ]) {
+    for (const kind of [undefined, "raw-sql", "add-column"]) {
+      expect([sql, kind, labelled(sql, kind)]).toEqual([sql, kind, "unclassified"]);
+    }
+  }
+});
+
+test("every drop the planner emits keeps the class its kind gives it", () => {
+  const kept: readonly (readonly [string, "contract" | "expand"])[] = [
+    ["drop table t", "contract"],
+    ["drop table if exists s.t cascade", "contract"],
+    ["drop view v", "contract"],
+    ["drop materialized view v", "contract"],
+    ["drop index i", "contract"],
+    ["drop index concurrently if exists i", "contract"],
+    ["drop trigger tr on t", "contract"],
+    ["drop event trigger et", "contract"],
+    ["drop type ty", "contract"],
+    ["drop domain d", "contract"],
+    ["drop sequence q", "contract"],
+    ["drop function f()", "contract"],
+    ["drop procedure p()", "contract"],
+    ["drop policy p on t", "contract"],
+    ["drop extension e", "contract"],
+  ];
+  for (const [sql, expected] of kept) {
+    for (const kind of [undefined, "raw-sql"]) {
+      expect([sql, kind, labelled(sql, kind)]).toEqual([sql, kind, expected]);
+    }
   }
 });
 
@@ -224,6 +264,23 @@ test("OKM1512 reads the same column drops as the class", () => {
     "-- class: expand\n-- name: x\n\n-- class: expand\n-- kind: raw-sql\nalter table t add column x integer, alter column y set default 1;\n",
   );
   expect(lintPlan(harmless, empty, empty).map((item) => item.code)).not.toContain("OKM1512");
+});
+
+test("OKM1512 reads every statement of a step, as the class does", () => {
+  const empty = schema({ tables: [] }).catalog;
+  const codes = (sql: string) =>
+    lintPlan(
+      parsePlan(`-- class: expand\n-- name: x\n\n-- class: expand\n-- kind: raw-sql\n${sql};\n`),
+      empty,
+      empty,
+    ).map((item) => item.code);
+  const dropping = "alter table t add column a integer; alter table t drop column b";
+  expect(codes(dropping)).toContain("OKM1512");
+  expect(labelled(dropping, "raw-sql")).toBe("contract");
+  const harmless = "alter table t add column a integer; alter table t alter column b set default 1";
+  expect(codes(harmless)).not.toContain("OKM1512");
+  expect(labelled(harmless, "raw-sql")).toBe("expand");
+  expect(codes("select 'a;b', 1; select 2")).not.toContain("OKM1512");
 });
 
 function catchPlan(text: string): unknown {
