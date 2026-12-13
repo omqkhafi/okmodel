@@ -42,8 +42,10 @@ void mock.module("../src/runtime/topology.ts", () => {
   throw new Error("topology loaded");
 });
 
+// `connect()` imports `acceptOpen` and calls it before `open()`.
 void mock.module("../src/adapters/pg/postgresjs.ts", () => ({
   open: () => pool,
+  acceptOpen: () => undefined,
   capabilities: pool.capabilities,
 }));
 
