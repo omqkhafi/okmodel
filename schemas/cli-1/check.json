@@ -11,6 +11,30 @@
     "status": {
       "const": "ok"
     },
+    "applyRefusals": {
+      "type": "array",
+      "description": "Targets where okm migrate apply is refused. This command is read-only and does not refuse.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "notice": {
       "type": "string"
     },

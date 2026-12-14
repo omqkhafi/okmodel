@@ -448,6 +448,31 @@ export function applyRefusalNote(refusal: ApplyRefusal): string {
   return `note: apply is refused here: ${refusal.message}`;
 }
 
+/** One `applyRefusals` entry in `status --json` and `check --json`. */
+export type ApplyRefusalRecord = {
+  readonly target: string;
+  readonly code: string;
+  readonly message: string;
+};
+
+/**
+ * `data.applyRefusals` for a read-only command.
+ *
+ * The field is absent when no target would refuse apply. `status` and `check`
+ * both use this, so the two arrays cannot differ.
+ *
+ * @param rows - Targets, each with the refusal `apply` would raise
+ * @returns The records, or `undefined` when the field should be omitted
+ */
+export function applyRefusalsOf(
+  rows: readonly { readonly target: string; readonly applyRefusal?: ApplyRefusal }[],
+): readonly ApplyRefusalRecord[] | undefined {
+  const records = rows.flatMap((row) =>
+    row.applyRefusal === undefined ? [] : [{ target: row.target, ...row.applyRefusal }],
+  );
+  return records.length > 0 ? records : undefined;
+}
+
 /**
  * Class of a pending step that a protected target refuses.
  *
