@@ -27,7 +27,7 @@ import {
   type PostgresJsConfig,
 } from "./postgresjs.js";
 import { OUTCOME_SQL, outcomeOf } from "./outcome.js";
-import { joinCommit } from "./reserved.js";
+import { joinCommit, markDiscard } from "./reserved.js";
 import { resultFrom, rowsFrom } from "./result.js";
 
 const RESET_ALL = "RESET ALL";
@@ -136,6 +136,9 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
       }
     },
   };
+  markDiscard(connection, () => {
+    session.cancel();
+  });
   return joinCommit(connection, `COMMIT; ${releaseText(pool.searchPath)}`, () => {
     session.abandon();
     cleaned = true;

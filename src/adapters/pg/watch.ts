@@ -62,6 +62,8 @@ export function openWatch(options: ExecuteOptions): Watch {
     controller.abort();
   };
   const release = options.signal === undefined ? undefined : listenOn(options.signal, onAbort);
+  // A signal that fired while this module loaded has already dispatched its event.
+  if (options.signal?.aborted === true) onAbort();
   let timer: ReturnType<typeof setTimeout> | undefined;
   if (options.timeout !== undefined) {
     timer = setTimeout(() => {

@@ -9,7 +9,7 @@ import type { ExecuteResult, Notice, WireValue } from "../../contracts/driver.js
 import { rejectClosed } from "../failure.js";
 import type { BatchSession } from "./batch.js";
 import type { Watch } from "./call.js";
-import { nextTransactionDepth } from "./call.js";
+import { nextTransactionDepth, stale } from "./call.js";
 import { EMPTY_NOTICES, resultFrom } from "./result.js";
 
 /** A query the session can abort when the driver supports it. */
@@ -108,6 +108,8 @@ export class WireSession implements BatchSession {
     via?: WireSender,
   ): Promise<ExecuteResult> {
     if (this.isClosed()) return rejectClosed();
+    const refused = stale(watch);
+    if (refused !== undefined) return refused;
     const start = this.notices.start();
     this.onEnter();
     let pending: WireQuery;

@@ -22,7 +22,7 @@ import { namedMode, type Duration } from "../../contracts/option.js";
 import { markPushDriver, POSTGRESJS_CAPABILITIES } from "../capabilities.js";
 import { mapFailure, rejectClosed } from "../failure.js";
 import type { BatchSession } from "./batch.js";
-import { nextTransactionDepth, runCall, type Watch } from "./call.js";
+import { nextTransactionDepth, runCall, stale, type Watch } from "./call.js";
 import { idleMs, readIdleTimeout } from "./idle-ms.js";
 import { EMPTY_NOTICES, resultFrom } from "./result.js";
 
@@ -415,6 +415,8 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
     watch: Watch | undefined,
   ): Promise<ExecuteResult> {
     if (this.isClosed()) return rejectClosed();
+    const refused = stale(watch);
+    if (refused !== undefined) return refused;
     const start = this.notices.start();
     this.enter();
     const pending = send(this.sql, text, params, this.named);

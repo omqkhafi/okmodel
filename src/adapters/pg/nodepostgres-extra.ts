@@ -21,7 +21,7 @@ import {
   type NodePostgresConfig,
 } from "./nodepostgres.js";
 import { OUTCOME_SQL, outcomeOf } from "./outcome.js";
-import { commitResetText, joinCommit, resetSession } from "./reserved.js";
+import { commitResetText, joinCommit, markDiscard, resetSession } from "./reserved.js";
 import { cursorStream } from "./cursor.js";
 import { WireSession, type WireQuery } from "./session.js";
 
@@ -131,6 +131,9 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
       }
     },
   };
+  markDiscard(connection, () => {
+    lost = true;
+  });
   return joinCommit(connection, commitResetText(held.searchPath), () => {
     session.abandon();
     cleaned = true;

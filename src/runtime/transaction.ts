@@ -42,6 +42,9 @@ type After = () => void | Promise<void>;
 /** Marks the pool of a transaction's connection with the pool under it. Read by the RLS role check. */
 const UNDER_TX = Symbol.for("okmodel.tx.under");
 
+/** The key a driver connection carries when it can be closed instead of rolled back and released. */
+const DISCARD = Symbol.for("okmodel.connection.discard");
+
 /** The key a driver connection carries when it can commit and clear in one message. */
 const COMMIT_RESET = Symbol.for("okmodel.commit.reset");
 
@@ -112,6 +115,11 @@ class Frame {
       );
     }
     if (this.stopped !== undefined) throw this.stopped;
+  }
+
+  /** A statement has been handed to the driver and has not settled. */
+  busy(): boolean {
+    return this.active > 0;
   }
 
   /** A statement starts. The idle clock stops. */
@@ -395,7 +403,10 @@ async function once(
   } catch (error) {
     if (began && !committed) {
       // A failed COMMIT has ended the transaction already, and a lost one leaves no connection to ask.
-      if (!committing) await frame.conn.execute("ROLLBACK").catch(() => undefined);
+      // A stop with a statement still running closes the connection instead: a ROLLBACK sent now
+      // could pass a statement the driver has not written yet, which would then run on its own.
+      const closed = !committing && frame.stopped !== undefined && frame.busy() && discard(conn);
+      if (!committing && !closed) await frame.conn.execute("ROLLBACK").catch(() => undefined);
       if (error instanceof OkmError && error.kind === "outcome_unknown") {
         emit?.emitPhase(host, "rolled_back", 0, undefined, { unknown: true });
       } else if (emit !== undefined) {
@@ -421,6 +432,14 @@ async function once(
       await run(session, after, hear);
     }
   }
+}
+
+/** Marks the connection to be closed on release. `false` when the driver has no way to, and the caller rolls back. */
+function discard(conn: DriverConnection): boolean {
+  const close: unknown = Reflect.get(conn, DISCARD);
+  if (typeof close !== "function") return false;
+  (close as () => void).call(conn);
+  return true;
 }
 
 /** Reserves, or rejects on abort or deadline during the wait. A late connection is released without BEGIN. */

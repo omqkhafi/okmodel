@@ -53,6 +53,20 @@ export function nextTransactionDepth(depth: number, text: string): number {
 }
 
 /**
+ * Refuses a statement whose watch aborted before it was handed to the driver.
+ *
+ * Checked where the statement is sent: the call started earlier, and a lazy import in between
+ * can let the abort land first.
+ *
+ * @param watch - The call's watch, when it has one
+ * @returns A rejection when the watch aborted, otherwise `undefined`
+ */
+export function stale(watch: Watch | undefined): Promise<never> | undefined {
+  if (watch?.signal.aborted !== true) return undefined;
+  return watch.reason() === "timeout" ? rejectTimedOut() : rejectCancelled();
+}
+
+/**
  * Runs `fn` with a watch when the caller set a signal or a timeout.
  *
  * A plain call passes `undefined` and returns `fn`'s promise unchanged.
