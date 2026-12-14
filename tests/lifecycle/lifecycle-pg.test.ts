@@ -2,7 +2,8 @@
  * Property: the migrate / push CLI contract holds over random schemas.
  *
  * The case count is `OKM_LIFECYCLE_CASES` (default 20). CI sets that to 20 and
- * `OKM_LIFECYCLE_TIER=pr`, which fails the run above 240 seconds.
+ * `OKM_LIFECYCLE_TIER=pr`, which fails the run above 240 seconds. A random draw
+ * (`OKM_LIFECYCLE_RANDOM=1`) has 600 seconds instead.
  *
  * Each case also draws a role, a start state, a namespace, and a project place.
  * It still ends at check ok, migrate verify ok, generate with no changes, and
@@ -48,11 +49,19 @@ const root = repoRoot();
 const ENABLED = process.env.OKM_LIFECYCLE === "1";
 const CASES = Math.max(1, Number(process.env.OKM_LIFECYCLE_CASES ?? "20"));
 const SLOW_CASE_MS = 30_000;
+const RANDOM = process.env.OKM_LIFECYCLE_RANDOM === "1";
+// Case time follows the draw. A `generated` column with `role-creator` takes about
+// 100 s (three CLI calls of about 13.5 s), so a random draw runs from 43 s to over
+// 300 s on CI while the fixed seed runs 43 to 57 s. The random draw gets 720 s for
+// the test and 600 s for the time check. Both are hang guards, not a performance
+// gate (size is a report, D354). The fixed seeds keep their own numbers.
+const FIXED_TEST_MS = Math.max(180_000, CASES * 15_000);
+const RANDOM_TEST_MS = 720_000;
+const FIXED_BUDGET_MS = 240_000;
+const RANDOM_BUDGET_MS = 600_000;
 const SEED = Number(
   process.env.OKM_LIFECYCLE_SEED ??
-    (process.env.OKM_LIFECYCLE_RANDOM === "1"
-      ? String((Math.random() * 0x100000000) >>> 0)
-      : "20261024"),
+    (RANDOM ? String((Math.random() * 0x100000000) >>> 0) : "20261024"),
 );
 
 postgresTest(
@@ -63,9 +72,9 @@ postgresTest(
       console.warn("[lifecycle] skipped (set OKM_LIFECYCLE=1 to run)");
       return;
     }
-    await runLifecycleSample(SEED, CASES);
+    await runLifecycleSample(SEED, CASES, RANDOM ? RANDOM_BUDGET_MS : FIXED_BUDGET_MS);
   },
-  Math.max(180_000, CASES * 15_000),
+  RANDOM ? RANDOM_TEST_MS : FIXED_TEST_MS,
 );
 
 postgresTest(
@@ -73,7 +82,7 @@ postgresTest(
   "seed 369021065 keeps known skips inside the sampling bound",
   async () => {
     if (!ENABLED) return;
-    await runLifecycleSample(369021065, 20);
+    await runLifecycleSample(369021065, 20, FIXED_BUDGET_MS);
   },
   Math.max(180_000, 20 * 15_000),
 );
@@ -162,7 +171,7 @@ postgresTest(
   180_000,
 );
 
-async function runLifecycleSample(seed: number, cases: number): Promise<void> {
+async function runLifecycleSample(seed: number, cases: number, budgetMs: number): Promise<void> {
   console.log(
     `[lifecycle] seed=${String(seed)} cases=${String(cases)} (set OKM_LIFECYCLE_SEED to replay)`,
   );
@@ -240,9 +249,9 @@ async function runLifecycleSample(seed: number, cases: number): Promise<void> {
       `${formatLifecycleReport(finish())} seed=${String(seed)}: known skips exceed N*0.25 + 3*sqrt(N*0.25*0.75)`,
     );
   }
-  if (process.env.OKM_LIFECYCLE_TIER === "pr" && elapsedMs > 240_000) {
+  if (process.env.OKM_LIFECYCLE_TIER === "pr" && elapsedMs > budgetMs) {
     throw new Error(
-      `PR-tier lifecycle run exceeded 4 minutes (${String(elapsedMs)} ms). Stop and ask.`,
+      `PR-tier lifecycle run${budgetMs === RANDOM_BUDGET_MS ? " (random draw)" : ""} exceeded ${String(budgetMs / 60_000)} minutes (${String(elapsedMs)} ms). Stop and ask.`,
     );
   }
 }
