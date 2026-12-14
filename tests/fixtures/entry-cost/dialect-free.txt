@@ -16,6 +16,7 @@ src/runtime/ids/okid.ts
 src/runtime/ids/uuid.ts
 src/runtime/inflight.ts
 src/runtime/listen-bun.ts
+src/runtime/listen-open.ts
 src/runtime/listen-pg.ts
 src/runtime/listen-postgresjs.ts
 src/runtime/listen-socket.ts

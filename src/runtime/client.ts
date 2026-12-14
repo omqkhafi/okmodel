@@ -756,7 +756,8 @@ type OpenListen = (
 ) => Promise<ListenSocket>;
 
 const listenDrivers = new Map<number, OpenListen>();
-const listenPending = new Map<number, Promise<void>>();
+/** A loader until the first listen, then the load promise. A failed load puts the loader back. */
+const listenSlot = new Map<number, Promise<void> | (() => Promise<OpenListen>)>();
 
 /**
  * Registers the listen opener for a push driver.
@@ -771,22 +772,19 @@ export function registerListenDriver(kind: number, open: OpenListen): void {
 }
 
 /**
- * Starts loading a listen opener.
+ * Stores the loader for a listen opener.
  *
- * The connect entry passes a dynamic import, so the opener stays off the
- * startup graph. {@link openRegisteredListen} waits for it, and a load that
- * fails rejects that call.
+ * The connect entry passes a dynamic import. The import runs on the first
+ * {@link openRegisteredListen} for `kind`, not when the connect module is
+ * imported. The promise is cached. A load that fails rejects that call and
+ * is tried again on the next one. Nothing is started here, so a failing
+ * loader is not an unhandled rejection at import.
  *
  * @param kind - Driver mark
  * @param load - Loads the opener
  */
 export function armListen(kind: number, load: () => Promise<OpenListen>): void {
-  const work = load().then((open) => {
-    listenDrivers.set(kind, open);
-  });
-  // A chunk that fails to load is reported by the listen that waits for it, not as an unhandled rejection at import.
-  work.catch(() => undefined);
-  listenPending.set(kind, work);
+  listenSlot.set(kind, load);
 }
 
 /**
@@ -796,6 +794,7 @@ export function armListen(kind: number, load: () => Promise<OpenListen>): void {
  * @param url - Direct Postgres URL
  * @param onNotify - Called for each notification
  * @param onLost - Called when the socket errors or closes
+ * @param tls - Native TLS for the listen socket
  * @returns The socket
  */
 export async function openRegisteredListen(
@@ -805,16 +804,8 @@ export async function openRegisteredListen(
   onLost: (error: unknown) => void,
   tls?: ListenTls,
 ): Promise<ListenSocket> {
-  let open = listenDrivers.get(kind);
-  if (open === undefined) {
-    const wait = listenPending.get(kind);
-    if (wait !== undefined) {
-      await wait;
-      open = listenDrivers.get(kind);
-    }
-  }
-  if (open === undefined) throw new Error("this driver does not keep a listen connection");
-  return open(url, onNotify, onLost, tls);
+  const opened = await import("./listen-open.js");
+  return opened.openArmedListen(listenDrivers, listenSlot, kind, url, onNotify, onLost, tls);
 }
 
 /**
