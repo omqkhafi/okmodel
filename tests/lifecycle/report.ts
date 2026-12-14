@@ -41,3 +41,28 @@ export function knownSkipExceedsBudget(report: LifecycleReport): boolean {
   const spread = 3 * Math.sqrt(report.ran * 0.25 * 0.75);
   return report.known > mean + spread;
 }
+
+/** How long one case took and what it drew. */
+export type LifecycleCaseTime = {
+  /** Wall time of the case in milliseconds. */
+  readonly ms: number;
+  /** Feature tags of the case. */
+  readonly tags: readonly string[];
+};
+
+/**
+ * The slowest cases of a run, longest first, as `12.3s tag,tag;` entries.
+ *
+ * The run line names them so a slow run says which case to replay.
+ *
+ * @param cases - Time and tags of every case that ran
+ * @param count - How many to name
+ * @returns `slowest=[...]`, or `slowest=[]` when no case ran
+ */
+export function formatSlowestCases(cases: readonly LifecycleCaseTime[], count = 3): string {
+  const slowest = [...cases]
+    .sort((a, b) => b.ms - a.ms)
+    .slice(0, count)
+    .map((item) => `${(item.ms / 1000).toFixed(1)}s ${item.tags.join(",")}`);
+  return `slowest=[${slowest.join("; ")}]`;
+}

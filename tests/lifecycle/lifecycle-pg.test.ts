@@ -20,7 +20,13 @@ import { OkmError } from "../../src/contracts/error.js";
 import { schema, table, t } from "../../src/dialects/pg/index.js";
 import { repoRoot } from "../../scripts/root.js";
 import { lifecycleCaseArb } from "./grammar.js";
-import { formatLifecycleReport, knownSkipExceedsBudget, type LifecycleReport } from "./report.js";
+import {
+  formatLifecycleReport,
+  formatSlowestCases,
+  knownSkipExceedsBudget,
+  type LifecycleCaseTime,
+  type LifecycleReport,
+} from "./report.js";
 import { runLifecycleCase } from "./run.js";
 import {
   tagsFor,
@@ -41,6 +47,7 @@ const root = repoRoot();
 
 const ENABLED = process.env.OKM_LIFECYCLE === "1";
 const CASES = Math.max(1, Number(process.env.OKM_LIFECYCLE_CASES ?? "20"));
+const SLOW_CASE_MS = 30_000;
 const SEED = Number(
   process.env.OKM_LIFECYCLE_SEED ??
     (process.env.OKM_LIFECYCLE_RANDOM === "1"
@@ -166,13 +173,23 @@ async function runLifecycleSample(seed: number, cases: number): Promise<void> {
     known: 0,
     unknown: 0,
   };
+  const times: LifecycleCaseTime[] = [];
   let lastUnknown: string | undefined;
   const finish = (): LifecycleReport => report;
+  const summary = (elapsedMs: number): string =>
+    `${formatLifecycleReport(finish())} elapsedMs=${String(elapsedMs)} ${formatSlowestCases(times)}`;
   try {
     await fc.assert(
       fc.asyncProperty(lifecycleCaseArb, async (item) => {
         report.ran += 1;
+        const caseStarted = Date.now();
         const outcome = await runLifecycleCase(root, item, seed);
+        const time = { ms: Date.now() - caseStarted, tags: item.tags };
+        times.push(time);
+        // The run line below is unreachable when the test timeout ends the run, so a slow case names itself.
+        if (time.ms > SLOW_CASE_MS) {
+          console.warn(`[lifecycle] slow case ${formatSlowestCases([time], 1)}`);
+        }
         if (outcome.ok) {
           report.passed += 1;
           return true;
@@ -200,7 +217,7 @@ async function runLifecycleSample(seed: number, cases: number): Promise<void> {
     );
   } catch (error) {
     const elapsedMs = Date.now() - started;
-    console.log(`${formatLifecycleReport(finish())} elapsedMs=${String(elapsedMs)}`);
+    console.log(summary(elapsedMs));
     if (lastUnknown !== undefined) {
       const lines = lastUnknown.split("\n").length;
       if (lines > 15) {
@@ -212,7 +229,7 @@ async function runLifecycleSample(seed: number, cases: number): Promise<void> {
     throw error;
   }
   const elapsedMs = Date.now() - started;
-  console.log(`${formatLifecycleReport(finish())} elapsedMs=${String(elapsedMs)}`);
+  console.log(summary(elapsedMs));
   // A flat quarter fails a 20-case draw at 6 known skips. This grammar skips
   // near a fifth of cases, so that is ordinary noise and it blocks a release.
   // Fail when the count sits above the 25% mean plus three binomial standard
