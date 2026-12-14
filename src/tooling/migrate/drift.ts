@@ -134,7 +134,13 @@ export async function assertAuthorDrift(
     // and still drifts when they differ.
     const comments = unmanagedComments(live, authorOnServer, commentAuthority);
     const compared = {
-      before: withoutUnpulled(withoutUnmanagedPolicies(comments.catalog, authorOnServer), skipped),
+      before: withoutUnpulled(
+        withoutUnmanagedPolicies(
+          withoutRolesApplySchemaGrants(comments.catalog, authorOnServer, roles, schema),
+          authorOnServer,
+        ),
+        skipped,
+      ),
       after: authorOnServer,
       name: "check",
       schema,
@@ -1114,6 +1120,68 @@ export function routineSchemas(author: Catalog): readonly string[] {
     }
   }
   return [...names].sort();
+}
+
+/**
+ * Drops schema grants `okm roles apply` writes and the catalog does not declare.
+ *
+ * `roles apply` gives the migration role `USAGE` and `CREATE`, and the app role
+ * `USAGE`, on the schema `namespace` names (`decision:roles-apply-grants-schema-access`).
+ * Those grants are not catalog objects, so the hash does not include them.
+ * A live row for one of them is not drift. A grant the catalog does declare
+ * stays, and so does every sequence grant and every other privilege.
+ *
+ * @param live - Introspected catalog
+ * @param author - Schema catalog
+ * @param roles - `defineConfig({ roles })`, when set
+ * @param schema - Catalog schema
+ * @returns `live` when nothing is dropped
+ */
+function withoutRolesApplySchemaGrants(
+  live: Catalog,
+  author: Catalog,
+  roles: RolesInput | undefined,
+  schema: string,
+): Catalog {
+  if (roles === undefined) return live;
+  const named = normalizeRoles(roles);
+  const migration = named.find((entry) => entry.key === "migration")?.name;
+  const app = named.find((entry) => entry.key === "app")?.name;
+  const declared = new Set<string>();
+  for (const object of author.objects) {
+    if (object.kind === "grant") declared.add(identityKey(object.identity));
+  }
+  let dropped = false;
+  const objects = live.objects.filter((object) => {
+    if (!rolesApplySchemaGrant(object, schema, migration, app)) return true;
+    if (declared.has(identityKey(object.identity))) return true;
+    dropped = true;
+    return false;
+  });
+  return dropped ? { ...live, objects } : live;
+}
+
+/**
+ * A schema `USAGE` or `CREATE` grant that `roles apply` is specified to leave.
+ *
+ * @param object - One live catalog object
+ * @param schema - Catalog schema
+ * @param migration - Migration role name
+ * @param app - Application role name
+ * @returns Whether the object is that grant
+ */
+function rolesApplySchemaGrant(
+  object: CatalogObject,
+  schema: string,
+  migration: string | undefined,
+  app: string | undefined,
+): boolean {
+  if (object.kind !== "grant") return false;
+  const target = object.identity.object;
+  if (target.kind !== "namespace" || target.name !== schema) return false;
+  const privilege = object.identity.privilege.toUpperCase();
+  if (object.identity.role === app && privilege === "USAGE") return true;
+  return object.identity.role === migration && (privilege === "USAGE" || privilege === "CREATE");
 }
 
 function authorSchema(author: Catalog): string {
