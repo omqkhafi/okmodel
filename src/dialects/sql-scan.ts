@@ -7,24 +7,77 @@
  * whole, so `tstzrange("a", "b", '[)')` is one element.
  */
 
+/** Where a scanned span ends, and whether its closing quote or comment was never found. */
+export type Span = { readonly index: number; readonly open: boolean };
+
+/** A dollar-quote opener: its tag (`""` for `$$`) and the index after it. */
+export type Dollar = { readonly tag: string; readonly end: number };
+
+/**
+ * The quoted text that starts at `index`, or `undefined` when none does.
+ *
+ * Covers the rules PostgreSQL's lexer has for text that hides structure: a
+ * `'...'` string (`''` is a quote), an `E'...'` string (a backslash makes the
+ * next character part of the string), a `"..."` identifier (`""` is a quote),
+ * and a `$tag$...$tag$` body. `U&'...'` and `U&"..."` end like their plain
+ * forms. An `E` that follows an identifier character is part of a word.
+ *
+ * @param text - SQL text
+ * @param index - Position to test
+ * @returns The end of the text, and whether it has no closing quote
+ */
+export function literalAt(text: string, index: number): Span | undefined {
+  if (isEscapeString(text, index)) return takeQuoted(text, index + 2, true);
+  const char = text[index];
+  if (char === "'") return takeQuoted(text, index + 1, false);
+  if (char === '"') return takeIdent(text, index + 1);
+  const dollar = dollarAt(text, index);
+  return dollar === undefined ? undefined : takeDollar(text, dollar);
+}
+
 /**
  * End of the quoted text that starts at `index`, or `index` when none does.
- *
- * Covers a single-quoted string and a double-quoted identifier, both with a
- * doubled quote as the escape, and a dollar-quoted body.
  *
  * @param text - SQL text
  * @param index - Position to test
  * @returns The index just after the quoted text, or `index`
  */
 export function literalEnd(text: string, index: number): number {
-  const char = text[index];
-  if (char === "'" || char === '"') return quotedEnd(text, index, char);
-  if (char !== "$") return index;
-  const tag = dollarTag(text, index);
-  if (tag === undefined) return index;
-  const close = text.indexOf(tag, index + tag.length);
-  return close === -1 ? text.length : close + tag.length;
+  return literalAt(text, index)?.index ?? index;
+}
+
+/**
+ * Removes `--` and nested block comments that are outside quoted text.
+ *
+ * Each comment becomes one space, so a comment between two words keeps them apart. A
+ * comment marker inside a string, an identifier, or a dollar quote is text.
+ * The rules are the ones {@link literalAt} reads, so a text this function
+ * already cleaned comes back unchanged.
+ *
+ * @param sql - SQL text
+ * @returns The text, and whether a quote, a block comment, or a dollar quote was never closed
+ */
+export function stripComments(sql: string): { readonly text: string; readonly open: boolean } {
+  let out = "";
+  let index = 0;
+  while (index < sql.length) {
+    if (sql.startsWith("--", index)) {
+      out += " ";
+      index = lineCommentEnd(sql, index + 2);
+      continue;
+    }
+    const block = sql.startsWith("/*", index) ? blockComment(sql, index + 2) : undefined;
+    const span = block ?? literalAt(sql, index);
+    if (span === undefined) {
+      out += sql[index] ?? "";
+      index += 1;
+      continue;
+    }
+    out += block === undefined ? sql.slice(index, span.index) : " ";
+    index = span.index;
+    if (span.open) return { text: out, open: true };
+  }
+  return { text: out, open: false };
 }
 
 /**
@@ -95,7 +148,8 @@ export const UNREADABLE_ALTER_TABLE = "unreadable";
  * `"quoted"` identifier (a doubled quote is one quote), a `U&"..."`
  * identifier with an optional `uescape '<char>'`, or a bare word. A part ends
  * where its closing quote or its word ends, so `"t"drop column x` has the
- * action `drop column x`. An optional `*` may follow the name.
+ * action `drop column x`. After `only` the name may stand in parentheses. An
+ * optional `*` may follow the name.
  *
  * @param text - One statement, comments removed, whitespace collapsed, letters folded
  * @returns One text per action; `"unreadable"` when the text starts with `alter table` and the head cannot be split, or has no action; `undefined` when the text is not an `ALTER TABLE`
@@ -112,11 +166,17 @@ export function alterTableActions(
   if (afterIf >= 0) cursor = spaceEnd(text, afterIf);
   const only = wordEnd(text, cursor, "only");
   if (only >= 0) cursor = spaceEnd(text, only);
+  const parens = only >= 0 && text[cursor] === "(";
+  if (parens) cursor = spaceEnd(text, cursor + 1);
   for (;;) {
     const end = namePartEnd(text, cursor);
     if (end < 0) return UNREADABLE_ALTER_TABLE;
     cursor = spaceEnd(text, end);
     if (text[cursor] !== ".") break;
+    cursor = spaceEnd(text, cursor + 1);
+  }
+  if (parens) {
+    if (text[cursor] !== ")") return UNREADABLE_ALTER_TABLE;
     cursor = spaceEnd(text, cursor + 1);
   }
   if (text[cursor] === "*") cursor += 1;
@@ -165,13 +225,8 @@ function namePartEnd(text: string, index: number): number {
 
 /** End of the non-empty quoted identifier that starts at `index`, or `-1` when it is empty or not closed. */
 function identEnd(text: string, index: number): number {
-  let cursor = index + 1;
-  while (cursor < text.length) {
-    if (text[cursor] !== '"') cursor += 1;
-    else if (text[cursor + 1] === '"') cursor += 2;
-    else return cursor === index + 1 ? -1 : cursor + 1;
-  }
-  return -1;
+  const ident = takeIdent(text, index + 1);
+  return ident.open || ident.index === index + 2 ? -1 : ident.index;
 }
 
 /**
@@ -186,29 +241,114 @@ export function unwrapGroup(text: string): string {
   return close === trimmed.length ? trimmed : trimmed.slice(1, close);
 }
 
-export function quotedEnd(text: string, index: number, quote: string): number {
-  let cursor = index + 1;
-  while (cursor < text.length) {
-    if (text[cursor] !== quote) {
-      cursor += 1;
-      continue;
-    }
-    if (text[cursor + 1] === quote) {
-      cursor += 2;
-      continue;
-    }
-    return cursor + 1;
-  }
-  return text.length;
+/** ASCII letter or `_`: where an unquoted word starts. */
+export function isIdentStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
 }
 
-export function dollarTag(text: string, index: number): string | undefined {
-  let end = index + 1;
-  while (end < text.length) {
-    const char = text[end] ?? "";
-    if (char === "$") return text.slice(index, end + 1);
-    if (!/^[A-Za-z0-9_]$/.test(char)) return undefined;
-    end += 1;
+/** ASCII letter, digit, or `_`. */
+export function isIdentCont(code: number): boolean {
+  return isIdentStart(code) || (code >= 48 && code <= 57);
+}
+
+/** A character that continues an unquoted word in PostgreSQL: a letter, a digit, `_`, `$`, or a byte above 127. */
+function isWordChar(code: number): boolean {
+  return isIdentCont(code) || code === 36 || code >= 128;
+}
+
+/** End of the `--` comment whose text starts at `index`: the newline, or the end. */
+export function lineCommentEnd(sql: string, index: number): number {
+  while (index < sql.length && sql.charCodeAt(index) !== 10) index += 1;
+  return index;
+}
+
+/** End of the nested block comment whose text starts at `index`. */
+export function blockComment(sql: string, index: number): Span {
+  let depth = 1;
+  while (index < sql.length) {
+    if (sql.startsWith("/*", index)) {
+      depth += 1;
+      index += 2;
+      continue;
+    }
+    if (sql.startsWith("*/", index)) {
+      depth -= 1;
+      index += 2;
+      if (depth === 0) return { index, open: false };
+      continue;
+    }
+    index += 1;
   }
-  return undefined;
+  return { index, open: true };
+}
+
+/**
+ * The dollar-quote opener at `index`: `$$` or `$tag$`.
+ *
+ * A tag starts with a letter, `_`, or a byte above 127, never a digit, so
+ * `$1` is a parameter. A `$` that follows a word character is part of that
+ * word: `x$a$` is one identifier.
+ */
+export function dollarAt(sql: string, index: number): Dollar | undefined {
+  if (sql.charCodeAt(index) !== 36) return undefined;
+  if (index > 0 && isWordChar(sql.charCodeAt(index - 1))) return undefined;
+  const next = index + 1;
+  if (sql.charCodeAt(next) === 36) return { tag: "", end: next + 1 };
+  if (!isIdentStart(sql.charCodeAt(next)) && !(sql.charCodeAt(next) >= 128)) return undefined;
+  let cursor = next + 1;
+  while (isIdentCont(sql.charCodeAt(cursor)) || sql.charCodeAt(cursor) >= 128) cursor += 1;
+  if (sql.charCodeAt(cursor) !== 36) return undefined;
+  return { tag: sql.slice(next, cursor), end: cursor + 1 };
+}
+
+/** The dollar quote that `dollar` opens, through the same tag. */
+export function takeDollar(sql: string, dollar: Dollar): Span {
+  const closer = `$${dollar.tag}$`;
+  const found = sql.indexOf(closer, dollar.end);
+  if (found === -1) return { index: sql.length, open: true };
+  return { index: found + closer.length, open: false };
+}
+
+/** The `'...'` text whose first character is at `index`. With `escape`, a backslash makes the next character part of it. */
+export function takeQuoted(sql: string, index: number, escape: boolean): Span {
+  while (index < sql.length) {
+    const char = sql[index];
+    if (escape && char === "\\") {
+      if (index + 1 >= sql.length) return { index: sql.length, open: true };
+      index += 2;
+      continue;
+    }
+    if (char === "'") {
+      if (sql[index + 1] === "'") {
+        index += 2;
+        continue;
+      }
+      return { index: index + 1, open: false };
+    }
+    index += 1;
+  }
+  return { index, open: true };
+}
+
+/** The `"..."` identifier whose first character is at `index`. */
+export function takeIdent(sql: string, index: number): Span {
+  while (index < sql.length) {
+    if (sql[index] === '"') {
+      if (sql[index + 1] === '"') {
+        index += 2;
+        continue;
+      }
+      return { index: index + 1, open: false };
+    }
+    index += 1;
+  }
+  return { index, open: true };
+}
+
+/** Whether an `E'` or `e'` string starts at `index`, and not the tail of a word. */
+export function isEscapeString(sql: string, index: number): boolean {
+  const code = sql.charCodeAt(index);
+  if (code !== 69 && code !== 101) return false;
+  if (sql.charCodeAt(index + 1) !== 39) return false;
+  return !(index > 0 && isWordChar(sql.charCodeAt(index - 1)));
 }
