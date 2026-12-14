@@ -9,7 +9,7 @@
  * {@link DdlDialect} later without a planner edit.
  */
 
-import { alterTableActions, stripComments, UNREADABLE_ALTER_TABLE } from "./sql-scan.js";
+import { alterTableActions, hasWord, stripComments, UNREADABLE_ALTER_TABLE } from "./sql-scan.js";
 import type {
   Catalog,
   CatalogObject,
@@ -343,8 +343,11 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
  * A statement that no kind matches and that starts with `delete`,
  * `truncate`, or `drop` is `unclassified`: it can lose data, and the SQL
  * does not say what. `drop schema`, `drop owned`, `drop role`, and `drop rule`
- * are such statements, and every `drop` the planner emits matches a kind. No
- * other verb is read that way.
+ * are such statements, and every `drop` the planner emits matches a kind.
+ * A statement that starts with `with` or `merge` and holds a `delete` outside
+ * a string, a comment, or a dollar quote is `unclassified` too: a CTE delete
+ * and `WHEN MATCHED THEN DELETE` lose rows. A `with` that only selects stays
+ * undecided. No other verb is read that way.
  *
  * @param sql - Statement text
  * @param kind - Kind from the step header, when the file has one
@@ -391,7 +394,9 @@ function classOfWhole(sql: string, kind: StepKind | undefined): MigrationClass |
     if (found.size > 1) return undefined;
   }
   if (found.size === 1) return [...found][0];
-  return /^(?:delete|truncate|drop)\b/.test(normalizedStatement(sql)) ? "unclassified" : undefined;
+  const normalized = normalizedStatement(sql);
+  if (/^(?:with|merge)\b/.test(normalized) && hasWord(normalized, "delete")) return "unclassified";
+  return /^(?:delete|truncate|drop)\b/.test(normalized) ? "unclassified" : undefined;
 }
 
 /**

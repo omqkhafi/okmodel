@@ -157,43 +157,153 @@ export const UNREADABLE_ALTER_TABLE = "unreadable";
 export function alterTableActions(
   text: string,
 ): readonly string[] | typeof UNREADABLE_ALTER_TABLE | undefined {
-  const alter = wordEnd(text, 0, "alter");
-  const table = alter < 0 ? -1 : wordEnd(text, spaceEnd(text, alter), "table");
-  if (table < 0) return undefined;
-  let cursor = spaceEnd(text, table);
-  const exists = wordEnd(text, cursor, "if");
-  const afterIf = exists < 0 ? -1 : wordEnd(text, spaceEnd(text, exists), "exists");
-  if (afterIf >= 0) cursor = spaceEnd(text, afterIf);
-  const only = wordEnd(text, cursor, "only");
-  if (only >= 0) cursor = spaceEnd(text, only);
-  const parens = only >= 0 && text[cursor] === "(";
-  if (parens) cursor = spaceEnd(text, cursor + 1);
-  for (;;) {
-    const end = namePartEnd(text, cursor);
-    if (end < 0) return UNREADABLE_ALTER_TABLE;
-    cursor = spaceEnd(text, end);
-    if (text[cursor] !== ".") break;
-    cursor = spaceEnd(text, cursor + 1);
-  }
-  if (parens) {
-    if (text[cursor] !== ")") return UNREADABLE_ALTER_TABLE;
-    cursor = spaceEnd(text, cursor + 1);
-  }
-  if (text[cursor] === "*") cursor += 1;
-  const actions = splitTop(text.slice(cursor));
+  const head = readAlterTableHead(text);
+  if (head === undefined) return undefined;
+  if (head === UNREADABLE_ALTER_TABLE) return UNREADABLE_ALTER_TABLE;
+  const actions = splitTop(text.slice(head.end));
   return actions.length === 0 ? UNREADABLE_ALTER_TABLE : actions;
 }
 
-/** Index after the whitespace that starts at `index`. */
-function spaceEnd(text: string, index: number): number {
+/** A name read from SQL, and the index where the next token starts. */
+export type SqlName = { readonly text: string; readonly end: number };
+
+/**
+ * The head of an `ALTER TABLE`: the table name and the index where the actions start.
+ *
+ * `IF EXISTS`, `ONLY`, parentheses around the name, a trailing `*`, quoted
+ * parts, and spaces or comments around a `.` are the same rules
+ * {@link alterTableActions} uses. The name text is the slice from the first
+ * part through the last, so spaces around a dot stay in it.
+ *
+ * @param text - One statement, letters folded the way the caller already folded them
+ * @returns The name, `"unreadable"` when the text is an `ALTER TABLE` whose name cannot be read, or `undefined` when it is not an `ALTER TABLE`
+ */
+export function readAlterTableHead(
+  text: string,
+): SqlName | typeof UNREADABLE_ALTER_TABLE | undefined {
+  const alter = wordEnd(text, 0, "alter");
+  const table = alter < 0 ? -1 : wordEnd(text, triviaEnd(text, alter), "table");
+  if (table < 0) return undefined;
+  let cursor = triviaEnd(text, table);
+  const exists = wordEnd(text, cursor, "if");
+  const afterIf = exists < 0 ? -1 : wordEnd(text, triviaEnd(text, exists), "exists");
+  if (afterIf >= 0) cursor = triviaEnd(text, afterIf);
+  const name = relationAt(text, cursor);
+  return name ?? UNREADABLE_ALTER_TABLE;
+}
+
+/**
+ * A relation name at `index`: optional `ONLY`, optional parentheses, a
+ * qualified name, and an optional trailing `*`.
+ *
+ * @param text - SQL text
+ * @param index - Position to start at
+ * @returns The name, or `undefined` when none starts here or a quote or parenthesis is not closed
+ */
+export function relationAt(text: string, index: number): SqlName | undefined {
+  let cursor = triviaEnd(text, index);
+  const only = wordEnd(text, cursor, "only");
+  let parens = false;
+  if (only >= 0) {
+    cursor = triviaEnd(text, only);
+    parens = text[cursor] === "(";
+    if (parens) cursor = triviaEnd(text, cursor + 1);
+  }
+  const name = qualifiedNameAt(text, cursor);
+  if (name === undefined) return undefined;
+  cursor = name.end;
+  if (parens) {
+    if (text[cursor] !== ")") return undefined;
+    cursor = triviaEnd(text, cursor + 1);
+  }
+  if (text[cursor] === "*") cursor += 1;
+  return { text: name.text, end: cursor };
+}
+
+/**
+ * A qualified name at `index`: parts separated by `.`, with spaces and comments
+ * between them. A part is a quoted identifier, a `U&"..."` identifier, or a bare word.
+ *
+ * @param text - SQL text
+ * @param index - Position to start at
+ * @returns The name slice and the index of the next token, or `undefined` when none starts here
+ */
+export function qualifiedNameAt(text: string, index: number): SqlName | undefined {
+  let cursor = triviaEnd(text, index);
+  const start = cursor;
+  const first = namePartEnd(text, cursor);
+  if (first < 0) return undefined;
+  let end = first;
+  cursor = triviaEnd(text, first);
+  while (text[cursor] === ".") {
+    const part = triviaEnd(text, cursor + 1);
+    const next = namePartEnd(text, part);
+    if (next < 0) return undefined;
+    end = next;
+    cursor = triviaEnd(text, next);
+  }
+  return { text: text.slice(start, end), end: cursor };
+}
+
+/**
+ * Whether `word` stands outside a string, an identifier, a comment, and a dollar quote.
+ *
+ * A match is a whole word. `deleted` is not `delete`. The text is compared as written,
+ * so a caller that folded case passes a folded word.
+ *
+ * @param text - SQL text
+ * @param word - The word, in the case `text` uses
+ * @returns `true` when the word is there
+ */
+export function hasWord(text: string, word: string): boolean {
+  let index = 0;
+  while (index < text.length) {
+    if (text.startsWith("--", index)) {
+      index = lineCommentEnd(text, index + 2);
+      continue;
+    }
+    if (text.startsWith("/*", index)) {
+      index = blockComment(text, index + 2).index;
+      continue;
+    }
+    const skip = literalEnd(text, index);
+    if (skip > index) {
+      index = skip;
+      continue;
+    }
+    if (wordEnd(text, index, word) >= 0) return true;
+    index += 1;
+  }
+  return false;
+}
+
+/** Index after whitespace and comments. A comment becomes nothing the caller has to read. */
+function triviaEnd(text: string, index: number): number {
   let cursor = index;
-  while (cursor < text.length && /\s/.test(text[cursor] ?? "")) cursor += 1;
+  while (cursor < text.length) {
+    if (/\s/.test(text[cursor] ?? "")) {
+      cursor += 1;
+      continue;
+    }
+    if (text.startsWith("--", cursor)) {
+      cursor = lineCommentEnd(text, cursor + 2);
+      continue;
+    }
+    if (text.startsWith("/*", cursor)) {
+      const block = blockComment(text, cursor + 2);
+      cursor = block.index;
+      if (block.open) return cursor;
+      continue;
+    }
+    return cursor;
+  }
   return cursor;
 }
 
 /** Index after `word` when it stands at `index` as a whole word, or `-1`. */
 function wordEnd(text: string, index: number, word: string): number {
   const end = index + word.length;
+  if (index > 0 && NAME_CHAR.test(text[index - 1] ?? "")) return -1;
   if (text.slice(index, end) !== word || NAME_CHAR.test(text[end] ?? "")) return -1;
   return end;
 }
@@ -212,9 +322,9 @@ function namePartEnd(text: string, index: number): number {
   if (text.startsWith('u&"', index)) {
     const end = identEnd(text, index + 2);
     if (end < 0) return end;
-    const escape = wordEnd(text, spaceEnd(text, end), "uescape");
+    const escape = wordEnd(text, triviaEnd(text, end), "uescape");
     if (escape < 0) return end;
-    const quote = spaceEnd(text, escape);
+    const quote = triviaEnd(text, escape);
     return text[quote] === "'" && text[quote + 2] === "'" ? quote + 3 : -1;
   }
   if (text[index] === '"') return identEnd(text, index);

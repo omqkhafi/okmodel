@@ -11,6 +11,7 @@ import type { PartitionFeature } from "../../contracts/feature.js";
 import { isExpr, nodeOf } from "./expr/brand.js";
 import type { Node } from "./expr/node.js";
 import { printIndexText } from "./index-print.js";
+import { isEscapeString, literalEnd, takeQuoted } from "../sql-scan.js";
 import { quoteLiteral } from "./quote.js";
 import type {
   Catalog,
@@ -1576,15 +1577,73 @@ function text(value: unknown, where: string): string {
 }
 
 function splitSqlList(value: string): readonly string[] {
-  return value.match(/'(?:[^']|'')*'|[^,\s]+/g) ?? [];
+  const parts: string[] = [];
+  let start = 0;
+  let index = 0;
+  while (index <= value.length) {
+    const done = index === value.length;
+    if (!done) {
+      const skip = literalEnd(value, index);
+      if (skip > index) {
+        index = skip;
+        continue;
+      }
+    }
+    const char = value[index];
+    if (done || char === "," || /\s/.test(char ?? "")) {
+      const item = value.slice(start, index).trim();
+      if (item.length > 0) parts.push(item);
+      start = index + 1;
+    }
+    if (done) break;
+    index += 1;
+  }
+  return parts;
 }
 
 function unquoteSql(value: string): string {
   const trimmed = value.trim();
+  if (isEscapeString(trimmed, 0)) {
+    const span = takeQuoted(trimmed, 2, true);
+    return unescapeLiteral(trimmed.slice(2, Math.max(2, span.index - 1)), true);
+  }
   if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
-    return trimmed.slice(1, -1).replaceAll("''", "'");
+    return unescapeLiteral(trimmed.slice(1, -1), false);
   }
   return trimmed;
+}
+
+/** One-character `E'...'` escapes. Anything else keeps the character after the backslash. */
+const ESCAPE: Readonly<Record<string, string>> = {
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  "\\": "\\",
+  "'": "'",
+};
+
+/** The characters inside a SQL string. `''` is one quote. An escape string also reads backslashes. */
+function unescapeLiteral(body: string, escape: boolean): string {
+  let out = "";
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index];
+    if (char === "'" && body[index + 1] === "'") {
+      out += "'";
+      index += 1;
+      continue;
+    }
+    if (escape && char === "\\") {
+      const next = body[index + 1];
+      if (next === undefined) break;
+      out += ESCAPE[next] ?? next;
+      index += 1;
+      continue;
+    }
+    out += char ?? "";
+  }
+  return out;
 }
 
 function quoteIdent(name: string): string {

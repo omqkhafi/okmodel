@@ -1,9 +1,12 @@
 /**
  * Scans a routine body for transaction control.
  *
- * Strings, comments, and dollar quotes are skipped. The scan is the
- * declaration check (OKM1551) and the exception-block warning (OKM2126).
+ * Strings, comments, and dollar quotes are skipped with the shared lexer.
+ * The scan is the declaration check (OKM1551) and the exception-block
+ * warning (OKM2126).
  */
+
+import { blockComment, lineCommentEnd, literalAt } from "../../sql-scan.js";
 
 /** What a body does with `COMMIT` and `ROLLBACK`. */
 type RoutineControl = {
@@ -39,25 +42,17 @@ function scan(sql: string): readonly Token[] {
   while (index < sql.length) {
     const char = sql[index] ?? "";
     if (char === "-" && sql[index + 1] === "-") {
-      index = lineEnd(sql, index + 2);
+      index = lineCommentEnd(sql, index + 2);
       continue;
     }
     if (char === "/" && sql[index + 1] === "*") {
-      const close = sql.indexOf("*/", index + 2);
-      index = close < 0 ? sql.length : close + 2;
+      index = blockComment(sql, index + 2).index;
       continue;
     }
-    if (char === "'") {
-      index = quoteEnd(sql, index + 1);
+    const literal = literalAt(sql, index);
+    if (literal !== undefined) {
+      index = literal.index;
       continue;
-    }
-    if (char === "$") {
-      const tag = dollarTag(sql, index);
-      if (tag !== undefined) {
-        const close = sql.indexOf(tag, index + tag.length);
-        index = close < 0 ? sql.length : close + tag.length;
-        continue;
-      }
     }
     if (!isWord(char)) {
       index += 1;
@@ -79,30 +74,4 @@ function scan(sql: string): readonly Token[] {
 
 function isWord(char: string): boolean {
   return (char >= "a" && char <= "z") || (char >= "A" && char <= "Z") || char === "_";
-}
-
-function lineEnd(sql: string, index: number): number {
-  const next = sql.indexOf("\n", index);
-  return next < 0 ? sql.length : next + 1;
-}
-
-function quoteEnd(sql: string, index: number): number {
-  while (index < sql.length) {
-    if (sql[index] === "'") {
-      if (sql[index + 1] === "'") {
-        index += 2;
-        continue;
-      }
-      return index + 1;
-    }
-    index += 1;
-  }
-  return index;
-}
-
-function dollarTag(sql: string, index: number): string | undefined {
-  let end = index + 1;
-  while (end < sql.length && /[A-Za-z0-9_]/.test(sql[end] ?? "")) end += 1;
-  if (sql[end] !== "$") return undefined;
-  return sql.slice(index, end + 1);
 }

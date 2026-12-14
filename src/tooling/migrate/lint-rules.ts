@@ -19,6 +19,13 @@ import { volatileDefault } from "./safe.js";
 import { statementOutsideTransaction } from "./runner.js";
 import { sqlStatements, transactionControl } from "./sql-lex.js";
 import { dropsColumn } from "../../dialects/ddl.js";
+import {
+  literalEnd,
+  qualifiedNameAt,
+  readAlterTableHead,
+  relationAt,
+  UNREADABLE_ALTER_TABLE,
+} from "../../dialects/sql-scan.js";
 import { typeChangeKeepsStorage } from "../../dialects/pg/type-change.js";
 import { canonicalTypeName } from "./type-name.js";
 
@@ -146,7 +153,7 @@ export const STEP_RULES: readonly StepRule[] = [
     "Renaming a column breaks queries that still use the old name.",
     (input) =>
       hit(
-        matches(input.step, "rename-column", /^alter table\s+\S+\s+rename column\b/),
+        matches(input.step, "rename-column", (text) => alterMatches(text, /^rename column\b/)),
         "renames a column",
       ),
   ),
@@ -178,11 +185,8 @@ export const STEP_RULES: readonly StepRule[] = [
     "Removing a default breaks writers that omit the column.",
     (input) =>
       hit(
-        matches(
-          input.step,
-          "drop-default",
-          /^alter table\s+\S+\s+alter column\s+\S+\s+drop default\b/,
-        ) && !SETS_DEFAULT_AGAIN.test(input.step.sql),
+        matches(input.step, "drop-default", (text) => alterColumnAction(text, /^drop default\b/)) &&
+          !setsDefaultAgain(normalizedSql(input.step.sql)),
         "removes a default",
       ),
   ),
@@ -228,7 +232,7 @@ export const STEP_RULES: readonly StepRule[] = [
     (input) =>
       hit(
         validatingForeignKey(input),
-        /^alter table\s+\S+\s+validate constraint\b/.test(normalizedSql(input.step.sql))
+        alterMatches(normalizedSql(input.step.sql), /^validate constraint\b/)
           ? "validates a foreign key that was added NOT VALID, and a stored row with no target still fails it"
           : "validates a foreign key",
       ),
@@ -423,7 +427,6 @@ function probeFindings(step: PlanStep): readonly string[] {
 }
 
 /** A statement that drops a default and sets one again, as the enum swap does, removes nothing. */
-const SETS_DEFAULT_AGAIN = /,\s*alter column\s+\S+\s+set default\b/i;
 
 const WRITE_WORD = new Set([
   "insert",
@@ -583,12 +586,16 @@ function weakensRls(input: StepInput): readonly string[] {
  * expression is left alone.
  */
 function policyDrift(input: StepInput, text: string): string | undefined {
-  const header = /^(create|alter) policy\s+(\S+)\s+on\s+(\S+)/.exec(text);
+  const header = /^(create|alter) policy\s+/.exec(text);
   const kind = header?.[1];
-  const table = lastName(header?.[3]);
+  const policy = header === null ? undefined : qualifiedNameAt(text, header[0].length);
+  const on = policy === undefined ? null : /^\s*on\s+/.exec(text.slice(policy.end));
+  const tableName =
+    policy === undefined || on === null ? undefined : relationAt(text, policy.end + on[0].length);
+  const table = lastName(tableName?.text);
   if (kind === undefined || table === undefined) return undefined;
   if (!hasPolicy(input.before, table) && !hasPolicy(input.after, table)) return undefined;
-  const name = lastName(header?.[2]) ?? "";
+  const name = lastName(policy?.text) ?? "";
   const using = clause(text, "using");
   const check = clause(text, "with check");
   if (isTrue(using) || isTrue(check)) {
@@ -710,8 +717,9 @@ function expressionOf(source: Catalog, table: string, name: string): string | un
 }
 
 function changesTenantOwner(input: StepInput, text: string): boolean {
-  const match = /^alter table\s+(\S+)\s+owner to\b/.exec(text);
-  const table = lastName(match?.[1]);
+  const head = alterHead(text);
+  if (head === undefined || !/^owner to\b/.test(head.rest)) return false;
+  const table = lastName(head.name);
   if (table === undefined) return false;
   return hasPolicy(input.before, table) || hasPolicy(input.after, table);
 }
@@ -735,16 +743,19 @@ function dataStatement(step: PlanStep): readonly string[] {
   return [];
 }
 
-function matches(step: PlanStep, kind: StepKind, pattern: RegExp): boolean {
-  return pattern.test(normalizedSql(step.sql)) || step.kind === kind;
+function matches(
+  step: PlanStep,
+  kind: StepKind,
+  pattern: RegExp | ((text: string) => boolean),
+): boolean {
+  const text = normalizedSql(step.sql);
+  return (typeof pattern === "function" ? pattern(text) : pattern.test(text)) || step.kind === kind;
 }
 
 function renamesTable(step: PlanStep): boolean {
   const text = normalizedSql(step.sql);
-  if (/^alter table\s+\S+\s+rename to\b/.test(text)) return true;
-  return (
-    step.kind === "rename-table" && !/^alter table\s+\S+\s+rename (column|constraint)\b/.test(text)
-  );
+  if (alterMatches(text, /^rename to\b/)) return true;
+  return step.kind === "rename-table" && !alterMatches(text, /^rename (column|constraint)\b/);
 }
 
 function droppedType(input: StepInput): "enum" | "domain" | undefined {
@@ -755,7 +766,7 @@ function droppedType(input: StepInput): "enum" | "domain" | undefined {
   }
   if (input.step.kind === "drop-domain") return "domain";
   if (input.step.kind === "drop-enum") return "enum";
-  const name = lastName(/^drop type\s+(\S+)/.exec(text)?.[1]);
+  const name = lastName(nameAfter(text, /^drop type\s+(?:if\s+exists\s+)?/)?.name);
   const found = input.before.objects.find(
     (object): object is TypeObject => object.kind === "type" && object.identity.name === name,
   );
@@ -765,21 +776,25 @@ function droppedType(input: StepInput): "enum" | "domain" | undefined {
 
 function requiredColumn(input: StepInput): boolean {
   const text = normalizedSql(input.step.sql);
-  const adding =
-    /^alter table\s+\S+\s+add column\b/.test(text) || input.step.kind === "add-column-required";
+  const adding = alterMatches(text, /^add column\b/) || input.step.kind === "add-column-required";
   if (!adding) return false;
   if (input.step.kind === "add-column") return false;
   if (!tableExists(input)) return false;
   if (input.step.kind === "add-column-required") return true;
-  const body = text.replace(/^alter table\s+\S+\s+add column\s+/, "");
-  return /\bnot null\b/.test(body) && !/\bdefault\b/.test(body) && !/\bgenerated\b/.test(body);
+  const added = addColumn(text);
+  if (added === undefined) return false;
+  return (
+    /\bnot null\b/.test(added.tail) &&
+    !/\bdefault\b/.test(added.tail) &&
+    !/\bgenerated\b/.test(added.tail)
+  );
 }
 
 function uniqueConstraint(input: StepInput): boolean {
   if (!tableExists(input)) return false;
   const text = normalizedSql(input.step.sql);
   if (/\busing index\b/.test(text)) return false;
-  if (/^alter table\s+\S+\s+add constraint\b/.test(text) && /\b(unique|primary key)\b/.test(text)) {
+  if (alterMatches(text, /^add constraint\b/) && /\b(unique|primary key)\b/.test(text)) {
     return true;
   }
   if (!/^create unique index\b/.test(text)) return false;
@@ -867,16 +882,10 @@ function usesIndex(text: string, name: string): boolean {
 
 function unsafeSetNotNull(input: StepInput): boolean {
   const text = normalizedSql(input.step.sql);
-  const match = /^alter table\s+(\S+)\s+alter column\s+(\S+)\s+set not null\b/.exec(text);
-  if (match === null && input.step.kind !== "set-not-null") return false;
+  const names = alterColumnNames(text, /^set not null\b/);
+  if (names === undefined && input.step.kind !== "set-not-null") return false;
   if (!tableExists(input)) return false;
-  const table = match?.[1];
-  const column = match?.[2];
-  if (
-    table !== undefined &&
-    column !== undefined &&
-    validatedNotNullCheck(input.earlier, table, column)
-  ) {
+  if (names !== undefined && validatedNotNullCheck(input.earlier, names.table, names.column)) {
     return false;
   }
   return true;
@@ -891,13 +900,13 @@ function validatedNotNullCheck(
   for (const step of earlier) {
     const text = normalizedSql(step.sql);
     if (!sameTable(alterTableTarget(text), table) || !text.includes(needle)) continue;
-    const added = /^alter table\s+\S+\s+add constraint\s+(\S+)\s+check\b/.exec(text);
-    const name = added?.[1];
-    if (name === undefined) continue;
+    const added = addConstraintNamed(text);
+    if (added === undefined || !/^check\b/.test(added.rest)) continue;
+    const name = added.name;
     const validated = earlier.some((item) => {
       const prior = normalizedSql(item.sql);
-      const match = /^alter table\s+(\S+)\s+validate constraint\s+(\S+)/.exec(prior);
-      return match !== null && sameTable(match[1], table) && match[2] === name;
+      const match = validateConstraint(prior);
+      return match !== undefined && sameTable(match.table, table) && match.name === name;
     });
     if (validated) return true;
   }
@@ -942,21 +951,20 @@ function validatingCheck(input: StepInput): boolean {
  */
 function notNullFloorValidate(input: StepInput): boolean {
   const text = normalizedSql(input.step.sql);
-  const name = /^alter table\s+(\S+)\s+validate constraint\s+(\S+)/.exec(text);
-  if (name === null) return false;
-  const table = name[1];
-  const constraint = name[2];
-  if (table === undefined || constraint === undefined) return false;
+  const name = validateConstraint(text);
+  if (name === undefined) return false;
+  const table = name.table;
+  const constraint = name.name;
   return input.earlier.some((step) => {
     const prior = normalizedSql(step.sql);
     if (!sameTable(alterTableTarget(prior), table)) return false;
     if (!prior.includes(`add constraint ${constraint} `)) return false;
-    const body = /check\s*\(\s*(\S+)\s+is not null\s*\)\s*not valid/.exec(prior);
-    if (body === null) return false;
+    const body = notNullCheckColumn(prior);
+    if (body === undefined) return false;
     // A column added in this migration is NULL until something fills it. A
     // check that stays is the user's. The planner's floor is the one a later
     // step replaces with SET NOT NULL and then drops.
-    const column = lastName(body[1]);
+    const column = lastName(body);
     if (column !== undefined && columnAdded(input.earlier, table, column)) {
       return notNullFloorFollows(input.later, table, column, constraint);
     }
@@ -1010,11 +1018,10 @@ function columnAdded(earlier: readonly PlanStep[], tableSql: string, column: str
  */
 function ownColumnCheckValidate(input: StepInput): boolean {
   const text = normalizedSql(input.step.sql);
-  const matched = /^alter table\s+(\S+)\s+validate constraint\s+(\S+)/.exec(text);
-  if (matched === null) return false;
-  const tableSql = matched[1];
-  const constraintSql = matched[2];
-  if (tableSql === undefined || constraintSql === undefined) return false;
+  const matched = validateConstraint(text);
+  if (matched === undefined) return false;
+  const tableSql = matched.table;
+  const constraintSql = matched.name;
   const tableName = lastName(tableSql);
   const constraintName = lastName(constraintSql);
   if (tableName === undefined || constraintName === undefined) return false;
@@ -1049,11 +1056,9 @@ function ownColumnCheckValidate(input: StepInput): boolean {
  * @returns `true` when this validate ends that pair
  */
 function ownColumnForeignKeyValidate(input: StepInput): boolean {
-  const matched = /^alter table\s+(\S+)\s+validate constraint\s+(\S+)/.exec(
-    normalizedSql(input.step.sql),
-  );
-  const tableSql = matched?.[1];
-  const constraintSql = matched?.[2];
+  const matched = validateConstraint(normalizedSql(input.step.sql));
+  const tableSql = matched?.table;
+  const constraintSql = matched?.name;
   if (tableSql === undefined || constraintSql === undefined) return false;
   const constraint = findConstraint(input.after, lastName(constraintSql) ?? "");
   if (constraint === undefined || constraint.definition.constraintKind !== "foreignKey") {
@@ -1100,11 +1105,9 @@ function ownColumnForeignKeyValidate(input: StepInput): boolean {
  */
 function picklistSwapValidate(input: StepInput): boolean {
   if (input.step.kind !== "narrow-check") return false;
-  const matched = /^alter table\s+(\S+)\s+validate constraint\s+(\S+)/.exec(
-    normalizedSql(input.step.sql),
-  );
-  const tableSql = matched?.[1];
-  const constraintSql = matched?.[2];
+  const matched = validateConstraint(normalizedSql(input.step.sql));
+  const tableSql = matched?.table;
+  const constraintSql = matched?.name;
   if (tableSql === undefined || constraintSql === undefined) return false;
   const constraint = findConstraint(input.after, lastName(constraintSql) ?? "");
   if (constraint === undefined || constraint.definition.constraintKind !== "check") return false;
@@ -1120,14 +1123,12 @@ function picklistSwapValidate(input: StepInput): boolean {
     );
   });
   if (!swapped) return false;
-  const filled = new RegExp(
-    `^update\\s+(?:only\\s+)?(\\S+)\\s+set\\s+"?${escapeRegExp(column)}"?\\s*=`,
-  );
   let last = -1;
   input.earlier.forEach((step, index) => {
     if (step.kind !== "backfill-expand" && step.kind !== "backfill-contract") return;
-    const update = filled.exec(normalizedSql(step.sql));
-    if (sameTable(update?.[1], tableSql)) last = index;
+    const update = updateTarget(normalizedSql(step.sql));
+    if (update === undefined || !setsColumn(update.rest, column)) return;
+    if (sameTable(update.name, tableSql)) last = index;
   });
   return last >= 0 && !writesTableAfter(input.earlier, tableSql, last);
 }
@@ -1176,9 +1177,9 @@ function addedColumn(
   let found: { readonly index: number; readonly sql: string } | undefined;
   earlier.forEach((step, index) => {
     const prior = normalizedSql(step.sql);
-    const match = /^alter table\s+(\S+)\s+add column(?:\s+if not exists)?\s+(\S+)\b/.exec(prior);
-    if (match === null || !sameTable(match[1], tableSql)) return;
-    if (lastName(match[2]) !== column) return;
+    const match = addColumn(prior);
+    if (match === undefined || !sameTable(match.table, tableSql)) return;
+    if (lastName(match.column) !== column) return;
     found = { index, sql: prior };
   });
   return found;
@@ -1204,16 +1205,16 @@ function writesTableAfter(
 }
 
 function writesTable(sql: string, tableSql: string): boolean {
-  const update = /^update\s+(?:only\s+)?(\S+)/.exec(sql);
-  if (sameTable(update?.[1], tableSql)) return true;
-  const insert = /^insert\s+into\s+(\S+)/.exec(sql);
-  if (sameTable(insert?.[1], tableSql)) return true;
-  const removed = /^delete\s+from\s+(?:only\s+)?(\S+)/.exec(sql);
-  return sameTable(removed?.[1], tableSql);
+  const update = updateTarget(sql);
+  if (update !== undefined && sameTable(update.name, tableSql)) return true;
+  const insert = nameAfter(sql, /^insert\s+into\s+/);
+  if (insert !== undefined && sameTable(insert.name, tableSql)) return true;
+  const removed = relationAfter(sql, /^delete\s+from\s+/);
+  return removed !== undefined && sameTable(removed.name, tableSql);
 }
 
 function alterTableTarget(sql: string): string | undefined {
-  return /^alter table\s+(\S+)/.exec(sql)?.[1];
+  return alterHead(sql)?.name;
 }
 
 /**
@@ -1261,12 +1262,10 @@ type AddedShape = {
  * @returns The shape, or `undefined` when the statement does not parse
  */
 function addedColumnShape(sql: string, column: string): AddedShape | undefined {
-  const match = /^alter table\s+\S+\s+add column(?:\s+if not exists)?\s+(\S+)\s+([\s\S]+)$/.exec(
-    sql,
-  );
-  if (match === null || lastName(match[1]) !== column) return undefined;
-  const tail = match[2]?.trim().replace(/;$/, "").trim();
-  if (tail === undefined || tail.length === 0) return undefined;
+  const match = addColumn(sql);
+  if (match === undefined || lastName(match.column) !== column) return undefined;
+  const tail = match.tail.replace(/;$/, "").trim();
+  if (tail.length === 0) return undefined;
   return columnShape(tail);
 }
 
@@ -1499,8 +1498,7 @@ function isWordStart(char: string): boolean {
  */
 function validatesUnvalidatedNotNull(input: StepInput): boolean {
   const text = normalizedSql(input.step.sql);
-  const token = /^alter table\s+\S+\s+validate constraint\s+(\S+)/.exec(text)?.[1];
-  const name = token === undefined ? undefined : lastName(token);
+  const name = lastName(validateConstraint(text)?.name);
   if (name === undefined) return false;
   return input.before.objects.some(
     (object) => object.kind === "column" && object.definition.unvalidatedNotNull === name,
@@ -1509,9 +1507,10 @@ function validatesUnvalidatedNotNull(input: StepInput): boolean {
 
 function widenValidate(input: StepInput): boolean {
   const text = normalizedSql(input.step.sql);
-  if (!/^alter table\s+\S+\s+validate constraint\b/.test(text)) return false;
+  const validated = validateConstraint(text);
+  if (validated === undefined) return false;
   if (input.step.kind === "widen-check") return true;
-  const name = /^alter table\s+\S+\s+validate constraint\s+(\S+)/.exec(text)?.[1];
+  const name = validated.name;
   if (name === undefined) return false;
   return input.earlier.some((step) => {
     if (step.kind !== "widen-check") return false;
@@ -1529,24 +1528,23 @@ function validatingForeignKey(input: StepInput): boolean {
 function addedConstraint(input: StepInput, kind: "check" | "foreign key"): boolean {
   if (!tableExists(input)) return false;
   const text = normalizedSql(input.step.sql);
-  if (!/^alter table\s+\S+\s+add constraint\b/.test(text)) return false;
+  if (!alterMatches(text, /^add constraint\b/)) return false;
   return new RegExp(`\\b${kind}\\b`).test(text);
 }
 
 function validates(input: StepInput, kind: "check" | "foreignKey"): boolean {
   if (newTableValidate(input)) return false;
   const text = normalizedSql(input.step.sql);
-  const table = /^alter table\s+\S+\s+validate constraint\s+(\S+)/.exec(text);
-  if (table !== null) {
-    const token = table[1];
-    if (token === undefined) return kind === "check";
+  const table = validateConstraint(text);
+  if (table !== undefined) {
+    const token = table.name;
     const name = lastName(token);
     if (name === undefined) return kind === "check";
     const constraint = findConstraint(input.after, name);
     if (constraint === undefined) return kind === "check";
     return constraint.definition.constraintKind === kind;
   }
-  if (kind === "check" && /^alter domain\s+\S+\s+validate constraint\b/.test(text)) return true;
+  if (kind === "check" && domainValidates(text)) return true;
   return false;
 }
 
@@ -1563,28 +1561,26 @@ function validates(input: StepInput, kind: "check" | "foreignKey"): boolean {
  * @returns `true` when the validate runs on a table that is empty by construction
  */
 function newTableValidate(input: StepInput): boolean {
-  const table = /^alter table\s+(\S+)\s+validate constraint\b/.exec(
-    normalizedSql(input.step.sql),
-  )?.[1];
+  const table = validateConstraint(normalizedSql(input.step.sql))?.table;
   if (table === undefined) return false;
   const created = input.earlier.findIndex((step) => {
     const prior = normalizedSql(step.sql);
-    const made = /^create (?:unlogged )?table (?:if not exists )?(\S+)/.exec(prior);
+    const made = nameAfter(prior, /^create\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?/);
     return (
-      sameTable(made?.[1], table) && !/\bas\s+(?:select|with|values|table|execute)\b/.test(prior)
+      made !== undefined &&
+      sameTable(made.name, table) &&
+      !/\bas\s+(?:select|with|values|table|execute)\b/.test(prior)
     );
   });
   return created >= 0 && !writesTableAfter(input.earlier, table, created);
 }
-
-const TYPE_CHANGE = /^alter table\s+(\S+)\s+alter column\s+(\S+)\s+(?:set data type|type)\b/;
 
 function typeChange(
   input: StepInput,
   mode: "incompatible" | "shrink" | "narrow" | "rewrite",
 ): readonly string[] {
   const text = normalizedSql(input.step.sql);
-  const changing = TYPE_CHANGE.test(text) || input.step.kind === "set-column-type";
+  const changing = typeChangeNames(text) !== undefined || input.step.kind === "set-column-type";
   if (!changing) return [];
   const compared = columnTypes(input);
   if (compared === undefined) {
@@ -1612,9 +1608,9 @@ function columnTypes(
   input: StepInput,
 ): { readonly before: string; readonly after: string } | undefined {
   const text = normalizedSql(input.step.sql);
-  const match = TYPE_CHANGE.exec(text);
-  const table = lastName(match?.[1]);
-  const column = lastName(match?.[2]);
+  const match = typeChangeNames(text);
+  const table = lastName(match?.table);
+  const column = lastName(match?.column);
   if (table === undefined || column === undefined) return undefined;
   const previous = findColumn(input.before, table, column);
   const next = findColumn(input.after, table, column);
@@ -1691,7 +1687,7 @@ function usingRewrites(input: StepInput): boolean {
   const text = normalizedSql(input.step.sql);
   const at = text.search(/\busing\b/);
   if (at < 0) return false;
-  const column = lastName(TYPE_CHANGE.exec(text)?.[2]);
+  const column = lastName(typeChangeNames(text)?.column);
   if (column === undefined) return true;
   const expression = text
     .slice(at + "using".length)
@@ -1802,11 +1798,162 @@ function tableExists(input: StepInput): boolean {
 
 function statementTable(step: PlanStep): string | undefined {
   const text = normalizedSql(step.sql);
-  const altered = /^(?:alter|drop) table\s+(\S+)/.exec(text);
-  if (altered?.[1] !== undefined) return lastName(altered[1]);
-  const index =
-    /^create(?: unique)? index(?: concurrently)?(?: if not exists)?\s+\S+\s+on\s+(\S+)/.exec(text);
-  return lastName(index?.[1]);
+  const altered =
+    alterHead(text)?.name ?? relationAfter(text, /^drop\s+table\s+(?:if\s+exists\s+)?/)?.name;
+  if (altered !== undefined) return lastName(altered);
+  return lastName(indexTable(text));
+}
+
+function alterHead(text: string): { readonly name: string; readonly rest: string } | undefined {
+  const head = readAlterTableHead(text);
+  if (head === undefined || head === UNREADABLE_ALTER_TABLE) return undefined;
+  return { name: head.text, rest: text.slice(head.end).trim() };
+}
+
+function alterMatches(text: string, action: RegExp): boolean {
+  const head = alterHead(text);
+  return head !== undefined && action.test(head.rest);
+}
+
+function alterColumnNames(
+  text: string,
+  action: RegExp,
+): { readonly table: string; readonly column: string } | undefined {
+  const head = alterHead(text);
+  if (head === undefined) return undefined;
+  const at = /^alter column\s+/.exec(head.rest);
+  if (at === null) return undefined;
+  const column = qualifiedNameAt(head.rest, at[0].length);
+  if (column === undefined || !action.test(head.rest.slice(column.end).trim())) return undefined;
+  return { table: head.name, column: column.text };
+}
+
+function alterColumnAction(text: string, action: RegExp): boolean {
+  return alterColumnNames(text, action) !== undefined;
+}
+
+function addColumn(
+  text: string,
+): { readonly table: string; readonly column: string; readonly tail: string } | undefined {
+  const head = alterHead(text);
+  if (head === undefined) return undefined;
+  const at = /^add column(?:\s+if not exists)?\s+/.exec(head.rest);
+  if (at === null) return undefined;
+  const column = qualifiedNameAt(head.rest, at[0].length);
+  if (column === undefined) return undefined;
+  return { table: head.name, column: column.text, tail: head.rest.slice(column.end).trim() };
+}
+
+function addConstraintNamed(
+  text: string,
+): { readonly name: string; readonly rest: string } | undefined {
+  const head = alterHead(text);
+  if (head === undefined) return undefined;
+  const at = /^add constraint\s+/.exec(head.rest);
+  if (at === null) return undefined;
+  const name = qualifiedNameAt(head.rest, at[0].length);
+  if (name === undefined) return undefined;
+  return { name: name.text, rest: head.rest.slice(name.end).trim() };
+}
+
+function validateConstraint(
+  text: string,
+): { readonly table: string; readonly name: string } | undefined {
+  const head = alterHead(text);
+  if (head === undefined) return undefined;
+  const at = /^validate constraint\s+/.exec(head.rest);
+  if (at === null) return undefined;
+  const name = qualifiedNameAt(head.rest, at[0].length);
+  if (name === undefined) return undefined;
+  return { table: head.name, name: name.text };
+}
+
+function nameAfter(
+  text: string,
+  pattern: RegExp,
+): { readonly name: string; readonly end: number } | undefined {
+  const found = pattern.exec(text);
+  if (found === null || found.index !== 0) return undefined;
+  const name = qualifiedNameAt(text, found[0].length);
+  if (name === undefined) return undefined;
+  return { name: name.text, end: name.end };
+}
+
+function relationAfter(
+  text: string,
+  pattern: RegExp,
+): { readonly name: string; readonly end: number } | undefined {
+  const found = pattern.exec(text);
+  if (found === null || found.index !== 0) return undefined;
+  const name = relationAt(text, found[0].length);
+  if (name === undefined) return undefined;
+  return { name: name.text, end: name.end };
+}
+
+function updateTarget(text: string): { readonly name: string; readonly rest: string } | undefined {
+  const found = relationAfter(text, /^update\s+/);
+  if (found === undefined) return undefined;
+  return { name: found.name, rest: text.slice(found.end).trim() };
+}
+
+function setsColumn(rest: string, column: string): boolean {
+  const at = /^set\s+/.exec(rest);
+  if (at === null) return false;
+  const name = qualifiedNameAt(rest, at[0].length);
+  if (name === undefined || lastName(name.text) !== column) return false;
+  return /^\s*=/.test(rest.slice(name.end));
+}
+
+function setsDefaultAgain(text: string): boolean {
+  let index = 0;
+  while (index < text.length) {
+    const skip = literalEnd(text, index);
+    if (skip > index) {
+      index = skip;
+      continue;
+    }
+    if (text[index] === ",") {
+      const at = /^,\s*alter column\s+/.exec(text.slice(index));
+      if (at !== null) {
+        const column = qualifiedNameAt(text, index + at[0].length);
+        if (column !== undefined && /^\s*set default\b/.test(text.slice(column.end))) return true;
+      }
+    }
+    index += 1;
+  }
+  return false;
+}
+
+function notNullCheckColumn(text: string): string | undefined {
+  const at = /check\s*\(\s*/.exec(text);
+  if (at === null) return undefined;
+  const column = qualifiedNameAt(text, at.index + at[0].length);
+  if (column === undefined) return undefined;
+  if (!/^\s*is not null\s*\)\s*not valid\b/.test(text.slice(column.end))) return undefined;
+  return column.text;
+}
+
+function domainValidates(text: string): boolean {
+  const found = nameAfter(text, /^alter domain\s+/);
+  return found !== undefined && /^\s*validate constraint\b/.test(text.slice(found.end));
+}
+
+function indexTable(text: string): string | undefined {
+  const at = /^create(?:\s+unique)?\s+index(?:\s+concurrently)?(?:\s+if\s+not\s+exists)?\s+/.exec(
+    text,
+  );
+  if (at === null) return undefined;
+  const name = qualifiedNameAt(text, at[0].length);
+  if (name === undefined) return undefined;
+  const on = /^\s*on\s+/.exec(text.slice(name.end));
+  if (on === null) return undefined;
+  return relationAt(text, name.end + on[0].length)?.text;
+}
+
+function typeChangeNames(
+  text: string,
+): { readonly table: string; readonly column: string } | undefined {
+  return alterColumnNames(text, /^(?:set data type|type)\b/);
 }
 
 function lastName(token: string | undefined): string | undefined {
