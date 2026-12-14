@@ -10,6 +10,7 @@
 import type { ExecuteResult, Statement } from "../contracts/driver.js";
 import type { ColumnModel, QuerySchema } from "../dialects/pg/model.js";
 import { mapPostgresError } from "../dialects/pg/errors.js";
+import { literalAt } from "../dialects/sql-scan.js";
 import { OkmError } from "../contracts/error.js";
 import { callOptions, failRead, type Session } from "./client.js";
 import { observeTagOk, txScope } from "./observe-emit.js";
@@ -342,8 +343,10 @@ export function flushQuery(handler: object): Promise<void> {
 /**
  * Replaces string and numeric literals with `?`.
  *
- * `$n` placeholders stay. A comment, a dollar quote, or an unbalanced quote
- * returns `summary` so raw text is never shipped.
+ * Quotes, `E'...'` escapes, quoted identifiers, and dollar quotes are read
+ * with the same rules as `sql-scan`. `$n` placeholders and identifiers stay.
+ * A comment outside a literal, or a quote that never closes, returns
+ * `summary` so raw text is never shipped.
  *
  * @param text - Parameterised statement text
  * @param summary - Low-cardinality label used when the text cannot be sanitised
@@ -353,27 +356,17 @@ export function sanitizeSql(text: string, summary: string): string {
   let out = "";
   let index = 0;
   while (index < text.length) {
+    const span = literalAt(text, index);
+    if (span !== undefined) {
+      if (span.open || span.index <= index) return summary;
+      // A quoted identifier is a name. A string or a dollar quote is a literal.
+      out += text.charCodeAt(index) === 34 ? text.slice(index, span.index) : "?";
+      index = span.index;
+      continue;
+    }
     const code = text.charCodeAt(index);
     if (code === 45 && text.charCodeAt(index + 1) === 45) return summary;
     if (code === 47 && text.charCodeAt(index + 1) === 42) return summary;
-    if (
-      (code === 69 || code === 101) &&
-      text.charCodeAt(index + 1) === 39 &&
-      !identBefore(text, index)
-    ) {
-      const end = scanString(text, index + 1);
-      if (end < 0) return summary;
-      out += "?";
-      index = end;
-      continue;
-    }
-    if (code === 39) {
-      const end = scanString(text, index);
-      if (end < 0) return summary;
-      out += "?";
-      index = end;
-      continue;
-    }
     if (code === 36) {
       let next = index + 1;
       if (next < text.length && isDigit(text.charCodeAt(next))) {
@@ -933,20 +926,4 @@ function identBefore(text: string, index: number): boolean {
 
 function isDigit(code: number): boolean {
   return code >= 48 && code <= 57;
-}
-
-function scanString(text: string, start: number): number {
-  let index = start + 1;
-  while (index < text.length) {
-    if (text.charCodeAt(index) !== 39) {
-      index += 1;
-      continue;
-    }
-    if (text.charCodeAt(index + 1) === 39) {
-      index += 2;
-      continue;
-    }
-    return index + 1;
-  }
-  return -1;
 }
