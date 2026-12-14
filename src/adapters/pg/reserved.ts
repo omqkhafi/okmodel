@@ -86,6 +86,24 @@ export function joinCommit<T extends { execute(text: string): Promise<unknown> }
   return connection;
 }
 
+/**
+ * Lets the runtime close the connection of a transaction stopped with a statement running.
+ *
+ * The runtime calls `close` in place of `ROLLBACK`, and the release that follows ends the
+ * connection. A connection without it, such as a test wrapper, gets `ROLLBACK` as before.
+ *
+ * @param connection - The connection `reserve()` returned
+ * @param close - Marks the connection to be closed on release
+ * @returns The same connection
+ */
+export function markDiscard<T extends object>(connection: T, close: () => void): T {
+  Object.defineProperty(connection, Symbol.for("okmodel.connection.discard"), {
+    configurable: true,
+    value: close,
+  });
+  return connection;
+}
+
 /** Set when the reserved socket is gone. */
 export type Lost = {
   on: boolean;

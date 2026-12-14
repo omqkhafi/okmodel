@@ -25,6 +25,7 @@ import { send, type BunSqlConfig, type Counters, type HeldPool } from "./bunsql.
 import {
   commitResetText,
   joinCommit,
+  markDiscard,
   refuseWhenLost,
   resetSession,
   type Lost,
@@ -334,6 +335,11 @@ export async function checkout(held: HeldPool): Promise<DriverConnection & { evi
       }
     },
   };
+  markDiscard(connection, () => {
+    lost.on = true;
+    // The server rolls back what is open when the socket ends. A statement still running gets a closed-socket error.
+    void Promise.resolve(reserved.close()).catch(() => undefined);
+  });
   return joinCommit(connection, commitResetText(held.searchPath), () => {
     session.abandon();
     cleaned = true;
