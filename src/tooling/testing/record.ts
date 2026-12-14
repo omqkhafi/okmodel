@@ -14,6 +14,7 @@ import type {
   Statement,
   WireValue,
 } from "../../contracts/driver.js";
+import { forwardDiscard } from "../../runtime/discard.js";
 
 /** One statement that reached the driver. */
 type Recorded = {
@@ -75,19 +76,23 @@ export function record(pool: DriverPool): Recording {
   const note = (statement: Statement): void => {
     log.push({ text: statement.text, params: statement.params ?? [] });
   };
-  const wrapConnection = (connection: DriverConnection): DriverConnection => ({
-    ...connection,
-    execute(text: string, params?: readonly WireValue[], options?: ExecuteOptions) {
-      note({ text, ...(params !== undefined ? { params } : {}) });
-      return connection.execute(text, params, options);
-    },
-    batch(statements: readonly Statement[], options?: ExecuteOptions) {
-      for (const statement of statements) note(statement);
-      return connection.batch(statements, options);
-    },
-    release: () => connection.release(),
-    ...(connection.cancel !== undefined ? { cancel: () => connection.cancel?.() } : {}),
-  });
+  const wrapConnection = (connection: DriverConnection): DriverConnection =>
+    forwardDiscard(
+      {
+        ...connection,
+        execute(text: string, params?: readonly WireValue[], options?: ExecuteOptions) {
+          note({ text, ...(params !== undefined ? { params } : {}) });
+          return connection.execute(text, params, options);
+        },
+        batch(statements: readonly Statement[], options?: ExecuteOptions) {
+          for (const statement of statements) note(statement);
+          return connection.batch(statements, options);
+        },
+        release: () => connection.release(),
+        ...(connection.cancel !== undefined ? { cancel: () => connection.cancel?.() } : {}),
+      },
+      connection,
+    );
   const wrapped: DriverPool = {
     capabilities: pool.capabilities,
     execute(

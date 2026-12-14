@@ -15,6 +15,7 @@ import type {
   Statement,
   WireValue,
 } from "../src/contracts/driver.js";
+import { forwardDiscard } from "../src/runtime/discard.js";
 
 /** One statement that reached the driver. */
 export type Recorded = {
@@ -47,23 +48,27 @@ export function record(pool: DriverPool, mutate?: (statement: Statement) => Stat
   // checks judge the statement that ran. Only a test of the harness sets one.
   const change = (statement: Statement): Statement =>
     mutate === undefined ? statement : mutate(statement);
-  const wrapConnection = (connection: DriverConnection): DriverConnection => ({
-    ...connection,
-    execute(text: string, params?: readonly WireValue[], options?: ExecuteOptions) {
-      calls.count += 1;
-      const next = change({ text, ...(params !== undefined ? { params } : {}) });
-      note(next);
-      return connection.execute(next.text, next.params, options);
-    },
-    batch(statements: readonly Statement[], options?: ExecuteOptions) {
-      calls.count += 1;
-      const next = statements.map(change);
-      for (const statement of next) note(statement);
-      return connection.batch(next, options);
-    },
-    release: () => connection.release(),
-    ...(connection.cancel !== undefined ? { cancel: () => connection.cancel?.() } : {}),
-  });
+  const wrapConnection = (connection: DriverConnection): DriverConnection =>
+    forwardDiscard(
+      {
+        ...connection,
+        execute(text: string, params?: readonly WireValue[], options?: ExecuteOptions) {
+          calls.count += 1;
+          const next = change({ text, ...(params !== undefined ? { params } : {}) });
+          note(next);
+          return connection.execute(next.text, next.params, options);
+        },
+        batch(statements: readonly Statement[], options?: ExecuteOptions) {
+          calls.count += 1;
+          const next = statements.map(change);
+          for (const statement of next) note(statement);
+          return connection.batch(next, options);
+        },
+        release: () => connection.release(),
+        ...(connection.cancel !== undefined ? { cancel: () => connection.cancel?.() } : {}),
+      },
+      connection,
+    );
   const wrapped: DriverPool = {
     capabilities: pool.capabilities,
     execute(

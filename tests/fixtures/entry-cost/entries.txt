@@ -594,7 +594,7 @@ entry okmodel/pg/range	20	119968
   shared/dialects/pg/temporal	5679
   shared/dialects/pg/text	1728
   shared/dialects/pg/time	5083
-entry okmodel/pg/topology	18	172511
+entry okmodel/pg/topology	19	172899
   runtime/pg/topology.js	52483
   shared/contracts/catalog/identifier	7906
   shared/contracts/closed-client	539
@@ -609,6 +609,7 @@ entry okmodel/pg/topology	18	172511
   shared/runtime/artifact-file	937
   shared/runtime/client	27833
   shared/runtime/connect-options	16142
+  shared/runtime/discard	388
   shared/runtime/namespace	1180
   shared/runtime/plan	40587
   shared/runtime/safety-hook	292
@@ -801,7 +802,7 @@ entry okmodel/tenancy	30	262686
   shared/runtime/plan	40587
   shared/runtime/safety-hook	292
   shared/runtime/tenancy/scope-pool	12575
-entry okmodel/testing	38	418219
+entry okmodel/testing	39	418607
   shared/contracts/catalog/action	314
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/composite	1729
@@ -836,6 +837,7 @@ entry okmodel/testing	38	418219
   shared/dialects/pg/view/client	8740
   shared/runtime/client	27833
   shared/runtime/connect-options	16142
+  shared/runtime/discard	388
   shared/runtime/plan	40587
   shared/runtime/safety-hook	292
   shared/tooling/testing/cleanup	60345
