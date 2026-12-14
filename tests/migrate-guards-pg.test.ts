@@ -169,6 +169,138 @@ postgresTest(
 
 postgresTest(
   gate,
+  "a column drop is refused on a protected target however the table name is spelled",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      const table = `${q(schemaName)}.notes`;
+      await applyTo(schemaName, [
+        migration("0001_init", [step(`create table ${table} (id integer, note text)`)]),
+      ]);
+      await sql.unsafe(`insert into ${table} values (1, 'keep'), (2, 'me')`);
+      const spelled = q(schemaName);
+      // The five spellings QA found: spaces around the dot, no space before the action, U&,
+      // a newline before the dot, and a block comment between the parts. The U& name is
+      // unqualified: the target's search path holds the schema.
+      const heads = [
+        [`${spelled} . "notes"`, " "],
+        [`${spelled}."notes"`, ""],
+        ['U&"notes"', " "],
+        [`${spelled}\n."notes"`, " "],
+        [`${spelled}/* c */."notes"`, " "],
+      ] as const;
+      const drops = heads.map(([name, gap]) => `alter table ${name}${gap}drop column "note"`);
+      let index = 1;
+      for (const drop of drops) {
+        index += 1;
+        const refused = await catchError(() =>
+          applyTo(
+            schemaName,
+            [migration(`${String(index).padStart(4, "0")}_drop`, [labelled(drop, "drop-column")])],
+            { protected: true },
+          ),
+        );
+        expect([drop, codeOf(refused), messageOf(refused)]).toEqual([
+          drop,
+          "OKM1850",
+          expect.stringContaining("contract is blocked"),
+        ]);
+      }
+      expect(await columnNames(sql, schemaName)).toEqual(["id", "note"]);
+      expect(await sql`select note from ${sql(schemaName)}.notes order by id`).toHaveLength(2);
+      // The reader parses the same odd names: an add column applies as expand.
+      const adds = heads.map(
+        ([name, gap], at) =>
+          `alter table ${name}${gap}add column ${q(String.fromCharCode(97 + at))} integer`,
+      );
+      await applyTo(
+        schemaName,
+        [
+          migration(
+            "0100_adds",
+            adds.map((add) => labelled(add, "add-column")),
+          ),
+        ],
+        { protected: true },
+      );
+      expect(await columnNames(sql, schemaName)).toEqual(["id", "note", "a", "b", "c", "d", "e"]);
+      // A head the reader cannot split is unclassified, and refused, not applied.
+      const unreadable = await catchError(() =>
+        applyTo(
+          schemaName,
+          [migration("0101_odd", [labelled(`alter table ${spelled}. . drop column "note"`)])],
+          { protected: true },
+        ),
+      );
+      expect(codeOf(unreadable)).toBe("OKM1850");
+      expect(messageOf(unreadable)).toContain("unclassified is blocked");
+      expect(await sql`select note from ${sql(schemaName)}.notes order by id`).toHaveLength(2);
+      const history = await sql<{ migration_id: string }[]>`select migration_id from okm_history`;
+      expect([...new Set(history.map((row) => row.migration_id))]).toEqual([
+        "0001_init",
+        "0100_adds",
+      ]);
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
+  "status shows the apply note for a column drop spelled with spaces around the dot",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      await applyTo(schemaName, [
+        migration("0001_init", [
+          step(`create table ${q(schemaName)}.notes (id integer, name text)`),
+        ]),
+      ]);
+      const cwd = project(schemaName, true);
+      try {
+        writeMigration(
+          cwd,
+          "0001_init.sql",
+          [
+            "-- class: expand",
+            "-- name: init",
+            "",
+            "-- class: expand",
+            "-- kind: create-table",
+            "-- action: ddl",
+            "-- lock: ACCESS EXCLUSIVE",
+            `create table ${q(schemaName)}.notes (id integer, name text);`,
+            "",
+          ].join("\n"),
+        );
+        writeMigration(
+          cwd,
+          "0002_drop.sql",
+          [
+            "-- class: expand",
+            "-- name: drop",
+            "",
+            "-- class: expand",
+            "-- kind: drop-column",
+            "-- action: ddl",
+            "-- lock: ACCESS EXCLUSIVE",
+            `alter table ${q(schemaName)} . "notes" drop column "name";`,
+            "",
+          ].join("\n"),
+        );
+        const status = okm(cwd, ["migrate", "status"]);
+        expect(status.code).toBe(0);
+        const note = status.stdout.split("\n").find((line) => line.startsWith("note:"));
+        expect(note).toContain("note: apply is refused here: contract is blocked");
+        expect(await columnNames(sql, schemaName)).toContain("name");
+      } finally {
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
   "the same statements apply on an unprotected target, and a harmless list applies on a protected one",
   async () => {
     await withPostgresSchema(async (sql, schemaName) => {

@@ -9,7 +9,7 @@
  * {@link DdlDialect} later without a planner edit.
  */
 
-import { dollarTag, quotedEnd, splitTop } from "./sql-scan.js";
+import { alterTableActions, dollarTag, quotedEnd, UNREADABLE_ALTER_TABLE } from "./sql-scan.js";
 import type {
   Catalog,
   CatalogObject,
@@ -226,7 +226,12 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
   "drop-table": /^drop table\b/,
   "add-column": /^alter table\b.*\badd column\b/,
   "add-column-required": /^alter table\b.*\badd column\b/,
-  "drop-column": (text) => alterTableActions(text)?.some(dropsColumnAction) === true,
+  "drop-column": (text) => {
+    const actions = alterTableActions(text);
+    return (
+      actions !== undefined && actions !== UNREADABLE_ALTER_TABLE && actions.some(dropsColumnAction)
+    );
+  },
   "set-column-type": /^alter table\b.*\bset data type\b/,
   "set-generated": /^alter table\b.*\bset expression\b/,
   "drop-expression": /^alter table\b.*\bdrop expression\b/,
@@ -323,7 +328,10 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
  * An `ALTER TABLE` is read one action at a time, the actions being the
  * top-level comma-separated parts ({@link alterTableActions}). Each action
  * is classified on its own and the statement takes the strictest class that
- * was decided. A column drop is contract whatever the step kind says.
+ * was decided. A column drop is contract whatever the step kind says. An
+ * `ALTER TABLE` whose head cannot be read is `unclassified`, never
+ * `undefined`: it may lose data, and a spelling the reader does not know is
+ * refused on a protected target instead of applied.
  *
  * Any other statement: when `kind` is set, is not `raw-sql`, and the
  * statement matches that kind, the class is {@link classOf}. That is the
@@ -344,6 +352,7 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
 export function classFromStatement(sql: string, kind?: StepKind): MigrationClass | undefined {
   const actions = alterTableActions(normalizedStatement(sql));
   if (actions === undefined) return classOfWhole(sql, kind);
+  if (actions === UNREADABLE_ALTER_TABLE) return "unclassified";
   const decided: MigrationClass[] = [];
   for (const action of actions) {
     const own = dropsColumnAction(action)
@@ -381,25 +390,6 @@ function classOfWhole(sql: string, kind: StepKind | undefined): MigrationClass |
   }
   if (found.size === 1) return [...found][0];
   return /^(?:delete|truncate|drop)\b/.test(normalizedStatement(sql)) ? "unclassified" : undefined;
-}
-
-/**
- * The table name that follows `alter table [if exists] [only]`: quoted parts
- * may hold spaces, dots, and doubled quotes. A trailing `*` is allowed.
- */
-const ALTER_TABLE_HEAD =
-  /^alter table (?:if exists )?(?:only )?(?:"(?:[^"]|"")+"|[^\s".*,;()]+)(?:\.(?:"(?:[^"]|"")+"|[^\s".*,;()]+))*\*? (.+)$/;
-
-/**
- * The actions of an `ALTER TABLE`, split at the commas outside parentheses
- * and quoted text.
- *
- * @param text - One statement, in the form {@link normalizedStatement} returns
- * @returns One text per action, or `undefined` when the text is not an `ALTER TABLE` with an action
- */
-function alterTableActions(text: string): readonly string[] | undefined {
-  const rest = ALTER_TABLE_HEAD.exec(text)?.[1];
-  return rest === undefined ? undefined : splitTop(rest);
 }
 
 /**
@@ -441,6 +431,7 @@ function stripSqlComments(sql: string): string {
       index += 2;
       while (index < sql.length && !(sql[index] === "*" && sql[index + 1] === "/")) index += 1;
       index = Math.min(index + 2, sql.length);
+      out += " ";
       continue;
     }
     if (char === "'") {
