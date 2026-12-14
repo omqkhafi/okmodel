@@ -2,11 +2,12 @@
 # Postgres 17 with TLS for tests/tls-pg.test.ts.
 # A certificate for localhost, a certificate for another name, a SCRAM user,
 # a cleartext user, and a cert user. Images already on the machine are used.
-# The two host ports come from the environment. tests/helpers/tls-lab.ts holds
-# the defaults and starts this script, so the test and the lab read one value.
+# Docker picks the host ports (-p 127.0.0.1::5432). tests/helpers/tls-lab.ts
+# names the two containers after the checkout, starts this script, and reads
+# the ports back with `docker port`, so the test and the lab read one value.
 set -eu
-good_port="${OKM_TLS_GOOD_PORT:?start the lab through tests/helpers/tls-lab.ts, or set OKM_TLS_GOOD_PORT}"
-wrong_port="${OKM_TLS_WRONG_PORT:?start the lab through tests/helpers/tls-lab.ts, or set OKM_TLS_WRONG_PORT}"
+good_name="${OKM_TLS_GOOD_NAME:?start the lab through tests/helpers/tls-lab.ts, or set OKM_TLS_GOOD_NAME}"
+wrong_name="${OKM_TLS_WRONG_NAME:?start the lab through tests/helpers/tls-lab.ts, or set OKM_TLS_WRONG_NAME}"
 root="${1:-.cache/tls-lab}"
 mkdir -p "$root"
 root="$(cd "$root" && pwd)"
@@ -26,23 +27,21 @@ fi
 # Container status and the last log lines, for a lab that did not start.
 diagnose() {
   echo "TLS lab: $1" >&2
-  docker ps -a --filter name=okm-tls --format '{{.Names}}: {{.Status}} {{.Ports}}' >&2 || true
-  for lab in okm-tls-good okm-tls-wrong; do
+  docker ps -a --filter "name=$good_name" --filter "name=$wrong_name" --format '{{.Names}}: {{.Status}} {{.Ports}}' >&2 || true
+  for lab in "$good_name" "$wrong_name"; do
     echo "--- docker logs --tail 40 $lab" >&2
     docker logs --tail 40 "$lab" >&2 || true
   done
 }
-# A host port in the ephemeral range can be held for a moment by an outbound
-# connection, and a pull can fail once. Three tries, two seconds apart.
+# A pull can fail once, so a second try after two seconds.
 start() {
   name="$1"
-  port="$2"
-  cert="$3"
-  key="$4"
+  cert="$2"
+  key="$3"
   try=1
   while :; do
     docker rm -f "$name" >/dev/null 2>&1 || true
-    if docker run -d --name "$name" --entrypoint bash -p "${port}:5432" \
+    if docker run -d --name "$name" --entrypoint bash -p 127.0.0.1::5432 \
       -v "$root:/hostcerts:ro" \
       -e POSTGRES_PASSWORD=okm \
       -e POSTGRES_USER=okm \
@@ -51,17 +50,17 @@ start() {
       -c "mkdir -p /certs && cp /hostcerts/${cert} /certs/server.crt && cp /hostcerts/${key} /certs/server.key && cp /hostcerts/ca.crt /certs/ca.crt && chown postgres:postgres /certs/server.key /certs/server.crt /certs/ca.crt && chmod 600 /certs/server.key && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/certs/server.key -c ssl_ca_file=/certs/ca.crt -c listen_addresses='*'" >/dev/null; then
       return 0
     fi
-    if [ "$try" -ge 3 ]; then
-      diagnose "docker run $name on port $port failed $try times."
+    if [ "$try" -ge 2 ]; then
+      diagnose "docker run $name failed $try times."
       exit 1
     fi
     try=$((try + 1))
     sleep 2
   done
 }
-start okm-tls-good "$good_port" server.crt server.key
-start okm-tls-wrong "$wrong_port" wrong.crt wrong.key
-for name in okm-tls-good okm-tls-wrong; do
+start "$good_name" server.crt server.key
+start "$wrong_name" wrong.crt wrong.key
+for name in "$good_name" "$wrong_name"; do
   # The entrypoint first runs a setup server on the socket only and stops it.
   # TCP answers only from the final server, so the statements below cannot
   # land on the one that is shutting down.

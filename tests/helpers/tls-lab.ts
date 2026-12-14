@@ -1,44 +1,80 @@
 /**
- * The TLS lab's two host ports, and the one way to start it.
+ * The TLS lab: two Postgres containers, and the one way to start them.
  *
- * `OKM_TLS_GOOD_PORT` and `OKM_TLS_WRONG_PORT` move the ports. The defaults
- * live here only: `tls-lab.sh` receives the values this module read.
+ * Docker picks the host ports (`-p 127.0.0.1::5432`) and this module reads
+ * them back with `docker port`, so the test and the lab share one value and
+ * no fixed port can be busy. The containers are named after the checkout
+ * (a short hash of its path), so two worktrees never reuse each other's lab
+ * or certificates, and only a container with this checkout's name is removed.
  */
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-function portFrom(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw === "") return fallback;
-  const port = Number(raw);
-  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new Error(`${name} is not a port: ${raw}`);
-  }
-  return port;
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const certs = fileURLToPath(new URL("../../.cache/tls-lab/", import.meta.url));
+const id = createHash("sha256").update(root).digest("hex").slice(0, 8);
+
+/** Container of the server whose certificate names localhost and 127.0.0.1. */
+export const TLS_GOOD_NAME = `okm-tls-${id}-good`;
+
+/** Container of the server whose certificate names another host. */
+export const TLS_WRONG_NAME = `okm-tls-${id}-wrong`;
+
+/** The host ports Docker gave the two servers. */
+export interface TlsLabPorts {
+  readonly good: number;
+  readonly wrong: number;
 }
 
-/** Host port of the server whose certificate names localhost and 127.0.0.1. */
-export const TLS_GOOD_PORT = portFrom("OKM_TLS_GOOD_PORT", 55_440);
+/** Host port Docker published for a running container, or undefined. */
+function publishedPort(name: string): number | undefined {
+  const out = spawnSync("docker", ["port", name, "5432/tcp"], {
+    encoding: "utf8",
+  });
+  if (out.status !== 0) return undefined;
+  const port = /:(\d+)\s*$/m.exec(out.stdout)?.[1];
+  return port === undefined ? undefined : Number(port);
+}
 
-/** Host port of the server whose certificate names another host. */
-export const TLS_WRONG_PORT = portFrom("OKM_TLS_WRONG_PORT", 55_441);
+function ready(name: string): boolean {
+  const out = spawnSync("docker", ["exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "okm"], {
+    stdio: "ignore",
+  });
+  return out.status === 0;
+}
+
+function running(): TlsLabPorts | undefined {
+  if (!existsSync(`${certs}ca.crt`)) return undefined;
+  const good = publishedPort(TLS_GOOD_NAME);
+  const wrong = publishedPort(TLS_WRONG_NAME);
+  if (good === undefined || wrong === undefined) return undefined;
+  return ready(TLS_GOOD_NAME) && ready(TLS_WRONG_NAME) ? { good, wrong } : undefined;
+}
 
 /**
- * Runs `tls-lab.sh` on the two ports. Its output, with the container status
- * and logs of a lab that did not start, goes to this process's streams.
+ * Reuses this checkout's lab when both servers answer, otherwise runs
+ * `tls-lab.sh`. The script's output, with the container status and logs of a
+ * lab that did not start, goes to this process's streams.
  *
- * @returns Whether the script printed `ready`
+ * @returns The ports Docker chose, or undefined when the lab did not start
  */
-export function startTlsLab(): boolean {
+export function startTlsLab(): TlsLabPorts | undefined {
+  const reused = running();
+  if (reused !== undefined) return reused;
   const started = spawnSync("bash", [fileURLToPath(new URL("tls-lab.sh", import.meta.url))], {
-    cwd: fileURLToPath(new URL("../..", import.meta.url)),
+    cwd: root,
     stdio: "inherit",
     env: {
       ...process.env,
-      OKM_TLS_GOOD_PORT: String(TLS_GOOD_PORT),
-      OKM_TLS_WRONG_PORT: String(TLS_WRONG_PORT),
+      OKM_TLS_GOOD_NAME: TLS_GOOD_NAME,
+      OKM_TLS_WRONG_NAME: TLS_WRONG_NAME,
     },
   });
-  return started.status === 0;
+  if (started.status !== 0) return undefined;
+  const good = publishedPort(TLS_GOOD_NAME);
+  const wrong = publishedPort(TLS_WRONG_NAME);
+  return good === undefined || wrong === undefined ? undefined : { good, wrong };
 }

@@ -9,7 +9,6 @@
 
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { createConnection } from "node:net";
 
 import { OkmError } from "../src/contracts/error.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
@@ -18,52 +17,42 @@ import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { listen } from "../src/runtime/pg/listen.js";
 import { topology } from "../src/runtime/pg/topology.js";
-import { startTlsLab, TLS_GOOD_PORT, TLS_WRONG_PORT } from "./helpers/tls-lab.js";
+import { startTlsLab } from "./helpers/tls-lab.js";
 
 const notes = table("notes", { id: t.integer().primaryKey() });
 const app = schema({ tables: [notes] });
-const good = `postgres://scram:scram@127.0.0.1:${String(TLS_GOOD_PORT)}/okm`;
-const wrong = `postgres://scram:scram@127.0.0.1:${String(TLS_WRONG_PORT)}/okm`;
-const clear = `postgres://clear:clear@127.0.0.1:${String(TLS_GOOD_PORT)}/okm`;
-const certUser = `postgres://okmcert@127.0.0.1:${String(TLS_GOOD_PORT)}/okm`;
 const drivers = [
   { name: "pg", connect: connectPg },
   { name: "postgres", connect: connectPostgres },
   { name: "bun", connect: connectBun },
 ] as const;
 
-function portOpen(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = createConnection({ host: "127.0.0.1", port });
-    socket.once("connect", () => {
-      socket.end();
-      resolve(true);
-    });
-    socket.once("error", () => resolve(false));
-  });
-}
-
 const requireDocker = process.env.REQUIRE_DOCKER;
-if (!(await portOpen(TLS_GOOD_PORT)) || !(await portOpen(TLS_WRONG_PORT))) {
-  if (!startTlsLab()) {
-    throw new Error(
-      requireDocker === "1"
-        ? "REQUIRE_DOCKER=1 and the TLS lab did not start."
-        : "The TLS lab did not start.",
-    );
-  }
+const lab = startTlsLab();
+if (lab === undefined) {
+  throw new Error(
+    requireDocker === "1"
+      ? "REQUIRE_DOCKER=1 and the TLS lab did not start."
+      : "The TLS lab did not start.",
+  );
 }
+const goodPort = lab.good;
+const wrongPort = lab.wrong;
+const good = `postgres://scram:scram@127.0.0.1:${String(goodPort)}/okm`;
+const wrong = `postgres://scram:scram@127.0.0.1:${String(wrongPort)}/okm`;
+const clear = `postgres://clear:clear@127.0.0.1:${String(goodPort)}/okm`;
+const certUser = `postgres://okmcert@127.0.0.1:${String(goodPort)}/okm`;
 
-const lab = new URL("../.cache/tls-lab/", import.meta.url);
-const ca = readFileSync(new URL("ca.crt", lab), "utf8");
-const clientCert = readFileSync(new URL("client.crt", lab), "utf8");
-const clientKey = readFileSync(new URL("client.key", lab));
-const clientKeyText = readFileSync(new URL("client.key", lab), "utf8");
-const encryptedKey = readFileSync(new URL("client.enc.key", lab), "utf8");
+const certs = new URL("../.cache/tls-lab/", import.meta.url);
+const ca = readFileSync(new URL("ca.crt", certs), "utf8");
+const clientCert = readFileSync(new URL("client.crt", certs), "utf8");
+const clientKey = readFileSync(new URL("client.key", certs));
+const clientKeyText = readFileSync(new URL("client.key", certs), "utf8");
+const encryptedKey = readFileSync(new URL("client.enc.key", certs), "utf8");
 
 async function sslOf(application: string): Promise<boolean | undefined> {
   const postgres = (await import("postgres")).default;
-  const sql = postgres(`postgres://okm:okm@127.0.0.1:${String(TLS_GOOD_PORT)}/okm`, {
+  const sql = postgres(`postgres://okm:okm@127.0.0.1:${String(goodPort)}/okm`, {
     ssl: "require",
     max: 1,
   });
