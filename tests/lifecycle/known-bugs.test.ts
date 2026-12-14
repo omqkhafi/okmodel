@@ -11,7 +11,7 @@ import { applyEvolution } from "./evolve.js";
 import { distinctTableName, lifecycleCaseArb } from "./grammar.js";
 import { matchKnownBug } from "./known-bugs.js";
 import { sqlName, type SchemaModel } from "./model.js";
-import { formatLifecycleReport, knownSkipExceedsBudget } from "./report.js";
+import { formatLifecycleReport, formatSlowestCases, knownSkipExceedsBudget } from "./report.js";
 
 test("a replica expression reprint is skipped only on that channel", () => {
   // Any case on a standby, not only a trigger `when`: the okm_steps check is reprinted too.
@@ -93,6 +93,19 @@ test("the report names ran, passed, known, and unknown", () => {
   expect(knownSkipExceedsBudget({ ran: 300, passed: 203, known: 97, unknown: 0 })).toBe(false);
   expect(knownSkipExceedsBudget({ ran: 300, passed: 202, known: 98, unknown: 0 })).toBe(true);
   expect(knownSkipExceedsBudget({ ran: 0, passed: 0, known: 0, unknown: 0 })).toBe(false);
+});
+
+test("the run line names the three slowest cases, longest first", () => {
+  const cases = [
+    { ms: 800, tags: ["a"] },
+    { ms: 111_034, tags: ["generated", "role-creator"] },
+    { ms: 4_630, tags: ["fk"] },
+    { ms: 94_747, tags: ["generated"] },
+  ];
+  expect(formatSlowestCases(cases)).toBe(
+    "slowest=[111.0s generated,role-creator; 94.7s generated; 4.6s fk]",
+  );
+  expect(formatSlowestCases([])).toBe("slowest=[]");
 });
 
 test("a rename records the SQL name the snapshot stored", () => {

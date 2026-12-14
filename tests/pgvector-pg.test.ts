@@ -474,26 +474,36 @@ else
         const queries = await sql<
           { embedding: string }[]
         >`select embedding::text from sample order by id limit 100`;
-        const nearest = "select id from sample order by embedding <-> $1::vector, id limit 10";
+        // The approximate query orders by distance alone. PostgreSQL 15 and 16 do not serve an
+        // hnsw index scan for a two-key ORDER BY: they plan Limit -> Sort -> Seq Scan even with
+        // enable_seqscan = off. The vectors come from md5, so no two distances tie. The exact
+        // truth breaks ties by id.
+        const approximate = "select id from sample order by embedding <-> $1::vector limit 10";
+        const exact = "select id from sample order by embedding <-> $1::vector, id limit 10";
         // Each query runs in its own transaction with `set local`, so its settings are on
         // the connection that runs it. `unsafe` sends an unnamed statement, planned for the
         // settings in force, never a cached generic plan. The first query of a pass also
         // reads the setting and the plan back.
-        const run = (settings: string[], embedding: string, expectIndex?: { ef: number }) =>
+        const run = (
+          text: string,
+          settings: string[],
+          embedding: string,
+          expectIndex?: { ef: number },
+        ) =>
           sql.begin(async (tx) => {
             for (const setting of settings) await tx.unsafe(`set local ${setting}`);
             if (expectIndex !== undefined) {
               const seen = (
                 await tx.unsafe<{ ef: string }[]>("select current_setting('hnsw.ef_search') as ef")
               )[0]?.ef;
-              const plan = (await tx.unsafe(`explain ${nearest}`, [embedding]))
+              const plan = (await tx.unsafe(`explain ${text}`, [embedding]))
                 .map((row) => String(row["QUERY PLAN"]))
                 .join("\n");
               if (seen !== String(expectIndex.ef) || !plan.includes("sample_embedding_idx")) {
                 throw new Error(`hnsw.ef_search=${String(seen)}, plan:\n${plan}`);
               }
             }
-            return (await tx.unsafe<{ id: number }[]>(nearest, [embedding])).map((row) => row.id);
+            return (await tx.unsafe<{ id: number }[]>(text, [embedding])).map((row) => row.id);
           });
         // The truth does not depend on ef: an exact scan, ties broken by id.
         const exactSettings = [
@@ -503,7 +513,7 @@ else
         ];
         const truths: Set<number>[] = [];
         for (const query of queries) {
-          truths.push(new Set(await run(exactSettings, query.embedding)));
+          truths.push(new Set(await run(exact, exactSettings, query.embedding)));
         }
         const recalls: Record<string, number> = {};
         for (const ef of [40, 100, 400]) {
@@ -511,6 +521,7 @@ else
           let total = 0;
           for (const [at, query] of queries.entries()) {
             const approx = await run(
+              approximate,
               ["enable_seqscan = off", `hnsw.ef_search = ${String(ef)}`],
               query.embedding,
               at === 0 ? { ef } : undefined,
