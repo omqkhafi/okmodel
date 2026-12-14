@@ -160,3 +160,81 @@ test("apply acts on the stronger class for every spelling, with or without a kin
   const odd = 'alter table "public" /* c */ . . "t" drop column "x"';
   expect(actedClass({ sql: odd, class: "expand", kind: "add-column" })).toBe("unclassified");
 });
+
+test("only may take the name in parentheses", () => {
+  for (const head of [
+    'only ("public"."t")',
+    'only ( "public" . "t" )',
+    "only (t)",
+    "only(t)",
+    'if exists only ("t")',
+    'only /* c */ ( /* d */ "t" /* e */ ) /* f */',
+  ]) {
+    const drop = `alter table ${head} drop column "x"`;
+    expect([drop, classFromStatement(drop), dropsColumn(drop)]).toEqual([drop, "contract", true]);
+    const add = `alter table ${head} add column "y" integer`;
+    expect([add, classFromStatement(add, "add-column"), dropsColumn(add)]).toEqual([
+      add,
+      "expand",
+      false,
+    ]);
+  }
+  for (const head of ['only ("t"', 'only ("t" *)', '("t")', "only ()", 'only ("t" "u")']) {
+    const drop = `alter table ${head} drop column "x"`;
+    expect([drop, classFromStatement(drop)]).toEqual([drop, "unclassified"]);
+  }
+});
+
+test("quoted names, strings and dollar tags hide comment markers from the guard", () => {
+  const hidden = [
+    'add column "x--" integer, drop column note',
+    'add column "x--" integer,\n drop column note',
+    'add column "a/*" integer, drop column note, add column "*/" integer',
+    String.raw`add column x text default E'\'', drop column note`,
+    String.raw`add column x text default E'a\'b', drop column note, add column y text default 'c'`,
+    "add column x$a$ integer, drop column note, add column y$a$ integer",
+    "add column x$q$ integer, drop note, add column z$q$ int",
+    "add column x text default $$ -- $$, drop column note",
+    String.raw`add column x text default U&'\0041', drop column note`,
+    "/* a /* nested */ still a comment */ add column x integer, drop column note",
+    "add column x integer /* c /* d */ e */, drop column note",
+  ];
+  for (const actions of hidden) {
+    for (const name of ["t", '"okm016/*acct"', '"a--b"']) {
+      const sql = `alter table ${name} ${actions}`;
+      expect([sql, dropsColumn(sql)]).toEqual([sql, true]);
+      expect([sql, actedClass({ sql, class: "expand", kind: "raw-sql" })]).toEqual([
+        sql,
+        "contract",
+      ]);
+    }
+  }
+  // The same spellings with no drop stay expand.
+  const sql = String.raw`alter table "a--b" add column "x--" integer, add column x text default E'\'', add column y$a$ int`;
+  expect(dropsColumn(sql)).toBe(false);
+  expect(classFromStatement(sql, "add-column")).toBe("expand");
+});
+
+test("an ALTER TABLE that ends inside a quote, a comment, or a dollar quote is unclassified", () => {
+  const quoted = [
+    'alter table t add column x integer, drop column note, add column "y',
+    "alter table t add column x text default 'open, drop column note",
+    String.raw`alter table t add column x text default E'open\', drop column note`,
+    "alter table t add column x text default $a$ open, drop column note",
+  ];
+  const commented = [
+    "alter table t add column x integer /* open, drop column note",
+    "alter table t /* a /* b */ open drop column note",
+  ];
+  for (const sql of [...quoted, ...commented]) {
+    expect([sql, classFromStatement(sql, "add-column")]).toEqual([sql, "unclassified"]);
+  }
+  // `sqlStatements` already drops an open comment from the tail it hands to apply, and
+  // PostgreSQL rejects the whole step at parse time. An open quote stays in the tail.
+  for (const sql of quoted) {
+    expect([sql, actedClass({ sql, class: "expand", kind: "add-column" })]).toEqual([
+      sql,
+      "unclassified",
+    ]);
+  }
+});

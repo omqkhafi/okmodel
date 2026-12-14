@@ -9,7 +9,7 @@
  * {@link DdlDialect} later without a planner edit.
  */
 
-import { alterTableActions, dollarTag, quotedEnd, UNREADABLE_ALTER_TABLE } from "./sql-scan.js";
+import { alterTableActions, stripComments, UNREADABLE_ALTER_TABLE } from "./sql-scan.js";
 import type {
   Catalog,
   CatalogObject,
@@ -329,9 +329,10 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
  * top-level comma-separated parts ({@link alterTableActions}). Each action
  * is classified on its own and the statement takes the strictest class that
  * was decided. A column drop is contract whatever the step kind says. An
- * `ALTER TABLE` whose head cannot be read is `unclassified`, never
- * `undefined`: it may lose data, and a spelling the reader does not know is
- * refused on a protected target instead of applied.
+ * `ALTER TABLE` whose head cannot be read, or that ends inside a quote, a
+ * comment, or a dollar quote, is `unclassified`, never `undefined`: it may
+ * lose data, and a spelling the reader does not know is refused on a
+ * protected target instead of applied.
  *
  * Any other statement: when `kind` is set, is not `raw-sql`, and the
  * statement matches that kind, the class is {@link classOf}. That is the
@@ -350,9 +351,10 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
  * @returns The class, or `undefined` when the SQL does not decide one
  */
 export function classFromStatement(sql: string, kind?: StepKind): MigrationClass | undefined {
-  const actions = alterTableActions(normalizedStatement(sql));
+  const lexed = lexedStatement(sql);
+  const actions = alterTableActions(lexed.text);
   if (actions === undefined) return classOfWhole(sql, kind);
-  if (actions === UNREADABLE_ALTER_TABLE) return "unclassified";
+  if (actions === UNREADABLE_ALTER_TABLE || lexed.open) return "unclassified";
   const decided: MigrationClass[] = [];
   for (const action of actions) {
     const own = dropsColumnAction(action)
@@ -405,55 +407,21 @@ function dropsColumnAction(action: string): boolean {
   return /^drop\b/.test(action) && !/^drop constraint\b/.test(action);
 }
 
-/** Comments removed, whitespace collapsed, letters folded. */
-function normalizedStatement(sql: string): string {
-  return stripSqlComments(sql).replace(/\s+/g, " ").trim().toLowerCase();
+/**
+ * Comments removed, whitespace collapsed, letters folded, and whether a quote,
+ * block comment, or dollar quote was left open.
+ *
+ * The comment rules are the shared scanner's ({@link stripComments}): a
+ * statement that `sqlStatements` already cleaned comes back unchanged.
+ */
+function lexedStatement(sql: string): { readonly text: string; readonly open: boolean } {
+  const lexed = stripComments(sql);
+  return { text: lexed.text.replace(/\s+/g, " ").trim().toLowerCase(), open: lexed.open };
 }
 
-/**
- * Drops `--` and block comments that are not inside a quote.
- *
- * A dollar quote is copied through, so a function body is not treated as SQL
- * punctuation. The kind match then sees the statement, not the body.
- */
-function stripSqlComments(sql: string): string {
-  let out = "";
-  let index = 0;
-  while (index < sql.length) {
-    const char = sql[index];
-    const next = sql[index + 1];
-    if (char === "-" && next === "-") {
-      index += 2;
-      while (index < sql.length && sql[index] !== "\n") index += 1;
-      continue;
-    }
-    if (char === "/" && next === "*") {
-      index += 2;
-      while (index < sql.length && !(sql[index] === "*" && sql[index + 1] === "/")) index += 1;
-      index = Math.min(index + 2, sql.length);
-      out += " ";
-      continue;
-    }
-    if (char === "'") {
-      const end = quotedEnd(sql, index, "'");
-      out += sql.slice(index, end);
-      index = end;
-      continue;
-    }
-    if (char === "$") {
-      const tag = dollarTag(sql, index);
-      if (tag !== undefined) {
-        const close = sql.indexOf(tag, index + tag.length);
-        const end = close < 0 ? sql.length : close + tag.length;
-        out += sql.slice(index, end);
-        index = end;
-        continue;
-      }
-    }
-    out += char ?? "";
-    index += 1;
-  }
-  return out;
+/** Comments removed, whitespace collapsed, letters folded. */
+function normalizedStatement(sql: string): string {
+  return lexedStatement(sql).text;
 }
 
 /**
