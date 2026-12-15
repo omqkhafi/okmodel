@@ -151,7 +151,7 @@ export const UNREADABLE_ALTER_TABLE = "unreadable";
  * action `drop column x`. After `only` the name may stand in parentheses. An
  * optional `*` may follow the name.
  *
- * @param text - One statement, comments removed, whitespace collapsed, letters folded
+ * @param text - One statement, comments removed, whitespace collapsed, unquoted words folded. Dollar tags, strings, and quoted identifiers keep their case
  * @returns One text per action; `"unreadable"` when the text starts with `alter table` and the head cannot be split, or has no action; `undefined` when the text is not an `ALTER TABLE`
  */
 export function alterTableActions(
@@ -175,7 +175,7 @@ export type SqlName = { readonly text: string; readonly end: number };
  * {@link alterTableActions} uses. The name text is the slice from the first
  * part through the last, so spaces around a dot stay in it.
  *
- * @param text - One statement, letters folded the way the caller already folded them
+ * @param text - One statement, unquoted words folded the way the caller already folded them
  * @returns The name, `"unreadable"` when the text is an `ALTER TABLE` whose name cannot be read, or `undefined` when it is not an `ALTER TABLE`
  */
 export function readAlterTableHead(
@@ -349,6 +349,81 @@ export function unwrapGroup(text: string): string {
   if (!trimmed.startsWith("(")) return trimmed;
   const close = closingParen(trimmed, 0);
   return close === trimmed.length ? trimmed : trimmed.slice(1, close);
+}
+
+/**
+ * Folds unquoted words to lower case.
+ *
+ * The scan reads `sql` as written. A word is folded only when it stands
+ * outside a string, an escape string, a quoted identifier, a dollar quote,
+ * and a comment. A dollar tag, a string body, an `E''` body, and a quoted
+ * identifier keep their spelling. With `mask`, those bodies become spaces,
+ * so a word written inside one cannot match a keyword. The delimiters stay.
+ *
+ * @param sql - SQL text
+ * @param options - `mask` hides literal and quoted-identifier bodies
+ * @returns The folded text
+ */
+export function foldSqlWords(sql: string, options?: { readonly mask?: boolean }): string {
+  const mask = options?.mask === true;
+  let out = "";
+  let index = 0;
+  while (index < sql.length) {
+    if (sql.startsWith("--", index)) {
+      const end = lineCommentEnd(sql, index + 2);
+      out += sql.slice(index, end);
+      index = end;
+      continue;
+    }
+    if (sql.startsWith("/*", index)) {
+      const block = blockComment(sql, index + 2);
+      out += sql.slice(index, block.index);
+      index = block.index;
+      continue;
+    }
+    const span = literalAt(sql, index);
+    if (span !== undefined) {
+      out += mask ? maskedLiteral(sql, index, span) : sql.slice(index, span.index);
+      index = span.index;
+      continue;
+    }
+    if (isWordChar(sql.charCodeAt(index))) {
+      let end = index + 1;
+      while (end < sql.length && isWordChar(sql.charCodeAt(end))) end += 1;
+      out += sql.slice(index, end).toLowerCase();
+      index = end;
+      continue;
+    }
+    out += sql[index] ?? "";
+    index += 1;
+  }
+  return out;
+}
+
+/**
+ * A literal with its body replaced by spaces.
+ *
+ * The opener and the closer stay, including the dollar tag, so the span still
+ * has the same shape. An unclosed literal has no closer.
+ */
+function maskedLiteral(sql: string, index: number, span: Span): string {
+  const end = span.index;
+  if (isEscapeString(sql, index)) {
+    return maskedBody(sql.slice(index, index + 2), end - (index + 2), span.open ? "" : "'");
+  }
+  const char = sql[index];
+  if (char === "'" || char === '"') {
+    return maskedBody(char, end - (index + 1), span.open ? "" : char);
+  }
+  const dollar = dollarAt(sql, index);
+  if (dollar === undefined) return sql.slice(index, end);
+  const tag = `$${dollar.tag}$`;
+  return maskedBody(tag, end - dollar.end, span.open ? "" : tag);
+}
+
+/** `opener`, `length` spaces, and `closer`. The closer is counted out of `length`. */
+function maskedBody(opener: string, span: number, closer: string): string {
+  return `${opener}${" ".repeat(Math.max(0, span - closer.length))}${closer}`;
 }
 
 /** ASCII letter or `_`: where an unquoted word starts. */

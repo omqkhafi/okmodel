@@ -20,6 +20,7 @@ import { statementOutsideTransaction } from "./runner.js";
 import { sqlStatements, transactionControl } from "./sql-lex.js";
 import { dropsColumn } from "../../dialects/ddl.js";
 import {
+  foldSqlWords,
   literalEnd,
   qualifiedNameAt,
   readAlterTableHead,
@@ -531,46 +532,61 @@ function skipQuote(sql: string, index: number, quote: "'" | '"'): number {
 }
 
 /**
- * Collapses whitespace and lowercases SQL outside quoted identifiers.
+ * Collapses whitespace and folds unquoted words.
+ *
+ * Leading `--` lines are notes and are dropped first. The fold is
+ * {@link foldSqlWords}: a dollar tag, a string, an `E''` body, a quoted
+ * identifier, and a comment keep their case. Rules that only look for
+ * keywords use {@link keywordSql}, whose literal bodies are masked.
  *
  * @param sql - One statement
  * @returns The comparison form
  */
 export function normalizedSql(sql: string): string {
-  const cached = normalized.get(sql);
+  return cachedSql(sql, false);
+}
+
+/**
+ * {@link normalizedSql} with each literal body and quoted identifier masked.
+ *
+ * A `delete` inside a string, a quoted name, or a dollar string is not a
+ * keyword. A rule that needs the literal's own text reads {@link normalizedSql}.
+ *
+ * @param sql - One statement
+ * @returns The keyword form
+ */
+function keywordSql(sql: string): string {
+  return cachedSql(sql, true);
+}
+
+function cachedSql(sql: string, mask: boolean): string {
+  const cache = mask ? keywords : normalized;
+  const cached = cache.get(sql);
   if (cached !== undefined) return cached;
   // A leading `--` line is a note for the reader, not part of the statement.
-  const collapsed = sql
-    .replace(/^(?:\s*--[^\n]*(?:\n|$))+/, "")
+  const stripped = sql.replace(/^(?:\s*--[^\n]*(?:\n|$))+/, "");
+  const out = foldSqlWords(stripped, mask ? { mask: true } : undefined)
     .trim()
     .replace(/\s+/g, " ");
-  let out = "";
-  let quoted = false;
-  for (const char of collapsed) {
-    if (char === '"') {
-      quoted = !quoted;
-      out += char;
-      continue;
-    }
-    out += quoted ? char : char.toLowerCase();
-  }
   // A rule reads the same earlier steps again for every later step.
-  if (normalized.size >= NORMALIZED_LIMIT) normalized.clear();
-  normalized.set(sql, out);
+  if (cache.size >= NORMALIZED_LIMIT) cache.clear();
+  cache.set(sql, out);
   return out;
 }
 
 const NORMALIZED_LIMIT = 8192;
 const normalized = new Map<string, string>();
+const keywords = new Map<string, string>();
 
 function weakensRls(input: StepInput): readonly string[] {
   const text = normalizedSql(input.step.sql);
-  if (/\bdisable row level security\b/.test(text)) return ["disables row level security"];
-  if (/\bno force row level security\b/.test(text)) return ["stops forcing row level security"];
-  if (/^drop policy\b/.test(text)) return ["drops a policy"];
+  const words = keywordSql(input.step.sql);
+  if (/\bdisable row level security\b/.test(words)) return ["disables row level security"];
+  if (/\bno force row level security\b/.test(words)) return ["stops forcing row level security"];
+  if (/^drop policy\b/.test(words)) return ["drops a policy"];
   const drifted = policyDrift(input, text);
   if (drifted !== undefined) return [drifted];
-  if (/^(?:alter|create) (?:role|user)\b/.test(text) && /(?<!no)bypassrls\b/.test(text)) {
+  if (/^(?:alter|create) (?:role|user)\b/.test(words) && /(?<!no)bypassrls\b/.test(words)) {
     return ["grants BYPASSRLS"];
   }
   if (changesTenantOwner(input, text)) return ["changes the owner of a tenant table"];
@@ -731,7 +747,7 @@ function hasPolicy(source: Catalog, table: string): boolean {
 }
 
 function dataStatement(step: PlanStep): readonly string[] {
-  const text = normalizedSql(step.sql);
+  const text = keywordSql(step.sql);
   if (/^(?:do|call)\b/.test(text)) return ["the body is not analysed"];
   if (step.backfill !== undefined) return [];
   if (/^(?:insert|update|delete|merge|truncate)\b/.test(text)) {
@@ -783,21 +799,19 @@ function requiredColumn(input: StepInput): boolean {
   if (input.step.kind === "add-column-required") return true;
   const added = addColumn(text);
   if (added === undefined) return false;
-  return (
-    /\bnot null\b/.test(added.tail) &&
-    !/\bdefault\b/.test(added.tail) &&
-    !/\bgenerated\b/.test(added.tail)
-  );
+  const tail = foldSqlWords(added.tail, { mask: true });
+  return /\bnot null\b/.test(tail) && !/\bdefault\b/.test(tail) && !/\bgenerated\b/.test(tail);
 }
 
 function uniqueConstraint(input: StepInput): boolean {
   if (!tableExists(input)) return false;
   const text = normalizedSql(input.step.sql);
-  if (/\busing index\b/.test(text)) return false;
-  if (alterMatches(text, /^add constraint\b/) && /\b(unique|primary key)\b/.test(text)) {
+  const words = keywordSql(input.step.sql);
+  if (/\busing index\b/.test(words)) return false;
+  if (alterMatches(text, /^add constraint\b/) && /\b(unique|primary key)\b/.test(words)) {
     return true;
   }
-  if (!/^create unique index\b/.test(text)) return false;
+  if (!/^create unique index\b/.test(words)) return false;
   const name = createdIndexName(text);
   if (name === undefined) return false;
   return input.later.some((step) => usesIndex(normalizedSql(step.sql), name));
@@ -805,7 +819,7 @@ function uniqueConstraint(input: StepInput): boolean {
 
 function uniqueIndex(input: StepInput): boolean {
   const text = normalizedSql(input.step.sql);
-  if (!/^create unique index\b/.test(text)) return false;
+  if (!/^create unique index\b/.test(keywordSql(input.step.sql))) return false;
   if (!tableExists(input)) return false;
   const name = createdIndexName(text);
   if (name !== undefined && input.later.some((step) => usesIndex(normalizedSql(step.sql), name))) {
@@ -863,7 +877,8 @@ function droppedEarlier(earlier: readonly PlanStep[], name: string): boolean {
   return earlier.some((step) => {
     const text = normalizedSql(step.sql);
     return (
-      /^(?:drop index|alter table .* drop constraint)\b/.test(text) && text.includes(`"${name}"`)
+      /^(?:drop index|alter table .* drop constraint)\b/.test(keywordSql(step.sql)) &&
+      text.includes(`"${name}"`)
     );
   });
 }
@@ -914,23 +929,24 @@ function validatedNotNullCheck(
 }
 
 function blockingIndex(input: StepInput): boolean {
-  const text = normalizedSql(input.step.sql);
-  if (!/^create(?: unique)? index\b/.test(text) && input.step.kind !== "create-index") return false;
-  if (/\bconcurrently\b/.test(text)) return false;
+  const words = keywordSql(input.step.sql);
+  if (!/^create(?: unique)? index\b/.test(words) && input.step.kind !== "create-index")
+    return false;
+  if (/\bconcurrently\b/.test(words)) return false;
   return tableExists(input);
 }
 
 function checkWithoutNotValid(input: StepInput): boolean {
-  const text = normalizedSql(input.step.sql);
+  const words = keywordSql(input.step.sql);
   return (
-    addedConstraint(input, "check") && !/\bnot valid\b/.test(text) && !/\bnot enforced\b/.test(text)
+    addedConstraint(input, "check") &&
+    !/\bnot valid\b/.test(words) &&
+    !/\bnot enforced\b/.test(words)
   );
 }
 
 function foreignKeyWithoutNotValid(input: StepInput): boolean {
-  return (
-    addedConstraint(input, "foreign key") && !/\bnot valid\b/.test(normalizedSql(input.step.sql))
-  );
+  return addedConstraint(input, "foreign key") && !/\bnot valid\b/.test(keywordSql(input.step.sql));
 }
 
 function validatingCheck(input: StepInput): boolean {
@@ -1029,7 +1045,8 @@ function ownColumnCheckValidate(input: StepInput): boolean {
     const prior = normalizedSql(step.sql);
     if (!sameTable(alterTableTarget(prior), tableSql)) return false;
     if (!prior.includes(`add constraint ${constraintSql} `)) return false;
-    return /\bcheck\b/.test(prior) && /\bnot valid\b/.test(prior);
+    const words = keywordSql(step.sql);
+    return /\bcheck\b/.test(words) && /\bnot valid\b/.test(words);
   });
   if (!paired) return false;
   const constraint = findConstraint(input.after, constraintName);
@@ -1066,11 +1083,12 @@ function ownColumnForeignKeyValidate(input: StepInput): boolean {
   }
   const paired = input.earlier.some((step) => {
     const prior = normalizedSql(step.sql);
+    const words = keywordSql(step.sql);
     return (
       sameTable(alterTableTarget(prior), tableSql) &&
       prior.includes(`add constraint ${constraintSql} `) &&
-      /\bforeign key\b/.test(prior) &&
-      /\bnot valid\b/.test(prior)
+      /\bforeign key\b/.test(words) &&
+      /\bnot valid\b/.test(words)
     );
   });
   if (!paired) return false;
@@ -1119,7 +1137,7 @@ function picklistSwapValidate(input: StepInput): boolean {
     return (
       sameTable(alterTableTarget(prior), tableSql) &&
       prior.includes(`add constraint ${constraintSql} `) &&
-      /\bnot valid\b/.test(prior)
+      /\bnot valid\b/.test(keywordSql(step.sql))
     );
   });
   if (!swapped) return false;
@@ -1569,7 +1587,7 @@ function newTableValidate(input: StepInput): boolean {
     return (
       made !== undefined &&
       sameTable(made.name, table) &&
-      !/\bas\s+(?:select|with|values|table|execute)\b/.test(prior)
+      !/\bas\s+(?:select|with|values|table|execute)\b/.test(keywordSql(step.sql))
     );
   });
   return created >= 0 && !writesTableAfter(input.earlier, table, created);
@@ -1678,7 +1696,7 @@ function tableRewrites(before: string, after: string, input: StepInput): boolean
  * @returns `true` when OKM1552 can fire for this statement
  */
 export function statementMayReprint(sql: string): boolean {
-  const text = normalizedSql(sql);
+  const text = keywordSql(sql);
   if (/^(?:create|alter) domain\b/.test(text)) return true;
   return /^create(?: or replace)? function\b/.test(text) && /\blanguage sql\b/.test(text);
 }

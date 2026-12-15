@@ -6,10 +6,16 @@
  * `$a$`; nested comments between any two tokens; plain, `E''`, `U&''`, and
  * dollar-quoted defaults; one to three actions with the drop anywhere. Each
  * statement runs inside a transaction on a scratch table and is rolled back.
- * The oracle is the database: when a column is gone, the class apply acts on
- * (`actedClass`) must be `contract` or `unclassified`, and `dropsColumn` must
- * be true or the class must be `unclassified`. A statement PostgreSQL rejects
- * is skipped and counted.
+ * The oracle is the database, in both directions. When a column is gone, the
+ * class apply acts on (`actedClass`) must be `contract` or `unclassified`, and
+ * `dropsColumn` must be true or the class must be `unclassified`. When no
+ * column is gone, the statement is not classified as a drop: `dropsColumn` is
+ * false and the class is not `contract` or `unclassified`. A statement
+ * PostgreSQL rejects is skipped and counted.
+ *
+ * Case is a generated dimension: keyword case, quoted identifiers of mixed
+ * case, dollar tags that differ only by case or that are prefixes of each
+ * other, and a literal that holds `drop column` or `delete`.
  *
  * The seed is fixed and printed. Replay with `OKM_PROPERTY_SEED=<seed>`.
  */
@@ -26,10 +32,10 @@ import { GATE_SEED, gateRuns } from "./gate-property.js";
 const gate = await loadPostgresGate();
 
 /** Tables that exist on the scratch schema. */
-const TABLES = ["t", "okm016/*acct", "a--b", "c.d e", 'q"r', "x$a$", "k'\\", "e*/f"];
+const TABLES = ["t", "okm016/*acct", "a--b", "c.d e", 'q"r', "x$a$", "k'\\", "e*/f", "MiX"];
 
 /** Columns every scratch table has besides `id`. */
-const COLUMNS = ["note", "c1--", "c2/*", "c3*/", "c4$a$", "c5'\\", 'c6"q'];
+const COLUMNS = ["note", "c1--", "c2/*", "c3*/", "c4$a$", "c5'\\", 'c6"q', "NoTe"];
 
 /** Names for the columns an action adds. A counter keeps them apart inside one statement. */
 const NEW_NAMES = ["x--", "a/*", "*/", "x$a$", "y'z", "p\\q", "m n", "d.e", 'q"r', "x$q$", "plain"];
@@ -84,6 +90,18 @@ const DEFAULTS = [
   "$_$x$_$",
   "$é$x$é$",
   "$a$$b$ x $b$$a$",
+  "$Q$ $q$ $Q$",
+  "$q$ $Q$ $q$",
+  "$Tag$ $tag$ $Tag$",
+  "$Q$ $q$, drop column note $Q$",
+  "$q$ $Q$, drop column note $q$",
+  "$Q$ drop column note $Q$",
+  "'drop column note'",
+  "'delete'",
+  "$$delete$$",
+  "$Q$ delete $q$ $Q$",
+  "$a$ $ab$ $a$",
+  "$ab$ $a$ $ab$",
 ];
 
 type Spec = {
@@ -94,6 +112,7 @@ type Spec = {
   readonly table: number;
   readonly tableStyle: "quoted" | "unicode" | "bare";
   readonly qualified: "none" | "quoted" | "bare";
+  readonly keywords: "lower" | "upper" | "capital";
   readonly actions: readonly Action[];
 };
 
@@ -173,8 +192,18 @@ const spec: fc.Arbitrary<Spec> = fc.record({
   table: index(TABLES.length),
   tableStyle: fc.constantFrom("quoted" as const, "unicode" as const, "bare" as const),
   qualified: fc.constantFrom("none" as const, "quoted" as const, "bare" as const),
+  keywords: fc.constantFrom("lower" as const, "upper" as const, "capital" as const),
   actions: fc.array(action, { minLength: 1, maxLength: 3 }),
 });
+
+type KeywordCase = Spec["keywords"];
+
+/** A keyword in the case `style` asks for. Identifiers and literals are not passed here. */
+function kw(word: string, style: KeywordCase): string {
+  if (style === "upper") return word.toUpperCase();
+  if (style === "capital") return `${word.slice(0, 1).toUpperCase()}${word.slice(1)}`;
+  return word;
+}
 
 const gaps = fc.array(fc.constantFrom(...GAPS), { minLength: 60, maxLength: 60 });
 const optional = fc.array(fc.constantFrom("", "", ...GAPS), { minLength: 60, maxLength: 60 });
@@ -208,45 +237,61 @@ function render(
     const schemaText = shape.qualified === "bare" ? schemaName : quote(schemaName);
     table = `${schemaText}${opt()}.${opt()}${table}`;
   }
-  const head = [`alter${gap()}table${gap()}`];
-  if (shape.ifExists) head.push(`if${gap()}exists${gap()}`);
-  if (shape.only) head.push(`only${shape.parens ? opt() : gap()}`);
+  const style = shape.keywords;
+  const head = [`${kw("alter", style)}${gap()}${kw("table", style)}${gap()}`];
+  if (shape.ifExists) head.push(`${kw("if", style)}${gap()}${kw("exists", style)}${gap()}`);
+  if (shape.only) head.push(`${kw("only", style)}${shape.parens ? opt() : gap()}`);
   const wrapped = shape.only && shape.parens;
   head.push(wrapped ? `(${opt()}${table}${opt()})${opt()}` : table);
   if (shape.star && !shape.only) head.push(`${opt()}*`);
-  const parts = shape.actions.map((one, position) => renderAction(one, position, gap));
+  const parts = shape.actions.map((one, position) => renderAction(one, position, gap, style));
   return `${head.join("")}${gap()}${parts.join(`${opt()},${opt()}`)}${opt()}`;
 }
 
-function renderAction(one: Action, position: number, gap: () => string): string {
+function renderAction(
+  one: Action,
+  position: number,
+  gap: () => string,
+  style: KeywordCase,
+): string {
   if (one.kind === "add") {
     const base = NEW_NAMES[one.name] ?? "plain";
     const bare = BARE_NAMES[one.name % BARE_NAMES.length] ?? "plain";
     const column = one.bare
       ? `${bare.slice(0, 1)}${String(position)}${bare.slice(1)}`
       : quote(`${base}_${String(position)}`);
-    const text = [`add${gap()}`];
-    if (one.column) text.push(`column${gap()}`);
-    if (one.ifNotExists) text.push(`if${gap()}not${gap()}exists${gap()}`);
-    text.push(`${column}${gap()}${one.typed}`);
+    const text = [`${kw("add", style)}${gap()}`];
+    if (one.column) text.push(`${kw("column", style)}${gap()}`);
+    if (one.ifNotExists) {
+      text.push(
+        `${kw("if", style)}${gap()}${kw("not", style)}${gap()}${kw("exists", style)}${gap()}`,
+      );
+    }
+    text.push(`${column}${gap()}${kw(one.typed, style)}`);
     if (one.default !== undefined) {
       const value = one.typed === "text" ? DEFAULTS[one.default] : "1";
-      text.push(`${gap()}default${gap()}${value ?? "'a'"}`);
+      text.push(`${gap()}${kw("default", style)}${gap()}${value ?? "'a'"}`);
     }
     return text.join("");
   }
   const target = COLUMNS[one.target] ?? "note";
   if (one.kind === "drop") {
     const spelled = spell(target, one.style) ?? quote(target);
-    const text = [`drop${gap()}`];
-    if (one.column) text.push(`column${gap()}`);
-    if (one.ifExists) text.push(`if${gap()}exists${gap()}`);
+    const text = [`${kw("drop", style)}${gap()}`];
+    if (one.column) text.push(`${kw("column", style)}${gap()}`);
+    if (one.ifExists) text.push(`${kw("if", style)}${gap()}${kw("exists", style)}${gap()}`);
     text.push(spelled);
-    if (one.tail !== "") text.push(`${gap()}${one.tail}`);
+    if (one.tail !== "") text.push(`${gap()}${kw(one.tail, style)}`);
     return text.join("");
   }
   const value = DEFAULTS[one.value] ?? "'a'";
-  return `alter${gap()}${one.column ? `column${gap()}` : ""}${quote(target)}${gap()}set${gap()}default${gap()}${value}`;
+  return `${kw("alter", style)}${gap()}${one.column ? `${kw("column", style)}${gap()}` : ""}${quote(target)}${gap()}${kw("set", style)}${gap()}${kw("default", style)}${gap()}${value}`;
+}
+
+/** Seconds the property may take. A soak (`OKM_PROPERTY_SCALE` above 1) gets the same multiple. */
+function scaledBudget(seconds: number): number {
+  const scale = Number(process.env.OKM_PROPERTY_SCALE ?? "1");
+  return scale > 1 ? seconds * scale : seconds;
 }
 
 postgresTest(
@@ -259,7 +304,16 @@ postgresTest(
         const columns = ["id integer", ...COLUMNS.map((column) => `${quote(column)} text`)];
         await sql.unsafe(`create table ${quote(name)} (${columns.join(", ")})`);
       }
-      const seen = { run: 0, accepted: 0, dropped: 0, syntax: 0, other: 0 };
+      const seen = {
+        run: 0,
+        accepted: 0,
+        dropped: 0,
+        kept: 0,
+        misses: 0,
+        over: 0,
+        syntax: 0,
+        other: 0,
+      };
       const columnsOf = async (table: string): Promise<readonly string[]> => {
         const rows = await sql<{ column_name: string }[]>`
           select column_name from information_schema.columns
@@ -284,69 +338,119 @@ postgresTest(
         }
         if (after === undefined) return;
         const gone = initial.filter((column) => !after.includes(column));
-        if (gone.length === 0) return;
-        seen.dropped += 1;
         const step = { sql: text, class: "expand", kind: "raw-sql" } as const;
         const acted = actedClass(step);
-        const reason = JSON.stringify({ text, gone, acted, dropsColumn: dropsColumn(text) });
-        if (acted !== "contract" && acted !== "unclassified") throw new Error(`applies: ${reason}`);
-        if (!dropsColumn(text) && acted !== "unclassified") throw new Error(`unflagged: ${reason}`);
+        const drops = dropsColumn(text);
+        const reason = JSON.stringify({ text, gone, acted, dropsColumn: drops });
+        if (gone.length > 0) {
+          seen.dropped += 1;
+          if (acted !== "contract" && acted !== "unclassified") {
+            seen.misses += 1;
+            throw new Error(`miss: ${reason}`);
+          }
+          if (!drops && acted !== "unclassified") {
+            seen.misses += 1;
+            throw new Error(`unflagged: ${reason}`);
+          }
+          return;
+        }
+        seen.kept += 1;
+        if (drops || acted === "contract" || acted === "unclassified") {
+          seen.over += 1;
+          throw new Error(`over-refusal: ${reason}`);
+        }
       });
       console.log(`class-guard differential: seed=${String(GATE_SEED)} (OKM_PROPERTY_SEED)`);
       const started = performance.now();
-      await fc.assert(property, { seed: GATE_SEED, numRuns: gateRuns(1500) });
+      try {
+        await fc.assert(property, { seed: GATE_SEED, numRuns: gateRuns(1500) });
+      } finally {
+        const seconds = (performance.now() - started) / 1000;
+        console.log(
+          `class-guard differential: ${JSON.stringify({ ...seen, seconds: Number(seconds.toFixed(1)) })}`,
+        );
+      }
       const seconds = (performance.now() - started) / 1000;
-      console.log(`class-guard differential: ${JSON.stringify(seen)} in ${seconds.toFixed(1)} s`);
       expect(seen.accepted).toBeGreaterThanOrEqual(300);
       expect(seen.dropped).toBeGreaterThanOrEqual(100);
-      expect(seconds).toBeLessThan(20);
+      expect(seen.kept).toBeGreaterThanOrEqual(50);
+      expect(seen.misses).toBe(0);
+      expect(seen.over).toBe(0);
+      expect(seconds).toBeLessThan(scaledBudget(20));
     });
   },
-  60_000,
+  300_000,
 );
 
 /** Statements whose `delete` removes a row, and statements whose `delete` is text. */
 const ROW_SHAPES: readonly {
   readonly loses: boolean;
-  readonly sql: (id: number, gap: string) => string;
+  readonly sql: (id: number, gap: string, style: KeywordCase) => string;
 }[] = [
   {
     loses: true,
-    sql: (id, gap) =>
-      `with${gap}c as (select ${String(id)} as id) delete from t where id = (select id from c)`,
+    sql: (id, gap, style) =>
+      `${kw("with", style)}${gap}c ${kw("as", style)} (${kw("select", style)} ${String(id)} ${kw("as", style)} id) ${kw("delete", style)} ${kw("from", style)} t ${kw("where", style)} id = (${kw("select", style)} id ${kw("from", style)} c)`,
   },
   {
     loses: true,
-    sql: (id, gap) =>
-      `with${gap}c as (delete from t where id = ${String(id)} returning *) select * from c`,
+    sql: (id, gap, style) =>
+      `${kw("with", style)}${gap}c ${kw("as", style)} (${kw("delete", style)} ${kw("from", style)} t ${kw("where", style)} id = ${String(id)} ${kw("returning", style)} *) ${kw("select", style)} * ${kw("from", style)} c`,
   },
   {
     loses: true,
-    sql: (id, gap) =>
-      `merge${gap}into t using (select ${String(id)} as id) s on t.id = s.id when matched then delete`,
-  },
-  { loses: false, sql: (id, gap) => `with${gap}c as (select ${String(id)}) select * from c` },
-  {
-    loses: false,
-    sql: (id, gap) => `with${gap}c as (select 'delete from t') select ${String(id)}`,
+    sql: (id, gap, style) =>
+      `${kw("merge", style)}${gap}${kw("into", style)} t ${kw("using", style)} (${kw("select", style)} ${String(id)} ${kw("as", style)} id) s ${kw("on", style)} t.id = s.id ${kw("when", style)} ${kw("matched", style)} ${kw("then", style)} ${kw("delete", style)}`,
   },
   {
     loses: false,
-    sql: (id, gap) => `with${gap}c as (select 1) select ${String(id)} /* delete from t */`,
+    sql: (id, gap, style) =>
+      `${kw("with", style)}${gap}c ${kw("as", style)} (${kw("select", style)} ${String(id)}) ${kw("select", style)} * ${kw("from", style)} c`,
   },
   {
     loses: false,
-    sql: (id, gap) => `with${gap}c as (select $q$delete from t$q$) select ${String(id)}`,
+    sql: (id, gap, style) =>
+      `${kw("with", style)}${gap}c ${kw("as", style)} (${kw("select", style)} 'delete from t') ${kw("select", style)} ${String(id)}`,
   },
   {
     loses: false,
-    sql: (id, gap) =>
-      `merge${gap}into t using (select ${String(id)} as id) s on t.id = s.id when matched then update set id = t.id`,
+    sql: (id, gap, style) =>
+      `${kw("with", style)}${gap}c ${kw("as", style)} (${kw("select", style)} 'DELETE') ${kw("select", style)} ${String(id)}`,
   },
   {
     loses: false,
-    sql: (id, gap) =>
-      `merge${gap}into t using (select ${String(id)} as id) s on t.id = s.id when not matched then insert (id) values (s.id)`,
+    sql: (id, gap, style) =>
+      `${kw("with", style)}${gap}c ${kw("as", style)} (${kw("select", style)} ${String(id)} ${kw("as", style)} "Delete") ${kw("select", style)} "Delete" ${kw("from", style)} c`,
+  },
+  {
+    loses: false,
+    sql: (id, gap, style) =>
+      `${kw("with", style)}${gap}c ${kw("as", style)} (${kw("select", style)} 1) ${kw("select", style)} ${String(id)} /* delete from t */`,
+  },
+  {
+    loses: false,
+    sql: (id, gap, style) =>
+      `${kw("with", style)}${gap}c ${kw("as", style)} (${kw("select", style)} $q$delete from t$q$) ${kw("select", style)} ${String(id)}`,
+  },
+  {
+    loses: false,
+    sql: (id, gap, style) =>
+      `${kw("with", style)}${gap}c ${kw("as", style)} (${kw("select", style)} $Q$ delete $q$ $Q$) ${kw("select", style)} ${String(id)}`,
+  },
+  {
+    loses: false,
+    sql: (id, gap, style) =>
+      `${kw("with", style)}${gap}c ${kw("as", style)} (${kw("select", style)} $Q$ DELETE $Q$) ${kw("select", style)} ${String(id)}`,
+  },
+  {
+    loses: false,
+    sql: (id, gap, style) =>
+      `${kw("merge", style)}${gap}${kw("into", style)} t ${kw("using", style)} (${kw("select", style)} ${String(id)} ${kw("as", style)} id) s ${kw("on", style)} t.id = s.id ${kw("when", style)} ${kw("matched", style)} ${kw("then", style)} ${kw("update", style)} ${kw("set", style)} id = t.id`,
+  },
+  {
+    loses: false,
+    sql: (id, gap, style) =>
+      `${kw("merge", style)}${gap}${kw("into", style)} t ${kw("using", style)} (${kw("select", style)} ${String(id)} ${kw("as", style)} id) s ${kw("on", style)} t.id = s.id ${kw("when", style)} ${kw("not", style)} ${kw("matched", style)} ${kw("then", style)} ${kw("insert", style)} (id) ${kw("values", style)} (s.id)`,
   },
 ];
 
@@ -359,14 +463,15 @@ postgresTest(
     await withPostgresSchema(async (sql) => {
       await sql.unsafe("create table t (id integer primary key)");
       await sql.unsafe("insert into t values (1), (2), (3)");
-      const seen = { run: 0, deleted: 0, kept: 0, skipped: 0 };
+      const seen = { run: 0, deleted: 0, kept: 0, skipped: 0, misses: 0, over: 0 };
       const property = fc.asyncProperty(
         fc.integer({ min: 0, max: ROW_SHAPES.length - 1 }),
         fc.integer({ min: 1, max: 3 }),
         fc.integer({ min: 0, max: ROW_GAPS.length - 1 }),
-        async (shapeAt, id, gapAt) => {
+        fc.constantFrom("lower" as const, "upper" as const, "capital" as const),
+        async (shapeAt, id, gapAt, style) => {
           const shape = ROW_SHAPES[shapeAt];
-          const text = shape?.sql(id, ROW_GAPS[gapAt] ?? " ") ?? "select 1";
+          const text = shape?.sql(id, ROW_GAPS[gapAt] ?? " ", style) ?? "select 1";
           seen.run += 1;
           await sql.unsafe("begin");
           let count: number | undefined;
@@ -384,25 +489,37 @@ postgresTest(
           const reason = JSON.stringify({ text, count, acted, loses: shape.loses });
           if (count < 3) {
             seen.deleted += 1;
-            if (acted !== "unclassified") throw new Error(`applies: ${reason}`);
+            if (acted !== "unclassified") {
+              seen.misses += 1;
+              throw new Error(`miss: ${reason}`);
+            }
           } else {
             seen.kept += 1;
             if (shape.loses) throw new Error(`kept a row: ${reason}`);
-            if (acted !== "expand") throw new Error(`refused a read: ${reason}`);
+            if (acted !== "expand") {
+              seen.over += 1;
+              throw new Error(`over-refusal: ${reason}`);
+            }
           }
         },
       );
       console.log(`class-guard delete differential: seed=${String(GATE_SEED)} (OKM_PROPERTY_SEED)`);
       const started = performance.now();
-      await fc.assert(property, { seed: GATE_SEED, numRuns: gateRuns(200) });
+      try {
+        await fc.assert(property, { seed: GATE_SEED, numRuns: gateRuns(200) });
+      } finally {
+        const seconds = (performance.now() - started) / 1000;
+        console.log(
+          `class-guard delete differential: ${JSON.stringify({ ...seen, seconds: Number(seconds.toFixed(1)) })}`,
+        );
+      }
       const seconds = (performance.now() - started) / 1000;
-      console.log(
-        `class-guard delete differential: ${JSON.stringify(seen)} in ${seconds.toFixed(1)} s`,
-      );
       expect(seen.deleted).toBeGreaterThanOrEqual(30);
       expect(seen.kept).toBeGreaterThanOrEqual(50);
-      expect(seconds).toBeLessThan(20);
+      expect(seen.misses).toBe(0);
+      expect(seen.over).toBe(0);
+      expect(seconds).toBeLessThan(scaledBudget(20));
     });
   },
-  60_000,
+  300_000,
 );

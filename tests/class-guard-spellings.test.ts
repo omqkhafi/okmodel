@@ -239,6 +239,27 @@ test("an ALTER TABLE that ends inside a quote, a comment, or a dollar quote is u
   }
 });
 
+test("dollar tags that differ only by case stay one string for the guard", () => {
+  const drops = [
+    `alter table "public"."t" add column x text default $Q$ $q$ $Q$, drop column note`,
+    `alter table "public"."t" add column x text default $q$ $Q$ $q$, drop column note`,
+    `alter table "public"."t" add column x text default $Tag$ $tag$ $Tag$, drop column note`,
+    `alter table "public"."t" add column x text default $Q$ $q$ $Q$, drop note`,
+    `ALTER TABLE "public"."t" ADD COLUMN x TEXT DEFAULT $Q$ $q$ $Q$, DROP COLUMN note`,
+  ];
+  for (const sql of drops) {
+    expect([sql, dropsColumn(sql), classFromStatement(sql)]).toEqual([sql, true, "contract"]);
+    expect(actedClass({ sql, class: "expand", kind: "raw-sql" })).toBe("contract");
+  }
+  const kept = `alter table "public"."t" add column x text default $Q$ $q$, drop column note $Q$`;
+  expect([kept, dropsColumn(kept), classFromStatement(kept, "add-column")]).toEqual([
+    kept,
+    false,
+    "expand",
+  ]);
+  expect(actedClass({ sql: kept, class: "expand", kind: "add-column" })).toBe("expand");
+});
+
 test("a WITH or MERGE that deletes at the top level is unclassified", () => {
   const refused = [
     "with c as (select 1) delete from t",

@@ -9,7 +9,13 @@
  * {@link DdlDialect} later without a planner edit.
  */
 
-import { alterTableActions, hasWord, stripComments, UNREADABLE_ALTER_TABLE } from "./sql-scan.js";
+import {
+  alterTableActions,
+  foldSqlWords,
+  hasWord,
+  stripComments,
+  UNREADABLE_ALTER_TABLE,
+} from "./sql-scan.js";
 import type {
   Catalog,
   CatalogObject,
@@ -413,18 +419,21 @@ function dropsColumnAction(action: string): boolean {
 }
 
 /**
- * Comments removed, whitespace collapsed, letters folded, and whether a quote,
- * block comment, or dollar quote was left open.
+ * Comments removed, whitespace collapsed, unquoted words folded, and whether a
+ * quote, block comment, or dollar quote was left open.
  *
- * The comment rules are the shared scanner's ({@link stripComments}): a
- * statement that `sqlStatements` already cleaned comes back unchanged.
+ * The comment rules and the fold are the shared scanner's
+ * ({@link stripComments}, {@link foldSqlWords}). The fold runs after the
+ * lexer has read the original text, so a dollar tag, a string, an `E''` body,
+ * and a quoted identifier keep their case. A statement that `sqlStatements`
+ * already cleaned comes back unchanged apart from that fold.
  */
 function lexedStatement(sql: string): { readonly text: string; readonly open: boolean } {
   const lexed = stripComments(sql);
-  return { text: lexed.text.replace(/\s+/g, " ").trim().toLowerCase(), open: lexed.open };
+  return { text: foldSqlWords(lexed.text).replace(/\s+/g, " ").trim(), open: lexed.open };
 }
 
-/** Comments removed, whitespace collapsed, letters folded. */
+/** Comments removed, whitespace collapsed, unquoted words folded. */
 function normalizedStatement(sql: string): string {
   return lexedStatement(sql).text;
 }
