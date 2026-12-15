@@ -304,3 +304,105 @@ postgresTest(
   },
   60_000,
 );
+
+/** Statements whose `delete` removes a row, and statements whose `delete` is text. */
+const ROW_SHAPES: readonly {
+  readonly loses: boolean;
+  readonly sql: (id: number, gap: string) => string;
+}[] = [
+  {
+    loses: true,
+    sql: (id, gap) =>
+      `with${gap}c as (select ${String(id)} as id) delete from t where id = (select id from c)`,
+  },
+  {
+    loses: true,
+    sql: (id, gap) =>
+      `with${gap}c as (delete from t where id = ${String(id)} returning *) select * from c`,
+  },
+  {
+    loses: true,
+    sql: (id, gap) =>
+      `merge${gap}into t using (select ${String(id)} as id) s on t.id = s.id when matched then delete`,
+  },
+  { loses: false, sql: (id, gap) => `with${gap}c as (select ${String(id)}) select * from c` },
+  {
+    loses: false,
+    sql: (id, gap) => `with${gap}c as (select 'delete from t') select ${String(id)}`,
+  },
+  {
+    loses: false,
+    sql: (id, gap) => `with${gap}c as (select 1) select ${String(id)} /* delete from t */`,
+  },
+  {
+    loses: false,
+    sql: (id, gap) => `with${gap}c as (select $q$delete from t$q$) select ${String(id)}`,
+  },
+  {
+    loses: false,
+    sql: (id, gap) =>
+      `merge${gap}into t using (select ${String(id)} as id) s on t.id = s.id when matched then update set id = t.id`,
+  },
+  {
+    loses: false,
+    sql: (id, gap) =>
+      `merge${gap}into t using (select ${String(id)} as id) s on t.id = s.id when not matched then insert (id) values (s.id)`,
+  },
+];
+
+const ROW_GAPS = [" ", "\n", "/* c */", "/* delete from t */"];
+
+postgresTest(
+  gate,
+  "a CTE delete or a MERGE delete that removes a row is unclassified",
+  async () => {
+    await withPostgresSchema(async (sql) => {
+      await sql.unsafe("create table t (id integer primary key)");
+      await sql.unsafe("insert into t values (1), (2), (3)");
+      const seen = { run: 0, deleted: 0, kept: 0, skipped: 0 };
+      const property = fc.asyncProperty(
+        fc.integer({ min: 0, max: ROW_SHAPES.length - 1 }),
+        fc.integer({ min: 1, max: 3 }),
+        fc.integer({ min: 0, max: ROW_GAPS.length - 1 }),
+        async (shapeAt, id, gapAt) => {
+          const shape = ROW_SHAPES[shapeAt];
+          const text = shape?.sql(id, ROW_GAPS[gapAt] ?? " ") ?? "select 1";
+          seen.run += 1;
+          await sql.unsafe("begin");
+          let count: number | undefined;
+          try {
+            await sql.unsafe(text);
+            const rows = await sql<{ n: number }[]>`select count(*)::int as n from t`;
+            count = Number(rows[0]?.n);
+          } catch (error) {
+            if ((error as { code?: string }).code !== undefined) seen.skipped += 1;
+          } finally {
+            await sql.unsafe("rollback");
+          }
+          if (count === undefined || shape === undefined) return;
+          const acted = actedClass({ sql: text, class: "expand", kind: "raw-sql" });
+          const reason = JSON.stringify({ text, count, acted, loses: shape.loses });
+          if (count < 3) {
+            seen.deleted += 1;
+            if (acted !== "unclassified") throw new Error(`applies: ${reason}`);
+          } else {
+            seen.kept += 1;
+            if (shape.loses) throw new Error(`kept a row: ${reason}`);
+            if (acted !== "expand") throw new Error(`refused a read: ${reason}`);
+          }
+        },
+      );
+      console.log(`class-guard delete differential: seed=${String(GATE_SEED)} (OKM_PROPERTY_SEED)`);
+      const started = performance.now();
+      await fc.assert(property, { seed: GATE_SEED, numRuns: gateRuns(200) });
+      const seconds = (performance.now() - started) / 1000;
+      console.log(
+        `class-guard delete differential: ${JSON.stringify(seen)} in ${seconds.toFixed(1)} s`,
+      );
+      expect(seen.deleted).toBeGreaterThanOrEqual(30);
+      expect(seen.kept).toBeGreaterThanOrEqual(50);
+      expect(seconds).toBeLessThan(20);
+    });
+  },
+  60_000,
+);

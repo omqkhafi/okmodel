@@ -296,6 +296,10 @@ test("bounds read from the server compare equal to the declared ones", () => {
     kind: "list",
     values: ["a, b", null, "NULL"],
   });
+  expect(parseBound(String.raw`FOR VALUES IN (E'a,''\\', 'b')`)).toEqual({
+    kind: "list",
+    values: ["a,'\\", "b"],
+  });
 });
 
 test("a rule is written for children it reproduces now, and not for any other", () => {

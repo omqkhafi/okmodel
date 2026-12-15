@@ -238,3 +238,37 @@ test("an ALTER TABLE that ends inside a quote, a comment, or a dollar quote is u
     ]);
   }
 });
+
+test("a WITH or MERGE that deletes at the top level is unclassified", () => {
+  const refused = [
+    "with c as (select 1) delete from t",
+    "with c as (delete from t returning *) select 1",
+    "WITH c AS (SELECT 1) DELETE FROM ONLY t",
+    "merge into t using s on t.id = s.id when matched then delete",
+    "MERGE INTO t USING s ON true WHEN MATCHED THEN DELETE",
+    "with c as (select 1) /* keep */ delete from t",
+  ];
+  for (const sql of refused) {
+    expect([sql, classFromStatement(sql)]).toEqual([sql, "unclassified"]);
+    expect([sql, actedClass({ sql, class: "expand", kind: "raw-sql" })]).toEqual([
+      sql,
+      "unclassified",
+    ]);
+  }
+  const kept = [
+    "with c as (select 1) select * from c",
+    "with c as (select 'delete') select 1",
+    "with c as (select 1) select 'delete from t'",
+    "with c as (select 1) select 1 -- delete from t\n",
+    "with c as (select 1) select 1 /* delete from t */",
+    "with c as (select $$delete from t$$) select 1",
+    "with c as (select $q$delete from t$q$) select 1",
+    "merge into t using s on true when matched then update set id = 1",
+    "merge into t using s on true when not matched then insert (id) values (1)",
+    "with c as (select E'delete') select 1",
+  ];
+  for (const sql of kept) {
+    expect([sql, classFromStatement(sql)]).toEqual([sql, undefined]);
+    expect([sql, actedClass({ sql, class: "expand", kind: "raw-sql" })]).toEqual([sql, "expand"]);
+  }
+});
