@@ -345,8 +345,12 @@ export function flushQuery(handler: object): Promise<void> {
  *
  * Quotes, `E'...'` escapes, quoted identifiers, and dollar quotes are read
  * with the same rules as `sql-scan`. `$n` placeholders and identifiers stay.
- * A comment outside a literal, or a quote that never closes, returns
- * `summary` so raw text is never shipped.
+ * A numeric token is one `?`: decimal, hex, octal, binary, underscores, a
+ * leading dot, and an exponent with its sign. A sign after `e` or `E` belongs
+ * to a decimal token only, so `0xE+1` is two numbers. An ambiguous ending
+ * keeps the longer token, so a digit of the value is not left behind. A
+ * comment outside a literal, or a quote that never closes, returns `summary`
+ * so raw text is never shipped.
  *
  * @param text - Parameterised statement text
  * @param summary - Low-cardinality label used when the text cannot be sanitised
@@ -378,13 +382,25 @@ export function sanitizeSql(text: string, summary: string): string {
       }
       return summary;
     }
-    if (isDigit(code) && !identBefore(text, index)) {
-      let next = index + 1;
-      while (next < text.length && isDigit(text.charCodeAt(next))) next += 1;
-      if (text.charCodeAt(next) === 46 && isDigit(text.charCodeAt(next + 1))) {
-        next += 2;
-        while (next < text.length && isDigit(text.charCodeAt(next))) next += 1;
+    if (code === 46) {
+      const nextCode = text.charCodeAt(index + 1);
+      // `1..2` is a number, `..`, and a number. The second dot is not `.2`.
+      if (nextCode === 46) {
+        out += "..";
+        index += 2;
+        continue;
       }
+      if (isDigit(nextCode)) {
+        const next = numericEnd(text, index);
+        if (next <= index) return summary;
+        out += "?";
+        index = next;
+        continue;
+      }
+    }
+    if (isDigit(code) && !identBefore(text, index)) {
+      const next = numericEnd(text, index);
+      if (next <= index) return summary;
       out += "?";
       index = next;
       continue;
@@ -926,4 +942,154 @@ function identBefore(text: string, index: number): boolean {
 
 function isDigit(code: number): boolean {
   return code >= 48 && code <= 57;
+}
+
+/**
+ * Exclusive end of the numeric token at `index`.
+ *
+ * `index` is a digit, or `.` followed by a digit, and not part of an
+ * identifier. The end is the longest of the decimal spelling, a `0x` / `0o` /
+ * `0b` spelling, and a junk spelling glued on with no separator. A signed
+ * exponent is decimal only.
+ */
+function numericEnd(text: string, index: number): number {
+  const end =
+    text.charCodeAt(index) === 46
+      ? exponentEnd(text, decintegerEnd(text, index + 1))
+      : longestEnd(text, index);
+  // A trailing sign is the unfinished exponent (`1e+`). The next word is not part of it.
+  const last = text.charCodeAt(end - 1);
+  if (last === 43 || last === 45) return end;
+  return identTail(text, end);
+}
+
+/** Longest of the decimal spelling, a prefixed integer, and a junk spelling. */
+function longestEnd(text: string, index: number): number {
+  const decimal = decimalEnd(text, index);
+  const prefixed = text.charCodeAt(index) === 48 ? prefixedEnd(text, index) : index;
+  const junk = decintegerIdentEnd(text, index);
+  if (junk > decimal && junk > prefixed) return junk;
+  return decimal > prefixed ? decimal : prefixed;
+}
+
+/** Decimal digits with a single underscore between two digits. */
+function decintegerEnd(text: string, index: number): number {
+  if (!isDigit(text.charCodeAt(index))) return index;
+  let next = index + 1;
+  while (next < text.length) {
+    if (isDigit(text.charCodeAt(next))) {
+      next += 1;
+      continue;
+    }
+    if (text.charCodeAt(next) === 95 && isDigit(text.charCodeAt(next + 1))) {
+      next += 2;
+      continue;
+    }
+    break;
+  }
+  return next;
+}
+
+/** A decimal token: digits, an optional fraction, and an optional exponent. */
+function decimalEnd(text: string, index: number): number {
+  let end = decintegerEnd(text, index);
+  if (text.charCodeAt(end) === 46 && text.charCodeAt(end + 1) !== 46) {
+    const fraction = decintegerEnd(text, end + 1);
+    end = fraction === end + 1 ? end + 1 : fraction;
+  }
+  return exponentEnd(text, end);
+}
+
+/**
+ * An exponent at `index`, or `index` when the marker is not `e` or `E`.
+ *
+ * A sign is included only when it follows that marker. Digits make it a real.
+ * A sign with no digits stays, and the caller leaves the next identifier.
+ */
+function exponentEnd(text: string, index: number): number {
+  const mark = text.charCodeAt(index);
+  if (mark !== 69 && mark !== 101) return index;
+  let next = index + 1;
+  const sign = text.charCodeAt(next);
+  const signed = sign === 43 || sign === 45;
+  if (signed) next += 1;
+  const digits = decintegerEnd(text, next);
+  if (digits > next) return digits;
+  return signed ? next : index;
+}
+
+/**
+ * A `0x`, `0o`, or `0b` token, or `index` when this is not that prefix.
+ *
+ * Underscores sit between digits, including immediately after the prefix.
+ * There is no exponent: `E` in `0xE+1` is a hex digit.
+ */
+function prefixedEnd(text: string, index: number): number {
+  const base = prefixBase(text.charCodeAt(index + 1));
+  if (base === 0) return index;
+  const digits = baseDigitsEnd(text, index + 2, base);
+  if (digits > index + 2) return digits;
+  let end = index + 2;
+  if (text.charCodeAt(end) === 95) end += 1;
+  return end;
+}
+
+/** `(_? digit)+` in `base`, or `index` when no digit follows. */
+function baseDigitsEnd(text: string, index: number, base: number): number {
+  let next = index;
+  let matched = false;
+  while (next < text.length) {
+    let at = next;
+    if (text.charCodeAt(at) === 95) at += 1;
+    if (at >= text.length || !isBaseDigit(text.charCodeAt(at), base)) break;
+    next = at + 1;
+    matched = true;
+  }
+  return matched ? next : index;
+}
+
+/** 16, 8, or 2 for `x`/`o`/`b` in either case, otherwise 0. */
+function prefixBase(code: number): number {
+  if (code === 88 || code === 120) return 16;
+  if (code === 79 || code === 111) return 8;
+  if (code === 66 || code === 98) return 2;
+  return 0;
+}
+
+/** A digit of `base` (`2`, `8`, or `16`). */
+function isBaseDigit(code: number, base: number): boolean {
+  if (base === 16) {
+    return isDigit(code) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+  }
+  return code >= 48 && code <= (base === 2 ? 49 : 55);
+}
+
+/**
+ * `{decinteger}{identifier}` when an identifier follows the digits.
+ *
+ * This is longer than a prefix that stopped early (`0b2`), so the leftover
+ * digit stays inside the token.
+ */
+function decintegerIdentEnd(text: string, index: number): number {
+  const end = decintegerEnd(text, index);
+  if (end === index) return end;
+  return identTail(text, end);
+}
+
+/** An identifier glued to the end of a finished numeric token. */
+function identTail(text: string, index: number): number {
+  if (!isPgIdentStart(text.charCodeAt(index))) return index;
+  let next = index + 1;
+  while (next < text.length && isPgIdentCont(text.charCodeAt(next))) next += 1;
+  return next;
+}
+
+/** Letter, `_`, or a byte above 127: where a PostgreSQL identifier starts. */
+function isPgIdentStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code >= 128;
+}
+
+/** Identifier start, digit, or `$`. */
+function isPgIdentCont(code: number): boolean {
+  return isPgIdentStart(code) || isDigit(code) || code === 36;
 }
