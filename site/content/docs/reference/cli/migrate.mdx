@@ -173,7 +173,7 @@ An unfinished backfill follows as its own section: a line `backfill`, then the t
 
 The last line is `drift not compared: run okm check to compare the database with the schema`. `migrate status` reads migration history and does not read the live schema, so manual drift shows as `current` here and in [`okm check`](/docs/reference/cli/check#check) and [`okm doctor`](/docs/reference/cli/check#doctor).
 
-On a protected target with a pending contract or unclassified step, status keeps exit code 0 and prints `note: apply is refused here: <message>` after the last line, with the message [OKM1850](/docs/reference/errors#okm1850) carries. `--json` keeps `ok: true` and adds `applyRefusals` to `data`: one object with `target`, `code`, and `message` for each such target, absent when there is none. `status()` returns the same code and message as `applyRefusal` on that target's row. `--allow-protected` on the programmatic call leaves it out.
+On a protected target with a pending contract or unclassified step, status keeps exit code 0 and prints `note: apply is refused here: <message>` after the last line, with the message [OKM1850](/docs/reference/errors#okm1850) carries. `--json` keeps `ok: true` and adds `applyRefusals` to `data`: one object with `target`, `code`, and `message` for each such target, absent when there is none. [`okm check --json`](/docs/reference/cli/check#check) adds the same list, from the same records. `status()` returns the same code and message as `applyRefusal` on that target's row. `--allow-protected` on the programmatic call leaves it out.
 
 A pooler host is not refused. The command is read-only, including on a protected target.
 

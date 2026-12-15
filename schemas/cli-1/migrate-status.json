@@ -16,7 +16,7 @@
         },
         "applyRefusals": {
           "type": "array",
-          "description": "Targets where okm migrate apply is refused. Status itself is read-only and exits 0.",
+          "description": "Targets where okm migrate apply is refused. This command is read-only and does not refuse.",
           "items": {
             "type": "object",
             "additionalProperties": false,

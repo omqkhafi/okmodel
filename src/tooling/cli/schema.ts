@@ -186,6 +186,7 @@ const SCHEMAS: Readonly<Record<string, JsonSchema>> = {
   },
   check: object("check", "okm check data", ["status"], {
     status: { const: "ok" },
+    applyRefusals: applyRefusalsSchema(),
     notice: { type: "string" },
     information: { type: "array", items: { type: "string" } },
     emulation: { type: "string" },
@@ -333,16 +334,7 @@ const SCHEMAS: Readonly<Record<string, JsonSchema>> = {
   "migrate status": fleetSchema(
     object("migrate status", "okm migrate status data", ["text", "steps"], {
       text: { type: "string" },
-      applyRefusals: {
-        type: "array",
-        description:
-          "Targets where okm migrate apply is refused. Status itself is read-only and exits 0.",
-        items: objectNode(["target", "code", "message"], {
-          target: { type: "string" },
-          code: { type: "string" },
-          message: { type: "string" },
-        }),
-      },
+      applyRefusals: applyRefusalsSchema(),
       steps: {
         type: "array",
         items: {
@@ -697,6 +689,26 @@ export function schemaCoverageProblems(): readonly string[] {
 
 function idOf(command: string): string {
   return `https://okm.omqkhafi.dev/schemas/cli-1/${schemaFileName(command)}`;
+}
+
+/**
+ * `data.applyRefusals` on `okm migrate status` and `okm check`.
+ *
+ * The same node, so the two commands cannot describe a different record.
+ *
+ * @returns The schema node
+ */
+function applyRefusalsSchema(): JsonSchemaNode {
+  return {
+    type: "array",
+    description:
+      "Targets where okm migrate apply is refused. This command is read-only and does not refuse.",
+    items: objectNode(["target", "code", "message"], {
+      target: { type: "string" },
+      code: { type: "string" },
+      message: { type: "string" },
+    }),
+  };
 }
 
 function object(

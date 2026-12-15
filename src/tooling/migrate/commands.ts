@@ -452,8 +452,10 @@ async function check(
       readonly status?: "applied" | "stale";
     }[];
     allows: readonly AllowRecord[];
+    applyRefusals?: NonNullable<typeof checked.applyRefusals>;
   } = { status: "ok", allows: allowRecords(checked.allows) };
   if (checked.notice !== undefined) data.notice = checked.notice;
+  if (checked.applyRefusals !== undefined) data.applyRefusals = checked.applyRefusals;
   if (checked.information !== undefined && checked.information.length > 0) {
     data.information = checked.information;
   }
@@ -981,18 +983,16 @@ async function statusCommand(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
-  const { formatStatus, statusProjectRows } = await import("./status.js");
+  const { applyRefusalsOf, formatStatus, statusProjectRows } = await import("./status.js");
   const rows = await statusProjectRows(project, invokeOf(parsed));
   const text = formatStatus(rows);
   human(text);
-  const applyRefusals = rows.flatMap((row) =>
-    row.applyRefusal === undefined ? [] : [{ target: row.target, ...row.applyRefusal }],
-  );
+  const applyRefusals = applyRefusalsOf(rows);
   return {
     text,
     data: {
       text,
-      ...(applyRefusals.length > 0 ? { applyRefusals } : {}),
+      ...(applyRefusals !== undefined ? { applyRefusals } : {}),
       steps: rows.flatMap((row) =>
         row.steps.map((step) => ({
           id: untrustedText(step.id, "db.object-name"),

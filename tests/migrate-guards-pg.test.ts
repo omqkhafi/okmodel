@@ -464,6 +464,16 @@ postgresTest(
           const check = okm(cwd, ["check"]);
           expect(check.code).toBe(0);
           expect(check.stdout).toContain(statusNote ?? "missing");
+          if (label === "unclassified") {
+            const checkJson = okm(cwd, ["check", "--json"]);
+            expect(checkJson.code).toBe(0);
+            const checkBody = JSON.parse(checkJson.stdout) as {
+              ok: boolean;
+              data: { applyRefusals?: { target: string; code: string; message: string }[] };
+            };
+            expect(checkBody.ok).toBe(true);
+            expect(checkBody.data.applyRefusals).toEqual(body.data.applyRefusals);
+          }
           const cliApply = okm(cwd, ["migrate", "apply"]);
           expect(cliApply.code).toBe(4);
           expect(cliApply.stderr).toContain("OKM1850");

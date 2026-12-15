@@ -65,6 +65,7 @@ import {
 import { strictestClass } from "./classify.js";
 import { assertKnownClasses, loadMigrations } from "./files.js";
 import { placeCatalog } from "./place.js";
+import type { ApplyRefusalRecord } from "./status.js";
 import { stepTables } from "./weight.js";
 import { annotateLock, readRowEstimates, renameAliases, type RowEstimate } from "./estimate.js";
 import { OPTIONAL_CONNECT_SECONDS, SKIPPED_READ_NOTE, skippableRead } from "./optional-read.js";
@@ -703,6 +704,13 @@ export type CheckProjectResult = {
    * stays read-only and does not refuse.
    */
   readonly applyNote?: string;
+  /**
+   * `data.applyRefusals` for `okm check --json`.
+   *
+   * The same records `okm migrate status --json` returns, from
+   * {@link applyRefusalsOf}. Absent when apply is not refused.
+   */
+  readonly applyRefusals?: readonly ApplyRefusalRecord[];
 };
 
 /**
@@ -730,7 +738,10 @@ export async function checkProject(
   flags?: InvokeFlags,
   options?: { readonly lintOnly?: boolean },
 ): Promise<CheckProjectResult> {
-  const noted: { applyNote?: string } = {};
+  const noted: {
+    applyNote?: string;
+    applyRefusals?: readonly ApplyRefusalRecord[];
+  } = {};
   try {
     return await checkOpenedProject(project, flags, options, noted);
   } catch (error) {
@@ -744,7 +755,10 @@ async function checkOpenedProject(
   project: string | ProjectContext,
   flags: InvokeFlags | undefined,
   options: { readonly lintOnly?: boolean } | undefined,
-  noted: { applyNote?: string },
+  noted: {
+    applyNote?: string;
+    applyRefusals?: readonly ApplyRefusalRecord[];
+  },
 ): Promise<CheckProjectResult> {
   const opened = await openProject(project);
   const { cwd } = opened;
@@ -796,6 +810,7 @@ async function checkOpenedProject(
       ...(unverified.length > 0 ? { unverified } : {}),
       ...(ignores.length > 0 ? { ignores } : {}),
       ...(noted.applyNote !== undefined ? { applyNote: noted.applyNote } : {}),
+      ...(noted.applyRefusals !== undefined ? { applyRefusals: noted.applyRefusals } : {}),
       allows,
     };
     return checked(listed, emulation);
@@ -821,7 +836,8 @@ async function checkOpenedProject(
   assertTargetPolicy(target, "check", flags?.allowProtected ?? false);
   assertTargetPolicy(target, "drift", flags?.allowProtected ?? false);
   if (target.protected && flags?.allowProtected !== true) {
-    const { applyRefusalNote, applyRefusalOf, readTargetStatus } = await import("./status.js");
+    const { applyRefusalNote, applyRefusalOf, applyRefusalsOf, readTargetStatus } =
+      await import("./status.js");
     const migrations = loadMigrations(migrationsDirectory);
     const namespace = catalogNamespace(opened.config);
     const row = await readTargetStatus({
@@ -832,7 +848,11 @@ async function checkOpenedProject(
       ...(namespace === "public" ? {} : { searchPath: namespace }),
     });
     const refusal = applyRefusalOf(target, migrations, row.pending);
-    if (refusal !== undefined) noted.applyNote = applyRefusalNote(refusal);
+    if (refusal !== undefined) {
+      noted.applyNote = applyRefusalNote(refusal);
+      const records = applyRefusalsOf([{ target: target.name, applyRefusal: refusal }]);
+      if (records !== undefined) noted.applyRefusals = records;
+    }
   }
   const { assertAuthorDrift } = await import("./drift.js");
   const allowPooler = flags?.allowPooler === true || opened.config.allowPooler === true;

@@ -56,6 +56,8 @@ type Options = {
   readonly admin?: Admin;
   readonly namespace?: string;
   readonly reporting?: boolean;
+  /** An identity primary key, so the config namespace holds a sequence grant. */
+  readonly identity?: boolean;
   /** Runs as the superuser before `roles apply`. */
   readonly before?: (fixture: Fixture) => Promise<void>;
 };
@@ -111,7 +113,7 @@ async function withFixture(
       join(cwd, "schema.ts"),
       [
         `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-        `export const app = schema({ tables: [table("people", { email: t.text() })] });`,
+        `export const app = schema({ tables: [table("people", { ${options.identity === true ? "id: t.identity(), " : ""}email: t.text() })] });`,
         "",
       ].join("\n"),
     );
@@ -549,6 +551,57 @@ postgresTest(
     }
   },
   120_000,
+);
+
+postgresTest(
+  gate,
+  "check is clean after roles apply when a non-superuser owns the schema",
+  async () => {
+    await withFixture(
+      { admin: "createrole-owner", namespace: "okm_rs_ns", identity: true },
+      async (fixture) => {
+        await rolesApply(fixture);
+        await command(fixture, ["migrate", "apply"]);
+        const checked = await command(fixture, ["check"]);
+        expect(checked).not.toContain("differs from the schema");
+        expect(checked).not.toMatch(/revoke |^grant /m);
+        expect(checked.endsWith("ok\n")).toBe(true);
+        const sequence = `${quoteIdent(fixture.schema)}.${quoteIdent("people_id_seq")}`;
+        await fixture.sql.unsafe(
+          `grant update on sequence ${sequence} to ${quoteIdent(fixture.app)}`,
+        );
+        const sequenceDrift = await okmFailure(command(fixture, ["check"]));
+        expect(sequenceDrift.code).toBe("OKM1520");
+        expect(sequenceDrift.message).toContain(
+          `revoke update on sequence ${sequence} from ${quoteIdent(fixture.app)}`,
+        );
+        expect(sequenceDrift.message).not.toContain("revoke usage on schema");
+        await fixture.sql.unsafe(
+          `revoke update on sequence ${sequence} from ${quoteIdent(fixture.app)}`,
+        );
+        await fixture.sql.unsafe(
+          `grant create on schema ${quoteIdent(fixture.schema)} to ${quoteIdent(fixture.app)}`,
+        );
+        const createDrift = await okmFailure(command(fixture, ["check"]));
+        expect(createDrift.code).toBe("OKM1520");
+        expect(createDrift.message).toContain(
+          `revoke create on schema ${quoteIdent(fixture.schema)} from ${quoteIdent(fixture.app)}`,
+        );
+        expect(createDrift.message).not.toContain("revoke usage on schema");
+      },
+    );
+    await withFixture({ admin: "createrole-owner" }, async (fixture) => {
+      const applied = await rolesApply(fixture);
+      expect(applied).toContain(`granted ${fixture.mig} USAGE, CREATE`);
+      expect(await schemaOwner(fixture)).toBe("pg_database_owner");
+      await command(fixture, ["migrate", "apply"]);
+      const checked = await command(fixture, ["check"]);
+      expect(checked).not.toContain("revoke usage on schema");
+      expect(checked).not.toContain("revoke create on schema");
+      expect(checked.endsWith("ok\n")).toBe(true);
+    });
+  },
+  180_000,
 );
 
 function roleSet(fixture: Fixture, reporting = false): MigrateConfig["roles"] {
