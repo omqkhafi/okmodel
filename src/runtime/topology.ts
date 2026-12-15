@@ -30,6 +30,7 @@ import {
 } from "../contracts/option.js";
 import type { QuerySchema, SchemaHook } from "../dialects/pg/model.js";
 import { createClient } from "./client.js";
+import { forwardDiscard } from "./discard.js";
 import { poolConfig } from "./connect-options.js";
 import { startupSearchPath } from "./namespace.js";
 import { servedBy } from "./served-by.js";
@@ -2403,7 +2404,7 @@ function controlKind(text: string): "commit" | "rollback" | "other" {
  */
 function wrap(handle: Handle, conn: DriverConnection): DriverConnection {
   let pending = false;
-  return {
+  const wrapped: DriverConnection = {
     execute: async (text, params, options) => {
       if (options?.route === "replica") replicaRefused();
       const result = await conn.execute(text, params, strip(options));
@@ -2429,6 +2430,7 @@ function wrap(handle: Handle, conn: DriverConnection): DriverConnection {
     release: () => conn.release(),
     ...(conn.cancel !== undefined ? { cancel: () => conn.cancel!() } : {}),
   };
+  return forwardDiscard(wrapped, conn);
 }
 
 /** Calls `onRoute`. A throw is ignored. */

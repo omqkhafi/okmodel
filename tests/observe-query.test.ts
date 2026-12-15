@@ -144,8 +144,12 @@ test("sanitizeSql replaces literals and refuses raw text", () => {
   expect(sanitizeSql("select $12", "SELECT notes")).toBe("select $12");
   expect(sanitizeSql("select t1.col", "SELECT notes")).toBe("select t1.col");
   expect(sanitizeSql("select -- hi", "SELECT notes")).toBe("SELECT notes");
-  expect(sanitizeSql("select $$body$$", "SELECT notes")).toBe("SELECT notes");
+  expect(sanitizeSql("select $$body$$", "SELECT notes")).toBe("select ?");
+  expect(sanitizeSql("select $tag$body$tag$", "SELECT notes")).toBe("select ?");
+  expect(sanitizeSql("select $$unterminated", "SELECT notes")).toBe("SELECT notes");
   expect(sanitizeSql("select 'unterminated", "SELECT notes")).toBe("SELECT notes");
+  expect(sanitizeSql('select "a--b" from t', "SELECT notes")).toBe('select "a--b" from t');
+  expect(sanitizeSql(String.raw`select E'it\'s secret'`, "SELECT notes")).toBe("select ?");
 });
 
 test("a statement without an observer does not read the clock", async () => {

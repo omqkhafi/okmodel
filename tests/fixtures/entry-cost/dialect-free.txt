@@ -5,6 +5,7 @@ src/runtime/catalog-cache.ts
 src/runtime/compat-words.ts
 src/runtime/connect-options.ts
 src/runtime/connection-url.ts
+src/runtime/discard.ts
 src/runtime/encode-column.ts
 src/runtime/hookm.ts
 src/runtime/ids/index.ts
@@ -15,6 +16,7 @@ src/runtime/ids/okid.ts
 src/runtime/ids/uuid.ts
 src/runtime/inflight.ts
 src/runtime/listen-bun.ts
+src/runtime/listen-open.ts
 src/runtime/listen-pg.ts
 src/runtime/listen-postgresjs.ts
 src/runtime/listen-socket.ts

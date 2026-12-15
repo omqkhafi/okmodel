@@ -119,8 +119,9 @@ const NOT_REACHABLE: Readonly<Record<string, string>> = {
     "connectTopology builds every endpoint through the driver's own open() from a URL, so a stub pool cannot be an endpoint; a real run boots a driver inside the timed call",
   "src/runtime/tenancy/scope-pool":
     "its only lazy site is topology.ts (a failed RLS read-only unit), behind a topology",
-  "src/runtime/listen-bun": "armed by the Bun.sql entry and needs a listen connection",
-  "src/runtime/listen-postgresjs": "armed by the postgres.js entry and needs a listen connection",
+  "src/runtime/listen-bun": "loaded on the first listen from the Bun.sql entry, not at connect",
+  "src/runtime/listen-postgresjs":
+    "loaded on the first listen from the postgres.js entry, not at connect",
   "src/runtime/namespace-http": "Neon HTTP driver only",
   "src/runtime/pg/neon-startup": "Neon driver only",
   "src/dialects/pg/time":
