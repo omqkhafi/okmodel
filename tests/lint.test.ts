@@ -46,6 +46,28 @@ test("every rule has a one-line doc", () => {
   }
 });
 
+test("a delete inside a literal, a quoted name, or a dollar string is not OKM1542", () => {
+  const empty = schema({ tables: [] }).catalog;
+  const quiet = [
+    "with s as (select 'delete') select 1",
+    'with s as (select 1 as "delete") select "delete" from s',
+    "with s as (select $q$ delete $q$) select 1",
+    "with s as (select 'DELETE') select 1",
+  ];
+  for (const sql of quiet) {
+    const codes = lintPlan(parsePlan(`-- class: expand\n\n${sql};\n`), empty, empty).map(
+      (item) => item.code,
+    );
+    expect(codes).not.toContain("OKM1542");
+  }
+  const noisy = lintPlan(
+    parsePlan("-- class: expand\n\nwith s as (select 1) delete from t;\n"),
+    empty,
+    empty,
+  ).map((item) => item.code);
+  expect(noisy).toContain("OKM1542");
+});
+
 test("a data statement outside backfill is OKM1542 and a backfill update is not", () => {
   const empty = schema({ tables: [] }).catalog;
   const inserted = parsePlan("-- class: expand\n\ninsert into roles (code) values ('admin');\n");

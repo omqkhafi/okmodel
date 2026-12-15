@@ -23,6 +23,7 @@ const NAMES = [
   "takeIdent",
   "isEscapeString",
   "hasWord",
+  "foldSqlWords",
   "qualifiedNameAt",
   "relationAt",
   "readAlterTableHead",

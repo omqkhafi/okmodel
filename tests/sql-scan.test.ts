@@ -6,6 +6,7 @@ import { expect, test } from "bun:test";
 
 import {
   closingParen,
+  foldSqlWords,
   literalAt,
   literalEnd,
   splitTop,
@@ -77,6 +78,25 @@ test("a dollar quote starts only where a word does not end", () => {
   expect(literalEnd("(x, $$ ) $$)", 4)).toBe(11);
   expect(splitTop("add column x$a$ integer, drop column y, add column z$a$ integer")).toHaveLength(
     3,
+  );
+});
+
+test("unquoted words fold and literals, tags, and comments keep their case", () => {
+  const sql = `ALTER TABLE "Public"."T" ADD COLUMN x TEXT DEFAULT $Q$ $q$ Drop $Q$, DROP COLUMN note`;
+  expect(foldSqlWords(sql)).toBe(
+    `alter table "Public"."T" add column x text default $Q$ $q$ Drop $Q$, drop column note`,
+  );
+  expect(foldSqlWords(`SELECT E'KEEP', 'Keep', "Keep" -- KEEP\n`)).toBe(
+    `select E'KEEP', 'Keep', "Keep" -- KEEP\n`,
+  );
+  expect(foldSqlWords(`e'AbC' "Xy" /* DROP */ DROP`)).toBe(`e'AbC' "Xy" /* DROP */ drop`);
+  const masked = foldSqlWords(`with s as (select 'delete', "delete", $q$ delete $q$) select 1`, {
+    mask: true,
+  });
+  expect(masked).toBe(`with s as (select '      ', "      ", $q$        $q$) select 1`);
+  expect(masked).not.toContain("delete");
+  expect(foldSqlWords(`WITH c AS (SELECT 1) DELETE FROM t`, { mask: true })).toBe(
+    `with c as (select 1) delete from t`,
   );
 });
 

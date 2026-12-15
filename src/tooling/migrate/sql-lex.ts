@@ -20,6 +20,7 @@ import {
   isIdentCont,
   isIdentStart,
   lineCommentEnd,
+  foldSqlWords,
   literalAt,
   takeDollar,
   takeIdent,
@@ -154,7 +155,7 @@ const ABORT = new RegExp(`^abort${TX_TAIL}$`);
 const END = new RegExp(`^end${TX_TAIL}$`);
 
 function controlWord(statement: string, insideBody: boolean): string | undefined {
-  let text = statement.trim().replace(/\s+/g, " ").toLowerCase();
+  let text = foldSqlWords(statement).trim().replace(/\s+/g, " ");
   if (insideBody && /^begin(?:\s|$)/.test(text) && !/^begin\s+(?:work|transaction)\b/.test(text)) {
     text = text.replace(/^begin\s+/, "").trim();
     if (text.length === 0) return undefined;
