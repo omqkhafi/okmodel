@@ -17,14 +17,25 @@ const STALL_MS = 30_000;
  * Wraps `project.cli`, which `generateAllowing` calls too.
  *
  * @param project - The project whose commands are timed
+ * @param last - Holds the latest call as `okm <argv> (<ms> ms, ok|failed)`, so a failure can name the command that ran
  * @returns The same project
  */
-export function watchStall(project: LifecycleProject): LifecycleProject {
+export function watchStall(
+  project: LifecycleProject,
+  last?: { command?: string },
+): LifecycleProject {
   const cli = project.cli.bind(project);
   project.cli = async (argv) => {
     const timer = setTimeout(() => void snapshot(argv.join(" ")), STALL_MS);
+    const started = Date.now();
+    const elapsed = (): string => String(Date.now() - started);
     try {
-      return await cli(argv);
+      const out = await cli(argv);
+      if (last !== undefined) last.command = `okm ${argv.join(" ")} (${elapsed()} ms, ok)`;
+      return out;
+    } catch (error) {
+      if (last !== undefined) last.command = `okm ${argv.join(" ")} (${elapsed()} ms, failed)`;
+      throw error;
     } finally {
       clearTimeout(timer);
     }
