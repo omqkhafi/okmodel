@@ -35,9 +35,10 @@ export async function runLifecycleCase(
     // schema() refuses these. validity.test.ts checks the code. Apply cannot.
     return { ok: true };
   }
+  const last: { command?: string } = {};
   try {
-    await runApplyPath(root, item);
-    await runPushPath(root, item);
+    await runApplyPath(root, item, last);
+    await runPushPath(root, item, last);
     return { ok: true };
   } catch (error) {
     const message = failureText(error);
@@ -46,14 +47,23 @@ export async function runLifecycleCase(
     if (known !== undefined) {
       return { ok: false, known: known.id, error: message, repro };
     }
-    return { ok: false, error: `${message}\n\n${repro}\ntags: ${item.tags.join(", ")}`, repro };
+    const ran = last.command === undefined ? "" : `\nlast command: ${last.command}`;
+    return {
+      ok: false,
+      error: `${message}${ran}\n\n${repro}\ntags: ${item.tags.join(", ")}`,
+      repro,
+    };
   }
 }
 
-async function runApplyPath(root: string, item: LifecycleCase): Promise<void> {
+async function runApplyPath(
+  root: string,
+  item: LifecycleCase,
+  last: { command?: string },
+): Promise<void> {
   const database = await createIsolatedDatabase();
   const prepared = await prepareDatabase(database.url, item);
-  const project = watchStall(openLifecycleProject(root, "lifecycle-apply", item.place));
+  const project = watchStall(openLifecycleProject(root, "lifecycle-apply", item.place), last);
   try {
     project.writeConfig(prepared.writeUrl, item.initial.namespace, prepared.replicaUrl);
     let model = item.initial;
@@ -93,10 +103,14 @@ async function runApplyPath(root: string, item: LifecycleCase): Promise<void> {
   }
 }
 
-async function runPushPath(root: string, item: LifecycleCase): Promise<void> {
+async function runPushPath(
+  root: string,
+  item: LifecycleCase,
+  last: { command?: string },
+): Promise<void> {
   const database = await createIsolatedDatabase();
   const prepared = await prepareDatabase(database.url, item);
-  const project = watchStall(openLifecycleProject(root, "lifecycle-push", item.place));
+  const project = watchStall(openLifecycleProject(root, "lifecycle-push", item.place), last);
   try {
     project.writeConfig(prepared.writeUrl, item.initial.namespace, prepared.replicaUrl);
     let model = item.initial;

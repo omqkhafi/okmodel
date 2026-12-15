@@ -101,10 +101,9 @@ postgresTest(
       plainCase("camel", "published_notes", "published_at"),
       2,
     );
-    expect(snake.ok).toBe(true);
-    expect(camel.ok).toBe(true);
-    if (!snake.ok) throw new Error(snake.error);
-    if (!camel.ok) throw new Error(camel.error);
+    // Throw the error text first: `expect(ok).toBe(true)` would print only a boolean.
+    if (!snake.ok) throw new Error(`snake apply failed: ${snake.error}`);
+    if (!camel.ok) throw new Error(`camel apply failed: ${camel.error}`);
 
     const collision = refused(() =>
       schema({
