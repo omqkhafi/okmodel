@@ -75,6 +75,10 @@ Values are canonical text.
 
 7 bytes is IPv4. 19 bytes is IPv6.
 
+An IPv6 address may end in a dotted IPv4 address, the way a dual-stack socket reports a client: `::ffff:10.1.2.3`, `::1.2.3.4`, and `64:ff9b::192.0.2.1` are read and written by `t.inet()` and `t.cidr()`. The text may be up to 45 characters. A bad octet, a dotted tail that is not at the end, or too many groups is refused. Postgres prints a mapped address in the mixed form (`::ffff:a01:203` comes back as `::ffff:10.1.2.3`) and `64:ff9b::192.0.2.1` as `64:ff9b::c000:201`, and a read returns what Postgres prints.
+
+When Postgres stores text that a network or range column cannot read, for example a `t.cidr()` column that holds an `inet` value without a prefix, the read is OKM1210 and names `table.field` and the type. The message never repeats the stored value.
+
 An IPv4 prefix above 32, or any prefix above 128, is refused. `t.cidr()` with no prefix is refused. The program stores a host, a network, and a hardware address, and then shows the refusal for a network with no prefix.
 
 ```ts title="network-columns.ts"
