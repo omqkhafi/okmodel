@@ -50,6 +50,12 @@ export function driverRuns(driver: DriverName): boolean {
 /** A connected client and what closes it and its database. */
 export type Opened<S extends QuerySchema> = {
   readonly db: Connected<S, undefined>;
+  /**
+   * Connects another client over the same pool and database.
+   *
+   * It starts with an empty plan cache. `close` closes it with the first client.
+   */
+  fresh(): Promise<Connected<S, undefined>>;
   close(): Promise<void>;
 };
 
@@ -82,9 +88,16 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
     }
     for (const statement of renderCatalog(app.catalog, schemaName)) await pool.execute(statement);
     const db = await connectPglite(pool, { schema: app });
+    const extra: { close(): Promise<void> }[] = [];
     return {
       db: db as unknown as Connected<S, undefined>,
+      async fresh() {
+        const next = await connectPglite(pool, { schema: app });
+        extra.push(next);
+        return next as unknown as Connected<S, undefined>;
+      },
       async close() {
+        for (const next of extra) await next.close();
         await db.close();
         await pool.close();
       },
@@ -111,12 +124,14 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
       : driver === "pg"
         ? openPg(config)
         : (await import("../../../src/adapters/pg/bunsql.js")).open(config);
-  const db =
+  const attach = async () =>
     driver === "postgres.js"
       ? connectPostgres(pool, { schema: app })
       : driver === "pg"
         ? connectPg(pool, { schema: app })
         : (await import("../../../src/runtime/pg/bun.js")).connect(pool, { schema: app });
+  const db = await attach();
+  const extra: { close(): Promise<void> }[] = [];
   try {
     await db.connected;
   } catch (error) {
@@ -127,7 +142,14 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
   }
   return {
     db: db as unknown as Connected<S, undefined>,
+    async fresh() {
+      const next = await attach();
+      extra.push(next);
+      await next.connected;
+      return next as unknown as Connected<S, undefined>;
+    },
     async close() {
+      for (const next of extra) await next.close();
       await db.close();
       await pool.close();
       await dropNamespace(admin, schemaName, fresh);
