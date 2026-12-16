@@ -7,7 +7,7 @@
       "dependencies": {
         "@neondatabase/serverless": "1.2.0",
         "hono": "4.13.16",
-        "okmodel": "0.10.4",
+        "okmodel": "0.12.0",
       },
       "devDependencies": {
         "@types/node": "26.6.6",
@@ -221,7 +221,7 @@
 
     "miniflare": ["miniflare@5.20261103.0-beta", "", { "dependencies": { "@cspotcode/source-map-support": "0.8.1", "sharp": "0.35.5", "undici": "7.30.1", "workerd": "1.20261103.1", "ws": "8.21.0", "youch": "4.1.0-beta.10" } }, "sha512-wghSXG3KHzMbAYvcrHFxN6JNI1Or3LSxpBe1qHdnFXFOPIDIlXCNvsRVF2J97rXsfFSJr7EzxRSjoUCmgVDEUA=="],
 
-    "okmodel": ["okmodel@0.10.4", "", { "peerDependencies": { "@electric-sql/pglite": "^0.5.8", "@neondatabase/serverless": "^1.2.0", "pg": "^8.16.0", "postgres": "^3.4.9" }, "optionalPeers": ["@electric-sql/pglite", "@neondatabase/serverless", "pg", "postgres"], "bin": { "okm": "dist/okm.js", "okmodel": "dist/okmodel.js" } }, "sha512-2wbF4/JSfBhblN97UqpC/mplnYYa7CCEecf59Li89QA4crlUCac9MsyanP0s/W6VXfgy8EpHYwNj5i4CTKERVQ=="],
+    "okmodel": ["okmodel@0.12.0", "", { "peerDependencies": { "@electric-sql/pglite": "^0.6.1", "@electric-sql/pglite-pgvector": "^0.1.1", "@neondatabase/serverless": "^1.2.1", "pg": "^8.16.0", "postgres": "^4.2.0" }, "optionalPeers": ["@electric-sql/pglite", "@electric-sql/pglite-pgvector", "@neondatabase/serverless", "pg", "postgres"], "bin": { "okm": "dist/okm.js", "okmodel": "dist/okmodel.js" } }, "sha512-wXySiQebrH+DamX6+m+NrqDsG0Uslwh8RLuZkDWSZbgwU+Fymeg+IM3GBhqhqCFJxH3A8F7mMI3hXcDd/eQ5Og=="],
 
     "path-to-regexp": ["path-to-regexp@6.3.0", "", {}, "sha512-Yhpw4T9C6hPpgPeA28us07OJeqZ5EzQTkbfwuhsUg0c237RomFoETJgmp2sa3F/41gfLE6G5cqcYwznmeEeOlQ=="],
 

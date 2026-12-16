@@ -4,7 +4,7 @@
 
 import { type ColumnBuilder, type PlainFlags, required } from "./column.js";
 import { decimalText } from "./finite.js";
-import { rejected } from "./misuse.js";
+import { rejected, unreadable } from "./misuse.js";
 
 /** A point on a plane. */
 export type Point = {
@@ -70,7 +70,7 @@ function decodePoint(wire: string): Point {
   const x = match?.[1];
   const y = match?.[2];
   if (x === undefined || y === undefined) {
-    rejected(`point ${wire} must be (x,y), for example (1,2).`);
+    unreadable("point", "must be (x,y), for example (1,2)");
   }
   return { x: finite(Number(x), "point"), y: finite(Number(y), "point") };
 }
@@ -97,7 +97,7 @@ function decodeLine(wire: string): Line {
   const b = match?.[2];
   const c = match?.[3];
   if (a === undefined || b === undefined || c === undefined) {
-    rejected(`line ${wire} must be {a,b,c}, for example {1,0,-1}.`);
+    unreadable("line", "must be {a,b,c}, for example {1,0,-1}");
   }
   return {
     a: finite(Number(a), "line"),

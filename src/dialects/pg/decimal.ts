@@ -5,7 +5,7 @@
 import { closedKeys, refuseValue } from "../../contracts/option.js";
 import { type ColumnBuilder, type PlainFlags, required } from "./column.js";
 import { decimalText } from "./finite.js";
-import { definition, rejected } from "./misuse.js";
+import { definition, rejected, unreadable } from "./misuse.js";
 
 /** How a numeric value is represented in TypeScript. */
 export type NumericAs = "string" | "number";
@@ -208,7 +208,7 @@ function numericType(precision: number | undefined, scale: number | undefined): 
 function decodeFinite(wire: string, role: string): number {
   const value = Number(wire);
   if (!Number.isFinite(value)) {
-    rejected(`${role} ${wire} must be a finite number.`);
+    unreadable(role, "must be a finite number");
   }
   return Object.is(value, -0) ? 0 : value;
 }

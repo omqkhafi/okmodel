@@ -66,6 +66,64 @@ export function rejected(message: string): never {
   });
 }
 
+/** Refusals of {@link unreadable}, which {@link labelDecode} may give a column. */
+const unreadableErrors = new WeakSet<OkmError>();
+
+/**
+ * Throws OKM1210 for text from the server that a codec cannot read.
+ *
+ * The text is stored data and an error reaches logs, so the message never repeats it. It names
+ * the type and what the codec reads. A table column gets its `table.field` from
+ * {@link labelDecode}.
+ *
+ * @param type - Type name, such as `bytea`
+ * @param rule - What the codec reads, such as `must be true, false, t, f, 1, or 0`
+ * @param fix - What to check, when the default does not say
+ */
+export function unreadable(type: string, rule: string, fix?: string): never {
+  const error = new OkmError(
+    CODEC_VALUE_CODE,
+    `${type} read from the server ${rule}. The value is not shown.`,
+    {
+      fix: {
+        summary:
+          fix ?? `Check that the column is ${type} and that the server stores what it reads.`,
+      },
+    },
+  );
+  unreadableErrors.add(error);
+  throw error;
+}
+
+/**
+ * Gives a column's decoder the column's name in the refusal it throws for unreadable text.
+ *
+ * Only {@link unreadable} refusals are renamed. Another error passes through as it is.
+ *
+ * @param decode - The column's decoder
+ * @param table - Table name
+ * @param field - Field name
+ * @returns A decoder whose refusal reads `Column table.field: ...`
+ */
+export function labelDecode(
+  decode: (wire: string) => unknown,
+  table: string,
+  field: string,
+): (wire: string) => unknown {
+  return (wire) => {
+    try {
+      return decode(wire);
+    } catch (error) {
+      if (!(error instanceof OkmError) || !unreadableErrors.has(error)) throw error;
+      throw new OkmError(error.code, `Column ${table}.${field}: ${error.message}`, {
+        fix: error.fix,
+        table,
+        columns: [field],
+      });
+    }
+  };
+}
+
 /**
  * Names a rejected input for a message, so a string that reads like the
  * accepted value (`"true"`, `"5"`) is not mistaken for it.

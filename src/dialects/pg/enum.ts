@@ -23,7 +23,7 @@ import {
 } from "./column.js";
 import { closedKeys } from "../../contracts/option.js";
 import { rememberTypeGrant } from "./composite-mark.js";
-import { definition, rejected } from "./misuse.js";
+import { definition, rejected, unreadable } from "./misuse.js";
 
 /**
  * A named enum. The TypeScript type is the literal union.
@@ -76,7 +76,7 @@ export function enumColumn<const TValues extends readonly string[]>(
     },
     decode: (wire) => {
       if (!allowed.has(wire)) {
-        rejected(`enum rejected ${wire}. Accepted labels: ${[...allowed].join(", ")}.`);
+        unreadable("enum", `must be one of ${[...allowed].join(", ")}`);
       }
       return wire as TValues[number];
     },

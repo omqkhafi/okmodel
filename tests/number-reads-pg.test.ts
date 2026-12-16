@@ -116,9 +116,10 @@ postgresTest(
       expect(await run(db, COUNTED, [])).toEqual([{ n: 0 }]);
       const error = await thrown(() => run(db, BIG, []));
       expect(error.code).toBe("OKM1210");
-      expect(error.message).toContain(PAST);
+      expect(error.message).not.toContain(PAST);
       expect(error.message).toContain("when as is number");
-      expect(error.message).toContain("Read it as a string");
+      expect(error.message).toContain("The value is not shown.");
+      expect(error.fix.summary).toContain("Read it as a string");
     } finally {
       await db.close();
     }

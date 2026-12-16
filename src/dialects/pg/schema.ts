@@ -67,7 +67,7 @@ import {
   type SchemaHook,
   type TableModel,
 } from "./model.js";
-import { definition } from "./misuse.js";
+import { definition, labelDecode } from "./misuse.js";
 import { isRelationCall, type ManyThroughRelation, type RelationEdge } from "./relations.js";
 import { decodeText, encodeText } from "./text.js";
 import { hasTemporal, temporalMissing, timeMode, type Retime, type TimeMode } from "./time.js";
@@ -2061,7 +2061,11 @@ function tableModel(
       encode: (state.dims === 0 && state.named !== undefined
         ? state.named(`${item.tsName}.${column.field}`)
         : state.encode) as (value: unknown) => string,
-      decode: state.decode === decodeText ? undefined : state.decode,
+      // A text the codec cannot read names `table.field`, so the log says which column.
+      decode:
+        state.decode === decodeText
+          ? undefined
+          : labelDecode(state.decode as (wire: string) => unknown, item.tsName, column.field),
       hidden,
       sensitive: state.sensitive,
       guarded: state.guarded,

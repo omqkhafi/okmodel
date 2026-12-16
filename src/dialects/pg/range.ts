@@ -8,7 +8,7 @@ import { type ColumnBuilder, type PlainFlags, required } from "./column.js";
 import { type RangeColumnMark, tagRange } from "./column-mark.js";
 import { encodeNumericString, decodeNumericString } from "./decimal.js";
 import { decodeBigintString, encodeBigintString, integerToken } from "./integer.js";
-import { rejected } from "./misuse.js";
+import { rejected, unreadable } from "./misuse.js";
 import { decodeDate, decodeInstant, encodeDate, encodeInstant } from "./temporal.js";
 
 /**
@@ -375,7 +375,7 @@ export function readMulti<T>(
 ): readonly Range<T>[] {
   if (wire === "{}") return [];
   if (!wire.startsWith("{") || !wire.endsWith("}")) {
-    rejected(`multirange ${wire} is not a multirange literal.`);
+    unreadable("multirange", "must be a multirange literal");
   }
   const body = wire.slice(1, -1);
   if (body.length === 0) return [];
@@ -414,7 +414,7 @@ export function readRangeList<T>(
   if (text.startsWith("{") && text.endsWith("}")) {
     return splitArray(text.slice(1, -1)).map((part) => readRange(part, decodeBound, quote));
   }
-  rejected(`range array ${wire} is not a list.`);
+  unreadable("range array", "must be a list");
 }
 
 function splitArray(body: string): string[] {
@@ -476,12 +476,12 @@ export function readRange<T>(
   const open = wire[0];
   const close = wire[wire.length - 1];
   if ((open !== "[" && open !== "(") || (close !== "]" && close !== ")")) {
-    rejected(`range ${wire} is not a range literal.`);
+    unreadable("range", "must be a range literal");
   }
   const body = wire.slice(1, -1);
   const split = splitBound(body);
   if (split === undefined) {
-    rejected(`range ${wire} is not a range literal.`);
+    unreadable("range", "must be a range literal");
   }
   return {
     empty: false,
