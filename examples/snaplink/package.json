@@ -13,7 +13,7 @@
   "dependencies": {
     "@neondatabase/serverless": "1.2.0",
     "hono": "4.13.16",
-    "okmodel": "0.10.4"
+    "okmodel": "0.12.0"
   },
   "devDependencies": {
     "@types/node": "26.6.6",
