@@ -518,7 +518,7 @@ function unquote(token: string, quote: boolean): string {
     return token;
   }
   if (token.length < 2 || !token.endsWith('"')) {
-    rejected(`range bound ${token} is not quoted.`);
+    unreadable("range", "must close a quoted bound with a quote");
   }
   return token.slice(1, -1).replaceAll('\\"', '"').replaceAll("\\\\", "\\");
 }
