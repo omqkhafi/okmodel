@@ -919,6 +919,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.12",
   },
   {
+    code: "OKM1956",
+    title: "Nested rollback undid outer work",
+    summary:
+      "A nested tx() rolled back while statements from its enclosing transaction ran beside it. Those statements ran inside the nested savepoint and were undone with it, so the enclosing tx() was rolled back instead of committing part of its work.",
+    fix: "Await the nested tx() before using the enclosing client, or issue the statement on the client the nested callback received.",
+    since: "0.12",
+  },
+  {
     code: "OKM1940",
     title: "Role missing",
     summary:

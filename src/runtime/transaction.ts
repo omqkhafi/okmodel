@@ -70,47 +70,100 @@ type Held = {
  * `ROLLBACK TO SAVEPOINT`) is sent, so a statement the callback's branches issue from then on is
  * refused instead of queuing behind that statement on the connection, where it would run on its
  * own. A statement handed out before the close is in the scope, and the scope waits for it.
+ *
+ * It counts the statements handed to the driver apart from the nested scopes still open under it. A
+ * scope that ends in failure waits for the statements only: a nested callback that has not
+ * returned holds neither the connection nor a row lock of the transaction that is rolling back. A
+ * scope that ends in success waits for both.
  */
 class Gate {
   closed = false;
+  /** The scope's failure path has begun. Nothing under it sends an ending statement from then on. */
+  over = false;
+  /** The scope's `tx()` has settled. */
+  ended = false;
+  /** A savepoint that is no longer on the server: released by an older one's `RELEASE`, or undone by a rollback. */
+  gone: "merged" | "undone" | undefined = undefined;
   /** The first error of a statement that ended after the gate closed, whoever was waiting for it. */
   lost: { readonly error: unknown } | undefined = undefined;
-  private pending = 0;
-  private waiting: (() => void)[] = [];
+  /** Set when the scope's work was undone beside its back, or can no longer be undone. Its `tx()` rejects with it. */
+  broken: { readonly error: unknown } | undefined = undefined;
+  /** The scopes outside this savepoint that ran a statement while it was open. */
+  outside: Set<Gate> | undefined = undefined;
+  readonly up: Gate | undefined;
+  private statements = 0;
+  private scopes = 0;
+  private waiting: { readonly scopes: boolean; readonly resume: () => void }[] = [];
+
+  constructor(up?: Gate) {
+    this.up = up;
+  }
 
   close(): void {
     this.closed = true;
   }
 
-  /** Throws when the scope has ended. */
+  /** Throws when the scope has ended, or when its work was undone. */
   check(): void {
-    if (this.closed) {
-      throw new OkmError(
-        "driver",
-        "The transaction has finished. Use the client the callback received only while the callback runs.",
-        {
-          kind: "driver",
-          fix: {
-            summary:
-              "Read the summary and correct the call. Await every call before the callback returns.",
-          },
-        },
-      );
+    if (this.broken !== undefined) throw this.broken.error;
+    if (this.closed) throw finished();
+  }
+
+  /** Whether an enclosing scope has begun to roll back, so this scope can send nothing to the connection. */
+  cut(): boolean {
+    for (let scope = this.up; scope !== undefined; scope = scope.up) if (scope.over) return true;
+    return false;
+  }
+
+  /** Whether this scope is `scope` or runs under it. */
+  within(scope: Gate): boolean {
+    return this === scope || (this.up !== undefined && this.up.within(scope));
+  }
+
+  /** The nearest scope, from this one up, whose `tx()` has not settled. */
+  live(): Gate {
+    return this.ended && this.up !== undefined ? this.up.live() : this;
+  }
+
+  /** Marks the scope's work as undone or not undoable. Its `tx()` rejects with `error`. */
+  poison(error: unknown): void {
+    if (!this.over) this.broken ??= { error };
+  }
+
+  /** A statement is handed to the driver. */
+  begin(): void {
+    this.statements += 1;
+  }
+
+  /** That statement has settled. */
+  end(): void {
+    this.statements -= 1;
+    this.wake();
+  }
+
+  /** A nested scope opens. */
+  nest(): void {
+    this.scopes += 1;
+  }
+
+  /** That nested scope has settled. */
+  unnest(): void {
+    this.scopes -= 1;
+    this.wake();
+  }
+
+  private wake(): void {
+    if (this.waiting.length === 0) return;
+    const waiting = this.waiting;
+    this.waiting = [];
+    for (const each of waiting) {
+      if (this.quiet(each.scopes)) each.resume();
+      else this.waiting.push(each);
     }
   }
 
-  /** A statement, or a nested scope, starts. */
-  hold(): void {
-    this.pending += 1;
-  }
-
-  /** What was started has settled. */
-  free(): void {
-    this.pending -= 1;
-    if (this.pending > 0) return;
-    const waiting = this.waiting;
-    this.waiting = [];
-    for (const resume of waiting) resume();
+  private quiet(scopes: boolean): boolean {
+    return this.statements === 0 && (!scopes || this.scopes === 0);
   }
 
   /** Records a failure of something that ended after the gate closed. */
@@ -118,11 +171,44 @@ class Gate {
     if (this.closed) this.lost ??= { error };
   }
 
-  /** Resolves once nothing handed out by this scope is left running. */
-  idle(): Promise<void> {
-    if (this.pending === 0) return Promise.resolve();
-    return new Promise((resolve) => this.waiting.push(resolve));
+  /**
+   * Resolves once nothing handed out by this scope is left running.
+   *
+   * @param scopes - Also wait for the nested scopes that are still open
+   */
+  idle(scopes: boolean): Promise<void> {
+    if (this.quiet(scopes)) return Promise.resolve();
+    return new Promise((resume) => this.waiting.push({ scopes, resume }));
   }
+}
+
+/** The refusal of a scope that has ended. */
+function finished(): OkmError {
+  return new OkmError(
+    "driver",
+    "The transaction has finished. Use the client the callback received only while the callback runs.",
+    {
+      kind: "driver",
+      fix: {
+        summary:
+          "Read the summary and correct the call. Await every call before the callback returns.",
+      },
+    },
+  );
+}
+
+/** OKM1956. A nested `tx()` rolled back and took statements of an enclosing scope with it. */
+function undoneBeside(): OkmError {
+  return new OkmError(
+    "OKM1956",
+    "A nested tx() rolled back while statements from its enclosing transaction ran beside it. Those statements ran inside the nested savepoint and were undone with it, so this transaction was rolled back instead of committing part of its work.",
+    {
+      fix: {
+        summary:
+          "Await the nested tx() before using the enclosing client, or issue the statement on the client the nested callback received.",
+      },
+    },
+  );
 }
 
 /**
@@ -140,10 +226,13 @@ class Frame {
   failed: unknown = undefined;
   stopped: OkmError | undefined = undefined;
   savepoints = 0;
+  /** The savepoints on the server, in the order `SAVEPOINT` was sent. */
+  readonly open: Gate[] = [];
   /** Aborts the statements in flight. Present only when something can stop the transaction. */
   readonly signal: AbortSignal | undefined;
   private readonly abort: AbortController | undefined;
   private active = 0;
+  private drained: (() => void)[] = [];
   /** Rejects when the transaction is stopped, so a callback that never settles does not hold it. */
   readonly halt: Promise<never>;
   private idle: ReturnType<typeof setTimeout> | undefined = undefined;
@@ -195,7 +284,62 @@ class Frame {
   /** A statement ends. The idle clock starts when none is left in flight. */
   leave(): void {
     this.active -= 1;
-    if (this.active === 0) this.arm();
+    if (this.active !== 0) return;
+    this.arm();
+    const drained = this.drained;
+    this.drained = [];
+    for (const resume of drained) resume();
+  }
+
+  /** Resolves once no statement is in flight, or is `undefined` when none is. */
+  quiet(): Promise<void> | undefined {
+    if (this.active === 0) return undefined;
+    return new Promise((resume) => this.drained.push(resume));
+  }
+
+  /**
+   * A statement of scope `from` is handed to the driver. It runs inside every savepoint that is open
+   * and that `from` is not part of, so that savepoint's rollback undoes it.
+   */
+  touch(from: Gate): void {
+    for (let index = 0; index < this.open.length; index += 1) {
+      const savepoint = this.open[index] as Gate;
+      if (!from.within(savepoint)) (savepoint.outside ??= new Set()).add(from);
+    }
+  }
+
+  /**
+   * `RELEASE SAVEPOINT` of `savepoint` is about to be sent. It also releases every savepoint opened
+   * after it, and their statements stay in the enclosing scope.
+   */
+  release(savepoint: Gate): void {
+    const at = this.open.indexOf(savepoint);
+    if (at < 0) return;
+    for (const later of this.open.slice(at + 1)) later.gone = "merged";
+    this.open.length = at;
+  }
+
+  /**
+   * `ROLLBACK TO SAVEPOINT` of `savepoint` is about to be sent.
+   *
+   * It undoes every statement sent since `SAVEPOINT`, and destroys every savepoint opened after it.
+   * A scope outside it that ran a statement meanwhile, and every such savepoint that is not under it,
+   * lost work it did not choose to lose: each one fails, so its `tx()` rejects and rolls back.
+   */
+  rollback(savepoint: Gate): void {
+    const lost = new Set<Gate>();
+    for (const scope of savepoint.outside ?? []) lost.add(scope.live());
+    const at = this.open.indexOf(savepoint);
+    if (at >= 0) {
+      for (const later of this.open.slice(at + 1)) {
+        later.gone = "undone";
+        if (!later.within(savepoint)) lost.add(later);
+      }
+      this.open.length = at;
+    }
+    if (lost.size === 0) return;
+    const error = undoneBeside();
+    for (const scope of lost) scope.poison(error);
   }
 
   /** Starts the idle clock. It runs while no statement is in flight. */
@@ -466,6 +610,7 @@ async function once(
   } catch (error) {
     // Closed before ROLLBACK is sent: a statement issued from here on is refused, not queued behind it.
     frame.gate.close();
+    frame.gate.over = true;
     if (began && !committed) {
       // Statements the callback left running finish first, so ROLLBACK cannot pass one the driver has
       // not written yet. A stop does not wait: it aborts them, or closes the connection below.
@@ -527,9 +672,13 @@ function enclose(
   return Promise.race([running, frame.halt]);
 }
 
-/** Waits until nothing the scope handed out is left running. A stop ends the wait: it aborts them. */
+/**
+ * Waits until every statement the scope handed to the driver has finished. A stop ends the wait: it
+ * aborts them. A nested scope that is still open is not waited for, so a rollback does not hold the
+ * connection and its locks for a callback that has no statement running.
+ */
 async function ended(gate: Gate, frame: Frame): Promise<void> {
-  await Promise.race([gate.idle(), frame.halt]).catch(() => undefined);
+  await Promise.race([gate.idle(false), frame.halt]).catch(() => undefined);
 }
 
 /**
@@ -537,12 +686,16 @@ async function ended(gate: Gate, frame: Frame): Promise<void> {
  * failure of one fails the scope. A statement is in the scope when it was handed to the driver
  * before the callback returned.
  *
+ * It also throws the error of a scope whose work was undone beside its back (OKM1956), or that
+ * can no longer be undone, so the scope rolls back instead of committing part of its work.
+ *
  * @param saved - The failure the scope started with. A nested scope goes on after an earlier one
  */
 async function settleScope(gate: Gate, frame: Frame, saved: unknown): Promise<void> {
-  await Promise.race([gate.idle(), frame.halt]);
+  await Promise.race([gate.idle(true), frame.halt]);
   frame.running();
   if (frame.failed !== saved) throw frame.failed;
+  if (gate.broken !== undefined) throw gate.broken.error;
   if (gate.lost !== undefined) throw gate.lost.error;
 }
 
@@ -705,26 +858,46 @@ async function nested(
   frame.check();
   parent.check();
   // The enclosing scope waits for this one, and fails with it, when its callback returns first.
-  parent.hold();
+  parent.nest();
   try {
-    return await savepoint(session, fn, frame, depth);
+    return await savepoint(session, fn, frame, depth, parent);
   } catch (error) {
     parent.fail(error);
     throw error;
   } finally {
-    parent.free();
+    parent.unnest();
   }
 }
 
-/** One savepoint: `SAVEPOINT`, the callback on a client of its own gate, then `RELEASE` or `ROLLBACK TO`. */
+/**
+ * Throws when a new savepoint cannot start: the transaction was stopped or has ended, an enclosing
+ * scope is rolling back, or an enclosing scope's work was undone.
+ */
+function reopen(frame: Frame, up: Gate): void {
+  frame.running();
+  if (frame.done || up.over || up.cut()) throw finished();
+  for (let scope: Gate | undefined = up; scope !== undefined; scope = scope.up) {
+    if (scope.broken !== undefined) throw scope.broken.error;
+  }
+}
+
+/**
+ * One savepoint: `SAVEPOINT`, the callback on a client of its own gate, then `RELEASE` or `ROLLBACK TO`.
+ *
+ * A savepoint that ends after its enclosing scope began to roll back sends neither: the connection is
+ * about to be, or already is, back in the pool. A savepoint that an older sibling's `RELEASE` released
+ * sends no `RELEASE` of its own, and when it fails it fails its parent, because its writes cannot be
+ * undone any more.
+ */
 async function savepoint(
   session: Session,
   fn: (t: unknown) => Promise<unknown>,
   frame: Frame,
   depth: number,
+  up: Gate,
 ): Promise<unknown> {
   frame.savepoints += 1;
-  const gate = new Gate();
+  const gate = new Gate(up);
   const name = `okm_t${String(frame.savepoints)}`;
   const emit = session.o?.w["~emit"];
   const observer =
@@ -741,7 +914,14 @@ async function savepoint(
   };
   const pending = hooks.okmScopePending?.();
   if (pending !== undefined) await pending;
+  // A statement already handed to the driver finishes before SAVEPOINT is sent, so none reaches the
+  // wire behind it and lands inside the savepoint. Code that awaits each call never waits here.
+  for (let busy = frame.quiet(); busy !== undefined; busy = frame.quiet()) {
+    await Promise.race([busy, frame.halt]);
+  }
+  reopen(frame, up);
   const mark = hooks.okmScopeMark?.();
+  frame.open.push(gate);
   try {
     await step(session, frame, `SAVEPOINT ${name}`);
     if (emit !== undefined) emit.emitPhase(host, "start", depth + 1, name);
@@ -749,7 +929,11 @@ async function savepoint(
     const t = openClient(held(session, frame, after, depth + 1, gate));
     const value = await enclose(gate, frame, fn, t);
     await settleScope(gate, frame, saved);
-    await step(session, frame, `RELEASE SAVEPOINT ${name}`);
+    if (gate.cut() || frame.done) throw finished();
+    if (gate.gone === undefined) {
+      frame.release(gate);
+      await step(session, frame, `RELEASE SAVEPOINT ${name}`);
+    }
     released = true;
     if (emit !== undefined) emit.emitPhase(host, "commit", depth + 1, name);
     else hear?.phase(session.hookm, "commit", depth + 1);
@@ -757,17 +941,26 @@ async function savepoint(
     return value;
   } catch (error) {
     gate.close();
+    gate.over = true;
     // Statements the callback left running finish first. A stop that lands meanwhile ends the wait.
     if (!released && frame.stopped === undefined) await ended(gate, frame);
     if (!released && frame.stopped === undefined) {
-      // The savepoint absorbs the failure: the transaction goes on if the caller handles the error.
-      await frame.conn.execute(`ROLLBACK TO SAVEPOINT ${name}`).catch(() => undefined);
-      hooks.okmForgetScope?.(mark);
-      frame.failed = saved;
+      if (gate.gone === "merged") {
+        // The savepoint went with an older one's RELEASE and its writes are in the parent now.
+        up.poison(error);
+      } else if (gate.gone === undefined && !gate.cut() && !frame.done) {
+        // The savepoint absorbs the failure: the transaction goes on if the caller handles the error.
+        frame.rollback(gate);
+        await frame.conn.execute(`ROLLBACK TO SAVEPOINT ${name}`).catch(() => undefined);
+        hooks.okmForgetScope?.(mark);
+        frame.failed = saved;
+      }
       if (emit !== undefined) emit.emitPhase(host, "rolled_back", depth + 1, name);
       else hear?.phase(session.hookm, "rolled_back", depth + 1);
     }
     return await failWith(session, error);
+  } finally {
+    gate.ended = true;
   }
 }
 
@@ -854,12 +1047,41 @@ function held(session: Session, frame: Frame, after: After[], depth: number, gat
   return next;
 }
 
+/** The key a transaction's pools carry for the entry that is told which scope a statement comes from. */
+const ENTRY = Symbol.for("okmodel.tx.entry");
+
+/** `execute` and `batch` of a transaction pool, with the scope of the statement as the first argument. */
+type Entry = {
+  execute(
+    from: Gate,
+    text: string,
+    params?: readonly WireValue[],
+    options?: ExecuteOptions,
+  ): ReturnType<DriverPool["execute"]>;
+  batch(
+    from: Gate,
+    statements: readonly Statement[],
+    options?: ExecuteOptions,
+  ): ReturnType<DriverPool["batch"]>;
+};
+
+/**
+ * Hands `pool` its entry. A nested scope's pool calls the entry of the pool under it and passes the
+ * scope along in the same call, so a statement keeps the scope of the client it was issued on through
+ * every wrapper (tenant, session settings) between the client and the connection.
+ */
+function entered(pool: DriverPool, entry: Entry): DriverPool {
+  Object.defineProperty(pool, ENTRY, { value: entry });
+  return pool;
+}
+
 /** The pool of the transaction's connection. Every statement of every scope ends here. */
 function facade(base: DriverPool, frame: Frame): DriverPool {
-  const guarded = async <T>(call: () => Promise<T>, whole: boolean): Promise<T> => {
+  const guarded = async <T>(from: Gate, call: () => Promise<T>, whole: boolean): Promise<T> => {
     frame.check();
-    frame.gate.hold();
+    frame.gate.begin();
     frame.enter();
+    frame.touch(from);
     try {
       return await call();
     } catch (error) {
@@ -868,22 +1090,33 @@ function facade(base: DriverPool, frame: Frame): DriverPool {
       throw error;
     } finally {
       frame.leave();
-      frame.gate.free();
+      frame.gate.end();
     }
   };
-  return {
-    capabilities: base.capabilities,
-    execute: (text: string, params?: readonly WireValue[], options?: ExecuteOptions) => {
+  const entry: Entry = {
+    execute: (from, text, params, options) => {
       if (options?.route === "replica") replicaInside();
-      return guarded(() => frame.conn.execute(text, params, stoppable(frame, options)), false);
+      return guarded(
+        from,
+        () => frame.conn.execute(text, params, stoppable(frame, options)),
+        false,
+      );
     },
-    batch: (statements: readonly Statement[], options?: ExecuteOptions) => {
+    batch: (from, statements, options) => {
       if (options?.route === "replica") replicaInside();
-      return guarded(() => frame.conn.batch(statements, stoppable(frame, options)), true);
+      return guarded(from, () => frame.conn.batch(statements, stoppable(frame, options)), true);
     },
-    stats: () => base.stats(),
-    close: () => Promise.resolve(),
   };
+  return entered(
+    {
+      capabilities: base.capabilities,
+      execute: (text, params, options) => entry.execute(frame.gate, text, params, options),
+      batch: (statements, options) => entry.batch(frame.gate, statements, options),
+      stats: () => base.stats(),
+      close: () => Promise.resolve(),
+    },
+    entry,
+  );
 }
 
 /**
@@ -893,27 +1126,36 @@ function facade(base: DriverPool, frame: Frame): DriverPool {
  * tenant, a setting) stays under the gate, and every scope of the connection shares one wrapper state.
  */
 function nestedPool(base: DriverPool, under: DriverPool, frame: Frame, gate: Gate): DriverPool {
+  const below = (under as { [ENTRY]?: Entry })[ENTRY] as Entry;
   const guarded = async <T>(call: () => Promise<T>): Promise<T> => {
     frame.check();
     gate.check();
-    gate.hold();
+    gate.begin();
     try {
       return await call();
     } catch (error) {
       gate.fail(error);
       throw error;
     } finally {
-      gate.free();
+      gate.end();
     }
   };
+  const entry: Entry = {
+    execute: (from, text, params, options) =>
+      guarded(() => below.execute(from, text, params, options)),
+    batch: (from, statements, options) => guarded(() => below.batch(from, statements, options)),
+  };
   return gated(
-    {
-      capabilities: base.capabilities,
-      execute: (text, params, options) => guarded(() => under.execute(text, params, options)),
-      batch: (statements, options) => guarded(() => under.batch(statements, options)),
-      stats: () => base.stats(),
-      close: () => Promise.resolve(),
-    },
+    entered(
+      {
+        capabilities: base.capabilities,
+        execute: (text, params, options) => entry.execute(gate, text, params, options),
+        batch: (statements, options) => entry.batch(gate, statements, options),
+        stats: () => base.stats(),
+        close: () => Promise.resolve(),
+      },
+      entry,
+    ),
     under,
   );
 }

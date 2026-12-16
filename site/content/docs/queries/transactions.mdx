@@ -280,6 +280,8 @@ A `tx()` inside a transaction is a savepoint on the same connection. Use it for 
 
 The savepoint ends the way a transaction does. Its client is refused from the moment its callback returns or throws, before `RELEASE SAVEPOINT` or `ROLLBACK TO SAVEPOINT` is sent, and stays refused afterwards, including a client derived from it. The outer client keeps working while the savepoint ends and after it. A statement the savepoint's callback left running is waited for before the release, and its failure fails the savepoint.
 
+A transaction that fails does not wait for a nested callback that has no statement running. `ROLLBACK` and `ROLLBACK TO SAVEPOINT` wait only for the statements already handed to the driver, so a sibling `tx()` callback that is sleeping holds neither the connection nor a row lock of the transaction that is rolling back. When that callback wakes up, its calls are refused, and it sends no `RELEASE SAVEPOINT` or `ROLLBACK TO SAVEPOINT` on a connection another caller may hold by then.
+
 A nested call accepts no options. Any of `isolation`, `onLostCommit`, `retry`, `timeout`, or `signal` is OKM1121: `isolation, onLostCommit, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.` The ceiling for a whole transaction is [Pool](/docs/operate/session-and-pool#pool-deadlines-timeouts).
 
 ```ts title="tx-savepoint.ts"
@@ -324,6 +326,68 @@ export async function savepoints(url: string): Promise<void> {
 caught: undo grace
 OKM1121 isolation, onLostCommit, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.
 ["ada","linus"]
+```
+
+## A nested tx() beside the enclosing client
+
+A transaction has one connection, and its statements run there in the order they are sent. A nested `tx()` rolls back to a point in that order, so it undoes every statement sent since its `SAVEPOINT`, including one the enclosing client sent meanwhile. That happens when the enclosing client is used while a nested `tx()` is still open, for example in `Promise.all([…, tx.tx(…)])`. Before, the outer `tx()` then committed without those rows and said nothing.
+
+Each statement keeps the scope of the client it was issued on. When a nested `tx()` rolls back and a statement of an enclosing client ran inside it, the enclosing `tx()` rejects with [OKM1956](/docs/reference/errors#okm1956) and rolls back, so it never commits part of its work. Plain sequential code is not affected: a nested `tx()` that is awaited before the enclosing client is used again leaves nothing to undo. Where no statement of an enclosing client ran inside the savepoint, the rollback undoes nothing but the savepoint's own work and no error is raised. The fix is to await the nested `tx()` before using the enclosing client, or to issue the statement on the client the nested callback received.
+
+```ts title="tx-nested-beside.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const accounts = table("accounts", {
+  id: t.text().primaryKey(),
+  balance: t.integer(),
+});
+export const app = schema({ tables: [accounts] });
+
+export async function beside(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  try {
+    await db.tx(async (tx) => {
+      await Promise.all([
+        (async () => {
+          await tx.accounts.insert({ id: "ada", balance: 100 });
+          await tx.accounts.insert({ id: "grace", balance: 50 });
+          await tx.accounts.insert({ id: "linus", balance: 10 });
+        })(),
+        tx
+          .tx(async (inner) => { // [!code focus]
+            await inner.accounts.insert({ id: "optional", balance: 1 });
+            throw new Error("undo optional");
+          })
+          .catch(() => undefined),
+      ]);
+    });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code);
+  }
+  console.log(JSON.stringify((await db.accounts.find({ limit: 5 })).map((row) => row.id)));
+
+  await db.tx(async (tx) => {
+    await tx // [!code focus]
+      .tx(async (inner) => {
+        await inner.accounts.insert({ id: "optional", balance: 1 });
+        throw new Error("undo optional");
+      })
+      .catch(() => undefined);
+    await tx.accounts.insert({ id: "ada", balance: 100 });
+    await tx.accounts.insert({ id: "grace", balance: 50 });
+    await tx.accounts.insert({ id: "linus", balance: 10 });
+  });
+  const rows = await db.accounts.find({ orderBy: { id: "asc" }, limit: 5 });
+  console.log(JSON.stringify(rows.map((row) => row.id)));
+}
+```
+
+```text title="tx-nested-beside.out"
+OKM1956
+[]
+["ada","grace","linus"]
 ```
 
 ## afterCommit
