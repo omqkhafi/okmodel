@@ -209,7 +209,9 @@ function mentionsOrdinal(
 }
 
 function emitWindow(table: Indexed, win: Parsed, sink: Sink): void {
-  sink.mark(`w:${win.fn}:${win.as}:p:${win.partition.map((column) => column.field).join("+")}`);
+  sink.mark(
+    `w:${win.fn}:${win.as}:${win.column?.field ?? ""}:p:${win.partition.map((column) => column.field).join("+")}`,
+  );
   if (win.fn === "sum") {
     const column = win.column;
     if (column === undefined) noTotalColumn();

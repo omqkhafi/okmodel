@@ -202,7 +202,9 @@ function countDistinct(
 ): Promise<unknown> & Record<string, unknown> {
   const columns = keys ?? visibleColumns(indexed);
   const build: ReadBuild = (schema, indexedTable, sink) => {
-    sink.mark(`count|${indexedTable.model.name}|distinct|`);
+    sink.mark(
+      `count|${indexedTable.model.name}|distinct|${keys === undefined ? "*" : keys.map((key) => key.field).join(",")}|`,
+    );
     sink.text(`select count(distinct ${distinctExpr(columns)})::text from `);
     sink.text(quote(indexedTable.model.sql));
     sink.text(" t");

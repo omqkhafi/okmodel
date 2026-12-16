@@ -346,7 +346,9 @@ paid,open,void
 | `orderBy` | Order inside that parent. The primary key follows, ascending, for any key you did not name. |
 | omitted `orderBy` | The primary key. |
 | no related rows | `[]`. |
-| `select`, a nested include, a preset | Apply. A `select` that names a hidden column drops that column and does not error. |
+| `select`, a preset | Apply. A `select` that names a hidden column drops that column and does not error. |
+| a nested include | Applies at every depth, and the whole tree is one statement. A to-many include needs its own `limit` at any depth. A large list at depth 3 or more costs more than a second query: for 20 authors read to depth 3, one statement took 24 ms against 13 ms for depth 2 plus a follow-up query, and for the detail of one author 1.5 ms against 1.0 ms plus a round trip. Read a wide list in two calls, and use one statement for a single row. |
+| a morph | Only at the top level of the read. Nested under another include it is OKM1120. |
 | `matches`, `relevance` | Apply inside the include. |
 | `search` | Stays on `find` and `count`. |
 | a window in `select` | Not in this version. |

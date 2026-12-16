@@ -44,6 +44,152 @@ registerFailFix("OKM1105", "Pass a limit on the include.");
 
 const INCLUDE_OPTIONS = ["all", "include", "limit", "orderBy", "select", "where"] as const;
 
+/**
+ * Opens and closes one level of the plan key.
+ *
+ * Names are written as JSON strings, which escape every control character, and a SQL fragment is
+ * built from identifiers that cannot hold one (OKM1122), so nothing else can be mistaken for
+ * these. Every level is written between them, so two include trees that differ anywhere give
+ * two keys, and a mark that belongs to one include cannot move to its sibling or its child.
+ */
+const OPEN = "\u0001";
+const CLOSE = "\u0002";
+
+/**
+ * Marks an include, its columns, and every include under it, to any depth.
+ *
+ * The shape of the tree is the plan key's, because the statement text and the way a row is
+ * decoded both follow it: which relation, its kind, which columns in which order, whether the
+ * key is added to find the row, and what is nested.
+ *
+ * @param include - A parsed include
+ * @param sink - Statement buffer
+ */
+function markShape(include: ParsedInclude, sink: Sink): void {
+  const kind = include.morphTo === undefined ? include.relation.kind : "morph";
+  sink.mark(`i${OPEN}${JSON.stringify(include.name)}${OPEN}${kind}${OPEN}`);
+  for (const column of include.columns) {
+    sink.mark(`s${OPEN}${JSON.stringify(column.field)}${OPEN}`);
+  }
+  if (include.presence !== undefined)
+    sink.mark(`p${OPEN}${JSON.stringify(include.presence.field)}${OPEN}`);
+  for (const nested of include.nested) markShape(nested, sink);
+  sink.mark(CLOSE);
+}
+
+/** Opens the join of one include in the plan key. {@link markShape} is its twin on the select side. */
+function openJoin(include: ParsedInclude, sink: Sink): void {
+  sink.mark(`j${OPEN}${JSON.stringify(include.name)}${OPEN}`);
+}
+
+/** A morph reads at the top level of a read. Under another include it is OKM1120. */
+function refuseNestedMorph(include: ParsedInclude): void {
+  if (include.relation.morph?.direction !== "to") return;
+  fail(
+    "OKM1120",
+    `Include ${include.name} is a morph and cannot be nested in this version.`,
+    `Include ${include.name} at the top level of the read: include: { ${include.name}: true }.`,
+  );
+}
+
+/** Columns a to-one include projects: its own, and the key when it is not among them. */
+function ownWidth(include: ParsedInclude): number {
+  return Math.max(include.columns.length + (include.presence === undefined ? 0 : 1), 1);
+}
+
+/** The name a parent gives a column its nested to-one include exposes. */
+function nestedName(index: number, name: string): string {
+  return `n${String(index)}_${name.startsWith("c") ? name.slice(1) : name}`;
+}
+
+/**
+ * Names the columns a to-one include's subquery exposes, in order.
+ *
+ * Its own columns come first, then for each nested include: one JSON column for a to-many, or
+ * the columns the nested to-one itself exposes, to any depth.
+ *
+ * @param include - A to-one include
+ * @returns Column names of the subquery
+ */
+function exposed(include: ParsedInclude): string[] {
+  const names: string[] = [];
+  for (let slot = 0; slot < ownWidth(include); slot += 1) names.push(`c${String(slot)}`);
+  for (let index = 0; index < include.nested.length; index += 1) {
+    const nested = include.nested[index];
+    if (nested === undefined) continue;
+    refuseNestedMorph(nested);
+    if (nested.relation.kind === "many") {
+      names.push(nestedName(index, "0"));
+      continue;
+    }
+    for (const name of exposed(nested)) names.push(nestedName(index, name));
+  }
+  return names;
+}
+
+/**
+ * Describes an include read from a JSON column: a to-many, or anything under a to-many.
+ *
+ * Each item is an array: the columns, then one JSON column for each nested include, so the
+ * nested ones sit at `base + index`, where `base` is at least one (an empty select writes `1`).
+ *
+ * @param include - A parsed include
+ * @param at - Row column of the JSON for a root include, item index for a nested one
+ * @returns Where to find the include's values
+ */
+function jsonOut(include: ParsedInclude, at: number): IncludeOut {
+  const base = Math.max(include.columns.length, 1);
+  return {
+    name: include.name,
+    kind: include.relation.kind,
+    ...(include.dl !== undefined ? { dl: include.dl } : {}),
+    at,
+    fields: include.columns.map((item, index) => ({
+      key: item.field,
+      at: index,
+      decode: item.decode,
+    })),
+    nested: include.nested.map((nested, index) => jsonOut(nested, base + index)),
+  };
+}
+
+/**
+ * Describes a to-one include read from the row's own columns, and what it takes.
+ *
+ * @param include - A to-one include
+ * @param base - Row column of its first exposed column
+ * @returns The description and the number of columns it uses
+ */
+function layoutOne(include: ParsedInclude, base: number): { out: IncludeOut; width: number } {
+  let cursor = base + ownWidth(include);
+  const nested: IncludeOut[] = [];
+  for (const child of include.nested) {
+    if (child.relation.kind === "many") {
+      nested.push(jsonOut(child, cursor));
+      cursor += 1;
+      continue;
+    }
+    const inner = layoutOne(child, cursor);
+    nested.push(inner.out);
+    cursor += inner.width;
+  }
+  return {
+    out: {
+      name: include.name,
+      kind: "one",
+      ...(include.dl !== undefined ? { dl: include.dl } : {}),
+      at: base + include.anchor,
+      fields: include.columns.map((item, index) => ({
+        key: item.field,
+        at: base + index,
+        decode: item.decode,
+      })),
+      nested,
+    },
+    width: cursor - base,
+  };
+}
+
 function emitIncludeSelect(
   include: ParsedInclude,
   alias: string,
@@ -51,6 +197,7 @@ function emitIncludeSelect(
   outputs: Built | undefined,
   column: number,
 ): number {
+  markShape(include, sink);
   const morph = include.morphTo;
   if (morph !== undefined) {
     if (column > 0 || outputs?.fields.length) sink.text(", ");
@@ -76,97 +223,22 @@ function emitIncludeSelect(
     });
     return column + 1;
   }
-  const selected = include.columns;
-  sink.mark(`i:${include.name}:${include.relation.kind}`);
   if (include.relation.kind === "many") {
     if (column > 0 || outputs?.fields.length) sink.text(", ");
     sink.text(alias);
     sink.text(".rows");
-    outputs?.includes.push({
-      name: include.name,
-      kind: "many",
-      ...(include.dl !== undefined ? { dl: include.dl } : {}),
-      at: column,
-      fields: selected.map((item, index) => ({
-        key: item.field,
-        at: index,
-        decode: item.decode,
-      })),
-      nested: include.nested.map((nested, index) => ({
-        name: nested.name,
-        kind: nested.relation.kind,
-        ...(nested.dl !== undefined ? { dl: nested.dl } : {}),
-        at: selected.length + index,
-        fields: nested.columns.map((item, at) => ({
-          key: item.field,
-          at,
-          decode: item.decode,
-        })),
-        nested: [],
-      })),
-    });
+    outputs?.includes.push(jsonOut(include, column));
     return column + 1;
   }
-  const projected = include.presence === undefined ? selected : [...selected, include.presence];
-  const start = column;
-  for (let index = 0; index < projected.length; index += 1) {
-    if (start + index > 0) sink.text(", ");
+  const names = exposed(include);
+  for (let index = 0; index < names.length; index += 1) {
+    if (column + index > 0) sink.text(", ");
     sink.text(alias);
-    sink.text(".c");
-    sink.text(String(index));
-    sink.mark(`s:${projected[index]?.field ?? ""}`);
+    sink.text(".");
+    sink.text(names[index] ?? "");
   }
-  const nestedStart = start + projected.length;
-  let cursor = nestedStart;
-  const nestedOut: IncludeOut[] = [];
-  for (let index = 0; index < include.nested.length; index += 1) {
-    const nested = include.nested[index];
-    if (nested === undefined) continue;
-    const width =
-      nested.relation.kind === "many"
-        ? 1
-        : nested.presence === undefined
-          ? nested.columns.length
-          : nested.columns.length + 1;
-    for (let slot = 0; slot < width; slot += 1) {
-      sink.text(", ");
-      sink.text(alias);
-      sink.text(".n");
-      sink.text(String(index));
-      sink.text("_");
-      sink.text(String(slot));
-    }
-    nestedOut.push({
-      name: nested.name,
-      kind: nested.relation.kind,
-      ...(nested.dl !== undefined ? { dl: nested.dl } : {}),
-      at:
-        nested.relation.kind === "many"
-          ? cursor
-          : nested.presence === undefined
-            ? cursor
-            : cursor + nested.columns.length,
-      fields: nested.columns.map((item, at) => ({
-        key: item.field,
-        at: nested.relation.kind === "many" ? at : cursor + at,
-        decode: item.decode,
-      })),
-      nested: [],
-    });
-    cursor += width;
-  }
-  outputs?.includes.push({
-    name: include.name,
-    kind: "one",
-    at: start + include.anchor,
-    fields: selected.map((item, index) => ({
-      key: item.field,
-      at: start + index,
-      decode: item.decode,
-    })),
-    nested: nestedOut,
-  });
-  return cursor;
+  if (outputs !== undefined) outputs.includes.push(layoutOne(include, column).out);
+  return column + names.length;
 }
 
 function emitIncludeJoin(
@@ -177,41 +249,43 @@ function emitIncludeJoin(
   alias: string,
   depth: number,
 ): void {
+  openJoin(include, sink);
   if (include.morphTo !== undefined) {
     emitMorphJoin(schema, include, sink, parentAlias, alias, depth);
-    return;
-  }
-  const child = indexes(schema).get(include.relation.table);
-  if (child === undefined) absentRelationTable(include.name, include.relation.table);
-  const childAlias = `r${String(depth)}_${include.name}`;
-  sink.text(" left join lateral (");
-  if (include.relation.kind === "many") {
-    sink.text(
-      "select coalesce(json_agg(item order by ord), '[]'::json) as rows from (select item, row_number() over () as ord from (select json_build_array(",
+  } else if (include.relation.kind === "many") {
+    const child = childIndex(schema, include.relation);
+    sink.text(" left join lateral (");
+    emitRows(
+      schema,
+      include,
+      child,
+      sink,
+      parentAlias,
+      `r${String(depth)}_${include.name}`,
+      depth + 1,
+      " as rows",
     );
-    const selected = include.columns;
-    for (let index = 0; index < selected.length; index += 1) {
-      const item = selected[index];
-      if (item === undefined) continue;
-      if (index > 0) sink.text(", ");
-      sink.text(jsonExpr(`${childAlias}.${quote(item.sql)}`, item.dataType));
-    }
-    if (selected.length === 0) sink.text("1");
-    for (const nested of include.nested) {
-      sink.text(", ");
-      emitNestedAggregate(schema, nested, sink, childAlias, depth + 1);
-    }
-    sink.text(") as item from ");
-    emitRelationFrom(schema, include.relation, child, sink, parentAlias, childAlias, depth + 1);
-    emitWhere(schema, child, include.where, sink, childAlias, depth + 1, true);
-    emitIncludeOrder(child, include.orderBy, sink, childAlias);
-    emitIncludeLimit(include, sink);
-    sink.text(") limited) ordered) ");
+    sink.text(") ");
     sink.text(alias);
     sink.text(" on true");
-    return;
+  } else {
+    emitOneJoin(schema, include, sink, parentAlias, alias, depth);
   }
-  sink.text("select ");
+  sink.mark(CLOSE);
+}
+
+/** A to-one include: one lateral subquery that exposes its columns and what is nested under it. */
+function emitOneJoin(
+  schema: QuerySchema,
+  include: ParsedInclude,
+  sink: Sink,
+  parentAlias: string,
+  alias: string,
+  depth: number,
+): void {
+  const child = childIndex(schema, include.relation);
+  const childAlias = `r${String(depth)}_${include.name}`;
+  sink.text(" left join lateral (select ");
   const projected =
     include.presence === undefined ? include.columns : [...include.columns, include.presence];
   for (let index = 0; index < projected.length; index += 1) {
@@ -226,26 +300,16 @@ function emitIncludeJoin(
   for (let index = 0; index < include.nested.length; index += 1) {
     const nested = include.nested[index];
     if (nested === undefined) continue;
-    if (nested.relation.kind === "many") {
+    refuseNestedMorph(nested);
+    const from = `n${String(index)}`;
+    const sources = nested.relation.kind === "many" ? ["rows"] : exposed(nested);
+    for (const source of sources) {
       sink.text(", ");
-      sink.text("n");
-      sink.text(String(index));
-      sink.text(".rows as n");
-      sink.text(String(index));
-      sink.text("_0");
-      continue;
-    }
-    const width = nested.presence === undefined ? nested.columns.length : nested.columns.length + 1;
-    for (let slot = 0; slot < width; slot += 1) {
-      sink.text(", ");
-      sink.text("n");
-      sink.text(String(index));
-      sink.text(".c");
-      sink.text(String(slot));
-      sink.text(" as n");
-      sink.text(String(index));
-      sink.text("_");
-      sink.text(String(slot));
+      sink.text(from);
+      sink.text(".");
+      sink.text(source);
+      sink.text(" as ");
+      sink.text(nestedName(index, nested.relation.kind === "many" ? "0" : source));
     }
   }
   sink.text(" from ");
@@ -265,6 +329,55 @@ function emitIncludeJoin(
   sink.text(" on true");
 }
 
+/**
+ * The rows of a to-many include as one JSON array, with every include under it.
+ *
+ * Each item is `json_build_array(columns..., nested...)`. A nested include is the same shape one
+ * level down, so the text recurses to any depth. A root to-many writes it as a lateral subquery
+ * (`label` is ` as rows`). A nested one is a scalar subquery (`label` is empty).
+ *
+ * @param schema - Connected schema
+ * @param include - The to-many include, or a nested include of any kind
+ * @param child - Its related table
+ * @param sink - Statement buffer
+ * @param parentAlias - Alias of the table it hangs from
+ * @param childAlias - Alias of its own table
+ * @param depth - Nesting depth, one more for each level
+ * @param label - Alias text after the aggregate
+ */
+function emitRows(
+  schema: QuerySchema,
+  include: ParsedInclude,
+  child: Indexed,
+  sink: Sink,
+  parentAlias: string,
+  childAlias: string,
+  depth: number,
+  label: string,
+): void {
+  sink.text("select coalesce(json_agg(item order by ord), '[]'::json)");
+  sink.text(label);
+  sink.text(" from (select item, row_number() over () as ord from (select json_build_array(");
+  const selected = include.columns;
+  for (let index = 0; index < selected.length; index += 1) {
+    const item = selected[index];
+    if (item === undefined) continue;
+    if (index > 0) sink.text(", ");
+    sink.text(jsonExpr(`${childAlias}.${quote(item.sql)}`, item.dataType));
+  }
+  if (selected.length === 0) sink.text("1");
+  for (const nested of include.nested) {
+    sink.text(", ");
+    emitNestedAggregate(schema, nested, sink, childAlias, depth + 1);
+  }
+  sink.text(") as item from ");
+  emitRelationFrom(schema, include.relation, child, sink, parentAlias, childAlias, depth);
+  emitWhere(schema, child, include.where, sink, childAlias, depth, true);
+  emitIncludeOrder(child, include.orderBy, sink, childAlias);
+  emitIncludeLimit(include, sink);
+  sink.text(") limited) ordered");
+}
+
 /** A default limit adds `d` to the plan mark, so a cached plan knows which limit the caller wrote. */
 function emitIncludeLimit(include: ParsedInclude, sink: Sink): void {
   if (include.limit === undefined) return;
@@ -280,32 +393,13 @@ function emitNestedAggregate(
   alias: string,
   depth: number,
 ): void {
-  if (include.relation.morph?.direction === "to") {
-    fail(
-      "OKM1120",
-      `Include ${include.name} is a morph and cannot be nested in this version.`,
-      `Include ${include.name} at the top level of the read: include: { ${include.name}: true }.`,
-    );
-  }
-  const child = indexes(schema).get(include.relation.table);
-  if (child === undefined) absentRelationTable(include.name, include.relation.table);
-  const childAlias = `n${String(depth)}_${include.name}`;
-  sink.text(
-    "(select coalesce(json_agg(item order by ord), '[]'::json) from (select item, row_number() over () as ord from (select json_build_array(",
-  );
-  for (let index = 0; index < include.columns.length; index += 1) {
-    const item = include.columns[index];
-    if (item === undefined) continue;
-    if (index > 0) sink.text(", ");
-    sink.text(jsonExpr(`${childAlias}.${quote(item.sql)}`, item.dataType));
-  }
-  if (include.columns.length === 0) sink.text("1");
-  sink.text(") as item from ");
-  emitRelationFrom(schema, include.relation, child, sink, alias, childAlias, depth);
-  emitWhere(schema, child, include.where, sink, childAlias, depth, true);
-  emitIncludeOrder(child, include.orderBy, sink, childAlias);
-  emitIncludeLimit(include, sink);
-  sink.text(") limited) ordered)");
+  refuseNestedMorph(include);
+  openJoin(include, sink);
+  const child = childIndex(schema, include.relation);
+  sink.text("(");
+  emitRows(schema, include, child, sink, alias, `n${String(depth)}_${include.name}`, depth, "");
+  sink.text(")");
+  sink.mark(CLOSE);
 }
 
 /**
@@ -631,22 +725,7 @@ function decodeInclude(include: IncludeOut, row: readonly (string | null)[]): un
   if (include.morph !== undefined) return decodeMorph(include, row);
   if (include.kind === "many") {
     const raw = row[include.at];
-    if (raw === null || raw === undefined) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const rows: Record<string, unknown>[] = [];
-    for (const item of parsed) {
-      if (!Array.isArray(item)) continue;
-      const child: Record<string, unknown> = {};
-      for (const field of include.fields) {
-        child[field.key] = jsonCell(item[field.at], field.decode);
-      }
-      for (const nested of include.nested) {
-        child[nested.name] = decodeJsonInclude(nested, item[nested.at]);
-      }
-      rows.push(child);
-    }
-    return rows;
+    return raw === null || raw === undefined ? [] : decodeJsonInclude(include, JSON.parse(raw));
   }
   const presence = row[include.at];
   if (presence === null || presence === undefined) return null;
@@ -660,16 +739,24 @@ function decodeInclude(include: IncludeOut, row: readonly (string | null)[]): un
   return child;
 }
 
+/** One item of a JSON include: its columns, then each nested include, to any depth. */
+function decodeJsonItem(include: IncludeOut, item: readonly unknown[]): Record<string, unknown> {
+  const child: Record<string, unknown> = {};
+  for (const field of include.fields) {
+    child[field.key] = jsonCell(item[field.at], field.decode);
+  }
+  for (const nested of include.nested) {
+    child[nested.name] = decodeJsonInclude(nested, item[nested.at]);
+  }
+  return child;
+}
+
 function decodeJsonInclude(include: IncludeOut, value: unknown): unknown {
   if (!Array.isArray(value)) return include.kind === "many" ? [] : null;
   const rows: Record<string, unknown>[] = [];
   for (const item of value) {
     if (!Array.isArray(item)) continue;
-    const child: Record<string, unknown> = {};
-    for (const field of include.fields) {
-      child[field.key] = jsonCell(item[field.at], field.decode);
-    }
-    rows.push(child);
+    rows.push(decodeJsonItem(include, item));
   }
   return include.kind === "one" ? (rows[0] ?? null) : rows;
 }
