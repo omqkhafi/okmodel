@@ -14,7 +14,7 @@ import {
   required,
 } from "./column.js";
 import { closedKeys } from "../../contracts/option.js";
-import { definition, rejected, shown } from "./misuse.js";
+import { definition, rejected, shown, unreadable } from "./misuse.js";
 
 /** How a bigint value is represented in TypeScript. */
 export type BigintAs = "string" | "number" | "bigint";
@@ -309,8 +309,10 @@ export function decodeBigintNumber(wire: string): number {
   const parsed = parseBigint(wire);
   const value = Number(parsed);
   if (!Number.isSafeInteger(value)) {
-    rejected(
-      `bigint ${wire} must be an integer from ${String(Number.MIN_SAFE_INTEGER)} to ${String(Number.MAX_SAFE_INTEGER)} when as is number. Read it as a string with bigint({ as: "string" }) for the exact value.`,
+    unreadable(
+      "bigint",
+      `must be an integer from ${String(Number.MIN_SAFE_INTEGER)} to ${String(Number.MAX_SAFE_INTEGER)} when as is number`,
+      'Read it as a string with bigint({ as: "string" }) for the exact value.',
     );
   }
   return value;
@@ -356,10 +358,12 @@ export function integerToken(value: unknown, min: number, max: number, role: str
 
 export function decodeBounded(wire: string, min: number, max: number, role: string): number {
   if (!integerText().test(wire)) {
-    rejected(`${role} ${wire} must be an integer, for example 0 or -12.`);
+    unreadable(role, "must be an integer, for example 0 or -12");
   }
   const value = Number(wire);
-  integerToken(value, min, max, role);
+  if (value < min || value > max) {
+    unreadable(role, `must be an integer from ${String(min)} to ${String(max)}`);
+  }
   return value;
 }
 
@@ -430,7 +434,7 @@ function sequenceDecimal(value: number | string | undefined, label: string): str
 
 function parseBigint(wire: string): bigint {
   if (!integerText().test(wire)) {
-    rejected(`bigint ${wire} must be an integer with no leading zeros, for example 0 or -12.`);
+    unreadable("bigint", "must be an integer with no leading zeros, for example 0 or -12");
   }
   return BigInt(wire);
 }

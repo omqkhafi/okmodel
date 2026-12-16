@@ -5,7 +5,7 @@
  * `temporal` mode. `tstzrange` and `daterange` import it directly.
  */
 
-import { rejected } from "./misuse.js";
+import { rejected, unreadable } from "./misuse.js";
 import { hasTemporal, temporalMissing, type TimeKind, type TimePrecision } from "./time.js";
 
 type ClockText = {
@@ -123,7 +123,7 @@ export function decodeInstant(wire: string): Temporal.Instant {
     // @ts-ignore TS2708
     return Temporal.Instant.from(normalizeInstant(wire));
   } catch {
-    rejected(`timestamptz ${wire} must be an ISO-8601 instant, for example 2020-01-01T00:00:00Z.`);
+    unreadable("timestamptz", "must be an ISO-8601 instant, for example 2020-01-01T00:00:00Z");
   }
 }
 
@@ -180,8 +180,9 @@ function decodeDateTime(wire: string): Temporal.PlainDateTime {
     // @ts-ignore TS2708
     return Temporal.PlainDateTime.from(wire);
   } catch {
-    rejected(
-      `timestamp ${wire} must be an ISO-8601 date-time without a zone, for example 2020-01-01T00:00:00.`,
+    unreadable(
+      "timestamp",
+      "must be an ISO-8601 date-time without a zone, for example 2020-01-01T00:00:00",
     );
   }
 }
@@ -209,7 +210,7 @@ export function decodeDate(wire: string): Temporal.PlainDate {
     // @ts-ignore TS2708
     return Temporal.PlainDate.from(wire);
   } catch {
-    rejected(`date ${wire} must be YYYY-MM-DD.`);
+    unreadable("date", "must be YYYY-MM-DD");
   }
 }
 
@@ -240,7 +241,7 @@ function decodeTime(wire: string): Temporal.PlainTime {
     // @ts-ignore TS2708
     return Temporal.PlainTime.from(wire);
   } catch {
-    rejected(`time ${wire} must be a time of day, for example 00:00:00.`);
+    unreadable("time", "must be a time of day, for example 00:00:00");
   }
 }
 
@@ -270,7 +271,7 @@ function decodeTimeZone(wire: string): TimeWithOffset {
   const time = match?.[1];
   const hours = match?.[2];
   if (time === undefined || hours === undefined) {
-    rejected(`timetz ${wire} must be a time of day plus ±HH or ±HH:MM, for example 00:00:00+00.`);
+    unreadable("timetz", "must be a time of day plus ±HH or ±HH:MM, for example 00:00:00+00");
   }
   return { time: decodeTime(time), offset: `${hours}:${match?.[3] ?? "00"}` };
 }
@@ -320,8 +321,9 @@ function decodeDuration(wire: string): Temporal.Duration {
     // @ts-ignore TS2708
     return Temporal.Duration.from(rest.trim() === "" && wire !== "" ? fields : wire);
   } catch {
-    rejected(
-      `interval ${wire} must be what Postgres sends (for example 01:30:00 or 1 day 02:03:04) or an ISO-8601 duration (PT1H). Parts of different signs are not one Temporal.Duration.`,
+    unreadable(
+      "interval",
+      "must be what Postgres sends (for example 01:30:00 or 1 day 02:03:04) or an ISO-8601 duration (PT1H). Parts of different signs are not one Temporal.Duration",
     );
   }
 }

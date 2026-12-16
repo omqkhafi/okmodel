@@ -17,7 +17,7 @@ These columns store a boolean, bytes, a document, or an id.
 | `t.boolean()` | `boolean` | `boolean` | 1 | yes |
 | `t.bytea()` | `bytea` | `Uint8Array` | 1 or 4 + bytes | yes |
 
-`t.boolean()` is true or false. A write, an update, and a filter take only JS `true` and `false`. Any other value, such as `"false"`, `"no"`, `0`, or `""`, is OKM1210 and names the field. `null` still writes NULL on a nullable column, and `where: { flag: null }` is still IS NULL. A read decodes the wire text `true`, `false`, `t`, `f`, `1`, or `0`. `t.bytea()` is raw bytes. Up to 126 bytes, the header is 1 byte. A longer value uses a 4-byte header. The wire text is `\x` plus lowercase hex.
+`t.boolean()` is true or false. A write, an update, and a filter take only JS `true` and `false`. Any other value, such as `"false"`, `"no"`, `0`, or `""`, is OKM1210 and names the field. `null` still writes NULL on a nullable column, and `where: { flag: null }` is still IS NULL. A read decodes the wire text `true`, `false`, `t`, `f`, `1`, or `0`. `t.bytea()` is raw bytes. Up to 126 bytes, the header is 1 byte. A longer value uses a 4-byte header. The wire text is `\x` plus lowercase hex. A server whose `bytea_output` setting is `escape` sends another form, so every read of a bytea column is OKM1210. The message names the table and column (`Column files.body: ...`) and the setting, and never the stored bytes, so it is safe to log. Run `SHOW bytea_output` and set it to `hex` for the role or the database, for example `ALTER ROLE app SET bytea_output = 'hex'`. The other codecs that cannot read text from the server refuse the same way: the type and the rule, and not the text.
 
 ```ts title="files.ts"
 import { connect } from "okmodel/pg/postgresjs";

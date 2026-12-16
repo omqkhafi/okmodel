@@ -3,7 +3,7 @@
  */
 
 import { type ColumnBuilder, type PlainFlags, required } from "./column.js";
-import { rejected, shown } from "./misuse.js";
+import { rejected, shown, unreadable } from "./misuse.js";
 
 /**
  * Boolean.
@@ -65,7 +65,7 @@ function decodeBoolean(wire: string): boolean {
   if (wire === "false" || wire === "f" || wire === "0") {
     return false;
   }
-  rejected(`boolean ${wire} must be true, false, t, f, 1, or 0.`);
+  unreadable("boolean", "must be true, false, t, f, 1, or 0");
 }
 
 /**
@@ -85,23 +85,34 @@ function encodeBytea(value: Uint8Array): string {
 /**
  * Decodes `\x` hex into a new byte array.
  *
+ * A server whose `bytea_output` is `escape` sends text this cannot read. The refusal names the
+ * setting and never the bytes.
+ *
  * @param wire - Hex text
  * @returns Bytes
  */
 function decodeBytea(wire: string): Uint8Array {
   if (!wire.startsWith("\\x") || (wire.length - 2) % 2 !== 0) {
-    rejected(`bytea ${wire} must be \\x followed by an even number of hex digits.`);
+    unreadableBytea();
   }
   const bytes = new Uint8Array((wire.length - 2) / 2);
   for (let index = 0; index < bytes.length; index += 1) {
     const hex = wire.slice(2 + index * 2, 4 + index * 2);
     const byte = Number.parseInt(hex, 16);
     if (!hexText().test(hex) || Number.isNaN(byte)) {
-      rejected(`bytea ${wire} must be \\x followed by an even number of hex digits.`);
+      unreadableBytea();
     }
     bytes[index] = byte;
   }
   return bytes;
+}
+
+function unreadableBytea(): never {
+  unreadable(
+    "bytea",
+    "must be \\x followed by an even number of hex digits, and the server setting bytea_output must be hex",
+    "Run SHOW bytea_output. Set it to hex for the role or the database, for example ALTER ROLE app SET bytea_output = 'hex'.",
+  );
 }
 
 function hexText(): RegExp {
