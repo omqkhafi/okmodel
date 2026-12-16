@@ -300,13 +300,30 @@ function namedOf(pool: DriverPool): { readonly n?: NamedFeature } {
   return found === undefined ? {} : { n: found.feature };
 }
 
-/** The pool under every scope wrapper, so a new scope wraps it once. */
+/**
+ * The pool under every scope wrapper, so a new scope wraps it once.
+ *
+ * A nested scope's pool (see {@link gated}) ends the walk, so a client derived from that scope stays
+ * under the scope's gate.
+ */
 export function bare(pool: DriverPool): DriverPool {
   const key = Symbol.for("okmodel.pool.inner");
+  const gate = Symbol.for("okmodel.pool.gate");
   for (let next: unknown = pool; next !== undefined;) {
     pool = next as DriverPool;
+    if (gate in pool) break;
     next = (pool as unknown as Record<symbol, unknown>)[key];
   }
+  return pool;
+}
+
+/**
+ * Marks `pool` as the one a nested `tx()` hands out over `under`: scope wrappers reserve from it,
+ * and {@link bare} stops at it.
+ */
+export function gated(pool: DriverPool, under: DriverPool): DriverPool {
+  Object.defineProperty(pool, Symbol.for("okmodel.pool.inner"), { value: under });
+  Object.defineProperty(pool, Symbol.for("okmodel.pool.gate"), { value: true });
   return pool;
 }
 

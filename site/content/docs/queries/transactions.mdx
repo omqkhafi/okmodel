@@ -50,7 +50,7 @@ committed
 
 `tx(fn)` and `tx(options, fn)` run the callback on one connection. The callback receives a client, and every statement through that client belongs to the transaction. Use it when a later statement depends on what an earlier one read, so the whole sequence has to commit or roll back together. Options go first. `tx(fn, options)` is [OKM1120](/docs/reference/errors#okm1120), and a missing callback is [OKM1121](/docs/reference/errors#okm1121). An unknown key is OKM1120 and lists `isolation`, `onLostCommit`, `retry`, `signal`, and `timeout`.
 
-After the callback returns, the connection is released. A call on the callback's client after that is refused with `The transaction has finished. Use the client the callback received only while the callback runs.`
+After the callback returns or throws, the connection is released. A call on the callback's client after that is refused with `The transaction has finished. Use the client the callback received only while the callback runs.` The refusal starts before `COMMIT` or `ROLLBACK` is sent, so a branch the callback left running, such as the other half of a `Promise.all` whose first half rejected, cannot run a statement of its own behind it. A statement already handed to the driver when the callback returns stays in the transaction: `tx()` waits for it before `COMMIT`, and rejects with its error if it fails. A call that has not reached the driver yet is refused. Await every call before the callback returns.
 
 ```ts title="tx-call.ts"
 import { OkmError } from "okmodel";
@@ -277,6 +277,8 @@ An idempotency key is still right for every case in that list, and `onLostCommit
 ## Nested transactions as savepoints [feature="tx.savepoints"]
 
 A `tx()` inside a transaction is a savepoint on the same connection. Use it for a step that may fail without ruining the rest, such as an optional audit write. The savepoint is released when the callback resolves. When the callback throws, the savepoint rolls back, and if the caller catches that error the outer transaction continues. The outer deadline still bounds the savepoint.
+
+The savepoint ends the way a transaction does. Its client is refused from the moment its callback returns or throws, before `RELEASE SAVEPOINT` or `ROLLBACK TO SAVEPOINT` is sent, and stays refused afterwards, including a client derived from it. The outer client keeps working while the savepoint ends and after it. A statement the savepoint's callback left running is waited for before the release, and its failure fails the savepoint.
 
 A nested call accepts no options. Any of `isolation`, `onLostCommit`, `retry`, `timeout`, or `signal` is OKM1121: `isolation, onLostCommit, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.` The ceiling for a whole transaction is [Pool](/docs/operate/session-and-pool#pool-deadlines-timeouts).
 
