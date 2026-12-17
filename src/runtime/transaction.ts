@@ -27,6 +27,7 @@ import {
   requireDuration,
 } from "../contracts/option.js";
 import { DriverError } from "../adapters/error.js";
+import { commitAndClear } from "./commit-clear.js";
 import { bare, gated, openClient, settleCall, withHttp, type Session } from "./client.js";
 import { phase, report } from "./hookm.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
@@ -44,9 +45,6 @@ const UNDER_TX = Symbol.for("okmodel.tx.under");
 
 /** The key a driver connection carries when it can be closed instead of rolled back and released. */
 const DISCARD = Symbol.for("okmodel.connection.discard");
-
-/** The key a driver connection carries when it can commit and clear in one message. */
-const COMMIT_RESET = Symbol.for("okmodel.commit.reset");
 
 const BEGIN = {
   "read committed": "BEGIN ISOLATION LEVEL READ COMMITTED",
@@ -786,11 +784,7 @@ async function commit(
   settled: { resolved?: "committed" | "rolled_back" },
 ): Promise<void> {
   try {
-    // A driver that can commit and clear the session in one message offers it. `ROLLBACK`, and a
-    // `COMMIT` that fails, still go through `release()`, which clears the session.
-    const joined: unknown = Reflect.get(frame.conn, COMMIT_RESET);
-    if (typeof joined === "function") await (joined as () => Promise<unknown>).call(frame.conn);
-    else await frame.conn.execute("COMMIT");
+    await commitAndClear(frame.conn);
   } catch (error) {
     if (!isConnectionLost(error)) throw error;
     const seen =

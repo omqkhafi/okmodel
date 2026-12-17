@@ -19,6 +19,7 @@ import type { Names } from "../../dialects/pg/casing.js";
 import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
 import type { SchemaHookCtx } from "../../dialects/pg/model.js";
+import { commitAndClear } from "../commit-clear.js";
 import { columnTenancy } from "./index.js";
 import { assertTenantKeyType, type TenantKeyType } from "./key-type.js";
 import { readIndexPolicy } from "./index-shape.js";
@@ -577,7 +578,7 @@ async function executeAsRole(
       await conn.execute("begin");
       await conn.execute("select set_config('role', $1, true)", [role]);
       const result = await conn.execute(sql);
-      await conn.execute("commit");
+      await commitAndClear(conn);
       return result;
     } catch (error) {
       await conn.execute("rollback").catch(() => undefined);

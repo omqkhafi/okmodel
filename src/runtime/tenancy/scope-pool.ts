@@ -7,6 +7,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { commitAndClear } from "../commit-clear.js";
 import type {
   DriverConnection,
   DriverPool,
@@ -97,7 +98,7 @@ export async function runReadOnly(
   try {
     await conn.execute(prelude.text, prelude.params);
     const result = await conn.execute(text, params, options);
-    await conn.execute("commit");
+    await commitAndClear(conn);
     return result;
   } catch (error) {
     await conn.execute("rollback").catch(() => undefined);
@@ -132,7 +133,7 @@ export async function* streamHeld(
       yield chunk.rows;
     }
     await conn.execute("close okm_rls");
-    await conn.execute("commit");
+    await commitAndClear(conn);
   } catch (error) {
     await conn.execute("rollback").catch(() => undefined);
     mapSetRole(prelude, error);

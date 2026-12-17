@@ -30,6 +30,7 @@ import {
 } from "../contracts/option.js";
 import type { QuerySchema, SchemaHook } from "../dialects/pg/model.js";
 import { createClient } from "./client.js";
+import { commitAndClear } from "./commit-clear.js";
 import { forwardDiscard } from "./discard.js";
 import { poolConfig } from "./connect-options.js";
 import { startupSearchPath } from "./namespace.js";
@@ -1495,7 +1496,7 @@ async function readOnlyUnit(
       try {
         await conn.execute(prelude.text, prelude.params);
         const result = await conn.execute(text, params, strip(options));
-        await conn.execute("commit");
+        await commitAndClear(conn);
         return result;
       } catch (error) {
         await conn.execute("rollback").catch(() => undefined);
@@ -1537,7 +1538,7 @@ function readOnlyStream(
           yield chunk.rows;
         }
         await conn.execute("close okm_rls");
-        await conn.execute("commit");
+        await commitAndClear(conn);
       } catch (error) {
         await conn.execute("rollback").catch(() => undefined);
         const { mapScopeError } = await import("./tenancy/scope-pool.js");

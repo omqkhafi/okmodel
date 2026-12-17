@@ -41,6 +41,7 @@ import { connect as connectPgDriver } from "../src/runtime/pg/pg.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { maintainPartitions } from "../src/tooling/migrate/partition-maintain.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
+import { wrapPool } from "../src/runtime/tenancy/scope-pool.js";
 import { partition } from "../src/dialects/pg/partition.js";
 
 /** A `.okm` directory that records `name` as the catalog namespace. */
@@ -97,6 +98,12 @@ if (POOLER_URL === undefined || POOLER_URL.length === 0) {
             ? (connectBun as unknown as typeof connect)
             : connect;
       await expectNoSettingLeak(url, driver.open, connectWith);
+    }, 30_000);
+  }
+
+  for (const driver of DRIVERS) {
+    test(`${driver.name}: a scoped read, write and stream commit and clear in one message and share nothing`, async () => {
+      await expectScopedClear(url, driver.open);
     }, 30_000);
   }
 
@@ -577,6 +584,59 @@ async function expectSessionLeak(url: string, open: Opener): Promise<void> {
     await second.execute("reset lock_timeout");
   } finally {
     await second.close();
+  }
+}
+
+/**
+ * Two scopes alternate on the one server connection of a transaction-mode pooler. Each read, write
+ * and stream sets session-level state that only the joined commit-and-clear removes, and each next
+ * unit, on either scope or on a client that never scoped, finds none of it.
+ *
+ * @param url - Pooler URL
+ * @param open - Adapter opener
+ */
+async function expectScopedClear(url: string, open: Opener): Promise<void> {
+  const pool = open({ url, max: 1 });
+  const plain = open({ url, max: 1 });
+  try {
+    await plain.execute("create table if not exists okm_scoped_clear (who text)");
+    await plain.execute("truncate okm_scoped_clear");
+    const ada = wrapPool(pool, undefined, [["app.actor", "ada"]], false);
+    const bob = wrapPool(pool, undefined, [["app.actor", "bob"]], false);
+    const dirty = "select set_config('app.dirty', '1', false), current_setting('app.actor')";
+    for (let round = 0; round < 25; round += 1) {
+      for (const [scope, name] of [
+        [ada, "ada"],
+        [bob, "bob"],
+      ] as const) {
+        const seen = await scope.execute(dirty);
+        expect(seen.rows[0]?.[1]).toBe(name);
+        await scope.execute("insert into okm_scoped_clear values ($1)", [name]);
+        const streamed: string[] = [];
+        for await (const chunk of scope.stream!(
+          "select current_setting('app.actor') from generate_series(1, 3)",
+          undefined,
+        )) {
+          for (const row of chunk) streamed.push(String(row[0]));
+        }
+        expect(streamed).toEqual([name, name, name]);
+        const left = await plain.execute(
+          "select coalesce(current_setting('app.dirty', true), ''), coalesce(current_setting('app.actor', true), '')",
+        );
+        expect(left.rows[0]).toEqual(["", ""]);
+      }
+    }
+    const rows = await plain.execute(
+      "select who, count(*)::text from okm_scoped_clear group by who order by who",
+    );
+    expect(rows.rows).toEqual([
+      ["ada", "25"],
+      ["bob", "25"],
+    ]);
+  } finally {
+    await plain.execute("drop table if exists okm_scoped_clear").catch(() => undefined);
+    await plain.close();
+    await pool.close();
   }
 }
 

@@ -91,6 +91,11 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
         });
   // Set when a joined commit already cleared the session. Any later statement clears it.
   let cleaned = false;
+  const cleared = (): void => {
+    session.abandon();
+    cleaned = true;
+  };
+  const joined = { text: `COMMIT; ${releaseText(pool.searchPath)}`, cleared };
   const connection: DriverConnection = {
     execute: (text, params, options) => {
       cleaned = false;
@@ -105,7 +110,7 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
       return guard(() =>
         runCall(pool.isClosed(), options, async (watch: Watch | undefined) => {
           const { runAtomicBatch } = await import("./batch.js");
-          return runAtomicBatch(session, statements, watch);
+          return runAtomicBatch(session, statements, watch, joined);
         }),
       );
     },
@@ -139,10 +144,7 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
   markDiscard(connection, () => {
     session.cancel();
   });
-  return joinCommit(connection, `COMMIT; ${releaseText(pool.searchPath)}`, () => {
-    session.abandon();
-    cleaned = true;
-  });
+  return joinCommit(connection, joined.text, cleared);
 }
 
 export async function describe(
