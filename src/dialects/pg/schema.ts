@@ -2089,6 +2089,9 @@ function tableModel(
     columns,
     relations: resolveRelations(item, edges, byName, accepted, scopeFields),
     ...(conceal ? { conceal: true as const } : {}),
+    ...((item.options?.storage as { unlogged?: boolean } | undefined)?.unlogged === true
+      ? { unlogged: true as const }
+      : {}),
     ...(item.traits !== undefined ? { traits: item.traits } : {}),
     ...(item.provenance.source !== undefined ? { source: item.provenance.source } : {}),
     ...(item.archive !== undefined ? { archive: item.archive } : {}),

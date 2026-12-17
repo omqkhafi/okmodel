@@ -213,6 +213,20 @@ read -> primary (primary-required)
 read -> primary (fallback:unhealthy)
 ```
 
+#### What proves a replica
+
+A replica gets reads only while it is a standby of the primary. Two checks decide that.
+
+Every probe reads `pg_is_in_recovery()` in the same statement as the replay position, so a warm read costs no extra round trip. A server that answers `false` has been promoted. It gets no reads until a probe says it is a standby again, even though its circuit is closed. The probes run on the `routing.probe` interval, so a promoted replica is dropped within one interval, without this client writing anything.
+
+Once per endpoint, and again each time its circuit closes after being open, the client compares `system_identifier` from `pg_control_system()` on the primary and on the replica. A different value is another cluster. That endpoint gets no reads, and one warning names it. A logical-replication subscriber is a different cluster, so a subscriber used as a replica fails this check and gets no reads. If the role may not run the function (`42501`, or the host has no such function), the client keeps reading from the replica and prints one warning that names the missing grant. Grant it so the check can run:
+
+```sql
+grant execute on function pg_control_system() to app_role;
+```
+
+A server with `replicaState` set in tests skips both checks.
+
 <Callout type="error" title="OKM1120">
 A string that is not a duration is `routing.probe must be a number of milliseconds, or "1s", "500ms", or "1m".` A number that is not positive and finite is `routing.probe must be a positive number of milliseconds.` A duration of 0 is `routing.probe must be positive.`
 </Callout>
@@ -554,7 +568,7 @@ export async function refusals(url: string) {
 
 
 <Callout type="error" title="OKM1844">
-`No replica is eligible (behind) and fallback is error.` The word in parentheses is `no-replicas`, `unhealthy`, `position-unknown`, `saturated`, or `behind`.
+`No replica is eligible (behind) and fallback is error.` The word in parentheses is `no-replicas`, `unhealthy`, `position-unknown`, `saturated`, `behind`, or `unlogged`.
 </Callout>
 
 <Callout type="error" title="OKM1120">
@@ -638,7 +652,16 @@ write -> primary (primary-required)
 
 A connection failure tries one other eligible replica. When that try also fails and fallback is `primary`, the primary runs the read and the reason is `fallback:unhealthy`. No further replica is tried. When no replica is eligible, the primary runs the read unless fallback is `error`. Two replicas that are both down follow the same rule: the read is served by the primary, or it throws when fallback is `error`. `route: "replica"` does not use the primary.
 
-`no-replicas` means none are configured. `unhealthy` means no replica with a closed circuit can take the read. `behind` means none passed the watermark and `maxLag`. `saturated` means each remaining replica is full. `position-unknown` means session could not read the insert position.
+A replica can also fail a read in a way only a replica does. An automatic read then runs once on the primary, and `onRoute` reports the retry with a reason of its own. Neither group counts toward the circuit.
+
+- `fallback:recovery-conflict`: the standby cancelled the read to replay WAL (`40001`, or `40P01` raised by `CheckRecoveryConflictDeadlock`). An ordinary deadlock is the caller's and is not retried.
+- `fallback:replica-refused`: the replica cannot run this read at all: a read through a function that writes (`25006`), `0A000`, `55000`, or a table the replica has not replayed yet (`42P01`). A `25006` run on the primary is a write, so the session watermark rises after it like after any primary write.
+
+A read of a table declared `unlogged` is sent to the primary without trying a replica, because a standby cannot read it. Its reason is `fallback:unlogged`.
+
+`route: "replica"`, `db.route("replica")`, and the later batches of a stream keep the replica's error. `fallback: Fallback.error` keeps its meaning too: nothing reads the primary. A read that fails on the primary as well returns the primary's error, and runs there once.
+
+`no-replicas` means none are configured. `unhealthy` means no replica with a closed circuit, a standby that is the primary's cluster, can take the read. `behind` means none passed the watermark and `maxLag`. `saturated` means each remaining replica is full. `position-unknown` means session could not read the insert position.
 
 `stream:<name>` is the reason of every batch of a `.stream()` after the first. The first batch picks its endpoint like any read, with the reason that pick gives. The later batches stay on that endpoint `<name>` without choosing again, and a failure does not move them to another endpoint.
 
