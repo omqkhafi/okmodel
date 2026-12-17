@@ -42,7 +42,7 @@ const tasks = table(
 );
 
 const app = schema({ tables: [tasks] });
-const api = validators(app);
+const shapes = validators(app);
 
 test("a Zod-like and a Valibot-like schema validate a field", async () => {
   const zodLike = {
@@ -184,7 +184,7 @@ test("onInsert and onUpdate limit rules", async () => {
 });
 
 test("check returns issues in column order and does not throw OKM1200", async () => {
-  const issues = await api.tasks.insert.check({
+  const issues = await shapes.tasks.insert.check({
     id: ID,
     title: "  too-long!",
     status: "nope",
@@ -203,7 +203,7 @@ test("check returns issues in column order and does not throw OKM1200", async ()
   expect(text.includes("s3cret-value")).toBe(false);
   expect(text.includes("hide-me")).toBe(false);
   const failed = await rejection(
-    api.tasks.insert.validate({ id: ID, secret: "s3cret-value" } as never),
+    shapes.tasks.insert.validate({ id: ID, secret: "s3cret-value" } as never),
   );
   expect(failed.code).toBe("OKM1200");
   expect(failed.category).toBe("input");
@@ -236,7 +236,7 @@ test("a guarded field is refused and pick keeps only the named fields", async ()
 });
 
 test("a list prefixes issues with the row index", async () => {
-  const issues = await api.tasks.insert.check([
+  const issues = await shapes.tasks.insert.check([
     {
       id: ID,
       title: "ok",

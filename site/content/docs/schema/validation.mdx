@@ -46,7 +46,7 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
   await using db = connect(url, { schema: app });
@@ -55,7 +55,7 @@ export async function run(url: string) {
   } catch (error) {
     console.log(error instanceof Error ? error.message : error);
   }
-  console.log(JSON.stringify(await api.notes.insert.check({ title: "   " })));
+  console.log(JSON.stringify(await shapes.notes.insert.check({ title: "   " })));
 }
 ```
 
@@ -114,11 +114,11 @@ const orders = table(
 );
 
 export const app = schema({ tables: [orders] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await api.orders.insert.check({ note: "", status: "paid", total: 0 })));
+  console.log(JSON.stringify(await shapes.orders.insert.check({ note: "", status: "paid", total: 0 })));
 }
 ```
 
@@ -159,10 +159,10 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  const row = await api.notes.insert.validate({ title: "  hello  " });
+  const row = await shapes.notes.insert.validate({ title: "  hello  " });
   console.log(JSON.stringify(row.title));
 }
 ```
@@ -185,10 +185,10 @@ const authors = table("authors", {
 });
 
 export const app = schema({ tables: [authors] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  const row = await api.authors.insert.validate({ handle: "Ada.Lovelace" });
+  const row = await shapes.authors.insert.validate({ handle: "Ada.Lovelace" });
   console.log(row.handle);
 }
 ```
@@ -211,11 +211,11 @@ const authors = table("authors", {
 });
 
 export const app = schema({ tables: [authors] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  console.log(JSON.stringify(await api.authors.insert.check({ email: "ada at example" })));
-  console.log(JSON.stringify(await api.authors.insert.check({ email: "ada@example.org" })));
+  console.log(JSON.stringify(await shapes.authors.insert.check({ email: "ada at example" })));
+  console.log(JSON.stringify(await shapes.authors.insert.check({ email: "ada@example.org" })));
 }
 ```
 
@@ -239,10 +239,10 @@ const orders = table("orders", {
 });
 
 export const app = schema({ tables: [orders] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  console.log(JSON.stringify(await api.orders.insert.check({ note: "", quantity: 0 })));
+  console.log(JSON.stringify(await shapes.orders.insert.check({ note: "", quantity: 0 })));
 }
 ```
 
@@ -266,10 +266,10 @@ const authors = table("authors", {
 });
 
 export const app = schema({ tables: [authors] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  console.log(JSON.stringify(await api.authors.insert.check({ handle: "admin" })));
+  console.log(JSON.stringify(await shapes.authors.insert.check({ handle: "admin" })));
 }
 ```
 
@@ -297,10 +297,10 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  console.log(JSON.stringify(await api.notes.insert.check({ title: "a" })));
+  console.log(JSON.stringify(await shapes.notes.insert.check({ title: "a" })));
 }
 ```
 
@@ -341,12 +341,12 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  console.log(JSON.stringify(await api.notes.insert.check({ title: "a" })));
+  console.log(JSON.stringify(await shapes.notes.insert.check({ title: "a" })));
   try {
-    await api.notes.update.validate({ title: "a" });
+    await shapes.notes.update.validate({ title: "a" });
   } catch (error) {
     console.log(error instanceof Error ? error.message : error);
   }
@@ -393,7 +393,7 @@ const orders = table(
 );
 
 export const app = schema({ tables: [orders] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
   await using db = connect(url, { schema: app });
@@ -406,7 +406,7 @@ export async function run(url: string) {
     token: "not-a-uuid",
     meta: { id: 1n },
   };
-  for (const issue of await api.orders.insert.check(body)) {
+  for (const issue of await shapes.orders.insert.check(body)) {
     console.log(`${issue.path.join(".")} ${issue.message}`);
   }
   try {
@@ -470,11 +470,11 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  console.log(JSON.stringify(await api.notes.insert.validate({ title: "  Launch plan " })));
-  console.log(JSON.stringify(await api.notes.insert.check({ title: "  " })));
+  console.log(JSON.stringify(await shapes.notes.insert.validate({ title: "  Launch plan " })));
+  console.log(JSON.stringify(await shapes.notes.insert.check({ title: "  " })));
 }
 ```
 
@@ -536,7 +536,7 @@ a
 
 ### Validate, then insert
 
-`api.notes.insert.validate` checks the row and returns it frozen, and a later `insert` of that value skips the rules. A request handler can validate at the edge and write later without running the rules twice. A failed `validate` is OKM1200: `Validation failed: title title_required.` The message names the first field and its key.
+`shapes.notes.insert.validate` checks the row and returns it frozen, and a later `insert` of that value skips the rules. A request handler can validate at the edge and write later without running the rules twice. A failed `validate` is OKM1200: `Validation failed: title title_required.` The message names the first field and its key.
 
 ```ts title="validate-then-insert.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -549,11 +549,11 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  const row = await api.notes.insert.validate({ title: " Launch plan " }); // [!code focus]
+  const row = await shapes.notes.insert.validate({ title: " Launch plan " }); // [!code focus]
   const saved = await db.notes.insert(row);
   console.log(saved.title);
 }
@@ -627,10 +627,10 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app); // [!code focus]
+export const shapes = validators(app); // [!code focus]
 
 export async function run(url: string) {
-  const insert = api.notes.insert["~standard"]; // [!code focus]
+  const insert = shapes.notes.insert["~standard"]; // [!code focus]
   console.log(JSON.stringify(insert.validate({ title: "  ", status: "live", id: 1, extra: 1 })));
   console.log(JSON.stringify(insert.validate({ title: " Plan ", email: "Ada@Example.com", status: "live" })));
 }
@@ -658,15 +658,15 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  const picked = await api.notes.insert.pick("title").validate({ title: "Launch plan" }); // [!code focus]
+  const picked = await shapes.notes.insert.pick("title").validate({ title: "Launch plan" }); // [!code focus]
   console.log(JSON.stringify(picked));
-  const omitted = await api.notes.insert.omit("title").validate({ body: "Draft text" }); // [!code focus]
+  const omitted = await shapes.notes.insert.omit("title").validate({ body: "Draft text" }); // [!code focus]
   console.log(JSON.stringify(omitted));
-  console.log(JSON.stringify(await api.notes.update.validate({ title: "Renamed" }))); // [!code focus]
-  console.log(JSON.stringify(await api.notes.insert.pick("title").check({ title: "" })));
+  console.log(JSON.stringify(await shapes.notes.update.validate({ title: "Renamed" }))); // [!code focus]
+  console.log(JSON.stringify(await shapes.notes.insert.pick("title").check({ title: "" })));
 }
 ```
 
@@ -691,10 +691,10 @@ const people = table("people", {
 });
 
 export const app = schema({ tables: [people] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  const insert = api.people.insert;
+  const insert = shapes.people.insert;
   const body = { email: " ada@example.com " };
   console.log(JSON.stringify(insert["~standard"].validate(body))); // [!code focus]
   console.log(JSON.stringify(await insert.check(body))); // [!code focus]
@@ -728,7 +728,7 @@ export const app = schema({
   tables: [notes],
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
 });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
   await using db = connect(url, { schema: app });
@@ -738,8 +738,8 @@ export async function run(url: string) {
   } catch (error) {
     if (error instanceof OkmError) console.log(error.code, JSON.stringify(error.issues));
   }
-  console.log(JSON.stringify(api.notes.insert["~standard"].validate({ title: "Plan", tenantId: "x" })));
-  console.log(JSON.stringify(Object.keys(api.notes.insert.jsonSchema()["properties"] as object)));
+  console.log(JSON.stringify(shapes.notes.insert["~standard"].validate({ title: "Plan", tenantId: "x" })));
+  console.log(JSON.stringify(Object.keys(shapes.notes.insert.jsonSchema()["properties"] as object)));
 }
 ```
 
@@ -765,11 +765,11 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  console.log(JSON.stringify(api.notes.insert.jsonSchema("draft-07"))); // [!code focus]
-  console.log(JSON.stringify(api.notes.row.jsonSchema("draft-07"))); // [!code focus]
+  console.log(JSON.stringify(shapes.notes.insert.jsonSchema("draft-07"))); // [!code focus]
+  console.log(JSON.stringify(shapes.notes.row.jsonSchema("draft-07"))); // [!code focus]
 }
 ```
 
@@ -796,7 +796,7 @@ A Standard Schema that exposes its own JSON Schema, such as a Zod or Valibot sch
 
 ### The request of a list endpoint
 
-`api.<table>.filters(spec)` takes the same allowlist as the table's own [`filters()`](/docs/queries/request-filters) and returns a Standard Schema for the request a list endpoint receives. The request holds the allowed fields, each as a value or as an object of operators, the relations the allowlist names, `sort`, and the two parameters `page()` reads: `limit` and `after`. The call checks the allowlist as `filters()` does, so a hidden field is OKM1123, and an operator `parse` cannot apply is OKM1120. So is a field named `limit` or `after`, which would hide the page parameter. `sort` is a parameter only when the allowlist has a sort list.
+`shapes.<table>.filters(spec)` takes the same allowlist as the table's own [`filters()`](/docs/queries/request-filters) and returns a Standard Schema for the request a list endpoint receives. The request holds the allowed fields, each as a value or as an object of operators, the relations the allowlist names, `sort`, and the two parameters `page()` reads: `limit` and `after`. The call checks the allowlist as `filters()` does, so a hidden field is OKM1123, and an operator `parse` cannot apply is OKM1120. So is a field named `limit` or `after`, which would hide the page parameter. `sort` is a parameter only when the allowlist has a sort list.
 
 ```ts title="filters-boundary.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -809,10 +809,10 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 export async function run(url: string) {
-  const list = api.notes.filters({ // [!code focus]
+  const list = shapes.notes.filters({ // [!code focus]
     allow: { title: ["eq", "startsWith"], rank: ["between"] }, // [!code focus]
     sort: ["title", "rank"], // [!code focus]
   }); // [!code focus]
@@ -835,7 +835,7 @@ The JSON Schema takes the same three targets, and any other is OKM1203. It close
 
 ### Types
 
-`Insert<typeof notes>`, `Update<typeof notes>`, and `Row<typeof notes>` come from `okmodel` and take the table value, so a handler types its body without a schema in scope. `Infer<typeof api.notes.insert>` from `okmodel/validate` is what a passing validator returns. It also works on `pick`, `omit`, and `strip`, and on a validator of a table that declares no rule. A body that passed `api.notes.insert.validate` is the `Input` type, so a function can require it and refuse a body no validator saw.
+`Insert<typeof notes>`, `Update<typeof notes>`, and `Row<typeof notes>` come from `okmodel` and take the table value, so a handler types its body without a schema in scope. `Infer<typeof shapes.notes.insert>` from `okmodel/validate` is what a passing validator returns. It also works on `pick`, `omit`, and `strip`, and on a validator of a table that declares no rule. A body that passed `shapes.notes.insert.validate` is the `Input` type, so a function can require it and refuse a body no validator saw.
 
 ```ts title="validator-types.ts"
 import type { Insert, Row, Update } from "okmodel";
@@ -849,12 +849,12 @@ const notes = table("notes", {
 });
 
 export const app = schema({ tables: [notes] });
-export const api = validators(app);
+export const shapes = validators(app);
 
 type NewNote = Insert<typeof notes>; // [!code focus]
 type NotePatch = Update<typeof notes>; // [!code focus]
 type SavedNote = Row<typeof notes>; // [!code focus]
-type Checked = Infer<typeof api.notes.insert>; // [!code focus]
+type Checked = Infer<typeof shapes.notes.insert>; // [!code focus]
 
 function titleOf(note: NewNote | Checked): string {
   return note.title;
@@ -863,7 +863,7 @@ function titleOf(note: NewNote | Checked): string {
 export async function run(url: string) {
   const body: NewNote = { title: "Launch plan" };
   const patch: NotePatch = { pinned: true };
-  const checked: Checked = await api.notes.insert.validate(body);
+  const checked: Checked = await shapes.notes.insert.validate(body);
   const saved: Pick<SavedNote, "title"> = { title: titleOf(checked) };
   console.log(JSON.stringify([body, patch, checked, saved]));
 }

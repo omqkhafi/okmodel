@@ -138,13 +138,13 @@ test("validators(app) types one entry per table, with or without a rule", () => 
     (s) => `import { validators } from "${s("runtime/validate/index")}";
 ${tables(s("dialects/pg/index"))}
 
-const api = validators(app);
-export const body = api.tasks.insert;
-export const patch = api.tasks.update;
-export const row = api.notes.row;
-export const filters = api.notes.filters({ allow: { body: ["eq"] } });
+const shapes = validators(app);
+export const body = shapes.tasks.insert;
+export const patch = shapes.tasks.update;
+export const row = shapes.notes.row;
+export const filters = shapes.notes.filters({ allow: { body: ["eq"] } });
 // @ts-expect-error a table that is not in the schema has no entry
-api.nope;
+shapes.nope;
 `,
   );
   expect(output).toBe("ok\n");

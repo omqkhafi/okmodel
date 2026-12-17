@@ -71,9 +71,9 @@ const items = table("items", {
 });
 
 const app = schema({ tables: [items] });
-const api = validators(app);
+const shapes = validators(app);
 
-const insert = api.items.insert;
+const insert = shapes.items.insert;
 const input = (
   target: Target,
   which: {
@@ -156,7 +156,7 @@ test("guarded and tenant columns are not in the input, and hidden columns are", 
 });
 
 test("update has no required list and no primary key", () => {
-  const node = input("draft-2020-12", api.items.update);
+  const node = input("draft-2020-12", shapes.items.update);
   expect(node.required).toBeUndefined();
   expect(Object.keys(properties(node))).not.toContain("id");
   expect(node.additionalProperties).toBe(false);
@@ -293,12 +293,14 @@ test("an unknown target throws OKM1203", () => {
     expect(caught).toBeInstanceOf(OkmError);
     expect((caught as OkmError).code).toBe("OKM1203");
   }
-  expect(() => api.items.row["~standard"].jsonSchema.output({ target: "nope" })).toThrow(OkmError);
+  expect(() => shapes.items.row["~standard"].jsonSchema.output({ target: "nope" })).toThrow(
+    OkmError,
+  );
 });
 
 test("row is the row a read returns: hidden and sensitive columns absent, every other column required", () => {
   for (const target of TARGETS) {
-    const node = api.items.row["~standard"].jsonSchema.output({ target }) as Json;
+    const node = shapes.items.row["~standard"].jsonSchema.output({ target }) as Json;
     const p = properties(node);
     expect(Object.keys(p)).not.toContain("token");
     expect(Object.keys(p)).not.toContain("secret");
@@ -309,7 +311,7 @@ test("row is the row a read returns: hidden and sensitive columns absent, every 
     expect(p.name).toEqual({ type: "string", maxLength: 10 });
     expect(p.id).toEqual({ type: "string", format: "uuid" });
   }
-  const picked = api.items.row.pick("id", "secret")["~standard"].jsonSchema.input({
+  const picked = shapes.items.row.pick("id", "secret")["~standard"].jsonSchema.input({
     target: "draft-07",
   }) as Json;
   expect(Object.keys(properties(picked))).toEqual(["id"]);
@@ -319,14 +321,14 @@ test("jsonSchema(target) is the same schema as ~standard.jsonSchema, and default
   for (const target of TARGETS) {
     expect(insert.jsonSchema(target)).toEqual(input(target));
     expect(insert.pick("qty").jsonSchema(target)).toEqual(input(target, insert.pick("qty")));
-    expect(api.items.update.jsonSchema(target)).toEqual(input(target, api.items.update));
-    expect(api.items.row.jsonSchema(target)).toEqual(
-      api.items.row["~standard"].jsonSchema.output({ target }),
+    expect(shapes.items.update.jsonSchema(target)).toEqual(input(target, shapes.items.update));
+    expect(shapes.items.row.jsonSchema(target)).toEqual(
+      shapes.items.row["~standard"].jsonSchema.output({ target }),
     );
   }
   expect(insert.jsonSchema()).toEqual(input("draft-2020-12"));
-  expect(api.items.row.jsonSchema()).toEqual(
-    api.items.row["~standard"].jsonSchema.output({ target: "draft-2020-12" }),
+  expect(shapes.items.row.jsonSchema()).toEqual(
+    shapes.items.row["~standard"].jsonSchema.output({ target: "draft-2020-12" }),
   );
 });
 
@@ -334,8 +336,8 @@ test("jsonSchema(target) with an unknown target throws OKM1203", () => {
   for (const target of ["draft-04", "2020", ""]) {
     for (const call of [
       () => insert.jsonSchema(target as never),
-      () => api.items.update.jsonSchema(target as never),
-      () => api.items.row.jsonSchema(target as never),
+      () => shapes.items.update.jsonSchema(target as never),
+      () => shapes.items.row.jsonSchema(target as never),
     ]) {
       let caught: unknown;
       try {
@@ -449,7 +451,7 @@ function shaped(
 
 const variants = [
   ["insert", insert, () => true],
-  ["update", api.items.update, (key: string) => key !== "id"],
+  ["update", shapes.items.update, (key: string) => key !== "id"],
   [
     "pick",
     insert.pick("name", "qty", "price", "email"),
@@ -461,7 +463,7 @@ const variants = [
     (key: string) => !["id", "code", "tags"].includes(key),
   ],
   ["strip", insert.strip(), () => true],
-  ["update strip", api.items.update.strip(), (key: string) => key !== "id"],
+  ["update strip", shapes.items.update.strip(), (key: string) => key !== "id"],
 ] as const;
 
 test("soundness: whatever validate accepts passes the JSON Schema of every target", async () => {

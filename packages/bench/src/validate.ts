@@ -35,7 +35,7 @@ const tasks = table("tasks", {
 });
 
 const app = schema({ tables: [tasks] });
-const api = validators(app);
+const shapes = validators(app);
 
 const body = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -49,10 +49,10 @@ const body = {
 type Surface = { readonly name: string; readonly call: (value: unknown) => unknown };
 
 const surfaces: Surface[] = [
-  { name: "api.tasks.insert.check", call: (value) => api.tasks.insert.check(value) },
+  { name: "shapes.tasks.insert.check", call: (value) => shapes.tasks.insert.check(value) },
   {
-    name: "api.tasks.insert[~standard].validate",
-    call: (value) => api.tasks.insert["~standard"].validate(value),
+    name: "shapes.tasks.insert[~standard].validate",
+    call: (value) => shapes.tasks.insert["~standard"].validate(value),
   },
 ];
 

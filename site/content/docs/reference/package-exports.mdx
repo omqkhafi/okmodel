@@ -308,7 +308,7 @@ const people = table("people", {
 });
 
 export const app = schema({ tables: [people] });
-export const api = validators(app);
+export const shapes = validators(app);
 ```
 
 ### Extensions from `okmodel/ext` and the pack entries

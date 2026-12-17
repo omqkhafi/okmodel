@@ -87,19 +87,21 @@ test("R1: a validating table refuses unknown keys on insert and update", async (
 });
 
 test("standalone validate and check refuse an unknown key", async () => {
-  const api = validators(app);
+  const shapes = validators(app);
   const validated = await codeOf(() =>
-    api.notes.insert.validate({ id: NOTE, title: "a", nope: 5 } as never),
+    shapes.notes.insert.validate({ id: NOTE, title: "a", nope: 5 } as never),
   );
   expect(validated.code).toBe("OKM1120");
   expect(validated.message).toContain("nope");
   expect(validated.message).toContain("notes");
   const checked = await codeOf(() =>
-    api.notes.insert.check({ id: NOTE, title: "a", nope: 5 } as never),
+    shapes.notes.insert.check({ id: NOTE, title: "a", nope: 5 } as never),
   );
   expect(checked.code).toBe("OKM1120");
   expect(checked.message).toContain("nope");
-  const updated = await codeOf(() => api.notes.update.validate({ title: "b", nope: 5 } as never));
+  const updated = await codeOf(() =>
+    shapes.notes.update.validate({ title: "b", nope: 5 } as never),
+  );
   expect(updated.code).toBe("OKM1120");
   expect(updated.message).toContain("nope");
   expect(updated.message).toContain("notes");

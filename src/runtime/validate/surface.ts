@@ -159,7 +159,7 @@ export type ValidatorsApi<S extends Named> = {
 /**
  * The value a validator returns when a body passes.
  *
- * `Infer<typeof api.notes.insert>` is the validated insert body. It reads the
+ * `Infer<typeof shapes.notes.insert>` is the validated insert body. It reads the
  * Standard Schema `types` member, so it also works on `pick`, `omit`, and `strip`.
  *
  * @typeParam V - Any value with a `~standard` member

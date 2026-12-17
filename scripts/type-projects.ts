@@ -178,7 +178,7 @@ export function writeQueryProject(
     lines.push("  functions: [countNotes, touchNote],", "  triggers: [noteTouch],");
   }
   lines.push("});", "");
-  if (validate) lines.push("export const api = validators(appSchema);", "");
+  if (validate) lines.push("export const shapes = validators(appSchema);", "");
   writeFileSync(join(dir, "tables.ts"), `${lines.join("\n")}\n`);
   writeFileSync(
     join(dir, "probe.ts"),
@@ -187,7 +187,7 @@ export function writeQueryProject(
       ...(features.includes("tx") ? ['import { Lock, Wait } from "' + lock + '";'] : []),
       'import type { Connected } from "' + runtime + '";',
       validate
-        ? 'import { api, appSchema } from "./tables.js";'
+        ? 'import { shapes, appSchema } from "./tables.js";'
         : 'import { appSchema } from "./tables.js";',
       "",
       "export function read(db: Connected<typeof appSchema>) {",
@@ -272,7 +272,7 @@ export function writeQueryProject(
       ...(validate
         ? [
             "export function checked() {",
-            '  return api.note.insert.validate({ ownerId: "00000000-0000-4000-8000-000000000001", body: "a" });',
+            '  return shapes.note.insert.validate({ ownerId: "00000000-0000-4000-8000-000000000001", body: "a" });',
             "}",
             "",
           ]
@@ -309,19 +309,19 @@ export function writeValidateProject(dir: string, target?: LibraryTarget): void 
       "});",
       "",
       "export const app = schema({ tables: [tasks] });",
-      "export const api = validators(app);",
+      "export const shapes = validators(app);",
       "",
-      "export type Body = Infer<typeof api.tasks.insert>;",
+      "export type Body = Infer<typeof shapes.tasks.insert>;",
       "export type Mark = Input<typeof tasks>;",
       "export type Plain = Insert<typeof tasks>;",
       "export type Read = Row<typeof tasks>;",
       "",
       "export function check(body: unknown) {",
-      "  return api.tasks.insert.validate(body);",
+      "  return shapes.tasks.insert.validate(body);",
       "}",
       "",
       "export function patch() {",
-      '  return api.tasks.update.validate({ title: "a" });',
+      '  return shapes.tasks.update.validate({ title: "a" });',
       "}",
       "",
     ].join("\n"),

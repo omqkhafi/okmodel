@@ -136,7 +136,7 @@ import { generateRoles } from "../migrate/roles-cmd.js";
 import { partition } from "../../dialects/pg/partition.js";
 
 /** The shape of `validators(app)` the examples read. */
-type Api = Record<
+type Shapes = Record<
   "notes" | "tasks",
   {
     insert: { validate(body: unknown): Promise<unknown>; jsonSchema(target: string): unknown };
@@ -2193,13 +2193,13 @@ thrown(
   "OKM1200",
   async () => {
     const tasks = table("tasks", { title: t.text().validate([v.min(1, "short")]) });
-    const api = validators(schema({ tables: [tasks] })) as unknown as Api;
-    await api.tasks.insert.validate({ title: "" });
+    const shapes = validators(schema({ tables: [tasks] })) as unknown as Shapes;
+    await shapes.tasks.insert.validate({ title: "" });
   },
   async () => {
     const tasks = table("tasks", { title: t.text().validate([v.min(1, "short")]) });
-    const api = validators(schema({ tables: [tasks] })) as unknown as Api;
-    await api.tasks.insert.validate({ title: "ok" });
+    const shapes = validators(schema({ tables: [tasks] })) as unknown as Shapes;
+    await shapes.tasks.insert.validate({ title: "ok" });
   },
 );
 
@@ -2207,13 +2207,13 @@ thrown(
   "OKM1203",
   () => {
     const notes = table("notes", { title: t.text().validate([v.min(1, "short")]) });
-    const api = validators(schema({ tables: [notes] })) as unknown as Api;
-    return api.notes.insert.jsonSchema("draft-04");
+    const shapes = validators(schema({ tables: [notes] })) as unknown as Shapes;
+    return shapes.notes.insert.jsonSchema("draft-04");
   },
   () => {
     const notes = table("notes", { title: t.text().validate([v.min(1, "short")]) });
-    const api = validators(schema({ tables: [notes] })) as unknown as Api;
-    return api.notes.insert.jsonSchema("draft-2020-12");
+    const shapes = validators(schema({ tables: [notes] })) as unknown as Shapes;
+    return shapes.notes.insert.jsonSchema("draft-2020-12");
   },
 );
 

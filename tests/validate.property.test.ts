@@ -46,7 +46,7 @@ const tasks = table(
   },
 );
 
-const api = validators(schema({ tables: [tasks] }));
+const shapes = validators(schema({ tables: [tasks] }));
 
 function model(body: Body): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
@@ -138,7 +138,7 @@ test("random bodies match the rule model", async () => {
         { requiredKeys: [] },
       ),
       async (body) => {
-        const issues = await api.tasks.insert.check(present(body) as never);
+        const issues = await shapes.tasks.insert.check(present(body) as never);
         expect(issues).toEqual(model(body));
       },
     ),

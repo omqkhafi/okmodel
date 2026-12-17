@@ -694,8 +694,8 @@ const tasks = table("tasks", {
   title: t.varchar(8).validate([v.trim(), v.min(1, "title_required")]),
 });
 export const app = schema({ tables: [tasks] });
-// The request boundary: api.tasks.insert, update, row, and filters(spec).
-export const api = validators(app);
+// The request boundary: shapes.tasks.insert, update, row, and filters(spec).
+export const shapes = validators(app);
 ```
 
 ### Transactions

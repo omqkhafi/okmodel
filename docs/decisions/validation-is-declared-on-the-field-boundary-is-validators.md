@@ -14,7 +14,7 @@
 
 **The step is synchronous.** The check runs in `runWrite` before the connection is awaited, so a body that fails rejects with OKM1200, `issues`, and `batchIndex`, as before, without waiting for the pool. It returns a promise only when a rule is async. Upsert, a list, a batch, `tx`, a scoped client, and the `sql()`, `inspect()`, and `describe()` of a handle pass through it. The plan is cached per table model and operation, so the call builds no key. `.safe()` is unchanged: a failed validation is the rejection it captures. The catalog hash and the SQL a write sends do not change with a rule.
 
-**One function you import.** `validators(app)` from `okmodel/validate` builds, per table and lazily, `insert`, `update`, `row`, and `filters(spec)`. Each has `validate`, `check`, `pick`, `omit`, `strip`, `jsonSchema(target)`, and `~standard`, with the shapes and issue keys of the 0.11 record. It works for every table, with or without a rule. The types follow: `Infer<typeof api.notes.insert>`, and `Row`, `Insert`, `Update`, and `Input` take a table value as well as a table name.
+**One function you import.** `validators(app)` from `okmodel/validate` builds, per table and lazily, `insert`, `update`, `row`, and `filters(spec)`. Each has `validate`, `check`, `pick`, `omit`, `strip`, `jsonSchema(target)`, and `~standard`, with the shapes and issue keys of the 0.11 record. It works for every table, with or without a rule. The types follow: `Infer<typeof shapes.notes.insert>`, and `Row`, `Insert`, `Update`, and `Input` take a table value as well as a table name.
 
 **A Standard Schema is wrapped.** `v.standard(schema)` puts a Zod, Valibot, or ArkType schema where a rule goes. A raw Standard Schema in `.validate([...])` is refused.
 

@@ -30,16 +30,16 @@ const tenant = schema({
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
 });
 
-const api = validators(app);
+const shapes = validators(app);
 const tenantApi = validators(tenant);
 
 type Mark = { readonly "~input"?: true };
 
 // One entry per table, with or without a rule on it.
-expectTypeOf(api).toHaveProperty("tasks");
-expectTypeOf(api).toHaveProperty("notes");
+expectTypeOf(shapes).toHaveProperty("tasks");
+expectTypeOf(shapes).toHaveProperty("notes");
 // @ts-expect-error a table that is not in the schema has no entry
-void api.nope;
+void shapes.nope;
 
 // The handle of a connected client has no validation member.
 type Handle = Connected<typeof app>["tasks"];
@@ -50,7 +50,7 @@ expectTypeOf<Extract<keyof Handle["update"], "validate">>().toEqualTypeOf<never>
 expectTypeOf<Extract<keyof Handle["insert"], "~standard">>().toEqualTypeOf<never>();
 
 // Insert body: the table's insert shape, without a guarded field.
-type InsertBody = Infer<typeof api.tasks.insert>;
+type InsertBody = Infer<typeof shapes.tasks.insert>;
 expectTypeOf<InsertBody>().toMatchTypeOf<{ readonly id: string; readonly title: string }>();
 expectTypeOf<InsertBody>().toMatchTypeOf<Input<"tasks", typeof app>>();
 expectTypeOf<Extract<keyof InsertBody, "secret">>().toEqualTypeOf<never>();
@@ -58,43 +58,43 @@ expectTypeOf<
   Extract<keyof Infer<typeof tenantApi.tasks.insert>, "tenantId">
 >().toEqualTypeOf<never>();
 
-expectTypeOf(api.tasks.insert.validate({ id: "a", title: "b" })).resolves.toMatchTypeOf<
+expectTypeOf(shapes.tasks.insert.validate({ id: "a", title: "b" })).resolves.toMatchTypeOf<
   { readonly id: string; readonly title: string } & Mark
 >();
-expectTypeOf(api.tasks.insert.check({})).resolves.toEqualTypeOf<readonly ValidationIssue[]>();
-expectTypeOf(api.tasks.insert.pick("title").validate({})).resolves.toEqualTypeOf<
+expectTypeOf(shapes.tasks.insert.check({})).resolves.toEqualTypeOf<readonly ValidationIssue[]>();
+expectTypeOf(shapes.tasks.insert.pick("title").validate({})).resolves.toEqualTypeOf<
   { readonly title: string } & Mark
 >();
-expectTypeOf(api.tasks.insert.omit("title").validate({})).resolves.toEqualTypeOf<
+expectTypeOf(shapes.tasks.insert.omit("title").validate({})).resolves.toEqualTypeOf<
   { readonly id: string } & Mark
 >();
-expectTypeOf(api.tasks.insert.omit("title").pick("id").validate({})).resolves.toEqualTypeOf<
+expectTypeOf(shapes.tasks.insert.omit("title").pick("id").validate({})).resolves.toEqualTypeOf<
   { readonly id: string } & Mark
 >();
-expectTypeOf(api.tasks.insert.pick("title").strip().validate({})).resolves.toEqualTypeOf<
+expectTypeOf(shapes.tasks.insert.pick("title").strip().validate({})).resolves.toEqualTypeOf<
   { readonly title: string } & Mark
 >();
-expectTypeOf(api.tasks.insert["~standard"].vendor).toEqualTypeOf<"okmodel">();
-expectTypeOf(api.tasks.insert["~standard"].version).toEqualTypeOf<1>();
-expectTypeOf(api.tasks.insert.pick("title")["~standard"].vendor).toEqualTypeOf<"okmodel">();
+expectTypeOf(shapes.tasks.insert["~standard"].vendor).toEqualTypeOf<"okmodel">();
+expectTypeOf(shapes.tasks.insert["~standard"].version).toEqualTypeOf<1>();
+expectTypeOf(shapes.tasks.insert.pick("title")["~standard"].vendor).toEqualTypeOf<"okmodel">();
 
 // @ts-expect-error a field the table does not have
-api.tasks.insert.pick("missing");
+shapes.tasks.insert.pick("missing");
 // @ts-expect-error a guarded field is not in the body
-api.tasks.insert.pick("secret");
+shapes.tasks.insert.pick("secret");
 
 // Update takes the patch itself, every field optional.
-expectTypeOf(api.tasks.update.validate({ title: "x" })).resolves.toHaveProperty("title");
-expectTypeOf(api.tasks.update.validate({})).resolves.toHaveProperty("title");
+expectTypeOf(shapes.tasks.update.validate({ title: "x" })).resolves.toHaveProperty("title");
+expectTypeOf(shapes.tasks.update.validate({})).resolves.toHaveProperty("title");
 
 // Row: a read is trusted, and `validate` returns its input.
-type Row = Infer<typeof api.tasks.row>;
-expectTypeOf<Parameters<(typeof api.tasks.row)["validate"]>[0]>().toEqualTypeOf<Row>();
+type Row = Infer<typeof shapes.tasks.row>;
+expectTypeOf<Parameters<(typeof shapes.tasks.row)["validate"]>[0]>().toEqualTypeOf<Row>();
 expectTypeOf<Row>().toMatchTypeOf<{ readonly id: string; readonly title: string }>();
-expectTypeOf(api.tasks.row.jsonSchema("draft-07")).toEqualTypeOf<Record<string, unknown>>();
+expectTypeOf(shapes.tasks.row.jsonSchema("draft-07")).toEqualTypeOf<Record<string, unknown>>();
 
 // `filters(spec)` is a Standard Schema for the request of a list endpoint.
-const listing = api.tasks.filters({ allow: { title: ["eq"] }, sort: ["title"] });
+const listing = shapes.tasks.filters({ allow: { title: ["eq"] }, sort: ["title"] });
 expectTypeOf(listing["~standard"].vendor).toEqualTypeOf<"okmodel">();
 expectTypeOf(listing["~standard"].jsonSchema.input({ target: "draft-07" })).toEqualTypeOf<
   Record<string, unknown>
@@ -104,4 +104,4 @@ expectTypeOf(listing["~standard"].validate({})).toMatchTypeOf<
   { readonly value: unknown } | { readonly issues: readonly ValidationIssue[] } | Promise<unknown>
 >();
 // @ts-expect-error a hidden or unknown operator is not a filter operator
-api.tasks.filters({ allow: { title: ["path"] } });
+shapes.tasks.filters({ allow: { title: ["path"] } });
