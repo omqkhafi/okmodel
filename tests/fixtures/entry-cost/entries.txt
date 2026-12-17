@@ -405,21 +405,11 @@ entry okmodel/pg/ltree	17	84364
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
-entry okmodel/pg/named	14	126141
-  runtime/pg/named.js	1616
-  shared/adapters/pg/bunsql-shared	9322
-  shared/contracts/catalog/identifier	7906
+entry okmodel/pg/named	4	29082
+  runtime/pg/named.js	1470
+  shared/adapters/pg/bunsql-shared	9178
   shared/contracts/error	13312
   shared/contracts/option	5122
-  shared/dialects/pg/column-mark	466
-  shared/dialects/pg/expr/brand	445
-  shared/dialects/pg/misuse	1937
-  shared/dialects/pg/operators	418
-  shared/dialects/pg/quote	743
-  shared/runtime/client	27833
-  shared/runtime/connect-options	16142
-  shared/runtime/plan	40587
-  shared/runtime/safety-hook	292
 entry okmodel/pg/neon	22	139406
   runtime/pg/neon.js	6083
   shared/adapters/capabilities	1226

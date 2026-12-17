@@ -38,7 +38,7 @@ import { WireSession, type WireQuery } from "./session.js";
  * @returns A connection the caller must release
  */
 export async function checkout(held: HeldPool): Promise<DriverConnection> {
-  const { pool, counters, named, isClosed } = held;
+  const { pool, counters, names, isClosed } = held;
   if (isClosed()) return rejectClosed();
   const client = await connectClient(pool, held.acquireMs, counters);
   counters.reserved += 1;
@@ -55,7 +55,7 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
   const local = new Set<WireQuery>();
   const session = new WireSession(
     (text, params) => {
-      const pending = send(client, text, params, named, client);
+      const pending = send(client, text, params, names, client);
       // node-postgres rejects a cut socket with a plain Error and no code.
       // The client's `error` event has already set `lost`. The message is not read.
       const guarded = pending.catch((error: unknown) => {

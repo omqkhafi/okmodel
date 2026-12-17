@@ -18,7 +18,7 @@ import type {
 import { isConnectionLost } from "../../contracts/connection.js";
 import { timedOut } from "../error.js";
 import { driverErrors, mapFailure, rejectClosed } from "../failure.js";
-import { runCall, type Watch } from "./call.js";
+import { runCall, type Names, type Watch } from "./call.js";
 import {
   PgSession,
   type Canceller,
@@ -43,7 +43,7 @@ export type HeldPool = {
   readonly counters: Counters;
   readonly isClosed: () => boolean;
   readonly notices: NoticeBuffer;
-  readonly named: boolean;
+  readonly names: Names | undefined;
   readonly poolInflight: Set<Canceller>;
   /** The path every connection started with, put back when a reserved one is released. */
   readonly searchPath: string | undefined;
@@ -74,7 +74,7 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
     pool.isClosed,
     pool.poolInflight,
     pool.notices,
-    pool.named,
+    pool.names,
   );
   let released = false;
   const lost = { on: false };

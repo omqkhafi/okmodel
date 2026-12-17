@@ -2,19 +2,20 @@
  * `named()`: named prepared statements, declared by importing it.
  *
  * `prepared: named()` on `connect` turns on named statements. Postgres.js,
- * node-postgres, and Neon send every statement named. Bun.sql runs the typed
+ * node-postgres, and Neon send every statement that has parameters named, up to 512 shapes per pool. Bun.sql runs the typed
  * calls whose statement and result types are proven safe on a second client and
  * everything else unnamed; `named({ max })` sets that client's connections. The
  * value carries the hint code and the Bun.sql client, so the core calls it and
  * never imports this module: an app that does not call `named()` loads none of it.
  *
- * Not for transaction-mode poolers.
+ * Behind a transaction-mode pooler it needs PgBouncer 1.21 or newer with
+ * `max_prepared_statements` above 0. Elsewhere it turns itself off on the first refusal.
  */
 
 import type { NamedFeature } from "../../contracts/feature.js";
 import { OkmError } from "../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../contracts/option.js";
-import { readOptions, statements, writeOptions } from "../named.js";
+import { readOptions, writeOptions } from "../named.js";
 
 /** What `named()` takes. */
 export type NamedSetup = {
@@ -55,7 +56,6 @@ export function named(options: NamedSetup = {}): NamedFeature {
     max: options.max,
     readOptions: readOptions as NamedFeature["readOptions"],
     writeOptions: writeOptions as NamedFeature["writeOptions"],
-    statements,
     open: () => import("../../adapters/pg/bunsql-named.js"),
     refuseTopology,
     track(close) {

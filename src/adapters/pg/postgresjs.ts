@@ -22,7 +22,16 @@ import { namedMode, type Duration } from "../../contracts/option.js";
 import { markPushDriver, POSTGRESJS_CAPABILITIES } from "../capabilities.js";
 import { mapFailure, rejectClosed } from "../failure.js";
 import type { BatchSession } from "./batch.js";
-import { nextTransactionDepth, runCall, stale, type Watch } from "./call.js";
+import {
+  lazyNames,
+  nextTransactionDepth,
+  reportNames,
+  runCall,
+  stale,
+  viaNames,
+  type Names,
+  type Watch,
+} from "./call.js";
 import { idleMs, readIdleTimeout } from "./idle-ms.js";
 import { EMPTY_NOTICES, resultFrom } from "./result.js";
 
@@ -44,7 +53,7 @@ export type PostgresJsConfig = DriverPoolConfig & {
    * Named prepared statements.
    *
    * Leave this out for the unnamed protocol. That default stays valid behind a
-   * pooler in transaction mode. `named()` is not for transaction-mode poolers.
+   * pooler in transaction mode. `named()` needs `max_prepared_statements` above 0 there, or it turns itself off.
    */
   readonly prepared?: NamedFeature;
   /** Session search path for every connection in the pool. */
@@ -252,6 +261,7 @@ export function open(config: PostgresJsConfig): DriverPool {
   const isClosed = (): boolean => closed;
 
   const named = namedMode(config.prepared, "open()") !== undefined;
+  const names = named ? lazyNames("postgres.js") : undefined;
   // postgres.js keeps a referenced idle timer and a lifetime timer. Neither
   // object is reachable, so they cannot be unref'd. A plain pool opens its own
   // sockets and unrefs them while idle; `idleTimeout: 0` also skips the idle
@@ -270,7 +280,7 @@ export function open(config: PostgresJsConfig): DriverPool {
     isClosed,
     undefined,
     notices,
-    named,
+    names,
     acquireMs,
   );
   const held = {
@@ -281,7 +291,7 @@ export function open(config: PostgresJsConfig): DriverPool {
     counters,
     isClosed,
     notices,
-    named,
+    names,
     poolInflight,
     searchPath: config.searchPath,
   };
@@ -354,6 +364,7 @@ export function open(config: PostgresJsConfig): DriverPool {
       await root.sql.end({ timeout: 5 });
     },
   };
+  if (names !== undefined) reportNames(opened, names);
   markPushDriver(opened, 1);
   Object.defineProperty(opened, Symbol.for("okm.driver.entry"), { value: "postgres" });
   return opened;
@@ -370,7 +381,7 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
   private readonly isClosed: () => boolean;
   private readonly shared: Set<Canceller> | undefined;
   private readonly notices: NoticeBuffer;
-  private readonly named: boolean;
+  private readonly names: Names | undefined;
   /** Pool acquire deadline. Absent on a reserved connection, which already has one. */
   private readonly acquireMs: number | undefined;
   /** Connections this reserved session sent a cancel to. The checkout closes them on release. */
@@ -394,7 +405,7 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
     isClosed: () => boolean,
     shared: Set<Canceller> | undefined,
     notices: NoticeBuffer,
-    named: boolean,
+    names: Names | undefined,
     acquireMs?: number,
   ) {
     this.sql = sql;
@@ -404,7 +415,7 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
     this.isClosed = isClosed;
     this.shared = shared;
     this.notices = notices;
-    this.named = named;
+    this.names = names;
     this.acquireMs = acquireMs;
   }
 
@@ -419,7 +430,7 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
     if (refused !== undefined) return refused;
     const start = this.notices.start();
     this.enter();
-    const pending = send(this.sql, text, params, this.named);
+    const pending = send(this.sql, text, params, this.names);
     const queuedMs =
       this.acquireMs !== undefined && this.counters.reserved !== 0 ? this.acquireMs : undefined;
     if (watch === undefined) {
@@ -536,7 +547,44 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
 /** The OID of `unknown`. The server infers the parameter's type from the statement, as it does for an untyped parameter. */
 const UNKNOWN = 705;
 
+/**
+ * Sends one statement.
+ *
+ * A pool that names statements sends it through its gate: unnamed when the gate says so, and
+ * once unnamed after a pooler refuses the name. The query the caller holds then stands for
+ * whichever attempt is running, so a cancel reaches it.
+ */
 function send(
+  sql: ISql,
+  text: string,
+  params: readonly WireValue[] | undefined,
+  names: Names | undefined,
+): Pending {
+  if (names === undefined) return once(sql, text, params, false);
+  let current: Pending | undefined;
+  let cancelled = false;
+  const attempt = (name: string | undefined): Pending => {
+    current = once(sql, text, params, name !== undefined);
+    if (cancelled) current.cancel();
+    return current;
+  };
+  const pending = viaNames(
+    names,
+    text,
+    params !== undefined && params.length > 0,
+    attempt,
+  ) as Pending;
+  pending.cancel = () => {
+    cancelled = true;
+    return current?.cancel();
+  };
+  void Object.defineProperty(pending, "connection", {
+    get: () => (current as { connection?: unknown } | undefined)?.connection,
+  });
+  return pending;
+}
+
+function once(
   sql: ISql,
   text: string,
   params: readonly WireValue[] | undefined,

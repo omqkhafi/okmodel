@@ -7,6 +7,7 @@
 
 import type { DriverFailureKind, ExecuteOptions } from "../../contracts/driver.js";
 import { rejectCancelled, rejectClosed, rejectTimedOut } from "../failure.js";
+import type { Gate } from "./named-gate.js";
 
 /** A signal plus the reason it aborted. */
 export type Watch = {
@@ -92,4 +93,59 @@ export function runCall<T>(
       watch.finish();
     });
   });
+}
+
+/** The gate of a pool opened with `prepared: named()`. It loads on the pool's first call. */
+export type Names = {
+  /** `undefined` until the module has loaded. */
+  gate: Gate | undefined;
+  readonly load: Promise<Gate>;
+};
+
+/**
+ * Starts loading the gate of a pool that names statements. A default pool never calls this, so
+ * it never imports the gate.
+ *
+ * @param label - The driver, as the warning names it
+ * @returns The pool's names
+ */
+export function lazyNames(label: string): Names {
+  const names: Names = {
+    gate: undefined,
+    load: import("./named-gate.js").then((mod) => (names.gate = mod.createGate({ label }))),
+  };
+  return names;
+}
+
+/**
+ * Sends one statement through the pool's gate.
+ *
+ * @param names - The pool's names
+ * @param text - Statement text
+ * @param bound - The statement has parameters
+ * @param attempt - Sends the statement under a name, or unnamed when the name is `undefined`
+ * @returns The driver's answer
+ */
+export function viaNames(
+  names: Names,
+  text: string,
+  bound: boolean,
+  attempt: (name: string | undefined) => PromiseLike<unknown>,
+): Promise<unknown> {
+  const gate = names.gate;
+  if (gate !== undefined) return gate.guard(text, bound, attempt);
+  return names.load.then((loaded) => loaded.guard(text, bound, attempt));
+}
+
+/**
+ * Lets `db.statements()` read the pool's counters.
+ *
+ * @param pool - The pool the client holds
+ * @param names - The pool's names
+ */
+export function reportNames(pool: object, names: Names): void {
+  // Enumerable, so a wrapper that spreads the pool keeps it.
+  (pool as Record<symbol, unknown>)[Symbol.for("okm.statements")] = {
+    report: () => names.load.then((gate) => gate.report()),
+  };
 }

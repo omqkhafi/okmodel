@@ -146,8 +146,8 @@ export type TopologyFeature = {
  *
  * The connect option `prepared` holds it. Postgres.js, node-postgres, and Neon only
  * read that the value is there and send named statements. Bun.sql reads the rest:
- * `open` loads the second client, and the three functions are what the core calls
- * to hint a statement, read the counters, and refuse a topology.
+ * `open` loads the second client, and the two hint functions and `refuseTopology` are what
+ * the core calls to hint a statement and to refuse a topology.
  */
 export type NamedFeature = {
   readonly "~feature": "named";
@@ -169,8 +169,6 @@ export type NamedFeature = {
     options: object,
     prepared: unknown,
   ) => unknown;
-  /** `db.statements()`: what the pool's named statements did. */
-  readonly statements: (pool: unknown) => Promise<unknown>;
   /** Bun.sql: the module that opens the second client. Loaded on the first hinted call. */
   readonly open: () => Promise<unknown>;
   /** Bun.sql: OKM1120 for a primary with replicas, which the named client does not serve yet. */

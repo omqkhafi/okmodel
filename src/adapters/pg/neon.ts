@@ -29,7 +29,7 @@ import type { NamedFeature } from "../../contracts/feature.js";
 import { namedMode, readTag, refuseValue, type Duration } from "../../contracts/option.js";
 import { NEON_WEBSOCKET_CAPABILITIES } from "../capabilities.js";
 import { driverErrors, mapFailure, rejectCancelled, rejectClosed } from "../failure.js";
-import { runCall } from "./call.js";
+import { lazyNames, reportNames, runCall, viaNames, type Names } from "./call.js";
 import { idleMs, readIdleTimeout } from "./idle-ms.js";
 import { noTimeout } from "./no-inflight-timeout.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
@@ -95,7 +95,7 @@ export type NeonConfig = DriverPoolConfig & {
    * Named prepared statements. Leave this out for the unnamed protocol.
    *
    * Unnamed is the default. It stays valid behind a pooler in transaction mode.
-   * `named()` is not for transaction-mode poolers. HTTP ignores it.
+   * Behind a transaction-mode pooler it needs `max_prepared_statements` above 0, or it turns itself off. HTTP ignores it.
    */
   readonly prepared?: NamedFeature;
   /** Session search path for every WebSocket connection in the pool. */
@@ -116,7 +116,7 @@ export type HeldPool = {
   readonly acquireMs: number | undefined;
   readonly counters: Counters;
   readonly notices: ReturnType<typeof noticeBuffer>;
-  readonly named: boolean;
+  readonly names: Names | undefined;
   readonly isClosed: () => boolean;
   /** The path every connection started with, put back when a reserved one is released. */
   readonly searchPath: string | undefined;
@@ -157,8 +157,6 @@ export const WIRE = {
     return (value) => value;
   },
 };
-
-const names = new Map<string, string>();
 
 /** Keys {@link open} takes. */
 const OPEN_KEYS = [
@@ -271,23 +269,27 @@ export function connectClient(
  * @param runner - Pool or checked-out client
  * @param text - SQL
  * @param params - Wire parameters
- * @param named - Use a named prepared statement
+ * @param names - The pool's named statements. Absent for an unnamed pool
  * @returns The pending result
  */
 export function send(
   runner: Queryable,
   text: string,
   params: readonly WireValue[] | undefined,
-  named: boolean,
+  names: Names | undefined,
 ): WireQuery {
-  const query = {
-    text,
-    rowMode: "array" as const,
-    types: WIRE,
-    ...(params !== undefined && params.length > 0 ? { values: params } : {}),
-    ...(named ? { name: statementName(text) } : {}),
-  };
-  return runner.query(query) as WireQuery;
+  const bound = params !== undefined && params.length > 0;
+  const attempt = (name: string | undefined) =>
+    runner.query({
+      text,
+      rowMode: "array" as const,
+      types: WIRE,
+      ...(bound ? { values: params } : {}),
+      ...(name !== undefined ? { name } : {}),
+    });
+  return (
+    names === undefined ? attempt(undefined) : viaNames(names, text, bound, attempt)
+  ) as WireQuery;
 }
 
 async function openWebSocket(
@@ -302,7 +304,7 @@ async function openWebSocket(
   const notices = noticeBuffer();
   let closed = false;
   const isClosed = (): boolean => closed;
-  const named = namedMode(config.prepared, "open()") !== undefined;
+  const names = namedMode(config.prepared, "open()") !== undefined ? lazyNames("Neon") : undefined;
   const running = new Set<Promise<unknown>>();
   const pool = new Pool({
     connectionString: config.url,
@@ -317,7 +319,7 @@ async function openWebSocket(
   });
   pool.on("error", () => undefined);
   const root = new WireSession(
-    (text, params) => send(pool, text, params, named),
+    (text, params) => send(pool, text, params, names),
     notices,
     isClosed,
     false,
@@ -333,7 +335,7 @@ async function openWebSocket(
     acquireMs,
     counters,
     notices,
-    named,
+    names,
     isClosed,
     searchPath: config.searchPath,
   };
@@ -387,6 +389,7 @@ async function openWebSocket(
     { [neonPool]: pool },
   );
   Object.defineProperty(driver, Symbol.for("okm.driver.entry"), { value: "neon" });
+  if (names !== undefined) reportNames(driver, names);
   // A replica stays a pool when its first socket fails. The probe connects later.
   if (!warm) return driver;
   const warming = take(pool).then((client) => {
@@ -443,14 +446,6 @@ function ensureWebSocket(): void {
   if (neonConfig.webSocketConstructor === undefined && typeof WebSocket === "function") {
     neonConfig.webSocketConstructor = WebSocket;
   }
-}
-
-function statementName(text: string): string {
-  const existing = names.get(text);
-  if (existing !== undefined) return existing;
-  const name = `okm_${String(names.size)}`;
-  names.set(text, name);
-  return name;
 }
 
 /**

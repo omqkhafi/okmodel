@@ -144,13 +144,13 @@ A call runs named when all of these hold:
 - Every result column of a typed call is `text`, `uuid`, `bigint`, `smallint`, `jsonb`, `json`, `date`, or `timestamptz`. A table whose selected columns include `integer`, `boolean`, `numeric`, `real`, `double precision`, `bytea`, or an enum stays unnamed, because Bun returns the first six in binary and an enum's type id belongs to one database. `countOnly` does not read a cell, so this list does not apply to it: `returning 1` is `integer` and still runs named.
 - Every parameter is a built-in type. A `jsonb` or `json` value is sent as text and cast on the server, so it is stored once, not twice.
 
-At most 512 distinct statements run named in one process, and none longer than 16 KiB. Past that, a call runs unnamed. The cap keeps each connection under the 1,024 statements after which Bun sends a Close.
+At most 512 distinct statements run named in one pool, and none longer than 16 KiB. Past that, a call runs unnamed. The cap keeps each connection under the 1,024 statements after which Bun sends a Close.
 
 The named client has its own pool. `named({ max })` sets its size and defaults to the smaller of `max` and 4. Bun opens every connection of a client on its first use, so the named client opens on the first named call and a pool in this mode can hold `max` plus the named `max` connections. Count both against `max_connections`. The named connections report `application_name` `okmodel-named`.
 
 Every typed result is checked against the types the plan expects before it is read. A mismatch, such as `ALTER COLUMN TYPE` under a warm statement, stops that statement from running named again, and a read is run again unnamed. A write whose result changed has already run, so it is not run again: it fails with OKM1120 and the statement runs unnamed from then on. A `countOnly` result is the row count. The adapter does not decode a cell and does not compare result column types, so that mismatch does not apply.
 
-A refusal that means the server cannot keep the statement is answered by running the call unnamed. `42P05` (a transaction-mode pooler that does not track statements) turns the named client off for five minutes and prints one warning. Two `26000` in a minute do the same. `0A000` never does. A repeat doubles the wait up to an hour, and a third trip in an hour keeps it off until the process ends. Only a write whose result changed after it ran is failed (above). A retry sends the values it was given.
+A refusal that means the server cannot keep the statement is answered by running the call unnamed. `42P05` (a transaction-mode pooler that does not track statements) turns the named client off for five minutes and prints one warning. Two `26000` in a minute do the same, with the same warning. The other adapters use the same cap and the same rule ([below](#named-statements-on-postgresjs-node-postgres-and-neon)). `0A000` never does. A repeat doubles the wait up to an hour, and a third trip in an hour keeps it off until the process ends. Only a write whose result changed after it ran is failed (above). A retry sends the values it was given.
 
 PgBouncer 1.21 or newer works with `max_prepared_statements` above 0. {/* proof: packages/harness/src/pgbouncer.ts */} Supabase's shared transaction pooler and a managed transaction-mode pooler on Fly do not track prepared statements: leave the default there. The mode applies to one URL. A `topology()` target with `prepared: named()` is OKM1120.
 
@@ -185,7 +185,7 @@ unnamed because {"not-a-key-lookup":1}
 
 `countOnly(types)` takes the place of the result class on `raw`. `types` names each parameter, in order, as `text`, `uuid`, `bigint`, `smallint`, `json`, `jsonb`, `date`, `timestamptz`, `timestamp`, `integer`, `boolean`, `numeric`, `real`, `double precision`, or `bytea`. A cast on that parameter has to be the same word. A parameter with no cast takes the word named here. `json` and `jsonb` are sent as `$n::text::<type>`, so a string is stored once. A type outside that list, a list whose length is not the fragment's parameter count, a cast that differs, or a class beside `countOnly` is [OKM1120](/docs/reference/errors#okm1120) before the statement is sent. The fix names the accepted types.
 
-The result has `length` and no cells. A call inside `tx()` runs and stays unnamed. On postgres.js and node-postgres, `prepared: named()` already names every parameterised statement, and `countOnly` only skips the cells. On Bun.sql the statement is named when the parameter proof holds. A fragment with no parameters, or a tenant read whose predicate adds a parameter, stays unnamed and `statements().unnamedBecause` says why.
+The result has `length` and no cells. A call inside `tx()` runs and stays unnamed. On postgres.js, node-postgres, and Neon, `prepared: named()` names every parameterised statement, and `countOnly` only skips the cells. On Bun.sql the statement is named when the parameter proof holds. A fragment with no parameters, or a tenant read whose predicate adds a parameter, stays unnamed and `statements().unnamedBecause` says why.
 
 The program claims a run by writing the owner when the fence still matches, reads `rows.length`, and prints how many of those calls ran named.
 
@@ -226,6 +226,16 @@ export async function leaseClaim(url: string) {
 claimed true
 named 1
 ```
+
+#### Named statements on postgres.js, node-postgres, and Neon
+
+`prepared: named()` names every statement that has parameters on these three drivers, in a transaction too. A statement with no parameters is a simple query and is never named. Bun.sql names fewer statements (above) because Bun reads some result types in binary on a named statement; these drivers read text, so nothing else limits what they name.
+
+- **Names.** node-postgres and Neon name a statement `okm_`, ten random characters, `_`, and a number, so two processes (and two pools) never build the same name. A pooler that does not track names would otherwise hand one process's `Bind` to another process's statement. postgres.js builds its own names, with a random part as well.
+- **Cap.** At most 512 distinct statement shapes per pool run named, and none longer than 16 KiB. Past that a call runs unnamed. Each connection keeps a prepared statement for every shape until it closes, so a caller that builds statement text from data cannot grow the server's memory without bound.
+- **Poolers.** PgBouncer 1.21 or newer with `max_prepared_statements` above 0, or a direct or session connection, keeps names working. {/* proof: packages/harness/src/pgbouncer.ts */} Behind a transaction-mode pooler that does not track statements, the server answers a named call with `42P05` (the name is already on that server connection) or `26000` (it is not). The call runs again unnamed, so it still answers. `42P05` turns naming off and prints one warning. A second `26000` inside a minute does the same. The pause and the latch are the ones above, and the warning names the driver. Inside `tx()` the server has aborted the transaction, so the call cannot run again: that transaction fails with the first error and the next one runs unnamed.
+
+`db.statements()` reports `mode`, `breaker`, `routed`, and `unnamedBecause` here too, with the reasons `cap`, `oversize`, and `breaker`. Neon over HTTP ignores `prepared`.
 
 ### PGlite
 
