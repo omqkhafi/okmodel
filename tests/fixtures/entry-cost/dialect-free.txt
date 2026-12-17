@@ -52,3 +52,4 @@ src/runtime/warnings/config.ts
 src/runtime/warnings/level.ts
 src/runtime/warnings/report.ts
 src/runtime/watch-from.ts
+src/runtime/watch-tables.ts
