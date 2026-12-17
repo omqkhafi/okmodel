@@ -152,13 +152,18 @@ export function encodeNumericString(value: string): string {
 }
 
 /**
- * Decodes a numeric literal to the same string.
+ * Decodes the text of a numeric to the same string.
  *
- * @param wire - Decimal text
+ * PostgreSQL 14 and later store `NaN`, `Infinity`, and `-Infinity` in a numeric and print them
+ * with those spellings, and a read returns them as they are. A write still refuses them
+ * ({@link encodeNumericString}, `decision:a-numeric-reads-nan-and-infinity-and-a-write-still-refuses`).
+ *
+ * @param wire - Decimal text, or one of the three non-finite spellings
  * @returns The same spelling
  */
 export function decodeNumericString(wire: string): string {
-  return encodeNumericString(wire);
+  if (!readsAsNumeric(wire)) unreadableNumeric();
+  return wire;
 }
 
 /**
@@ -172,16 +177,34 @@ function encodeNumericNumber(value: number): string {
 }
 
 /**
- * Decodes a numeric literal to a number.
+ * Decodes the text of a numeric to a number.
  *
- * Precision past a JavaScript number is lost. The string codec is the default.
+ * `NaN`, `Infinity`, and `-Infinity` read as the JavaScript values of those names. Precision
+ * past a JavaScript number is lost. The string codec is the default.
  *
- * @param wire - Decimal text
+ * @param wire - Decimal text, or one of the three non-finite spellings
  * @returns A number
  */
 function decodeNumericNumber(wire: string): number {
-  encodeNumericString(wire);
+  if (!readsAsNumeric(wire)) unreadableNumeric();
   return Number(wire);
+}
+
+/**
+ * Whether the server's text for a numeric is one this codec reads.
+ *
+ * @param wire - Text from the server
+ * @returns True for a decimal literal and for `NaN`, `Infinity`, and `-Infinity`
+ */
+function readsAsNumeric(wire: unknown): boolean {
+  return (
+    typeof wire === "string" &&
+    (numericText().test(wire) || wire === "NaN" || wire === "Infinity" || wire === "-Infinity")
+  );
+}
+
+function unreadableNumeric(): never {
+  return unreadable("numeric", "must be a decimal number, NaN, Infinity, or -Infinity");
 }
 
 function numericType(precision: number | undefined, scale: number | undefined): string {

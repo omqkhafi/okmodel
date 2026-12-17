@@ -42,7 +42,7 @@ The program at the top inserts a tuple, an empty range, and a range with no uppe
 
 Built-in columns are `t.int4range()`, `t.int8range()`, `t.numrange()`, `t.daterange()`, and `t.tstzrange()`. There is no `t.tsrange()`. Each has a multirange builder: `t.int4multirange()`, `t.int8multirange()`, `t.nummultirange()`, `t.datemultirange()`, and `t.tstzmultirange()`. An array of a range is `.array()`, and a read of that array goes through `to_jsonb`.
 
-The bound types are the same as the scalar columns. A `tstzrange` bound is a `Temporal.Instant`. Postgres may print an hour offset such as `+03`. That text decodes to an instant.
+The bound types are the same as the scalar columns. A `tstzrange` bound is a `Temporal.Instant`. Postgres may print an hour offset such as `+03`. That text decodes to an instant. A `numrange` bound can be `NaN`, `Infinity`, or `-Infinity` when it is read, as a [numeric](/docs/schema/number-columns#nan-and-infinity-in-a-numeric) can. A write of one is refused.
 
 ## Declare a custom range type [feature="type.range"]
 
