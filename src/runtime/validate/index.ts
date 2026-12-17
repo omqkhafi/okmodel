@@ -14,7 +14,8 @@ import type { Named, ValidatorsApi } from "./surface.js";
 /**
  * The request boundary of a schema.
  *
- * Each table has `insert`, `update`, `row`, and `filters(spec)`. A validator
+ * Each table has `insert`, `update`, `row`, `filters(spec)`, and the route shapes
+ * `key`, `updateBy`, `insertIn`, and `scope`. A validator
  * reads the schema value and needs no client and no connection. It exists for
  * every table, with or without a rule on it. `app.input` and `app.output` were
  * this in 0.11.
@@ -36,7 +37,10 @@ export type {
   JsonSchemaConverter,
   JsonSchemaOptions,
   JsonSchemaTarget,
+  PathField,
   ReadValidator,
+  RouteApi,
+  RouteValidator,
   StandardProps,
   StandardResult,
   ValidatorsApi,

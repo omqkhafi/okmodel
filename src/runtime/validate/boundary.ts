@@ -6,12 +6,13 @@
  * for every table, with or without a rule on it.
  */
 
-import { throwNamed } from "../../contracts/error.js";
 import type { TableModel } from "../../dialects/pg/model.js";
 import type { AnyTable, FilterSpec } from "../../dialects/pg/table.js";
 import { stand, tenantKeys } from "./engine.js";
 import { filterValidator } from "./filters.js";
 import { jsonSchemaOf } from "./jsonschema.js";
+import { named } from "./names.js";
+import { route } from "./route.js";
 
 /** What a validator reads from a built schema. */
 export type Base = {
@@ -125,31 +126,6 @@ function narrow(
 }
 
 /**
- * Checks that every name is a column of the table.
- *
- * A name the table does not have is OKM1120 with the accepted names and the
- * nearest column, so `pick("titel")` fails where it is written.
- *
- * @param base - The table
- * @param fields - Names given to `pick` or `omit`
- * @returns The same names
- */
-function named(base: Base, fields: readonly string[]): readonly string[] {
-  const names = base.model.columns.map((column) => column.field);
-  for (const field of fields) {
-    if (names.includes(field)) continue;
-    throwNamed(
-      "OKM1120",
-      field,
-      names,
-      `Field ${field} is not on ${base.table}. Accepted names: ${[...names].sort().join(", ")}.`,
-      `Name a field of ${base.table}.`,
-    );
-  }
-  return fields;
-}
-
-/**
  * Builds the validator for what a read returns.
  *
  * A read is trusted: `validate` returns the value unchanged and `check` finds
@@ -182,8 +158,9 @@ export function reader(base: Base, shape: Shape = {}): Record<string, unknown> {
 /**
  * The request boundary of a schema.
  *
- * Each table has `insert`, `update`, `row`, and `filters(spec)`, built on first
- * read. The schema is read once, here, and never again.
+ * Each table has `insert`, `update`, `row`, `filters(spec)`, and the route shapes
+ * `key`, `updateBy`, `insertIn`, and `scope`, built on first read. A route shape is
+ * built when it is called. The schema is read once, here, and never again.
  *
  * @param built - The schema value `schema()` returned
  * @returns One entry per table
@@ -202,6 +179,10 @@ export function validators(built: object): object {
           insert: validator(base, "insert"),
           update: validator(base, "update"),
           row: reader(base),
+          key: (...args: unknown[]) => route(base, "key", args),
+          updateBy: (...args: unknown[]) => route(base, "updateBy", args),
+          insertIn: (...args: unknown[]) => route(base, "insertIn", args),
+          scope: (...args: unknown[]) => route(base, "scope", args),
           filters: (spec: FilterSpec) =>
             filterValidator(base, spec, (name) => baseOf(schema, name)),
         })),

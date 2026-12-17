@@ -611,7 +611,7 @@ Two apps in one process do not affect each other. A rule is a value the table ho
 
 ## The request boundary
 
-`validators(app)` comes from `okmodel/validate`. Call it once per project, next to `schema()`. It reads the built schema and needs no client and no connection. For each table it returns `insert`, `update`, `row`, and `filters(spec)`, and it does so for every table, with or without a rule on it, because the function carries the code. `insert` and `update` check a body before it reaches a handler, `filters(spec)` checks the request of a list endpoint, and `row` stands for the row a read returns. Each one is a [Standard Schema](https://standardschema.dev), so a router or form library that accepts one takes it as it is.
+`validators(app)` comes from `okmodel/validate`. Call it once per project, next to `schema()`. It reads the built schema and needs no client and no connection. For each table it returns `insert`, `update`, `row`, `filters(spec)`, and the [route keys](#route-keys), and it does so for every table, with or without a rule on it, because the function carries the code. `insert` and `update` check a body before it reaches a handler, `filters(spec)` checks the request of a list endpoint, and `row` stands for the row a read returns. Each one is a [Standard Schema](https://standardschema.dev), so a router or form library that accepts one takes it as it is.
 
 `insert` checks one row. `update` checks the patch itself, not `{ set }`, and every field in it is optional. On the Standard Schema call, a key the table does not have, a guarded field, a generated column, a primary key on update, and the tenant key each come back as an issue with a key of its own: `unknown_key`, `guarded`, `not_writable`, `primary_key`, `tenant_key`. A body that is not an object is `type` at the root, and a wrong JSON type is `type` at the field. A hidden or sensitive value is never in an issue. `.strip()` drops an unknown key on that call and still reports a guarded one. `validate` and `check` do not return those keys as issues: an unknown key throws OKM1120, and a guarded, generated, primary-key, or tenant-key field throws OKM1190.
 
@@ -832,6 +832,104 @@ export async function run(url: string) {
 The first request passes and comes back as it was sent. The second fails five ways, each with the issue key the other validators use: `unknown_key` for a key or an operator the allowlist does not have, `picklist` for a `sort` outside the list, `integer_range` for a `limit` that is not an integer from 1, and `type` for a value of the wrong JSON type, `after` here. `after` is the text of a cursor `page()` returned, or null. The validator does not read the cursor, so a cursor made for another order is still OKM1130 when `page()` runs. A key that holds `undefined` counts as absent, as a query that left the parameter out does.
 
 The JSON Schema takes the same three targets, and any other is OKM1203. It closes the object with `additionalProperties: false`, so it accepts the requests the Standard Schema call accepts and refuses the others. A value is typed from its column: text, uuid, time, and a number or bigint written as a string are strings, an `integer` column is an integer, a float is a number, and a boolean is a boolean. `eq` and `not` also take null. A json column, an array column, and `containedBy` or `overlaps` are not pinned down, so each is listed under `x-okmodel.unchecked` with its field and operator.
+
+### Route keys
+
+A route carries part of its input in the path. `PATCH /tasks/:id` has the id in the path and the fields to set in the body, and a router merges both into one input. `update` does not take that input: `id` is not an update field, so it comes back as `primary_key`. Four shapes on each table read the path fields for you: `key`, `updateBy`, `insertIn`, and `scope`.
+
+```ts
+const shapes = validators(app);
+
+shapes.tasks.key();                                      // GET, DELETE /tasks/:id        -> { id }
+shapes.tasks.key("slug");                                // a unique column
+shapes.tasks.key("orgId", "slug");                       // a composite unique key
+shapes.tasks.key({ taskId: "id" });                      // param name -> column
+shapes.tasks.updateBy();                                 // PATCH /tasks/:id              -> { id, ...set }
+shapes.tasks.updateBy({ projectId: "projectId", taskId: "id" }); // PATCH /projects/:projectId/tasks/:taskId
+shapes.tasks.insertIn({ projectId: "projectId" });       // POST /projects/:projectId/tasks
+shapes.tasks.scope({ projectId: "projectId" });          // GET /projects/:projectId/tasks -> { projectId }
+```
+
+With no argument, `key` and `updateBy` read the primary key. A name is a column of the table. An object maps a param name to a column. The shape reads each path field by its param name, and the value it returns uses the column name. With a name, the param and the column are the same.
+
+```ts title="route-keys.ts"
+import { schema, table, t } from "okmodel/pg";
+import { validators } from "okmodel/validate";
+
+const projects = table("projects", { id: t.integer().primaryKey(), name: t.text() });
+const tasks = table("tasks", {
+  id: t.integer().primaryKey(),
+  projectId: t.integer().references("projects"),
+  slug: t.text().unique(),
+  title: t.text(),
+  done: t.boolean().default(false),
+});
+
+export const app = schema({ tables: [projects, tasks] });
+export const shapes = validators(app);
+
+export async function run(url: string) {
+  const before = shapes.tasks.update["~standard"];
+  console.log(JSON.stringify(before.validate({ id: "42", done: true }))); // [!code focus]
+
+  const after = shapes.tasks.updateBy({ taskId: "id" })["~standard"];
+  console.log(JSON.stringify(after.validate({ taskId: "42", done: true }))); // [!code focus]
+
+  const nested = shapes.tasks.updateBy({ pid: "projectId", taskId: "id" })["~standard"];
+  console.log(JSON.stringify(nested.validate({ pid: "7", taskId: "42", title: "Ship" }))); // [!code focus]
+  console.log(JSON.stringify(nested.validate({ pid: "7", taskId: "42", projectId: 9 }))); // [!code focus]
+
+  const bySlug = shapes.tasks.key("slug")["~standard"];
+  console.log(JSON.stringify(bySlug.validate({ slug: "launch" })));
+
+  const create = shapes.tasks.insertIn({ pid: "projectId" })["~standard"];
+  console.log(JSON.stringify(create.validate({ pid: "7", slug: "a", title: "A", id: 1 }))); // [!code focus]
+
+  const list = shapes.tasks.scope({ pid: "projectId" });
+  console.log(JSON.stringify(list["~standard"].validate({ pid: "x" })));
+  console.log(JSON.stringify(list.path));
+}
+```
+
+```text title="route-keys.out"
+{"issues":[{"path":["id"],"message":"primary_key"}]}
+{"value":{"id":42,"done":true}}
+{"value":{"projectId":7,"id":42,"title":"Ship"}}
+{"issues":[{"path":["projectId"],"message":"path_key"}]}
+{"value":{"slug":"launch"}}
+{"value":{"projectId":7,"slug":"a","title":"A","id":1}}
+{"issues":[{"path":["pid"],"message":"type"}]}
+[{"param":"pid","column":"projectId"}]
+```
+
+The first line is the problem. The second is the same request through `updateBy`: the id comes from the path and the output has it under the column name. The third adds a parent, so the output holds both keys and the fields to set. The fourth shows that a body cannot override a mapped column: `projectId` in the body is `path_key`.
+
+| Shape | Mapped columns | Returns |
+| --- | --- | --- |
+| `key(...)` | one whole unique key, plus foreign keys | the mapped columns |
+| `updateBy(...)` | the same | the mapped columns, then the update fields |
+| `insertIn(map)` | foreign keys | the insert fields, with the mapped columns from the path |
+| `scope(map)` | foreign keys | the mapped columns |
+
+The rules:
+
+- `key` and `updateBy` need one full unique key among the mapped columns: the primary key, a unique constraint, or a unique index, single or composite. Every other mapped column must be a foreign key. A column that breaks this is [OKM1104](/docs/reference/errors#okm1104) when it is not part of a unique key, and [OKM1120](/docs/reference/errors#okm1120) when it is not a foreign key or not a column. The call throws when it is written, and the message says the column is "not the primary key or a unique index" or "not a foreign key". On a tenant table the tenant key is not part of the key. The scope sets it.
+- `insertIn` and `scope` need every mapped column to be a foreign key. The body of `insertIn` cannot set one: the path value wins, and a body value for it is `path_key`.
+- The set of `updateBy` cannot change a key or a mapped column. Every mapped column is meant for `where`: pass the key columns to `where` and the rest to `set`.
+- A path value is text. The shape reads it the way the column reads a body field: digit text becomes a number for `integer`, `smallint`, and a `bigint` that reads as a number, a `bigint` for one that reads as a bigint, and a uuid is checked. A value that is not text is `type`. The Standard Schema call returns every issue and `validate` throws OKM1200 with them.
+
+| Column | Path text | Value | A bad value is |
+| --- | --- | --- | --- |
+| `integer`, `smallint` | `"42"` | `42` | `type` for text, `integer_range` outside the type |
+| `bigint` as a number | `"42"` | `42` | `type`, `integer_range` |
+| `bigint` as a bigint | `"42"` | `42n` | `integer_range` |
+| `bigint` as a string | `"42"` | `"42"` | `integer_range` |
+| `uuid` | a uuid | the same text | `uuid` |
+| `text`, picklist | any text | the same text | `picklist`, `too_long` |
+
+Each shape has `validate`, `check`, `jsonSchema(target)`, and `~standard`, like `insert` and `update`. It has no `pick`, `omit`, or `strip`. A missing path field is `required`, and a key that is neither a path field nor a field of the body is `unknown_key`.
+
+`path` is the list of fields that come from the path, frozen, in the order the call named them: `[{ param: "taskId", column: "id" }]`. A router or a contract generator reads it to know which input fields are path params. The JSON Schema marks the same fields. Each path property has `x-okmodel: { in: "path", param, column }`. The input schema names them by param, as text (`pattern: "^-?\\d+$"` for a number column), and the output schema names them by column, as the column holds them.
 
 ### Types
 

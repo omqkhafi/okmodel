@@ -199,6 +199,49 @@ export function stand(
   return finish(plan, mode, body, true);
 }
 
+/** What reading one path value gives: the value as the column holds it, or the issue key. */
+export type PathRead = { readonly value: unknown } | { readonly issue: string };
+
+/**
+ * Builds the reader of one column's value from a route path.
+ *
+ * A path value is always text. Digit text becomes a number for an `integer` or
+ * `smallint` column and for a `bigint` column that reads as a number, and a
+ * `bigint` for one that reads as a bigint. Every other kind keeps the text. The
+ * wire check and the derived checks are the ones a body field gets, so a bad
+ * uuid is `uuid` and a text for a number is `type`.
+ *
+ * @param model - Table model
+ * @param source - The table as declared
+ * @param field - The column's field name
+ * @returns A function from the text to the value or the issue key
+ */
+export function pathReader(
+  model: TableModel,
+  source: AnyTable,
+  field: string,
+): (text: unknown) => PathRead {
+  const column = model.columns.find((item) => item.field === field);
+  const kind = kindsFor(model, source).get(field);
+  const derived =
+    column === undefined || kind?.k === "array"
+      ? undefined
+      : derive(column, validationGate(source));
+  return (text) => {
+    if (typeof text !== "string") return { issue: "type" };
+    const wire: unknown =
+      kind?.k === "int" && kind.as === "number" && INTEGER_TEXT.test(text) ? Number(text) : text;
+    const wrong = kind === undefined ? undefined : wireIssue(kind, wire);
+    if (wrong !== undefined) return { issue: wrong };
+    if (derived !== undefined) {
+      const found: ValidationIssue[] = [];
+      derivedInto(derived, field, wire, found);
+      if (found[0] !== undefined) return { issue: found[0].message };
+    }
+    return { value: kind === undefined ? wire : convert(kind, wire) };
+  };
+}
+
 function remember(spec: Spec): Plan {
   const plan = shared(spec);
   bySpec.set(spec, plan);
@@ -220,7 +263,7 @@ function shared(spec: Spec): Plan {
   return plan;
 }
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
+export function isThenable(value: unknown): value is PromiseLike<unknown> {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -229,7 +272,7 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 }
 
 /** Applies `next` to a value or to the promise of one. */
-function after<T, U>(value: Maybe<T>, next: (value: T) => U): Maybe<U> {
+export function after<T, U>(value: Maybe<T>, next: (value: T) => U): Maybe<U> {
   return isThenable(value) ? (value as PromiseLike<T>).then(next) : next(value as T);
 }
 
@@ -871,7 +914,7 @@ function failedMessage(first: ValidationIssue | undefined): string {
   return `Validation failed: ${field} ${first.message}`;
 }
 
-function throwIssues(issues: readonly ValidationIssue[]): never {
+export function throwIssues(issues: readonly ValidationIssue[]): never {
   const columns: string[] = [];
   for (const issue of issues) {
     const field = [...issue.path].reverse().find((part) => typeof part === "string");

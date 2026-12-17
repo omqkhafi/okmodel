@@ -15,13 +15,7 @@ import type {
   WatchFeature,
 } from "../../contracts/feature.js";
 import { closedKeys, refuseValue } from "../../contracts/option.js";
-import {
-  columnBrandValue,
-  indexBrandValue,
-  isColumnHandle,
-  type ColumnBrand,
-  type IndexBrand,
-} from "./handles.js";
+import { indexBrandValue, isColumnHandle, type ColumnBrand, type IndexBrand } from "./handles.js";
 import { printIndexText } from "./index-print.js";
 import { isSqlText, sqlText, type SqlText } from "./sql-text.js";
 import { callerLocation, withLocation } from "../../contracts/location.js";
@@ -70,43 +64,6 @@ export type ColumnHandle = ColumnBrand & {
   /** SQL type. `range()` reads it. Indexes ignore it. */
   readonly dataType?: string;
 };
-
-/**
- * Builds the column handle `indexes` and `checks` receive.
- *
- * @param name - SQL column name
- * @param extra - Order, nulls, or operator class already chosen
- * @returns A handle
- */
-export function columnHandle(
-  name: string,
-  extra?: {
-    readonly order?: "desc";
-    readonly nulls?: "first" | "last";
-    readonly opclass?: string;
-    readonly dataType?: string;
-  },
-): ColumnHandle {
-  return {
-    ...columnBrandValue(),
-    name,
-    ...extra,
-    desc: () => columnHandle(name, { ...extra, order: "desc" }),
-    nullsFirst: () => columnHandle(name, { ...extra, nulls: "first" }),
-    nullsLast: () => columnHandle(name, { ...extra, nulls: "last" }),
-    ops: (opclass: string) => {
-      if (typeof opclass !== "string" || opclass.length === 0) {
-        refuseValue(
-          "ops()",
-          "an operator class",
-          opclass,
-          "Pass the operator class name, such as text_pattern_ops.",
-        );
-      }
-      return columnHandle(name, { ...extra, opclass });
-    },
-  };
-}
 
 /**
  * An index declared on a table.
