@@ -52,11 +52,15 @@ const DEFAULT_PROBE_MS = 1_000;
 const CAPABILITY_SQL =
   "select case when to_regprocedure('pg_last_wal_replay_lsn()') is null then false when to_regprocedure('pg_current_wal_insert_lsn()') is null then false else has_function_privilege(to_regprocedure('pg_last_wal_replay_lsn()'), 'execute') and has_function_privilege(to_regprocedure('pg_current_wal_insert_lsn()'), 'execute') end";
 
-const HEALTH_SQL = "select 1, pg_last_wal_replay_lsn()::text";
+/** Replay position and whether the server is still a standby. One statement, one round trip. */
+const HEALTH_SQL = "select 1, pg_last_wal_replay_lsn()::text, pg_is_in_recovery()";
 
-/** Replay position and timestamp. Used only when `maxLag` is a duration. */
+/** The same, plus the replay timestamp. Used only when `maxLag` is a duration. */
 const HEALTH_TIME_SQL =
-  "select 1, pg_last_wal_replay_lsn()::text, pg_last_xact_replay_timestamp()::text";
+  "select 1, pg_last_wal_replay_lsn()::text, pg_is_in_recovery(), pg_last_xact_replay_timestamp()::text";
+
+/** Which cluster a server belongs to. A standby has its primary's value. */
+const IDENTITY_SQL = "select system_identifier::text from pg_control_system()";
 
 const INSERT_LSN_SQL = "select pg_current_wal_insert_lsn()::text";
 
@@ -139,7 +143,8 @@ export type RouteEvent = {
   readonly endpoint: string;
   /**
    * `primary-required`, `constraint:primary`, `constraint:replica`,
-   * `auto:<name>`, or `fallback:<no-replicas | unhealthy | position-unknown | saturated | behind>`.
+   * `auto:<name>`, or
+   * `fallback:<no-replicas | unhealthy | position-unknown | saturated | behind | unlogged | recovery-conflict | replica-refused>`.
    */
   readonly reason: string;
 };
@@ -350,6 +355,18 @@ type Endpoint = {
   inflight: number;
   /** EWMA of round-trip time. `null` until the first probe or successful read. */
   latencyMs: number | null;
+  /** The last probe said `pg_is_in_recovery()`. A promoted server reads `false` until it says `true` again. */
+  standby: boolean;
+  /** Its `system_identifier` differs from the primary's. It gets no reads. */
+  foreign: boolean;
+  /** The identity check ran since this endpoint's circuit last closed. */
+  checked: boolean;
+  /** Warnings already printed for this endpoint. Each prints once. */
+  warned: { foreign: boolean; grant: boolean };
+  /** Sequence number of the latest recovery read started on this endpoint. */
+  sampleSeq: number;
+  /** Sequence number of the recovery read whose answer `standby` holds. */
+  standbySeq: number;
   /**
    * Bumps when this endpoint fails over or its circuit closes again.
    *
@@ -406,6 +423,8 @@ type Handle = {
   scratch: Endpoint[];
   onRoute: ((event: RouteEvent) => void) | undefined;
   replicaState: ReplicaState | undefined;
+  /** Quoted SQL names of the schema's unlogged tables. A standby cannot read them. */
+  unlogged: readonly string[];
   endpoints: Endpoint[];
   closing: Promise<void> | undefined;
 };
@@ -510,6 +529,7 @@ export async function connectTopology<
       scratch: [],
       onRoute: options.onRoute,
       replicaState: options.replicaState,
+      unlogged: unloggedNames(options.schema),
       endpoints: opened,
       closing: undefined,
     };
@@ -1051,6 +1071,12 @@ async function openEndpoint(
     current: 0,
     inflight: 0,
     latencyMs: null,
+    standby: true,
+    foreign: false,
+    checked: false,
+    warned: { foreign: false, grant: false },
+    sampleSeq: 0,
+    standbySeq: 0,
     generation: 0,
   };
 }
@@ -1068,6 +1094,10 @@ async function sample(handle: Handle, endpoint: Endpoint): Promise<void> {
   try {
     const sampled = await readPosition(handle, endpoint);
     const reopened = endpoint.circuit === "open";
+    if (reopened) endpoint.checked = false;
+    if (!endpoint.checked && handle.replicaState === undefined) {
+      await proveIdentity(handle, endpoint);
+    }
     endpoint.failures = 0;
     endpoint.circuit = "closed";
     if (reopened) endpoint.generation += 1;
@@ -1085,17 +1115,28 @@ async function sample(handle: Handle, endpoint: Endpoint): Promise<void> {
 type Sampled = {
   readonly lsn: string | null;
   readonly time: string | null;
+  /** `pg_is_in_recovery()`, or `null` when the read did not say. */
+  readonly recovering: boolean | null;
+  /** Order in which this endpoint's reads started. */
+  readonly seq: number;
 };
 
 async function readPosition(handle: Handle, endpoint: Endpoint): Promise<Sampled> {
   const state = handle.replicaState;
   const started = performance.now();
+  endpoint.sampleSeq += 1;
+  const seq = endpoint.sampleSeq;
   if (state === undefined) {
     const sql = handle.maxLag?.kind === "time" ? HEALTH_TIME_SQL : HEALTH_SQL;
     const result = await endpoint.pool.execute(sql, undefined, PROBE);
     observe(endpoint, performance.now() - started);
     const row = result.rows[0];
-    return { lsn: row?.[1] ?? null, time: row?.[2] ?? null };
+    return {
+      lsn: row?.[1] ?? null,
+      time: row?.[3] ?? null,
+      recovering: row === undefined ? null : recoveryOf(row[2]),
+      seq,
+    };
   }
   await endpoint.pool.execute(PING_SQL, undefined, PROBE);
   observe(endpoint, performance.now() - started);
@@ -1106,7 +1147,7 @@ async function readPosition(handle: Handle, endpoint: Endpoint): Promise<Sampled
       'Return the replay position as text, such as "0/16B3748", or null when it is unknown.',
     );
   }
-  return { lsn, time: await seamTime(handle, endpoint, state) };
+  return { lsn, time: await seamTime(handle, endpoint, state), recovering: null, seq };
 }
 
 /** The seam's replay timestamp, when `maxLag` is a duration and the seam provides one. */
@@ -1129,6 +1170,83 @@ async function seamTime(
 function applySample(endpoint: Endpoint, sampled: Sampled): void {
   if (sampled.lsn !== null) noteReplay(endpoint, sampled.lsn);
   if (sampled.time !== null) noteTime(endpoint, sampled.time);
+  // A read that started before the one `standby` already holds is older, even when it answers later.
+  if (sampled.recovering !== null && sampled.seq > endpoint.standbySeq) {
+    endpoint.standbySeq = sampled.seq;
+    endpoint.standby = sampled.recovering;
+  }
+}
+
+/** `pg_is_in_recovery()` as a boolean. Only an explicit `false` takes a replica out. */
+function recoveryOf(value: string | null | undefined): boolean | null {
+  if (value === "t" || value === "true" || value === "1") return true;
+  if (value === "f" || value === "false" || value === "0") return false;
+  return null;
+}
+
+/**
+ * Compares `system_identifier` on the primary and on a replica, once per circuit.
+ *
+ * A different one is another cluster: the endpoint gets no reads and one
+ * warning. A server that will not say (42501, or no such function) keeps
+ * today's behaviour and one warning that names the grant. A lost connection
+ * throws, so the probe counts it and the check runs again.
+ *
+ * @param handle - Primary pool
+ * @param endpoint - The replica a probe just reached
+ */
+async function proveIdentity(handle: Handle, endpoint: Endpoint): Promise<void> {
+  const primary = handle.endpoints[0];
+  if (primary === undefined) return;
+  let own: string | undefined;
+  try {
+    own = await readIdentity(endpoint);
+  } catch (error) {
+    if (!unreadable(error)) throw error;
+    warnGrant(endpoint);
+    endpoint.checked = true;
+    return;
+  }
+  let main: string | undefined;
+  try {
+    main = await readIdentity(primary);
+  } catch (error) {
+    // Not proven yet. The next probe asks again. Reads stay as they were.
+    if (unreadable(error)) {
+      warnGrant(primary);
+      endpoint.checked = true;
+    }
+    return;
+  }
+  endpoint.checked = true;
+  if (own === undefined || main === undefined) return;
+  endpoint.foreign = own !== main;
+  if (endpoint.foreign && !endpoint.warned.foreign) {
+    endpoint.warned.foreign = true;
+    console.warn(
+      `okmodel: replica "${endpoint.name}" is not a standby of the primary (its system_identifier differs). It gets no reads.`,
+    );
+  }
+}
+
+async function readIdentity(endpoint: Endpoint): Promise<string | undefined> {
+  const result = await endpoint.pool.execute(IDENTITY_SQL, undefined, PROBE);
+  const value = result.rows[0]?.[0];
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/** The server refused the identity read: no EXECUTE (42501) or no such function (42883). */
+function unreadable(error: unknown): boolean {
+  const codes = errorCodes(error);
+  return codes.includes("42501") || codes.includes("42883");
+}
+
+function warnGrant(endpoint: Endpoint): void {
+  if (endpoint.warned.grant) return;
+  endpoint.warned.grant = true;
+  console.warn(
+    `okmodel: could not check that "${endpoint.name}" is a standby of the primary. Grant EXECUTE on pg_control_system() to the connecting role so a replica of another cluster is refused. Reads still use it.`,
+  );
 }
 
 /** Keeps the higher replay LSN. A later lower reading is not a safe bound. */
@@ -1625,6 +1743,11 @@ async function choose(handle: Handle, text: string, route: string | undefined): 
     return { endpoint: primary, op, reason: "fallback:position-unknown" };
   }
   const explicit = route === "replica";
+  // A standby cannot read an unlogged table (0A000). The schema knows which they are.
+  if (!explicit && handle.hasReplicas && readsUnlogged(handle, text)) {
+    if (handle.fallback === "error") fallbackRefused("unlogged");
+    return { endpoint: primary, op, reason: "fallback:unlogged" };
+  }
   const gated = await gate(handle, undefined, !explicit);
   const replica = pick(handle, gated.ready, !explicit);
   if (replica !== undefined) {
@@ -1691,6 +1814,8 @@ async function attempt(
     if (choice.skipGuard !== true) await callGuard(choice.endpoint);
     return await tracked(choice.endpoint, choice.op === "read", () => run(choice.endpoint));
   } catch (error) {
+    const moved = await fromReplica(handle, choice, error, run);
+    if (moved !== undefined) return moved;
     if (choice.pinned === true || choice.op !== "read" || !isUnreachable(error)) throw error;
     choice.endpoint.generation += 1;
     const next = await retryOf(handle, choice);
@@ -1704,6 +1829,13 @@ async function attempt(
       if (choice.skipGuard !== true) await callGuard(next.endpoint);
       return await tracked(next.endpoint, true, () => run(next.endpoint));
     } catch (retryError) {
+      const again = await fromReplica(
+        handle,
+        { ...choice, endpoint: next.endpoint, reason: next.reason },
+        retryError,
+        run,
+      );
+      if (again !== undefined) return again;
       if (!isUnreachable(retryError) || next.endpoint.role !== "replica") throw retryError;
       next.endpoint.generation += 1;
       noteFailure(next.endpoint);
@@ -1719,6 +1851,73 @@ async function attempt(
       return tracked(primary, false, () => run(primary));
     }
   }
+}
+
+/** What a replica's own failure is, and so what the primary's retry is called. */
+type ReplicaFailure = { readonly reason: string; readonly wrote: boolean };
+
+/** The standby cancelled the read to replay WAL. */
+const CONFLICT: ReplicaFailure = { reason: "fallback:recovery-conflict", wrote: false };
+
+/** SQLSTATEs that mean a standby cannot run this read, though the primary can. */
+const REPLICA_CANNOT = new Set(["25006", "0A000", "55000", "42P01"]);
+
+/**
+ * Which group a replica's failure is in.
+ *
+ * A recovery conflict is 40001 from a standby, or 40P01 raised by
+ * `CheckRecoveryConflictDeadlock`. A plain deadlock is the caller's. The
+ * "replica can't" group is a read through a function that writes (25006) and
+ * what a standby refuses or has not replayed yet. 25006 is a write once the
+ * primary runs it.
+ *
+ * Cited as decision:replica-reads-need-a-proven-standby-and-its-conflicts-retry.
+ *
+ * @param error - What the replica threw
+ * @returns The group, or `undefined` when the error is the read's own
+ */
+function replicaFailure(error: unknown): ReplicaFailure | undefined {
+  const codes = errorCodes(error);
+  if (codes.includes("40001")) return CONFLICT;
+  if (codes.includes("40P01") && errorRoutines(error).includes("CheckRecoveryConflictDeadlock")) {
+    return CONFLICT;
+  }
+  const refused = codes.find((code) => REPLICA_CANNOT.has(code));
+  if (refused === undefined) return undefined;
+  return { reason: "fallback:replica-refused", wrote: refused === "25006" };
+}
+
+/**
+ * Runs an automatic read once on the primary after its replica failed in a way
+ * only a replica does. Neither group counts toward the circuit.
+ *
+ * A pinned read, a replica constraint, and `Fallback.error` keep the error.
+ * A read that fails on the primary too returns the primary's error.
+ *
+ * @param handle - Notified of the move, and its watermark raised after a write
+ * @param choice - The endpoint that failed
+ * @param error - What it threw
+ * @param run - The pool call
+ * @returns The primary's result, or `undefined` when the read does not move
+ */
+async function fromReplica(
+  handle: Handle,
+  choice: Choice,
+  error: unknown,
+  run: (endpoint: Endpoint) => Promise<Awaited<ReturnType<DriverPool["execute"]>>>,
+): Promise<Awaited<ReturnType<DriverPool["execute"]>> | undefined> {
+  if (choice.pinned === true || choice.op !== "read" || choice.endpoint.role !== "replica") {
+    return undefined;
+  }
+  if (choice.reason.startsWith("constraint:") || handle.fallback === "error") return undefined;
+  const failure = replicaFailure(error);
+  const primary = handle.endpoints[0];
+  if (failure === undefined || primary === undefined) return undefined;
+  tell(handle, { op: "read", endpoint: primary.name, reason: failure.reason });
+  if (choice.skipGuard !== true) await callGuard(primary);
+  const result = await tracked(primary, false, () => run(primary));
+  if (failure.wrote) await noteWrite(handle, primary.pool);
+  return result;
 }
 
 /**
@@ -1763,12 +1962,23 @@ const CHAIN_DEPTH = 8;
  * @returns True when the next endpoint should be tried
  */
 function isUnreachable(error: unknown): boolean {
+  return anyNode(error, unreachableNode);
+}
+
+/**
+ * Walks an error and what it wraps until `test` accepts a node.
+ *
+ * @param error - Caught value
+ * @param test - Looks at one node of the chain
+ * @returns True when a node passed
+ */
+function anyNode(error: unknown, test: (node: object) => boolean): boolean {
   const seen = new Set<object>();
   const visit = (value: unknown, depth: number): boolean => {
     if (typeof value !== "object" || value === null || depth > CHAIN_DEPTH) return false;
     if (seen.has(value)) return false;
     seen.add(value);
-    if (unreachableNode(value)) return true;
+    if (test(value)) return true;
     if (visit(Reflect.get(value, "cause"), depth + 1)) return true;
     if (visit(Reflect.get(value, "sourceError"), depth + 1)) return true;
     if (visit(Reflect.get(value, "error"), depth + 1)) return true;
@@ -1776,6 +1986,30 @@ function isUnreachable(error: unknown): boolean {
     return Array.isArray(errors) && errors.some((item) => visit(item, depth + 1));
   };
   return visit(error, 0);
+}
+
+/** Every SQLSTATE-like string on the chain, from `sqlstate`, `code`, and `errno`. */
+function errorCodes(error: unknown): string[] {
+  const found: string[] = [];
+  anyNode(error, (node) => {
+    for (const key of ["sqlstate", "code", "errno"] as const) {
+      const code: unknown = Reflect.get(node, key);
+      if (typeof code === "string" && code.length > 0) found.push(code);
+    }
+    return false;
+  });
+  return found;
+}
+
+/** Every server `routine` (the source function that raised the error) on the chain. */
+function errorRoutines(error: unknown): string[] {
+  const found: string[] = [];
+  anyNode(error, (node) => {
+    const routine: unknown = Reflect.get(node, "routine");
+    if (typeof routine === "string") found.push(routine);
+    return false;
+  });
+  return found;
 }
 
 /**
@@ -1877,8 +2111,13 @@ async function gate(
   return { ready: room, miss: "behind" };
 }
 
+/** A closed circuit, a server that said it is a standby, and the primary's own cluster. */
+function eligible(endpoint: Endpoint): boolean {
+  return endpoint.circuit === "closed" && endpoint.standby && !endpoint.foreign;
+}
+
 /**
- * Copies closed-circuit replicas off the shared scratch list.
+ * Copies eligible replicas off the shared scratch list.
  *
  * The scratch list is empty again before the caller awaits.
  *
@@ -1890,9 +2129,7 @@ function takeHealthy(handle: Handle, except: Endpoint | undefined): Endpoint[] {
   const scratch = handle.scratch;
   scratch.length = 0;
   for (const endpoint of handle.endpoints) {
-    if (endpoint.role !== "replica" || endpoint === except || endpoint.circuit !== "closed") {
-      continue;
-    }
+    if (endpoint.role !== "replica" || endpoint === except || !eligible(endpoint)) continue;
     scratch.push(endpoint);
   }
   const copy = scratch.slice();
@@ -1927,7 +2164,7 @@ async function consistent(handle: Handle, healthy: Endpoint[]): Promise<Endpoint
       noteFailure(endpoint);
       continue;
     }
-    if (freshEnough(handle, endpoint)) kept.push(endpoint);
+    if (eligible(endpoint) && freshEnough(handle, endpoint)) kept.push(endpoint);
   }
   return kept;
 }
@@ -1994,7 +2231,7 @@ function emptyReason(handle: Handle, capacity: boolean): string {
   for (const endpoint of handle.endpoints) {
     if (endpoint.role !== "replica") continue;
     replicas += 1;
-    if (endpoint.circuit !== "closed") continue;
+    if (!eligible(endpoint)) continue;
     healthy += 1;
     if (!capacity || !saturated(endpoint)) room += 1;
   }
@@ -2209,6 +2446,24 @@ function shown(value: unknown): string {
     return "an object";
   }
   return typeof value;
+}
+
+/** Quoted SQL names of the tables a schema declares `unlogged`. */
+function unloggedNames(schema: QuerySchema): readonly string[] {
+  const names: string[] = [];
+  for (const name in schema.model) {
+    const model = schema.model[name];
+    if (model?.unlogged === true) names.push(`"${model.sql.replaceAll('"', '""')}"`);
+  }
+  return names;
+}
+
+/** The statement names a table the schema declares unlogged. */
+function readsUnlogged(handle: Handle, text: string): boolean {
+  for (const quoted of handle.unlogged) {
+    if (text.includes(quoted)) return true;
+  }
+  return false;
 }
 
 /** Counts a connection failure toward the circuit. */

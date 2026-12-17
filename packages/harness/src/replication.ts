@@ -167,6 +167,79 @@ export async function setReplicaContainer(replica: ReplicaName, running: boolean
   );
 }
 
+/**
+ * Promotes a replica to a standalone primary (`pg_ctl promote`).
+ *
+ * The replica leaves the topology's stream. Call {@link rebuildReplica} when
+ * the test is done. Returns once `pg_is_in_recovery()` is false.
+ *
+ * @param replica - Which replica
+ */
+export async function promoteReplica(replica: ReplicaName): Promise<void> {
+  const service = replica === "a" ? "replica-a" : "replica-b";
+  await compose(["exec", "-T", "-u", "postgres", service, "pg_ctl", "promote", "-w"]);
+  await waitUntil(async () => {
+    const sql = openPostgres(replicaUrl(replica));
+    try {
+      const rows = await sql<{ recovering: boolean }[]>`select pg_is_in_recovery() as recovering`;
+      return rows[0]?.recovering === false;
+    } catch {
+      return false;
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+  }, `replica ${replica} did not leave recovery`);
+}
+
+/**
+ * Throws a replica's container away and clones it again from the primary.
+ *
+ * Used after {@link promoteReplica}, and after a test that changed its settings.
+ * Returns once the new standby is in recovery.
+ *
+ * @param replica - Which replica
+ */
+export async function rebuildReplica(replica: ReplicaName): Promise<void> {
+  const service = replica === "a" ? "replica-a" : "replica-b";
+  await compose(["rm", "-sfv", service]);
+  await compose(["up", "-d", service]);
+  let nudged = 0;
+  await waitUntil(
+    async () => {
+      // `pg_basebackup` waits for a spread checkpoint on the primary. Ask for one now.
+      if (Date.now() - nudged > 2_000) {
+        nudged = Date.now();
+        await withPrimary((sql) => sql`checkpoint`).catch(() => undefined);
+      }
+      if (!(await postgresReachable(replicaUrl(replica)))) return false;
+      const sql = openPostgres(replicaUrl(replica));
+      try {
+        const rows = await sql<{ recovering: boolean }[]>`select pg_is_in_recovery() as recovering`;
+        return rows[0]?.recovering === true;
+      } catch {
+        return false;
+      } finally {
+        await sql.end({ timeout: 5 });
+      }
+    },
+    `replica ${replica} did not come back as a standby`,
+    90_000,
+  );
+}
+
+/** Runs `docker compose` for the topology and throws its stderr on a non-zero exit. */
+async function compose(args: readonly string[]): Promise<void> {
+  const proc = Bun.spawn(["docker", "compose", "-f", composeFile, "-p", "okmodel", ...args], {
+    cwd: repoRoot,
+    stdout: "ignore",
+    stderr: "pipe",
+    env: process.env,
+  });
+  const stderr = await new Response(proc.stderr).text();
+  const code = await proc.exited;
+  if (code !== 0) throw new Error(`docker compose ${args.join(" ")} failed: ${stderr.trim()}`);
+}
+
 async function readLsn(sql: Sql, query: string): Promise<string> {
   const rows = await sql.unsafe<{ lsn: string | null }[]>(query);
   const lsn = rows[0]?.lsn;
