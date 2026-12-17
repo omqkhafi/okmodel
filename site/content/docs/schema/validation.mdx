@@ -837,7 +837,7 @@ The JSON Schema takes the same three targets, and any other is OKM1203. It close
 
 A route carries part of its input in the path. `PATCH /tasks/:id` has the id in the path and the fields to set in the body, and a router merges both into one input. `update` does not take that input: `id` is not an update field, so it comes back as `primary_key`. Four shapes on each table read the path fields for you: `key`, `updateBy`, `insertIn`, and `scope`.
 
-```ts
+```ts no-check="a sketch of the calls; the program below declares the tables"
 const shapes = validators(app);
 
 shapes.tasks.key();                                      // GET, DELETE /tasks/:id        -> { id }
@@ -851,6 +851,8 @@ shapes.tasks.scope({ projectId: "projectId" });          // GET /projects/:proje
 ```
 
 With no argument, `key` and `updateBy` read the primary key. A name is a column of the table. An object maps a param name to a column. The shape reads each path field by its param name, and the value it returns uses the column name. With a name, the param and the column are the same.
+
+A unique key counts when it is the primary key, a unique constraint, a unique index with no predicate, or the partial unique index `archivable()` writes, because reads, updates, and deletes add the archive filter. Any other partial unique index does not prove one row, so `key("email")` on `unique(email) where status = 'active'` is OKM1104 and the message names the predicate.
 
 ```ts title="route-keys.ts"
 import { schema, table, t } from "okmodel/pg";

@@ -211,7 +211,7 @@ entry okmodel/otel	3	22233
   runtime/otel.js	3799
   shared/contracts/error	13312
   shared/contracts/option	5122
-entry okmodel/pg	47	307822
+entry okmodel/pg	47	307897
   dialects/pg/index.js	3161
   shared/contracts/catalog/action	314
   shared/contracts/catalog/enum	364
@@ -233,7 +233,7 @@ entry okmodel/pg	47	307822
   shared/dialects/pg/custom	11257
   shared/dialects/pg/decimal	13837
   shared/dialects/pg/expr/brand	445
-  shared/dialects/pg/external	79164
+  shared/dialects/pg/external	79239
   shared/dialects/pg/filters	1497
   shared/dialects/pg/floor	2531
   shared/dialects/pg/handles	1225
@@ -586,8 +586,8 @@ entry okmodel/pg/range	20	121169
   shared/dialects/pg/temporal	5669
   shared/dialects/pg/text	1728
   shared/dialects/pg/time	5083
-entry okmodel/pg/topology	20	176553
-  runtime/pg/topology.js	53906
+entry okmodel/pg/topology	20	182002
+  runtime/pg/topology.js	59355
   shared/contracts/catalog/identifier	7906
   shared/contracts/closed-client	539
   shared/contracts/connection	2091
@@ -648,7 +648,7 @@ entry okmodel/pg/watch	23	216192
   shared/runtime/plan	40669
   shared/runtime/safety-hook	292
   shared/runtime/watch-from	39016
-entry okmodel/pg#workerd	57	343407
+entry okmodel/pg#workerd	57	343482
   dialects/pg/index.workerd.js	3616
   shared/contracts/catalog/action	314
   shared/contracts/catalog/build	5353
@@ -676,7 +676,7 @@ entry okmodel/pg#workerd	57	343407
   shared/dialects/pg/event/slot	712
   shared/dialects/pg/exclusion	6224
   shared/dialects/pg/expr/brand	445
-  shared/dialects/pg/external	79164
+  shared/dialects/pg/external	79239
   shared/dialects/pg/filters	1497
   shared/dialects/pg/floor	2531
   shared/dialects/pg/generated-hold	671
@@ -871,9 +871,10 @@ entry okmodel/traits	33	258541
   shared/runtime/connect-options	16481
   shared/runtime/plan	40669
   shared/runtime/safety-hook	292
-entry okmodel/validate	15	107794
-  runtime/validate/index.js	54093
+entry okmodel/validate	16	117142
+  runtime/validate/index.js	55535
   shared/contracts/catalog/action	314
+  shared/contracts/catalog/identifier	7906
   shared/contracts/error	13312
   shared/contracts/generator	882
   shared/contracts/option	5122

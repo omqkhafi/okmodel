@@ -7,7 +7,8 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { index, schema, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { archivable } from "../src/runtime/traits/index.js";
 import { validators } from "../src/runtime/validate/index.js";
 import { rejection, thrown } from "./validate-support.js";
 
@@ -31,7 +32,10 @@ const tasks = table(
     title: t.text(),
     done: t.boolean().default(false),
   },
-  { unique: { orgSlug: ["orgId", "slug"] }, indexes: (c) => [index(c.code).unique()] },
+  {
+    unique: { orgSlug: ["orgId", "slug"] },
+    indexes: (c) => [index(c.code).unique()],
+  },
 );
 const links = table("links", {
   id: t.integer().primaryKey(),
@@ -64,12 +68,17 @@ describe("key", () => {
   });
 
   test("a unique index with no predicate", async () => {
-    expect(await shapes.tasks.key("code").validate({ code: "T-1" })).toEqual({ code: "T-1" });
+    expect(await shapes.tasks.key("code").validate({ code: "T-1" })).toEqual({
+      code: "T-1",
+    });
   });
 
   test("a composite unique key, by name", async () => {
     const key = shapes.tasks.key("orgId", "slug");
-    expect(await key.validate({ orgId: "7", slug: "x" })).toEqual({ orgId: 7, slug: "x" });
+    expect(await key.validate({ orgId: "7", slug: "x" })).toEqual({
+      orgId: 7,
+      slug: "x",
+    });
     expect(key.path).toEqual([
       { param: "orgId", column: "orgId" },
       { param: "slug", column: "slug" },
@@ -81,7 +90,10 @@ describe("key", () => {
     expect(await key.validate({ taskId: UUID })).toEqual({ id: UUID });
     expect(key.path).toEqual([{ param: "taskId", column: "id" }]);
     const composite = shapes.tasks.key({ org: "orgId", s: "slug" });
-    expect(await composite.validate({ org: "3", s: "q" })).toEqual({ orgId: 3, slug: "q" });
+    expect(await composite.validate({ org: "3", s: "q" })).toEqual({
+      orgId: 3,
+      slug: "q",
+    });
   });
 
   test("a key with a parent foreign key", async () => {
@@ -120,7 +132,9 @@ describe("key", () => {
   test("is a Standard Schema", () => {
     const key = shapes.projects.key();
     expect(key["~standard"].vendor).toBe("okmodel");
-    expect(key["~standard"].validate({ id: "9" })).toEqual({ value: { id: 9 } });
+    expect(key["~standard"].validate({ id: "9" })).toEqual({
+      value: { id: 9 },
+    });
     expect(key["~standard"].validate({ id: "z" })).toEqual({
       issues: [{ path: ["id"], message: "type" }],
     });
@@ -138,7 +152,9 @@ describe("bigint", () => {
       id: 9007199254740993n,
     });
     expect(await local.flat.key().validate({ id: "12" })).toEqual({ id: 12 });
-    expect(await local.text_items.key().validate({ id: "12" })).toEqual({ id: "12" });
+    expect(await local.text_items.key().validate({ id: "12" })).toEqual({
+      id: "12",
+    });
     expect(await local.items.key().check({ id: "1.5" })).toEqual([
       { path: ["id"], message: "integer_range" },
     ]);
@@ -148,7 +164,10 @@ describe("bigint", () => {
 describe("updateBy", () => {
   test("key plus the set fields", async () => {
     const shape = shapes.projects.updateBy();
-    expect(await shape.validate({ id: "4", name: "n" })).toEqual({ id: 4, name: "n" });
+    expect(await shape.validate({ id: "4", name: "n" })).toEqual({
+      id: 4,
+      name: "n",
+    });
     expect(await shape.validate({ id: "4" })).toEqual({ id: 4 });
   });
 
@@ -164,7 +183,12 @@ describe("updateBy", () => {
 
   test("key and parent scope", async () => {
     const shape = shapes.tasks.updateBy({ pid: "projectId", taskId: "id" });
-    const out = await shape.validate({ pid: "2", taskId: UUID, title: "t", done: true });
+    const out = await shape.validate({
+      pid: "2",
+      taskId: UUID,
+      title: "t",
+      done: true,
+    });
     expect(out).toEqual({ projectId: 2, id: UUID, title: "t", done: true });
     expect(Object.keys(out).slice(0, 2)).toEqual(["projectId", "id"]);
     expect(shape.path).toEqual([
@@ -174,7 +198,10 @@ describe("updateBy", () => {
   });
 
   test("the set cannot change a key or a mapped column", async () => {
-    const shape = shapes.tasks.updateBy({ projectId: "projectId", taskId: "id" });
+    const shape = shapes.tasks.updateBy({
+      projectId: "projectId",
+      taskId: "id",
+    });
     const found = await shape.check({
       projectId: "2",
       taskId: UUID,
@@ -322,7 +349,10 @@ describe("build-time errors", () => {
 describe("tenancy", () => {
   test("the tenant key is not a path field", async () => {
     const { columnTenancy } = await import("../src/runtime/tenancy/index.js");
-    const boards = table("boards", { id: t.uuid().primaryKey(), title: t.text() });
+    const boards = table("boards", {
+      id: t.uuid().primaryKey(),
+      title: t.text(),
+    });
     const scoped = validators(
       schema({
         tables: [boards],
@@ -352,7 +382,9 @@ describe("JSON Schema", () => {
       required: ["taskId"],
       additionalProperties: false,
     });
-    const output = key["~standard"].jsonSchema.output({ target: "draft-2020-12" });
+    const output = key["~standard"].jsonSchema.output({
+      target: "draft-2020-12",
+    });
     expect(Object.keys(output.properties)).toEqual(["id"]);
     expect(output.properties.id["x-okmodel"]).toEqual({
       in: "path",
@@ -439,5 +471,93 @@ describe("no cost until called", () => {
     expect(calls).toBe(before);
     api.lazy.key("code");
     expect(calls).toBeGreaterThan(before);
+  });
+});
+
+describe("partial unique indexes", () => {
+  const accounts = table(
+    "accounts",
+    {
+      id: t.integer().primaryKey(),
+      email: t.text(),
+      status: t.text(),
+      name: t.text(),
+    },
+    {
+      indexes: (c) => [
+        index(c.email)
+          .unique()
+          .where(sql`status = 'active'`),
+      ],
+    },
+  );
+  const docs = table(
+    "docs",
+    { id: t.integer().primaryKey(), slug: t.text().unique(), title: t.text() },
+    { traits: [archivable()] },
+  );
+  const folders = table("folders", {
+    id: t.integer().primaryKey(),
+    name: t.text(),
+  });
+  const pages = table(
+    "pages",
+    {
+      id: t.integer().primaryKey(),
+      folderId: t.integer().references("folders"),
+      slug: t.text(),
+      title: t.text(),
+    },
+    { unique: { folderSlug: ["folderId", "slug"] }, traits: [archivable()] },
+  );
+  const plain = table(
+    "plain",
+    { id: t.integer().primaryKey(), code: t.text() },
+    { indexes: (c) => [index(c.code).unique()] },
+  );
+  const built = validators(schema({ tables: [accounts, docs, folders, pages, plain] })) as any;
+
+  test("an archivable unique key reads one live row", async () => {
+    expect(await built.docs.key("slug").validate({ slug: "a" })).toEqual({
+      slug: "a",
+    });
+    const shape = built.docs.updateBy("slug");
+    expect(await shape.validate({ slug: "a", title: "t" })).toEqual({
+      slug: "a",
+      title: "t",
+    });
+  });
+
+  test("a composite archivable unique with its foreign-key parent", async () => {
+    const key = built.pages.key("folderId", "slug");
+    expect(await key.validate({ folderId: "2", slug: "x" })).toEqual({
+      folderId: 2,
+      slug: "x",
+    });
+    expect(
+      await built.pages
+        .key({ folderId: "folderId", slug: "slug" })
+        .check({ folderId: "2", slug: "x" }),
+    ).toEqual([]);
+  });
+
+  test("a plain unique index counts", async () => {
+    expect(await built.plain.key("code").validate({ code: "c" })).toEqual({
+      code: "c",
+    });
+  });
+
+  test("a partial unique index with another predicate is OKM1104 and names it", () => {
+    for (const call of [
+      () => built.accounts.key("email"),
+      () => built.accounts.updateBy("email"),
+    ]) {
+      const error = thrown(call);
+      expect(error.code).toBe("OKM1104");
+      expect(error.message).toContain(
+        "The unique index on email holds only where status = 'active'.",
+      );
+      expect(error.message).toContain("Accepted: (id).");
+    }
   });
 });

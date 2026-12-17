@@ -13,6 +13,7 @@
  */
 
 import { OkmError, throwNamed, type ValidationIssue } from "../../contracts/error.js";
+import { printedIdentifier } from "../../contracts/catalog/identifier.js";
 import { ColumnBuilder } from "../../dialects/pg/column.js";
 import { columnHandle } from "../../dialects/pg/handles.js";
 import type { Base } from "./boundary.js";
@@ -69,7 +70,11 @@ export function route(table: Base, form: Form, args: readonly unknown[]): Record
   }));
   const spec: JsonSpec | undefined =
     form === "updateBy" || form === "insertIn"
-      ? { ...table, op: form === "updateBy" ? "update" : "insert", omit: mapped }
+      ? {
+          ...table,
+          op: form === "updateBy" ? "update" : "insert",
+          omit: mapped,
+        }
       : undefined;
   const path = Object.freeze(
     map.map((item) => Object.freeze({ param: item.param, column: item.column })),
@@ -161,7 +166,10 @@ function mapping(
       );
     }
   }
-  return entries.map(([param, column]) => ({ param, column: column as string }));
+  return entries.map(([param, column]) => ({
+    param,
+    column: column as string,
+  }));
 }
 
 function ensureDistinct(call: string, columns: readonly string[]): void {
@@ -225,14 +233,33 @@ function fieldOf(table: Base, name: string): string {
   return column === undefined ? name : column.field;
 }
 
+/** A unique index that holds only where a predicate is true, so it proves nothing about one row. */
+type PartialKey = {
+  readonly fields: readonly string[];
+  readonly predicate: string;
+};
+
 /**
  * Every unique key of the table as field lists, without the tenant key.
  *
- * The model lists the primary key, unique constraints, and partial unique
- * indexes. A unique index with no predicate is read from the declared table.
+ * A key counts when it is the primary key, a unique constraint, a unique index
+ * with no predicate, or a partial unique index whose predicate is the table's
+ * archive filter. Reads, updates, and deletes add that filter, so such a key
+ * still proves one live row. Any other partial unique index is returned apart,
+ * so the error can name it.
+ *
+ * The model lists the primary key, unique constraints, and every partial
+ * unique index by field. A unique index with no predicate is read from the
+ * declared table.
  */
-function uniqueKeys(table: Base): readonly (readonly string[])[] {
+function uniqueKeys(table: Base): {
+  readonly keys: readonly (readonly string[])[];
+  readonly refused: readonly PartialKey[];
+} {
   const lists = [table.model.primary, ...table.model.uniques];
+  const refused: PartialKey[] = [];
+  const archive = table.model.archive;
+  const filter = archive === undefined ? undefined : `(${printedIdentifier(archive.at)} IS NULL)`;
   const build = (table.source.options as { readonly indexes?: unknown } | undefined)?.indexes;
   if (typeof build === "function") {
     const calls = (build as (handles: unknown) => unknown)(handles(table));
@@ -241,14 +268,45 @@ function uniqueKeys(table: Base): readonly (readonly string[])[] {
         readonly isUnique?: boolean;
         readonly columns?: readonly string[];
         readonly expression?: string;
+        readonly predicate?: string;
       }[]) {
         if (call.isUnique !== true || call.expression !== undefined) continue;
         if (call.columns === undefined || call.columns.length === 0) continue;
-        lists.push(call.columns.map((name) => fieldOf(table, name)));
+        const fields = call.columns.map((name) => fieldOf(table, name));
+        if (call.predicate === undefined) {
+          lists.push(fields);
+        } else if (call.predicate !== filter) {
+          refused.push({ fields, predicate: call.predicate });
+          // The model listed this partial index too. Drop one entry for it.
+          const at = lists.findIndex((list) => same(list, fields));
+          if (at >= 0) lists.splice(at, 1);
+        }
       }
     }
   }
-  return lists.map((list) => withoutTenant(table, list)).filter((list) => list.length > 0);
+  return {
+    keys: lists.map((list) => withoutTenant(table, list)).filter((list) => list.length > 0),
+    refused: refused.map((item) => ({
+      ...item,
+      fields: withoutTenant(table, item.fields),
+    })),
+  };
+}
+
+function same(one: readonly string[], other: readonly string[]): boolean {
+  return one.length === other.length && one.every((field, at) => field === other[at]);
+}
+
+/** The predicate as a person wrote it, without the pair of parentheses the catalog adds. */
+function shownPredicate(text: string): string {
+  if (!text.startsWith("(") || !text.endsWith(")")) return text;
+  const inner = text.slice(1, -1);
+  let depth = 0;
+  for (const char of inner) {
+    depth += char === "(" ? 1 : char === ")" ? -1 : 0;
+    if (depth < 0) return text;
+  }
+  return depth === 0 ? inner : text;
 }
 
 /**
@@ -256,16 +314,21 @@ function uniqueKeys(table: Base): readonly (readonly string[])[] {
  * column is a foreign key.
  */
 function uniqueKey(table: Base, mapped: readonly string[]): void {
-  const all = uniqueKeys(table);
+  const { keys: all, refused } = uniqueKeys(table);
   const keys = all.filter((list) => list.every((field) => mapped.includes(field)));
   if (keys.length === 0) {
     const shown = [...new Set(all.map((list) => `(${list.join(", ")})`))];
     const column = mapped.find((field) => !all.some((list) => list.includes(field)));
+    const partial = refused.find((item) => item.fields.every((field) => mapped.includes(field)));
+    const why =
+      partial === undefined
+        ? `${mapped.join(", ")} is not the primary key or a unique index of ${table.table}.`
+        : `The unique index on ${partial.fields.join(", ")} holds only where ${shownPredicate(partial.predicate)}.`;
     throwNamed(
       "OKM1104",
       column ?? mapped.join(", "),
       table.model.columns.map((item) => item.field),
-      `${mapped.join(", ")} is not the primary key or a unique index of ${table.table}. Accepted: ${shown.join(", ")}.`,
+      `${why} Accepted: ${shown.join(", ")}.`,
       `Name every column of the primary key or of a unique index of ${table.table}.`,
     );
   }
@@ -335,7 +398,10 @@ function read(
     }
   }
   const body = stand(spec as Spec, rest, "standard") as
-    | { readonly value?: Record<string, unknown>; readonly issues?: readonly ValidationIssue[] }
+    | {
+        readonly value?: Record<string, unknown>;
+        readonly issues?: readonly ValidationIssue[];
+      }
     | PromiseLike<{
         readonly value?: Record<string, unknown>;
         readonly issues?: readonly ValidationIssue[];
@@ -381,7 +447,10 @@ function describe(
   const inner = jsonSchemaOf(spec, io, options);
   return {
     ...inner,
-    properties: { ...properties, ...(inner.properties as Record<string, unknown>) },
+    properties: {
+      ...properties,
+      ...(inner.properties as Record<string, unknown>),
+    },
     required: [...required, ...((inner.required as string[] | undefined) ?? [])],
   };
 }
