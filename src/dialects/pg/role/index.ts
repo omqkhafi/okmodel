@@ -20,7 +20,7 @@ import type {
 import { OkmError } from "../../../contracts/error.js";
 import { quoteIdent } from "../quote.js";
 import { type RolesInput, normalizeRoles } from "./config.js";
-import { readGrants } from "./grant-slot.js";
+import { grantSlotKind, readGrants } from "./grant-slot.js";
 import { readTypeGrant } from "../composite-mark.js";
 import { expandGrants, type GrantWarning } from "./grants.js";
 import { columnPrivilege } from "./sql.js";
@@ -390,18 +390,9 @@ function objectGrants(
   tableGrants: ReadonlyMap<string, unknown> | undefined,
 ): unknown {
   if (object.kind === "table") return tableGrants?.get(object.identity.name);
-  if (object.kind === "view" || object.kind === "materializedView") {
-    return readGrants(object.kind, namespace, object.identity.name);
-  }
-  if (object.kind === "function") {
-    const slot = object.definition.routine === "procedure" ? "procedure" : "function";
-    return readGrants(slot, namespace, object.identity.name);
-  }
   if (object.kind === "type") return readTypeGrant(namespace, object.identity.name);
-  if (object.kind === "sequence") {
-    return readGrants("sequence", namespace, object.identity.name);
-  }
-  return undefined;
+  const slot = grantSlotKind(object);
+  return slot === undefined ? undefined : readGrants(slot, namespace, named(object));
 }
 
 function objectKey(object: CatalogObject): string {

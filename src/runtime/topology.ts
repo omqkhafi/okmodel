@@ -59,6 +59,14 @@ const HEALTH_TIME_SQL =
 
 const INSERT_LSN_SQL = "select pg_current_wal_insert_lsn()::text";
 
+/** `wal_block_size` and `wal_segment_size` in bytes. Read once per client. */
+const WAL_PAGES_SQL =
+  "select current_setting('wal_block_size'), pg_size_bytes(current_setting('wal_segment_size'))";
+
+/** Bytes of a WAL page header, and of the longer header on the first page of a segment. */
+const SHORT_PAGE_HEADER = 24n;
+const LONG_PAGE_HEADER = 40n;
+
 const PING_SQL = "select 1";
 
 /** Built-in `routing.select` names, in the order the OKM1120 message lists them. */
@@ -382,6 +390,13 @@ type Handle = {
   unknownEpoch: number;
   /** Latest primary insert LSN from a probe or a write. Never moves backwards. */
   primaryLsn: bigint | undefined;
+  /**
+   * WAL page and segment size of the primary.
+   *
+   * `undefined` until the first insert position is read. `null` when the server
+   * did not report usable sizes, which leaves positions as read.
+   */
+  walPages: WalPages | null | undefined;
   fallback: "primary" | "error";
   select: SelectChoice;
   /** Last replica `roundRobin` chose. Absent until the first pick. */
@@ -487,6 +502,7 @@ export async function connectTopology<
       positionUnknown: false,
       unknownEpoch: 0,
       primaryLsn: undefined,
+      walPages: undefined,
       fallback: readFallback(options.routing?.fallback),
       select,
       rrLast: undefined,
@@ -1197,7 +1213,7 @@ async function samplePrimary(handle: Handle): Promise<void> {
   const epoch = handle.unknownEpoch;
   const wasUnknown = handle.positionUnknown;
   try {
-    const lsn = await readInsertLsn(primary.pool);
+    const lsn = await readInsertLsn(handle, primary.pool);
     if (lsn === undefined) return;
     if (wasUnknown && handle.unknownEpoch === epoch && handle.positionUnknown) {
       raiseWatermark(handle, lsn);
@@ -2277,7 +2293,7 @@ async function noteWrite(
     return;
   }
   try {
-    const lsn = await readInsertLsn(runner);
+    const lsn = await readInsertLsn(handle, runner);
     if (lsn === undefined) {
       markUnknown(handle);
       return;
@@ -2299,14 +2315,77 @@ function tracks(handle: Handle): boolean {
   return handle.hasReplicas && handle.consistency === "session";
 }
 
-/** `pg_current_wal_insert_lsn()` parsed as a bigint, or `undefined` when the row is empty. */
-async function readInsertLsn(runner: {
-  execute(text: string): Promise<ExecuteResult>;
-}): Promise<bigint | undefined> {
+/** WAL page size and segment size in bytes. */
+type WalPages = {
+  readonly page: bigint;
+  readonly segment: bigint;
+};
+
+/**
+ * `pg_current_wal_insert_lsn()` parsed as a bigint, or `undefined` when the row is empty.
+ *
+ * An idle primary can report the end of a page header, which holds no record.
+ * That position is returned as the page start, so a replica that has replayed
+ * every record is not behind it.
+ */
+async function readInsertLsn(
+  handle: Handle,
+  runner: { execute(text: string): Promise<ExecuteResult> },
+): Promise<bigint | undefined> {
   const result = await runner.execute(INSERT_LSN_SQL);
   const text = result.rows[0]?.[0];
   if (text === null || text === undefined) return undefined;
-  return parseLsn(text);
+  const lsn = parseLsn(text);
+  if (lsn === undefined) return undefined;
+  const pages = await readWalPages(handle, runner);
+  return pages === null ? lsn : skipPageHeader(lsn, pages);
+}
+
+/**
+ * Reads the WAL page and segment size once. `null` means the server does not say.
+ *
+ * A failed read is not remembered, so a later position read tries again, and
+ * the position in hand is used as read.
+ */
+async function readWalPages(
+  handle: Handle,
+  runner: { execute(text: string): Promise<ExecuteResult> },
+): Promise<WalPages | null> {
+  if (handle.walPages !== undefined) return handle.walPages;
+  try {
+    const row = (await runner.execute(WAL_PAGES_SQL)).rows[0];
+    handle.walPages = parseWalPages(row?.[0], row?.[1]);
+    return handle.walPages;
+  } catch {
+    return null;
+  }
+}
+
+/** Both sizes as bigints, or `null` when either is missing or the segment is not a whole number of pages. */
+function parseWalPages(
+  page: string | null | undefined,
+  segment: string | null | undefined,
+): WalPages | null {
+  if (typeof page !== "string" || typeof segment !== "string") return null;
+  if (!/^\d+$/.test(page) || !/^\d+$/.test(segment)) return null;
+  const pages = { page: BigInt(page), segment: BigInt(segment) };
+  if (pages.page === 0n || pages.segment < pages.page) return null;
+  return pages.segment % pages.page === 0n ? pages : null;
+}
+
+/**
+ * The page start when `lsn` is exactly the end of that page's header.
+ *
+ * The header is 24 bytes, or 40 on the first page of a segment. Every other
+ * position, including one byte past the header, is returned as it is.
+ *
+ * @param lsn - Primary insert position
+ * @param pages - Page and segment size of the primary
+ * @returns `lsn`, or the start of its page
+ */
+function skipPageHeader(lsn: bigint, pages: WalPages): bigint {
+  const header = lsn % pages.segment < pages.page ? LONG_PAGE_HEADER : SHORT_PAGE_HEADER;
+  return lsn % pages.page === header ? lsn - header : lsn;
 }
 
 /** Moves the primary insert LSN forward. */
