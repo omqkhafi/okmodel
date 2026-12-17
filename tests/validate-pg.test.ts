@@ -70,7 +70,7 @@ const loose = table("loose", {
 });
 
 const app = schema({ tables: [tasks, counted, loose] });
-const api = validators(app);
+const shapes = validators(app);
 
 const gate = await loadPostgresGate();
 
@@ -101,7 +101,7 @@ postgresTest(
           email: "Ada@Example.com",
           secret: "s3cret-value",
         };
-        const checked = await api.tasks.insert.validate(row);
+        const checked = await shapes.tasks.insert.validate(row);
         expect(checked).toMatchObject({ title: "ship", email: "ada@example.com" });
         expect(Object.isFrozen(checked)).toBe(true);
         const inserted = await db.tasks.insert(checked);
@@ -122,7 +122,7 @@ postgresTest(
         expect(again?.title).toBe("next");
         expect(again?.email).toBe("bea@example.com");
 
-        const derived = await api.tasks.insert.check({
+        const derived = await shapes.tasks.insert.check({
           id: NEXT,
           title: "123456789",
           status: "nope",
@@ -144,7 +144,7 @@ postgresTest(
         ]);
         expect(JSON.stringify(derived).includes("s3cret-value")).toBe(false);
 
-        const rowRule = await api.tasks.insert.check({
+        const rowRule = await shapes.tasks.insert.check({
           id: NEXT,
           title: "ok",
           status: "active",
@@ -157,11 +157,11 @@ postgresTest(
         expect(rowRule).toEqual([{ path: ["qty"], message: "qty_required" }]);
 
         counts = 0;
-        const branded = await api.counted.insert.validate({ id: NEXT, title: "once" });
+        const branded = await shapes.counted.insert.validate({ id: NEXT, title: "once" });
         expect(counts).toBe(1);
         await db.counted.insert(branded);
         expect(counts).toBe(1);
-        await api.counted.insert.validate(branded);
+        await shapes.counted.insert.validate(branded);
         expect(counts).toBe(1);
 
         await db.tasks.insert(

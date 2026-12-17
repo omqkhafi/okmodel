@@ -45,7 +45,7 @@ const notes = table(
   { relations: { owner: one("owners", "ownerId") } },
 );
 const app = schema({ tables: [notes, owners] });
-const api = validators(app);
+const shapes = validators(app);
 
 const SPEC: FilterSpec = {
   allow: {
@@ -63,7 +63,7 @@ const SPEC: FilterSpec = {
   relations: { owner: ["name", "age"] },
 };
 
-const filters = api.notes.filters(SPEC);
+const filters = shapes.notes.filters(SPEC);
 const standard = filters["~standard"];
 
 function ajv(target: Target) {
@@ -410,7 +410,7 @@ test("any other target is OKM1203", () => {
 test("the allowlist is checked as filters() checks it", () => {
   const code = (spec: FilterSpec): string | undefined => {
     try {
-      api.notes.filters(spec);
+      shapes.notes.filters(spec);
     } catch (error) {
       return error instanceof OkmError ? error.code : String(error);
     }

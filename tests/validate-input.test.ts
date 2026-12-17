@@ -32,7 +32,7 @@ const tasks = table("tasks", {
 const plain = table("plain", { title: t.text() });
 
 const app = schema({ tables: [tasks, plain] });
-const api = validators(app);
+const shapes = validators(app);
 
 const body = { id: ID, title: " Plan ", status: "active", qty: 3, email: "Ada@Example.com" };
 
@@ -52,7 +52,7 @@ const keys = (result: Result): string[] =>
   (result.issues ?? []).map((issue) => `${(issue.path ?? []).join(".")}:${issue.message}`);
 
 test("validators(app).<table>.insert is a Standard Schema and returns the transformed row", async () => {
-  const insert = api.tasks.insert;
+  const insert = shapes.tasks.insert;
   expect(insert["~standard"].version).toBe(1);
   expect(insert["~standard"].vendor).toBe("okmodel");
   const result = await standard(insert, body);
@@ -62,7 +62,7 @@ test("validators(app).<table>.insert is a Standard Schema and returns the transf
 });
 
 test("an insert reports every issue with a stable key and no value", async () => {
-  const result = await standard(api.tasks.insert, {
+  const result = await standard(shapes.tasks.insert, {
     id: "nope",
     title: "much too long a title",
     status: "other",
@@ -84,18 +84,18 @@ test("an insert reports every issue with a stable key and no value", async () =>
 });
 
 test("a missing and a null required field are required", async () => {
-  const result = await standard(api.tasks.insert, { id: ID, status: "draft", qty: null });
+  const result = await standard(shapes.tasks.insert, { id: ID, status: "draft", qty: null });
   expect(keys(result)).toEqual(["title:required", "qty:required"]);
 });
 
 test("a body that is not an object is a type issue and does not throw", async () => {
   for (const value of [null, "x", 4, [body]]) {
-    expect(keys(await standard(api.tasks.insert, value))).toEqual([":type"]);
+    expect(keys(await standard(shapes.tasks.insert, value))).toEqual([":type"]);
   }
 });
 
 test("a wrong JSON type is a type issue at the field", async () => {
-  const result = await standard(api.tasks.insert, {
+  const result = await standard(shapes.tasks.insert, {
     ...body,
     title: 5,
     qty: "3",
@@ -116,14 +116,14 @@ test("unknown, guarded, and tenant keys are issues on the Standard Schema call",
 });
 
 test("validate and check keep throwing for a key, as they always have", async () => {
-  const insert = api.tasks.insert;
+  const insert = shapes.tasks.insert;
   expect((await rejection(insert.validate({ ...body, nope: 1 }))).code).toBe("OKM1120");
   expect((await rejection(insert.check({ ...body, locked: "x" }))).code).toBe("OKM1190");
   expect((await rejection(insert.validate({ ...body, qty: 1.5 }))).code).toBe("OKM1200");
 });
 
 test("update validates the patch itself, with every field optional", async () => {
-  const update = api.tasks.update;
+  const update = shapes.tasks.update;
   expect((await standard(update, {})).issues).toBeUndefined();
   expect((await standard(update, { qty: 2 })).value).toEqual({ qty: 2 });
   expect(keys(await standard(update, { qty: 1.5, id: ID, set: { qty: 1 } }))).toEqual([
@@ -148,15 +148,15 @@ test("onInsert and onUpdate rules follow the operation", async () => {
 });
 
 test("pick and omit return validators that are Standard Schemas", async () => {
-  const picked = api.tasks.insert.pick("title", "qty");
+  const picked = shapes.tasks.insert.pick("title", "qty");
   expect(keys(await standard(picked, { title: "ok", qty: 1 }))).toEqual([]);
   expect(keys(await standard(picked, { title: "ok" }))).toEqual(["qty:required"]);
   expect(keys(await standard(picked, { title: "ok", qty: 1, status: "draft" }))).toEqual([
     "status:unknown_key",
   ]);
-  const omitted = api.tasks.insert.omit("id", "qty", "status");
+  const omitted = shapes.tasks.insert.omit("id", "qty", "status");
   expect(keys(await standard(omitted, { title: "ok", qty: 1 }))).toEqual(["qty:unknown_key"]);
-  const both = api.tasks.insert.pick("title", "qty").omit("qty");
+  const both = shapes.tasks.insert.pick("title", "qty").omit("qty");
   expect(keys(await standard(both, { title: "ok" }))).toEqual([]);
   expect(await picked.check({ title: "" })).toEqual([
     { path: ["title"], message: "title_required" },
@@ -166,28 +166,28 @@ test("pick and omit return validators that are Standard Schemas", async () => {
 });
 
 test("strip drops an unknown key and still reports a guarded one", async () => {
-  const stripped = api.tasks.insert.strip();
+  const stripped = shapes.tasks.insert.strip();
   const result = await standard(stripped, { ...body, nope: 1 });
   expect(result.issues).toBeUndefined();
   expect(result.value).not.toHaveProperty("nope");
   expect(keys(await standard(stripped, { ...body, locked: "x" }))).toEqual(["locked:guarded"]);
   expect(
-    keys(await standard(api.tasks.insert.pick("title").strip(), { title: "ok", qty: 1 })),
+    keys(await standard(shapes.tasks.insert.pick("title").strip(), { title: "ok", qty: 1 })),
   ).toEqual([]);
 });
 
 test("a table with no rule has a boundary, and it checks what the column types imply", async () => {
-  expect(Object.keys(api)).toEqual(["tasks", "plain"]);
+  expect(Object.keys(shapes)).toEqual(["tasks", "plain"]);
   expect(app.model.plain?.validate).toBeUndefined();
-  expect(keys(await standard(api.plain.insert, {}))).toEqual(["title:required"]);
-  expect(keys(await standard(api.plain.insert, { title: 5 }))).toEqual(["title:type"]);
-  expect((await standard(api.plain.insert, { title: "  " })).issues).toBeUndefined();
+  expect(keys(await standard(shapes.plain.insert, {}))).toEqual(["title:required"]);
+  expect(keys(await standard(shapes.plain.insert, { title: 5 }))).toEqual(["title:type"]);
+  expect((await standard(shapes.plain.insert, { title: "  " })).issues).toBeUndefined();
 });
 
 test("validators(app).<table>.row accepts the value unchanged, for any table", async () => {
   const row = { id: ID, title: "anything", extra: 1 };
-  const result = await standard(api.tasks.row as never, row);
+  const result = await standard(shapes.tasks.row as never, row);
   expect(result.value).toBe(row);
-  expect(await standard(api.plain.row as never, 7)).toEqual({ value: 7 });
-  expect(await api.tasks.row.check({} as never)).toEqual([]);
+  expect(await standard(shapes.plain.row as never, 7)).toEqual({ value: 7 });
+  expect(await shapes.tasks.row.check({} as never)).toEqual([]);
 });

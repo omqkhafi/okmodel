@@ -251,7 +251,7 @@ const tasks = table("tasks", {
   title: t.varchar(8).validate([v.trim(), v.min(1, "title_required")]),
 });
 export const app = schema({ tables: [tasks] });
-export const api = validators(app);
+export const shapes = validators(app);
 ```
 
 ## Transactions

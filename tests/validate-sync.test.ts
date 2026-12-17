@@ -50,8 +50,8 @@ const sync = table("sync", {
   qty: t.integer(),
 });
 const app = schema({ tables: [sync] });
-const api = validators(app);
-const standard = (): Standard => api.sync.insert["~standard"] as Standard;
+const shapes = validators(app);
+const standard = (): Standard => shapes.sync.insert["~standard"] as Standard;
 
 const here = (path: string): string => JSON.stringify(join(import.meta.dir, path));
 
@@ -104,7 +104,7 @@ test("a body with no async rule is answered without a promise, with no preload",
 });
 
 test("validate and check stay promises", async () => {
-  const insert = api.sync.insert;
+  const insert = shapes.sync.insert;
   expect(insert.validate({ id: ID, title: "a", qty: 1 })).toBeInstanceOf(Promise);
   expect(insert.check({ id: ID, title: "a", qty: 1 })).toBeInstanceOf(Promise);
   expect(await insert.check({ id: ID, title: "", qty: 1 })).toEqual([

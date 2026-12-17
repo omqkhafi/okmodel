@@ -52,10 +52,10 @@ test("columnTenancy: an insert body that carries the tenant key is refused", asy
     tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
     tables: [notes()],
   });
-  const api = validators(built);
+  const shapes = validators(built);
   const body = { id: ID, title: "t", tenantId: A };
-  expect(keys(await standard(api.notes.insert as never, body))).toEqual(["tenantId:tenant_key"]);
-  expect(keys(await standard(api.notes.insert.strip() as never, body))).toEqual([
+  expect(keys(await standard(shapes.notes.insert as never, body))).toEqual(["tenantId:tenant_key"]);
+  expect(keys(await standard(shapes.notes.insert.strip() as never, body))).toEqual([
     "tenantId:tenant_key",
   ]);
 });
@@ -248,23 +248,27 @@ const people = () =>
   });
 
 test("on the Standard Schema path, v.email reads the value as sent, before trim", async () => {
-  const api = validators(schema({ tables: [people()] }));
+  const shapes = validators(schema({ tables: [people()] }));
   const body = { id: ID, email: " ada@example.com " };
-  expect(keys(await standard(api.people.insert as never, body))).toEqual(["email:email_invalid"]);
-  expect(await api.people.insert.check(body as never)).toEqual([]);
-  expect(await api.people.insert.validate(body as never)).toMatchObject({
+  expect(keys(await standard(shapes.people.insert as never, body))).toEqual([
+    "email:email_invalid",
+  ]);
+  expect(await shapes.people.insert.check(body as never)).toEqual([]);
+  expect(await shapes.people.insert.validate(body as never)).toMatchObject({
     email: "ada@example.com",
   });
 });
 
 test("on the Standard Schema path, a derived check reads the value as sent, before trim", async () => {
-  const api = validators(schema({ tables: [people()] }));
+  const shapes = validators(schema({ tables: [people()] }));
   const base = { id: ID, email: "ada@example.com" };
-  expect(keys(await standard(api.people.insert as never, { ...base, nick: " abcde " }))).toEqual([
-    "nick:too_long",
-  ]);
-  expect(await api.people.insert.check({ ...base, nick: " abcde " } as never)).toEqual([]);
-  expect(keys(await standard(api.people.insert as never, { ...base, nick: "abcde" }))).toEqual([]);
+  expect(keys(await standard(shapes.people.insert as never, { ...base, nick: " abcde " }))).toEqual(
+    ["nick:too_long"],
+  );
+  expect(await shapes.people.insert.check({ ...base, nick: " abcde " } as never)).toEqual([]);
+  expect(keys(await standard(shapes.people.insert as never, { ...base, nick: "abcde" }))).toEqual(
+    [],
+  );
 });
 
 // ---- a { set } body on the write path ----

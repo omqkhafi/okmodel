@@ -75,7 +75,7 @@ export async function missingTable(url: string): Promise<unknown> {
 }
 
 export async function validateBody(input: unknown): Promise<unknown> {
-  const api = validators(app);
-  const checked /*@hover checked*/ = await api.users.insert.validate(input);
+  const shapes = validators(app);
+  const checked /*@hover checked*/ = await shapes.users.insert.validate(input);
   return checked;
 }
