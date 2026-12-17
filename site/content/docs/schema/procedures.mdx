@@ -467,7 +467,7 @@ Details: okm help OKM1823
 
 ### Grant on a procedure [feature="grants.procedure"]
 
-`grants` on a procedure takes the same role keys as a table grant, and `["execute"]` is the privilege that matters for a routine. The statement is `GRANT EXECUTE ON PROCEDURE`, and `okm access` lists the routine as `procedure <name>`. The role key `app` comes from `roles` in the config ([Roles](/docs/reference/config-roles)). With no such entry the plan prints no grant for the procedure, and the program below declares the grant only.
+`grants` on a procedure takes the same role keys as a table grant, and `["execute"]` is the privilege that matters for a routine. The statement is `GRANT EXECUTE ON PROCEDURE`, and `okm access` lists the routine as `procedure <name>`. When `defineConfig({ namespace })` places the procedure in another schema, the grant is created there. The role key `app` comes from `roles` in the config ([Roles](/docs/reference/config-roles)). With no such entry the plan prints no grant for the procedure, and the program below declares the grant only.
 
 ```ts title="procedure-grants.ts" roles
 import { fn } from "okmodel/fn";

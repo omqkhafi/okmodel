@@ -156,7 +156,7 @@ These are the options in the second argument of `view()`. `materializedView()` t
 | `barrier` | `true` | off | Sets `security_barrier`. A definer view sets it anyway. |
 | `checkOption` | `"local"` or `"cascaded"` | none | See [Check option](#check-option). |
 | `tenancy` | `global(reason)` | none | Opts a view of a tenant table out of the tenant key check. See [View tenancy](#view-tenancy). |
-| `grants` | role key to privileges | none | Privileges for roles in the config `roles`. A materialized view accepts read or maintain. |
+| `grants` | role key to privileges | none | Privileges for roles in the config `roles`. A materialized view accepts read or maintain. When `defineConfig({ namespace })` places the view in another schema, its grants are created there. |
 | `comment` | string | none | Comment on the view. |
 | `comments` | output name to string | none | Comments on output columns. |
 
