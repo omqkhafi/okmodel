@@ -702,6 +702,18 @@ export const payments = table("payments", {
 `as` must be `"string"` or `"number"`.
 </Callout>
 
+### NaN and Infinity in a numeric
+
+PostgreSQL 14 and later can store `NaN`, `Infinity`, and `-Infinity` in a numeric column, and `numeric(precision, scale)` stores `NaN` but refuses an infinity. A read returns them, so one such row no longer fails the table it is in.
+
+| Stored in PostgreSQL | `t.numeric()` and `{ as: "string" }` | `{ as: "number" }` |
+| --- | --- | --- |
+| `NaN` | `"NaN"` | `NaN` |
+| `Infinity` | `"Infinity"` | `Infinity` |
+| `-Infinity` | `"-Infinity"` | `-Infinity` |
+
+The same three spellings are read as the bounds of `t.numrange()` and `t.nummultirange()`, so `[1,NaN]` reads as `{ lower: "1", upper: "NaN" }`. A write still refuses all three, string or number, with OKM1210 before the server is asked. A row that holds one is created by SQL, and a row read back and written again with the same value is refused. Text a numeric column holds that is none of these and not a decimal literal is OKM1210 on read. The message names the table, the field, and the type, and never the stored value.
+
 ## Floats
 
 `t.real()` and `t.double()` are binary floating point. A sum of them is not exact. An exact quantity uses [numeric](#numbers). Postgres `float` is this family.
@@ -752,5 +764,5 @@ Use [Keys and identity](/docs/schema/keys-and-identity) for `t.identity()`, and 
 
 ## Errors
 
-- [OKM1210](/docs/reference/errors#okm1210): A value that is not an integer in the builder's range is OKM1210 when it is encoded.
+- [OKM1210](/docs/reference/errors#okm1210): A value that is not an integer in the builder's range is OKM1210 when it is encoded. A numeric write of `NaN`, `Infinity`, or `-Infinity` is OKM1210. A numeric read of text that is not a decimal number is OKM1210 and names the column.
 - [OKM1060](/docs/reference/errors#okm1060): An `as` mode this numeric builder does not accept is OKM1060.
