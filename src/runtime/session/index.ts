@@ -246,12 +246,11 @@ function install(
   ctx: Parameters<SchemaHook>[1],
   entries: readonly Entry[],
 ): void {
-  if (ctx.table === undefined) {
-    const set = ctx.set;
-    if (set !== undefined)
-      target.with = (values: unknown) => set((was) => merge(entries, was, values));
-    return;
-  }
+  // The client-level call runs on every client, and a handle is built later, so the pool is wrapped here.
+  if (ctx.table !== undefined) return;
+  const set = ctx.set;
+  if (set !== undefined)
+    target.with = (values: unknown) => set((was) => merge(entries, was, values));
   const held = ctx.session as
     | {
         pool: DriverPool;

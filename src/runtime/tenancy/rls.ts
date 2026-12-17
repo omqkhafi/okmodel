@@ -191,8 +191,6 @@ export function rlsTenancy<const Key, const Type extends TenantKeyType>(input: {
   const prefixIndexes = readIndexPolicy(input.indexes, "rlsTenancy()");
   const base = openColumn(input.key as string, input.type, prefixIndexes);
   const key = base.key;
-  let checker: (() => Promise<void>) | undefined;
-  let armedFor: object | undefined;
 
   const api: ColumnTenancy = {
     ...base,
@@ -206,24 +204,11 @@ export function rlsTenancy<const Key, const Type extends TenantKeyType>(input: {
       return next;
     },
     hook(target, ctx) {
-      if (ctx.table !== undefined) {
-        arm(
-          ctx,
-          key,
-          (check, session) => {
-            checker = check;
-            armedFor = session;
-          },
-          armedFor,
-        );
-        return;
-      }
+      // A handle is built on first read, so the pool is armed by the client-level call.
+      if (ctx.table !== undefined) return;
+      const checker = arm(ctx, key);
       base.hook(target, ctx);
-      if (checker !== undefined) {
-        target["~rls"] = checker;
-        checker = undefined;
-        armedFor = undefined;
-      }
+      if (checker !== undefined) target["~rls"] = checker;
     },
   };
   return api as ColumnTenancy & {
@@ -341,17 +326,12 @@ function policyTrait(
   };
 }
 
-function arm(
-  ctx: SchemaHookCtx,
-  key: string,
-  remember: (check: () => Promise<void>, session: object) => void,
-  armedFor: object | undefined,
-): void {
+function arm(ctx: SchemaHookCtx, key: string): (() => Promise<void>) | undefined {
   const session = ctx.session;
-  if (!isSession(session) || session === armedFor) return;
+  if (!isSession(session)) return undefined;
   const raw = checkedPool(session.pool);
   const tables = tenantTables(session.schema.model, key);
-  remember(() => checkEndpoint(raw, "primary", 0, tables, session.role), session);
+  const check = (): Promise<void> => checkEndpoint(raw, "primary", 0, tables, session.role);
   const verify = (pool: DriverPool): Promise<void> =>
     (raw as RoutedPool).okmGuardInstalled === true
       ? Promise.resolve()
@@ -364,7 +344,7 @@ function arm(
       configurable: true,
     });
   }
-  if (session.scope === undefined || isWrapped(session.pool)) return;
+  if (session.scope === undefined || isWrapped(session.pool)) return check;
   const inner = session.pool;
   installGuard(raw, tables, session.role);
   session.pool = wrapPool(
@@ -375,6 +355,7 @@ function arm(
     () => verify(inner),
     session.role,
   );
+  return check;
 }
 
 function isSession(value: object | undefined): value is HookSession {
