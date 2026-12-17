@@ -364,8 +364,22 @@ function derived(session: Session, change: Partial<Session>): Connected<QuerySch
  */
 export function openClient<S extends QuerySchema>(session: Session, root?: boolean): Connected<S> {
   const names = Object.keys(session.schema.model);
+  // A handle is built when its table is first read, then kept for this client's life.
+  const handles = new Map<string, TableApi<QuerySchema, string>>();
+  const make = (name: string): TableApi<QuerySchema, string> => {
+    let handle = handles.get(name);
+    if (handle === undefined) {
+      handle = tableApi(session, name);
+      handles.set(name, handle);
+    }
+    return handle;
+  };
   const tables: Record<string, TableApi<QuerySchema, string>> = {};
-  for (const name of names) tables[name] = tableApi(session, name);
+  const client: Record<string, unknown> = {};
+  for (const name of names) {
+    lazy(tables, name, make);
+    lazy(client, name, make);
+  }
   const close = (): Promise<void> => {
     if (!root) return Promise.resolve();
     session.closing.early = true;
@@ -373,8 +387,7 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
     session.closing.current ??= closeClient(session);
     return session.closing.current;
   };
-  const client: Record<string, unknown> = {
-    ...tables,
+  Object.assign(client, {
     table(name: string) {
       const found = tables[name];
       if (found !== undefined) return found;
@@ -405,7 +418,7 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
     batch: (ops: unknown, options?: object) => batchHandle(session, ops, options),
     use: (feature: ClientFeature) => derived(session, feature.use(session)),
     ...session.tx?.extras,
-  };
+  });
   // `listen(db, ...)` from `okmodel/pg/listen` reads the session from this slot.
   // The symbol is not a method, so an app that never imports `listen` keeps nothing.
   (client as Record<symbol, unknown>)[Symbol.for("okm.listen")] = () => session;
@@ -420,6 +433,7 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
       hook(client, {
         names,
         tables,
+        session,
         scoped: session.scope !== undefined,
         open: (scope) => derived(session, { scope }),
         set: (merge) => derived(session, { settings: merge(session.settings) }),
@@ -429,6 +443,38 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
   session.guard?.wrapClient(client, session.guard, rejectedRead);
   attachAsyncDispose(client, close);
   return client as unknown as Connected<S>;
+}
+
+/**
+ * Defines `name` on `target` as a property that builds its value on first read.
+ *
+ * The first read, or a write, turns it into a plain data property, so every later read is a lookup.
+ * The property stays enumerable and configurable, so `delete`, `Object.keys`, `in` and a spread see
+ * it as they saw the handle itself.
+ *
+ * @param target - The client, or the `tables` object a hook edits
+ * @param name - The table name
+ * @param make - Builds, or returns, the handle of one table
+ */
+function lazy(target: object, name: string, make: (name: string) => unknown): void {
+  const settle = (value: unknown): void => {
+    Object.defineProperty(target, name, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  };
+  Object.defineProperty(target, name, {
+    get() {
+      const value = make(name);
+      settle(value);
+      return value;
+    },
+    set: settle,
+    enumerable: true,
+    configurable: true,
+  });
 }
 
 /**
