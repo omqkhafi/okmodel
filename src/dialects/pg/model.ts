@@ -283,6 +283,12 @@ export type TableModel = {
    */
   readonly conceal?: true;
   /**
+   * The table is `unlogged`. A standby cannot read it, so a topology reads it on the primary.
+   *
+   * Absent for a logged table.
+   */
+  readonly unlogged?: true;
+  /**
    * `file.ts:line` where the table was defined.
    *
    * Absent on a catalog loaded from a build artifact. Not part of the hash.

@@ -189,18 +189,16 @@ serial(
       const events: RouteEvent[] = [];
       const db = await openDb(schemaName, events);
       try {
-        let caught: unknown;
-        try {
-          await db.notes.find({ limit: 1 });
-        } catch (error) {
-          caught = error;
-        }
-        expect(caught).toBeInstanceOf(Error);
-        const event = events.at(-1);
-        expect(event?.op).toBe("read");
-        expect(event?.endpoint === "a" || event?.endpoint === "b").toBe(true);
-        expect(event?.reason.startsWith("auto:")).toBe(true);
-        expect(errorText(caught).toLowerCase()).toContain("read-only");
+        // A replica refuses a read through a function that writes (25006). The primary runs it once.
+        const rows = await db.notes.find({ limit: 1 });
+        expect(rows).toHaveLength(1);
+        const sent = events.filter((event) => event.op === "read");
+        expect(sent.at(-2)?.reason.startsWith("auto:")).toBe(true);
+        expect(sent.at(-1)).toEqual({
+          op: "read",
+          endpoint: "primary",
+          reason: "fallback:replica-refused",
+        });
       } finally {
         await db.close();
       }
@@ -1304,13 +1302,6 @@ function titleOf(value: unknown): string | null {
 
 function countOf(value: unknown): number {
   return Array.isArray(value) ? value.length : 0;
-}
-
-function errorText(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
-  const cause = error.cause;
-  const extra = cause instanceof Error ? cause.message : "";
-  return `${error.message} ${extra}`;
 }
 
 function databaseUrl(base: string, database: string): string {
