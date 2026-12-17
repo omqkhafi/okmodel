@@ -28,7 +28,7 @@ import { WireSession, type WireQuery } from "./session.js";
  * @returns A connection the caller must release
  */
 export async function checkout(held: HeldPool): Promise<DriverConnection> {
-  const { pool, counters, named, isClosed } = held;
+  const { pool, counters, names, isClosed } = held;
   if (isClosed()) return rejectClosed();
   const client = await connectClient(pool, held.acquireMs, counters);
   counters.reserved += 1;
@@ -44,7 +44,7 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
   const local = new Set<WireQuery>();
   const session = new WireSession(
     (text, params) => {
-      const pending = send(client, text, params, named);
+      const pending = send(client, text, params, names);
       const guarded = pending.catch((error: unknown) => {
         if (isConnectionLost(error) || lost) {
           lost = true;

@@ -29,7 +29,7 @@ import {
   rejectClosed,
   rejectTimedOut,
 } from "../failure.js";
-import { runCall } from "./call.js";
+import { lazyNames, reportNames, runCall, viaNames, type Names } from "./call.js";
 import { idleMs, readIdleTimeout } from "./idle-ms.js";
 import { searchPathOptions } from "./search-path.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
@@ -52,7 +52,7 @@ export type NodePostgresConfig = DriverPoolConfig & {
    * Named prepared statements. Leave this out for the unnamed protocol.
    *
    * Unnamed is the default. It stays valid behind a pooler in transaction mode.
-   * `named()` is not for transaction-mode poolers.
+   * Behind a transaction-mode pooler it needs `max_prepared_statements` above 0, or it turns itself off.
    */
   readonly prepared?: NamedFeature;
   /** Session search path for every connection in the pool. */
@@ -67,7 +67,7 @@ export type HeldPool = {
   readonly acquireMs: number | undefined;
   readonly counters: Counters;
   readonly notices: ReturnType<typeof noticeBuffer>;
-  readonly named: boolean;
+  readonly names: Names | undefined;
   readonly isClosed: () => boolean;
   /** The path every connection started with, put back when a reserved one is released. */
   readonly searchPath: string | undefined;
@@ -204,7 +204,8 @@ export function open(config: NodePostgresConfig): DriverPool {
   const notices = noticeBuffer();
   let closed = false;
   const isClosed = (): boolean => closed;
-  const named = namedMode(config.prepared, "open()") !== undefined;
+  const names =
+    namedMode(config.prepared, "open()") !== undefined ? lazyNames("node-postgres") : undefined;
 
   const pool = new pg.Pool({
     connectionString: config.url,
@@ -233,7 +234,7 @@ export function open(config: NodePostgresConfig): DriverPool {
   });
 
   const root = new WireSession(
-    (text, params) => send(pool, text, params, named, undefined),
+    (text, params) => send(pool, text, params, names, undefined),
     notices,
     isClosed,
     true,
@@ -251,7 +252,7 @@ export function open(config: NodePostgresConfig): DriverPool {
     acquireMs,
     counters,
     notices,
-    named,
+    names,
     isClosed,
     searchPath: config.searchPath,
   };
@@ -280,7 +281,7 @@ export function open(config: NodePostgresConfig): DriverPool {
           counters.busy = Math.max(0, counters.busy - 1);
         });
         const session = new WireSession(
-          (statement, values) => send(client, statement, values, named, client),
+          (statement, values) => send(client, statement, values, names, client),
           notices,
           isClosed,
           true,
@@ -331,6 +332,7 @@ export function open(config: NodePostgresConfig): DriverPool {
       await pool.end();
     },
   };
+  if (names !== undefined) reportNames(opened, names);
   markPushDriver(opened, 2);
   Object.defineProperty(opened, Symbol.for("okm.driver.entry"), { value: "pg" });
   return opened;
@@ -340,32 +342,25 @@ export function send(
   runner: { query(config: QueryConfig): Promise<QueryResult> },
   text: string,
   params: readonly WireValue[] | undefined,
-  named: boolean,
+  names: Names | undefined,
   client: PoolClient | undefined,
 ): WireQuery {
   const bound = params !== undefined && params.length > 0;
   // A statement with no parameter stays a simple query, as on postgres.js: the joined
   // `COMMIT; RESET ALL; ...` is several commands, and a named statement takes one.
-  const query: QueryConfig = {
-    text,
-    rowMode: "array",
-    types: WIRE,
-    ...(bound ? { values: params } : {}),
-    ...(named && bound ? { name: statementName(text) } : {}),
-  };
-  const pending = runner.query(query) as WireQuery;
+  const attempt = (name: string | undefined): Promise<QueryResult> =>
+    runner.query({
+      text,
+      rowMode: "array",
+      types: WIRE,
+      ...(bound ? { values: params } : {}),
+      ...(name !== undefined ? { name } : {}),
+    });
+  const pending = (
+    names === undefined ? attempt(undefined) : viaNames(names, text, bound, attempt)
+  ) as WireQuery;
   if (client !== undefined) pending.cancel = () => cancelBackend(client);
   return pending;
-}
-
-const names = new Map<string, string>();
-
-function statementName(text: string): string {
-  const existing = names.get(text);
-  if (existing !== undefined) return existing;
-  const name = `okm_${String(names.size)}`;
-  names.set(text, name);
-  return name;
 }
 
 /**

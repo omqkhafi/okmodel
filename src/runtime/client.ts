@@ -292,6 +292,25 @@ export function createClient<
   return openClient(session, true) as unknown as Connected<S, C>;
 }
 
+/**
+ * What the pool's named statements did, from the counters its adapter keeps on `okm.statements`.
+ * A pool that names nothing reports mode `unnamed` and zeros.
+ */
+function statementsOf(pool: DriverPool): Promise<unknown> {
+  const found = (
+    bare(pool) as unknown as Record<symbol, { report?: () => Promise<unknown> } | undefined>
+  )[Symbol.for("okm.statements")];
+  return (
+    found?.report?.() ??
+    Promise.resolve({
+      mode: "unnamed",
+      breaker: "closed",
+      routed: { named: 0, unnamed: 0, fallback: 0 },
+      unnamedBecause: {},
+    })
+  );
+}
+
 /** The `named()` value a Bun.sql pool was opened with, as a session member. */
 function namedOf(pool: DriverPool): { readonly n?: NamedFeature } {
   const found = (pool as unknown as Record<symbol, { readonly feature: NamedFeature } | undefined>)[
@@ -381,15 +400,7 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
     close,
     connected: session.connected,
     capabilities: session.pool.capabilities,
-    statements: () =>
-      session.n === undefined
-        ? Promise.resolve({
-            mode: "unnamed",
-            breaker: "closed",
-            routed: { named: 0, unnamed: 0, fallback: 0 },
-            unnamedBecause: {},
-          })
-        : session.n.statements(session.pool),
+    statements: () => statementsOf(session.pool),
     tx: (...args: unknown[]) => import("./transaction.js").then((mod) => mod.tx(session, args)),
     batch: (ops: unknown, options?: object) => batchHandle(session, ops, options),
     use: (feature: ClientFeature) => derived(session, feature.use(session)),

@@ -13,12 +13,10 @@ import {
   PROVEN_TEXT,
   RESULT_OID,
   type NamedHint,
-  type StatementsReport,
 } from "../adapters/pg/bunsql-shared.js";
-import type { DriverPool, ExecuteOptions } from "../contracts/driver.js";
+import type { ExecuteOptions } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import type { QuerySchema, TableModel } from "../dialects/pg/model.js";
-import { bare } from "./client.js";
 import type { Outputs, Plan, ReadCall } from "./plan.js";
 import type { PreparedWrite } from "./write.js";
 
@@ -74,18 +72,6 @@ export function writeOptions(
 ): ExecuteOptions {
   const hint = writeHint(schema, op, table, input, options, prepared);
   return { ...prepared.options, named: hint } as ExecuteOptions;
-}
-
-/**
- * What the pool's named statements did.
- *
- * @param pool - The pool under the client
- * @returns Counters, or an idle report when the pool does not run named statements
- */
-export function statements(pool: unknown): Promise<StatementsReport> {
-  return (
-    bare(pool as DriverPool) as unknown as Record<symbol, { report(): Promise<StatementsReport> }>
-  )[Symbol.for("okm.statements")]!.report();
 }
 
 function readHint(schema: QuerySchema, call: ReadCall, plan: Plan): NamedHint {
