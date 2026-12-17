@@ -14,6 +14,25 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+## v0.12.1 — 2026-12-16
+
+This patch release fixes two correctness bugs in 0.12.0 (includes sharing a cached plan across different include trees, and statements still running when a transaction ends), returns includes at every depth, turns a silent data loss beside a nested `tx()` into OKM1956, and keeps stored values out of decode errors. No floor moves: Bun 1.4.4, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.0. Known limit: a `numeric` or `numrange` column that holds NaN or Infinity cannot be read; the read fails with OKM1210 and the message prints the stored value without naming the column. This is the same in 0.12.0 and is planned for 0.12.2.
+
+### ♻️ Changed
+
+- A morph include nested under a to-one include is now OKM1120, the same as under a to-many include; it used to run the join and drop the result without an error (#892).
+- A nested `tx()` that rolls back after the enclosing transaction ran statements beside it now makes the enclosing `tx()` reject with OKM1956 and roll back; 0.12.0 committed without those rows and reported nothing. An enclosing client that only reads beside the nested `tx()` gets OKM1956 too. Sequential code (each nested `tx()` awaited before the next outer statement) is not affected (#896).
+
+### 🐛 Fixed
+
+- The plan cache keys on the whole include tree, so two calls with different includes no longer share a plan and return wrong or missing related rows (#892).
+- Includes nested at any depth are returned; the third level and deeper were dropped without an error. A large three-level list costs more than a separate query, as the Shape results page says (#892).
+- `tx()`: statements handed to the driver before the callback returns finish before `COMMIT` or `ROLLBACK`, and a statement issued after the transaction ended is refused and never runs on its own, where it used to run in autocommit after a `ROLLBACK` (#893).
+- A decode error no longer prints the stored value for `bytea`, `boolean`, `real`, `double precision`, enum labels, `point`, `line`, `bigint`, `smallint`, `integer`, ranges, multiranges, `timestamp`, `timestamptz`, `date`, `time`, `timetz`, and `interval`; it names `table.field` and the type, and a `bytea` error names the `bytea_output` setting (#894).
+- `t.inet()` and `t.cidr()` read and write IPv4-mapped and mixed IPv6 addresses such as `::ffff:10.1.2.3`; before, an insert could store the row and then throw on its own read-back, and every later read of that row failed (#895).
+- Decode errors for `inet`, `cidr`, `macaddr`, `macaddr8`, and range bounds no longer print the stored value, and name `table.field` (#895).
+- Docs: watch `requirePush` (the page said `push`), onRoute `stream:<name>`, and the example version pins now read 0.12.0 (#894).
+
 ## v0.12.0 — 2026-12-15
 
 This is the breaking release of the 0.12 line: every idea has one spelling, and a call either does what it says or refuses with a coded error that names the new form. A key, a value, or a form a call does not take is OKM1120 where 0.11 ignored it, a renamed or removed name fails at the call and the message shows the replacement, closed value sets with meaning are frozen constants, and features that cost startup (`watch`, `partition`, `composite`, `rangeType`, `topology`, `named`, `guarded`, `listen`, the row locks) are values you import. The migration tool gains a class guard for protected targets with one SQL lexer, one apply lock per database, and checks of the applied history; a write or transaction whose outcome cannot be known says so (OKM1401, OKM1402, OKM1403) and a transaction stopped with a statement running closes its connection instead of reusing it, on postgres.js, node-postgres, and Bun.sql, wrapped connections included. No floor moves: Bun 1.4.4, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.11.2. The startup graph of a featureless app is about a third larger than in 0.11.2 (93,108 to 127,497 bytes minified and 31,402 to 41,879 gzip, with dynamic imports stubbed), while the total graph with its lazy chunks is unchanged (486,697 to 483,932 bytes minified). Known limits: an edit to an applied migration is caught only by `okm migrate verify`, and deleting the first migration file (`provisioned@0001_init`) is detected by neither apply nor status; a `-- kind:` header is trusted when the SQL matches its pattern, and `DO` blocks and dynamic SQL are not read for the class; `okm check --target replica` is not supported on a hot standby (OKM1896); `okm check --json` on a drifted database is an error document and carries no `applyRefusals`; `batch()` on node-postgres and Bun.sql and a node-postgres `execute` wait for a connection before an abort or a timeout rejects them; with the default `listen()` a failed opener chunk falls back to polling (`requirePush: true` rejects with OKM1934); grant slots of views and functions miss the placement into a namespace that sequence grants now follow.
