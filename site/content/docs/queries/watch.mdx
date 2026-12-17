@@ -311,6 +311,8 @@ handler saw 2 open orders
 
 Find keys at the top level, `watch({ where }, handler)`, and the three-argument `watch(query, options, handler)` are [OKM1120](/docs/reference/errors#okm1120): the message names the key and the fix says to put it under `query`, for example `watch({ query: { where: { status: "open" } }, maxLag: "30s" }, handler)`. A find key beside `query` is refused the same way, and so is `query` with no handler.
 
+A live read wakes for every table it reads, not only its own: an `include` at any depth, a morph target, a `has`, `none`, or `every` filter, and a `computed` subquery. The library takes the tables from the statement the read runs, listens on each table's channel, and starts one run for the notifications of one commit, however many of those tables it touched. A table that has no push, either no `watch()` or `watch({ notify: false })`, still reads, but a change there waits for `maxLag`. A read that touches one reports `state` `"poll"` and warns once for that subscription, naming the table and the fix, `watch: watch()` on it. The read's own table is your choice: `watch({ notify: false })` there is polling by design and does not warn. A scoped client keeps today's rule on each table: a tenant table wakes it for its own key only.
+
 A scoped client keeps its filter and its policies. `db.for({ tenantId }).orders.watch(...)` reads through that scope. A tenant trigger names the distinct tenant keys of the statement, and a scoped watcher wakes for its own key. A payload over 7,900 bytes wakes every listener. The read is still the scoped query. The notification is not a security boundary.
 
 ## Listen on a channel with `listen` [feature="watch.signal"]

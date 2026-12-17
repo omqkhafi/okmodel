@@ -38,6 +38,7 @@ import { sha256 } from "../contracts/sha256.js";
 import { PUSH_DRIVER } from "../adapters/capabilities.js";
 import { parseKeep } from "../dialects/pg/watch-keep.js";
 import { watchChannel } from "../dialects/pg/watch-channel.js";
+import { statementTables } from "./watch-tables.js";
 import {
   openRegisteredListen,
   runRead,
@@ -142,8 +143,10 @@ type Hub = {
 type Registration = {
   readonly channel: string;
   readonly token: string | undefined;
+  /** The subscription's one wake. Every channel of a live read calls the same function. */
+  readonly wake: () => void;
+  /** A run with no wake counted: the listen connection came back. */
   readonly kick: () => void;
-  readonly counts: Counts;
   on: boolean;
 };
 
@@ -471,14 +474,13 @@ function openSubscription(
   let waiting: ReturnType<typeof setTimeout> | undefined;
   let releaseWait: (() => void) | undefined;
   let chain: Promise<void> = Promise.resolve();
-  let registration: Registration | undefined;
+  const registrations: Registration[] = [];
+  // Tables of a live read that no push reaches. Filled once the statement is compiled.
+  let polled: readonly string[] = [];
   // The error that ended the subscription. `run()` rejects with it.
   let fatal: unknown;
   const own = {};
   ensureWatchLocal();
-  const channel =
-    parsed.channel ??
-    (table === undefined ? undefined : watchChannel(session.schema.model[table]?.sql ?? table));
   const token = tenantToken(session.scope, model?.tenant);
   const hub = wantsPush ? hubFor(session, table === undefined ? "listen" : "watch") : undefined;
 
@@ -599,9 +601,8 @@ function openSubscription(
       releaseWait?.();
       releaseWait = undefined;
       clearInterval(timer);
-      if (registration !== undefined && hub !== undefined) {
-        forget(hub, registration);
-        registration = undefined;
+      if (hub !== undefined) {
+        for (const registration of registrations.splice(0)) forget(hub, registration);
       }
     }
     // The running handler is the chain. Waiting for it here never returns.
@@ -614,24 +615,68 @@ function openSubscription(
     await releaseLease();
   };
 
-  if (hub !== undefined && channel !== undefined) {
-    registration = {
-      channel,
-      token,
-      counts,
-      on: true,
+  // One wake per burst, whatever the number of channels: the notifications of one commit reach the
+  // socket together, so the tables a commit touches count once and start one run.
+  let waking = false;
+  const wake = (): void => {
+    if (waking) return;
+    waking = true;
+    queueMicrotask(() => {
+      waking = false;
+      counts.wakes += 1;
+      void schedule();
+    });
+  };
+  const listenOn = (name: string, tokenOf: string | undefined): void => {
+    if (hub === undefined || stopped) return;
+    const registration: Registration = {
+      channel: name,
+      token: tokenOf,
+      wake,
       kick: () => {
         void schedule();
       },
+      on: true,
     };
+    registrations.push(registration);
     remember(hub, registration);
-  }
+  };
+  const ownChannel =
+    parsed.channel ??
+    (table === undefined ? undefined : watchChannel(session.schema.model[table]?.sql ?? table));
+  if (ownChannel !== undefined) listenOn(ownChannel, token);
+
+  // The other tables of a live read, from the statement it runs. They are registered before the
+  // first read, so a change after that read is a wake, and the first read is not early.
+  const reach = async (): Promise<void> => {
+    if (parsed.live === undefined || table === undefined || hub === undefined) return;
+    let names: readonly string[];
+    try {
+      names = await liveTables(session, table, parsed.live.query);
+    } catch {
+      // The same read fails on the first run, where `onError` hears it.
+      return;
+    }
+    const quiet: string[] = [];
+    for (const name of names) {
+      if (name === table) continue;
+      const other = session.schema.model[name];
+      if (other?.watch?.push !== true) {
+        quiet.push(name);
+        continue;
+      }
+      listenOn(watchChannel(other.sql), tenantToken(session.scope, other.watch.tenant));
+    }
+    polled = quiet;
+    if (quiet.length > 0 && !stopped) console.warn(quietWarning(table, quiet, session, everyMs));
+  };
 
   const timer = setInterval(() => {
     void schedule();
   }, everyMs);
 
   let first: Promise<void> | undefined = (async () => {
+    await reach();
     await schedule();
     if (hub === undefined) return;
     const proof = await (hub.connecting ??
@@ -664,7 +709,7 @@ function openSubscription(
   const handle = {
     get state(): WatchState {
       if (stopped) return "stopped";
-      if (hub?.mode === "push") return "push";
+      if (hub?.mode === "push" && polled.length === 0) return "push";
       return "poll";
     },
     get stats(): WatchStats {
@@ -846,8 +891,7 @@ function remember(hub: Hub, registration: Registration): void {
   }
   listeners.add((payload) => {
     if (!registration.on || !relevant(payload, registration.token)) return;
-    registration.counts.wakes += 1;
-    registration.kick();
+    registration.wake();
   });
 }
 
@@ -1434,6 +1478,44 @@ async function readQueue(pool: DriverPool): Promise<number | undefined> {
 function listenRefused(error: unknown): boolean {
   const text = error instanceof Error ? error.message.toLowerCase() : "";
   return text.includes("listen") || text.includes("pooling");
+}
+
+/**
+ * Compiles a live read and names the tables it reads.
+ *
+ * `.sql()` goes through the plan cache the read itself uses, with scope, policies, and limits
+ * applied, and sends nothing to the database.
+ *
+ * @param session - The client the caller used
+ * @param table - The read's table
+ * @param query - The `find` options of the live read
+ * @returns Model names, the read's own table first
+ */
+async function liveTables(
+  session: Session,
+  table: string,
+  query: Record<string, unknown>,
+): Promise<readonly string[]> {
+  const handle = runRead(session, table, query) as unknown as {
+    sql(): { text: string } | Promise<{ text: string }>;
+  };
+  return statementTables(session.schema, table, (await handle.sql()).text);
+}
+
+/** One warning for one subscription: which tables only the lag pass sees, and the fix. */
+function quietWarning(
+  table: string,
+  quiet: readonly string[],
+  session: Session,
+  everyMs: number,
+): string {
+  const named = quiet.map((name) => {
+    const declared = session.schema.model[name]?.watch;
+    return declared === undefined
+      ? `${name} (declare watch: watch())`
+      : `${name} (use watch: watch() without notify: false)`;
+  });
+  return `okmodel: the live read on ${table} also reads ${named.join(", ")}, which has no push. A change there waits for maxLag (${String(everyMs)} ms), and state is "poll".`;
 }
 
 function warnOnce(noun: Hub["noun"], reason: string): void {
