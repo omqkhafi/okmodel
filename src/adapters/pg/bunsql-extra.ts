@@ -207,9 +207,14 @@ export async function listen(
  * finished destroys the handle and does not fail the call.
  *
  * @param held - The pool and its counters
+ * @param ownsBatch - The caller runs one batch and releases the connection next, so the batch may
+ *   join its commit with the release. A reserved connection passes `false`.
  * @returns A connection the caller must release
  */
-export async function checkout(held: HeldPool): Promise<DriverConnection & { evict(): void }> {
+export async function checkout(
+  held: HeldPool,
+  ownsBatch = false,
+): Promise<DriverConnection & { evict(): void }> {
   const { counters, isClosed } = held;
   if (isClosed()) return rejectClosed();
   const reserved = await reserve(held.sql, held.acquireMs, counters, held.replaceDead);
@@ -291,7 +296,7 @@ export async function checkout(held: HeldPool): Promise<DriverConnection & { evi
       return guard(() =>
         runCall(isClosed(), options, async (watch: Watch | undefined) => {
           const { runAtomicBatch } = await import("./batch.js");
-          return runAtomicBatch(session, statements, watch, joined);
+          return runAtomicBatch(session, statements, watch, ownsBatch ? joined : undefined);
         }),
       );
     },

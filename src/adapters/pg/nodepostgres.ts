@@ -256,8 +256,10 @@ export function open(config: NodePostgresConfig): DriverPool {
     isClosed,
     searchPath: config.searchPath,
   };
-  const checkout = (): Promise<DriverConnection> =>
-    closed ? rejectClosed() : import("./nodepostgres-extra.js").then((mod) => mod.checkout(held));
+  const checkout = (ownsBatch?: boolean): Promise<DriverConnection> =>
+    closed
+      ? rejectClosed()
+      : import("./nodepostgres-extra.js").then((mod) => mod.checkout(held, ownsBatch));
 
   const opened: DriverPool = {
     capabilities: NODE_POSTGRES_CAPABILITIES,
@@ -303,7 +305,7 @@ export function open(config: NodePostgresConfig): DriverPool {
       });
     },
     async batch(statements, options) {
-      const connection = await checkout();
+      const connection = await checkout(true);
       try {
         return await connection.batch(statements, options);
       } finally {

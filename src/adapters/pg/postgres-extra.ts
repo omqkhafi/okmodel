@@ -53,9 +53,16 @@ export type HeldPool = {
  * Checks out one connection and clears it on release.
  *
  * @param pool - The open pool
+ * @param timeoutMs - Deadline for the checkout
+ * @param ownsBatch - The caller runs one batch and releases the connection next, so the batch may
+ *   join its commit with the release. A reserved connection passes `false`.
  * @returns A connection the caller must release
  */
-export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<DriverConnection> {
+export async function checkout(
+  pool: HeldPool,
+  timeoutMs?: number,
+  ownsBatch = false,
+): Promise<DriverConnection> {
   if (pool.isClosed()) return rejectClosed();
   const reserved = await reserveConnection(
     pool.sql,
@@ -110,7 +117,7 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
       return guard(() =>
         runCall(pool.isClosed(), options, async (watch: Watch | undefined) => {
           const { runAtomicBatch } = await import("./batch.js");
-          return runAtomicBatch(session, statements, watch, joined);
+          return runAtomicBatch(session, statements, watch, ownsBatch ? joined : undefined);
         }),
       );
     },
@@ -234,7 +241,7 @@ export async function runBatch(
   statements: readonly Statement[],
   options: ExecuteOptions | undefined,
 ): Promise<readonly ExecuteResult[]> {
-  const connection = await checkout(pool, options?.timeout);
+  const connection = await checkout(pool, options?.timeout, true);
   try {
     return await connection.batch(statements, options);
   } finally {

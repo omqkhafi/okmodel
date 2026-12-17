@@ -35,9 +35,11 @@ import { WireSession, type WireQuery } from "./session.js";
  * without it a dropped socket is an uncaught `error` event.
  *
  * @param held - The pool and its counters
+ * @param ownsBatch - The caller runs one batch and releases the connection next, so the batch may
+ *   join its commit with the release. A reserved connection passes `false`.
  * @returns A connection the caller must release
  */
-export async function checkout(held: HeldPool): Promise<DriverConnection> {
+export async function checkout(held: HeldPool, ownsBatch = false): Promise<DriverConnection> {
   const { pool, counters, names, isClosed } = held;
   if (isClosed()) return rejectClosed();
   const client = await connectClient(pool, held.acquireMs, counters);
@@ -107,7 +109,7 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
       return guard(() =>
         runCall(isClosed(), options, async (watch: Watch | undefined) => {
           const { runAtomicBatch } = await import("./batch.js");
-          return runAtomicBatch(session, statements, watch, joined);
+          return runAtomicBatch(session, statements, watch, ownsBatch ? joined : undefined);
         }),
       );
     },

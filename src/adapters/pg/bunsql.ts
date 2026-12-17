@@ -313,8 +313,10 @@ export function open(config: BunSqlConfig): DriverPool {
       }),
     );
   };
-  const checkout = (): Promise<DriverConnection> =>
-    closed ? rejectClosed() : import("./bunsql-extra.js").then((mod) => mod.checkout(held));
+  const checkout = (ownsBatch?: boolean): Promise<DriverConnection> =>
+    closed
+      ? rejectClosed()
+      : import("./bunsql-extra.js").then((mod) => mod.checkout(held, ownsBatch));
 
   const pool: DriverPool = {
     capabilities: BUNSQL_CAPABILITIES,
@@ -334,7 +336,7 @@ export function open(config: BunSqlConfig): DriverPool {
     async batch(statements, options) {
       const refused = noTimeout(options);
       if (refused !== undefined) return refused;
-      const connection = await checkout();
+      const connection = await checkout(true);
       try {
         return await connection.batch(statements, options);
       } finally {
