@@ -18,7 +18,6 @@ import type { AnyTable } from "../../dialects/pg/table.js";
 import type { Names } from "../../dialects/pg/casing.js";
 import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
-import type { SchemaHookCtx } from "../../dialects/pg/model.js";
 import { columnTenancy } from "./index.js";
 import { assertTenantKeyType, type TenantKeyType } from "./key-type.js";
 import { readIndexPolicy } from "./index-shape.js";
@@ -191,8 +190,6 @@ export function rlsTenancy<const Key, const Type extends TenantKeyType>(input: {
   const prefixIndexes = readIndexPolicy(input.indexes, "rlsTenancy()");
   const base = openColumn(input.key as string, input.type, prefixIndexes);
   const key = base.key;
-  let checker: (() => Promise<void>) | undefined;
-  let armedFor: object | undefined;
 
   const api: ColumnTenancy = {
     ...base,
@@ -206,24 +203,10 @@ export function rlsTenancy<const Key, const Type extends TenantKeyType>(input: {
       return next;
     },
     hook(target, ctx) {
-      if (ctx.table !== undefined) {
-        arm(
-          ctx,
-          key,
-          (check, session) => {
-            checker = check;
-            armedFor = session;
-          },
-          armedFor,
-        );
-        return;
-      }
+      if (ctx.table !== undefined) return;
+      const check = arm(ctx.session, key);
       base.hook(target, ctx);
-      if (checker !== undefined) {
-        target["~rls"] = checker;
-        checker = undefined;
-        armedFor = undefined;
-      }
+      if (check !== undefined) target["~rls"] = check;
     },
   };
   return api as ColumnTenancy & {
@@ -341,17 +324,16 @@ function policyTrait(
   };
 }
 
-function arm(
-  ctx: SchemaHookCtx,
-  key: string,
-  remember: (check: () => Promise<void>, session: object) => void,
-  armedFor: object | undefined,
-): void {
-  const session = ctx.session;
-  if (!isSession(session) || session === armedFor) return;
+/**
+ * Puts the scope on the pool of one client's session, when it has a tenant.
+ *
+ * @returns The role and policy check the client carries as `~rls`
+ */
+function arm(session: object | undefined, key: string): (() => Promise<void>) | undefined {
+  if (!isSession(session)) return undefined;
   const raw = checkedPool(session.pool);
   const tables = tenantTables(session.schema.model, key);
-  remember(() => checkEndpoint(raw, "primary", 0, tables, session.role), session);
+  const check = (): Promise<void> => checkEndpoint(raw, "primary", 0, tables, session.role);
   const verify = (pool: DriverPool): Promise<void> =>
     (raw as RoutedPool).okmGuardInstalled === true
       ? Promise.resolve()
@@ -364,7 +346,7 @@ function arm(
       configurable: true,
     });
   }
-  if (session.scope === undefined || isWrapped(session.pool)) return;
+  if (session.scope === undefined || isWrapped(session.pool)) return check;
   const inner = session.pool;
   installGuard(raw, tables, session.role);
   session.pool = wrapPool(
@@ -375,6 +357,7 @@ function arm(
     () => verify(inner),
     session.role,
   );
+  return check;
 }
 
 function isSession(value: object | undefined): value is HookSession {

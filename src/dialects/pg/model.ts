@@ -368,7 +368,9 @@ export type SchemaHook = (target: Record<string, unknown>, ctx: SchemaHookCtx) =
 /**
  * What the client passes to a {@link SchemaHook}.
  *
- * A client-level call sets `tables`. A table-level call sets `table`.
+ * A client-level call sets `tables`, and `session` when the schema has a table. It runs once per
+ * client, so what a hook does to the session belongs there. A table-level call sets `table`, and runs
+ * when that table's handle is built, which is the first time the table is read.
  */
 export type SchemaHookCtx = {
   readonly names?: readonly string[];

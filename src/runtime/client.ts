@@ -364,8 +364,7 @@ function derived(session: Session, change: Partial<Session>): Connected<QuerySch
  */
 export function openClient<S extends QuerySchema>(session: Session, root?: boolean): Connected<S> {
   const names = Object.keys(session.schema.model);
-  const tables: Record<string, TableApi<QuerySchema, string>> = {};
-  for (const name of names) tables[name] = tableApi(session, name);
+  const tables = tableHandles(session);
   const close = (): Promise<void> => {
     if (!root) return Promise.resolve();
     session.closing.early = true;
@@ -373,8 +372,10 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
     session.closing.current ??= closeClient(session);
     return session.closing.current;
   };
-  const client: Record<string, unknown> = {
-    ...tables,
+  const client: Record<string, unknown> = {};
+  for (const name of names) onFirstRead(client, name, tables);
+  // Assigned after the names, so a table named like a member below keeps its place and reads as the member.
+  Object.assign(client, {
     table(name: string) {
       const found = tables[name];
       if (found !== undefined) return found;
@@ -405,7 +406,7 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
     batch: (ops: unknown, options?: object) => batchHandle(session, ops, options),
     use: (feature: ClientFeature) => derived(session, feature.use(session)),
     ...session.tx?.extras,
-  };
+  });
   // `listen(db, ...)` from `okmodel/pg/listen` reads the session from this slot.
   // The symbol is not a method, so an app that never imports `listen` keeps nothing.
   (client as Record<symbol, unknown>)[Symbol.for("okm.listen")] = () => session;
@@ -420,6 +421,8 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
       hook(client, {
         names,
         tables,
+        // A hook that wraps the client's pool does it here. A schema with no tables has nothing to wrap for.
+        ...(names.length > 0 ? { session } : {}),
         scoped: session.scope !== undefined,
         open: (scope) => derived(session, { scope }),
         set: (merge) => derived(session, { settings: merge(session.settings) }),
@@ -429,6 +432,58 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
   session.guard?.wrapClient(client, session.guard, rejectedRead);
   attachAsyncDispose(client, close);
   return client as unknown as Connected<S>;
+}
+
+/**
+ * The handles of one client, by table name. A handle is built the first time its name is read and
+ * kept after that. A deleted name stays gone. Only reads and deletes see the names: the map is not
+ * for listing.
+ */
+function tableHandles(session: Session): Record<string, unknown> {
+  const gone = new Set<PropertyKey>();
+  return new Proxy<Record<string, unknown>>(
+    {},
+    {
+      get(built, name) {
+        if (
+          typeof name === "string" &&
+          !Object.hasOwn(built, name) &&
+          !gone.has(name) &&
+          Object.hasOwn(session.schema.model, name)
+        ) {
+          built[name] = tableApi(session, name);
+        }
+        return Reflect.get(built, name);
+      },
+      deleteProperty(built, name) {
+        gone.add(name);
+        return Reflect.deleteProperty(built, name);
+      },
+    },
+  );
+}
+
+/**
+ * Lists `name` on the client without building its handle. The first read replaces the accessor with
+ * the handle as an ordinary data property. A frozen client keeps the accessor, which reads the same map.
+ */
+function onFirstRead(client: object, name: string, tables: Record<string, unknown>): void {
+  Object.defineProperty(client, name, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      const value = tables[name];
+      Reflect.defineProperty(client, name, dataProperty(value));
+      return value;
+    },
+    set(value: unknown) {
+      Object.defineProperty(this, name, dataProperty(value));
+    },
+  });
+}
+
+function dataProperty(value: unknown): PropertyDescriptor {
+  return { value, writable: true, enumerable: true, configurable: true };
 }
 
 /**
