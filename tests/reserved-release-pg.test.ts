@@ -182,7 +182,7 @@ for (const driver of DRIVERS.filter((name) => name !== "PGlite")) {
   );
 
   run(
-    `${driver}: a two-statement batch() is BEGIN, both statements, COMMIT, and one release message`,
+    `${driver}: a two-statement batch() is BEGIN, both statements, and one COMMIT-and-release message`,
     async () => {
       await withRig(driver, async (rig) => {
         const ops = [
@@ -192,11 +192,10 @@ for (const driver of DRIVERS.filter((name) => name !== "PGlite")) {
         rig.proxy.mark();
         await rig.db.batch(ops);
         const wire = rig.proxy.count();
-        expect(wire.statements.length).toBe(5);
+        expect(wire.statements.length).toBe(4);
         expect(wire.statements[0]).toBe("BEGIN");
-        expect(wire.statements[3]).toBe("COMMIT");
-        expect(wire.statements[4]).toBe(rig.release());
-        expect(wire.syncs).toBe(5);
+        expect(wire.statements[3]).toBe(`COMMIT; ${rig.release()}`);
+        expect(wire.syncs).toBe(4);
       });
     },
   );

@@ -31,6 +31,7 @@ import { open as openPg } from "../src/adapters/pg/nodepostgres.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { named } from "../src/runtime/pg/named.js";
+import { sessionSettings } from "../src/runtime/session/index.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 import {
@@ -58,11 +59,12 @@ const rich = table("wc_rich", {
   at: t.timestamptz({ mode: "date" }).nullable(),
 });
 const app = schema({ casing: "snake", tables: [items, rich] });
+const settings = sessionSettings({ actor: { name: "app.actor", type: "text" } });
 
 type Row = Record<string, unknown>;
 type Items = {
   one(query: object): Promise<Row | null>;
-  find(query: object): Promise<Row[]>;
+  find(query: object): Promise<Row[]> & { stream(options?: object): AsyncIterable<Row> };
   insert(row: object, options?: object): Promise<unknown>;
   update(query: object): Promise<unknown>;
   delete(query: object): Promise<unknown>;
@@ -70,6 +72,7 @@ type Items = {
 type Db = {
   wc_items: Items;
   wc_rich: Items;
+  with(values: { actor: string }): Db;
   tx<T>(run: (tx: Db) => Promise<T>): Promise<T>;
   connected: Promise<unknown>;
   close(): Promise<void>;
@@ -171,6 +174,24 @@ const OPERATIONS: readonly Operation[] = [
         await tx.wc_items.find({ limit: 2 });
       }),
   },
+  // A scoped unit sets `app.actor` in its own transaction: begin, set_config, the statement, and
+  // a commit that clears the connection in the same message.
+  { name: "scoped find", run: (db) => db.with({ actor: "ada" }).wc_items.find({ limit: 2 }) },
+  {
+    name: "scoped update",
+    run: (db, step) =>
+      db
+        .with({ actor: "ada" })
+        .wc_items.update({ where: { id: "b" }, set: { title: `s${String(step)}` } }),
+  },
+  {
+    name: "scoped stream",
+    run: async (db) => {
+      for await (const _row of db.with({ actor: "ada" }).wc_items.find({ limit: 2 }).stream()) {
+        // Draining the stream is the measured call.
+      }
+    },
+  },
   {
     name: "insert array jsonb",
     run: (db, step) =>
@@ -239,7 +260,7 @@ async function measure(mode: Mode): Promise<Record<string, Row3>> {
       ...(mode.named ? { prepared: named() } : {}),
     });
     checkParameters(pool, seen);
-    const db = mode.connect(pool, { schema: app }) as Db;
+    const db = mode.connect(pool, { schema: app, session: settings }) as Db;
     await db.connected;
     const counts: Record<string, Row3> = {};
     try {

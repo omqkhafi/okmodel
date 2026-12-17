@@ -586,7 +586,7 @@ entry okmodel/pg/range	20	119968
   shared/dialects/pg/temporal	5679
   shared/dialects/pg/text	1728
   shared/dialects/pg/time	5083
-entry okmodel/pg/topology	19	172899
+entry okmodel/pg/topology	20	173209
   runtime/pg/topology.js	52483
   shared/contracts/catalog/identifier	7906
   shared/contracts/closed-client	539
@@ -600,6 +600,7 @@ entry okmodel/pg/topology	19	172899
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	27833
+  shared/runtime/commit-clear	310
   shared/runtime/connect-options	16142
   shared/runtime/discard	388
   shared/runtime/namespace	1180
@@ -745,7 +746,7 @@ entry okmodel/seq	19	100547
   shared/dialects/pg/series-counter	873
   shared/dialects/pg/series-slot	216
   shared/dialects/pg/sql-text	706
-entry okmodel/session	11	52730
+entry okmodel/session	12	53040
   runtime/session/index.js	6934
   shared/contracts/error	13312
   shared/contracts/option	5122
@@ -755,6 +756,7 @@ entry okmodel/session	11	52730
   shared/dialects/pg/handles	570
   shared/dialects/pg/path-sql	754
   shared/dialects/pg/quote	743
+  shared/runtime/commit-clear	310
   shared/runtime/session/role-slot	206
   shared/runtime/tenancy/scope-pool	12575
 entry okmodel/session/role	5	25664
@@ -763,7 +765,7 @@ entry okmodel/session/role	5	25664
   shared/contracts/option	5122
   shared/dialects/pg/role/config	6590
   shared/runtime/session/role-slot	206
-entry okmodel/tenancy	30	262686
+entry okmodel/tenancy	31	262996
   runtime/tenancy/index.js	63379
   shared/contracts/catalog/action	314
   shared/contracts/catalog/identifier	7906
@@ -791,6 +793,7 @@ entry okmodel/tenancy	30	262686
   shared/dialects/pg/storage	12468
   shared/dialects/pg/table	13844
   shared/dialects/pg/text	1728
+  shared/runtime/commit-clear	310
   shared/runtime/plan	40587
   shared/runtime/safety-hook	292
   shared/runtime/tenancy/scope-pool	12575

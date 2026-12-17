@@ -35,6 +35,19 @@ export type BatchSession = {
   abandon(): void;
 };
 
+/**
+ * `COMMIT` and the release statements as one message, for a connection that is released next.
+ *
+ * Only the adapters that join a commit pass it. A batch inside an open transaction is a savepoint
+ * and never uses it.
+ */
+export type JoinedCommit = {
+  /** The text {@link commitResetText} builds */
+  readonly text: string;
+  /** Runs once the message succeeded, so the release knows the session is clear */
+  readonly cleared: () => void;
+};
+
 let savepointIds = 0;
 
 /**
@@ -43,27 +56,32 @@ let savepointIds = 0;
  * @param session - Connection to use
  * @param statements - Statements in order
  * @param watch - Deadline for the whole batch
+ * @param joined - Commits and clears the session in one message, when the driver can
  * @returns One result per statement
  */
 export async function runAtomicBatch(
   session: BatchSession,
   statements: readonly Statement[],
   watch: Watch | undefined,
+  joined?: JoinedCommit,
 ): Promise<readonly ExecuteResult[]> {
   if (session.inTransaction()) return savepoint(session, statements, watch);
-  return transaction(session, statements, watch);
+  return transaction(session, statements, watch, joined);
 }
 
 async function transaction(
   session: BatchSession,
   statements: readonly Statement[],
   watch: Watch | undefined,
+  joined: JoinedCommit | undefined,
 ): Promise<readonly ExecuteResult[]> {
   try {
     await control(session, "BEGIN", watch);
     const results = await statementsOf(session, statements, watch);
     try {
-      await control(session, "COMMIT", watch);
+      // A failed `COMMIT` stops the message, and the release then clears the session.
+      await control(session, joined?.text ?? "COMMIT", watch);
+      joined?.cleared();
     } catch (error) {
       if (isConnectionLost(error)) throw outcomeUnknown(error);
       throw stamp(error, null);

@@ -37,7 +37,7 @@
       "Sync": 2
     },
     "batch": {
-      "Query": 3,
+      "Query": 2,
       "Parse": 2,
       "Describe": 2,
       "Bind": 2,
@@ -83,7 +83,7 @@
       "Sync": 2
     },
     "batch": {
-      "Query": 3,
+      "Query": 2,
       "Parse": 2,
       "Bind": 2,
       "Describe": 2,
@@ -129,7 +129,7 @@
       "Sync": 2
     },
     "batch": {
-      "Query": 3,
+      "Query": 2,
       "Parse": 2,
       "Describe": 2,
       "Bind": 2,

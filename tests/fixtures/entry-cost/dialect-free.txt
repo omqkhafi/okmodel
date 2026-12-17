@@ -2,6 +2,7 @@
 # The gate fails when a listed file gains one. Rewrite with: bun ./scripts/entry-cost.ts update
 src/runtime/artifact-file.ts
 src/runtime/catalog-cache.ts
+src/runtime/commit-clear.ts
 src/runtime/compat-words.ts
 src/runtime/connect-options.ts
 src/runtime/connection-url.ts
