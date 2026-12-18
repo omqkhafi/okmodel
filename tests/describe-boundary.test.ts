@@ -10,6 +10,7 @@ import { catalogHash } from "../src/contracts/catalog/document.js";
 import { t, schema, table } from "../src/dialects/pg/index.js";
 import { buildCatalog, describe } from "../src/tooling/migrate/schema-api.js";
 import { v } from "../src/runtime/validate/index.js";
+import { effectiveTable } from "../src/dialects/pg/constraint-index.js";
 import { validationGate } from "../src/runtime/validate/places.js";
 
 const notes = table(
@@ -99,9 +100,10 @@ test("a column named __proto__ does not break describe, and the gate keeps its r
       .validate([v.min(1, "proto_short")]),
     plain: t.text(),
   });
-  const facts = describe(schema({ tables: [hostile] })).boundary?.hostile;
+  const built = schema({ tables: [hostile] });
+  const facts = describe(built).boundary?.hostile;
   expect(facts?.columns.plain?.issues).toEqual(["required", "type"]);
-  const gate = validationGate(hostile);
+  const gate = validationGate(hostile, effectiveTable(built, "hostile")?.byField as never);
   expect(Object.getOwnPropertyDescriptor(gate.pick, "__proto__")?.value).toEqual(["a", "b"]);
   expect(Object.getOwnPropertyDescriptor(gate.fields, "__proto__")?.value).toHaveLength(1);
 });

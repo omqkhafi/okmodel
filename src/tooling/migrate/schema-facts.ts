@@ -67,7 +67,7 @@ export function factsOf(schema: FactsSource): Readonly<Record<string, TableFacts
 }
 
 function tableFacts(model: TableModel, source: AnyTable, held: Held): TableFacts {
-  const gate = validationGate(source);
+  const gate = validationGate(source, held);
   const columns: Record<string, ColumnFacts> = {};
   for (const column of model.columns) columns[column.field] = columnFacts(column, held, gate);
   return { columns, row: ruleKeys(gate.row).keys };

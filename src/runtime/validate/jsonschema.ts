@@ -45,7 +45,7 @@ export type JsonSpec = Base &
 export function jsonSchemaOf(spec: JsonSpec, io: "input" | "output", options: unknown): Node {
   const target = readTarget(options);
   const read = spec.op === "read";
-  const gate = read ? undefined : validationGate(spec.source);
+  const gate = read ? undefined : validationGate(spec.source, spec.held);
   const kinds = kindsFor(spec.model, spec.held);
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
