@@ -37,7 +37,7 @@ The OKModel project has a Step field. The value is the plan id (`P64A`). Saved v
 
 ## Merges
 
-Squash only: the repository allows no merge commit and no rebase merge, and a ruleset on `main` requires `gate / check`, a pull request, and linear history. The branch does not have to be up to date with `main`, and it is deleted on merge. The repository setting that allows auto-merge is on, but an agent does not use it: enabling it is a GraphQL call and the agent proxy refuses it. A person merges, or an agent does on an explicit merge message that names the pull request and the reviewed head SHA (`AGENTS.md` § Merge flow, `decision:an-agent-squash-merges-only-on-an-explicit-merge-message`). The squash commit takes the pull request title followed by `(#<n>)`, and its message is the two trailers of `AGENTS.md` § Commits; the body is not copied into it.
+Squash only: the repository allows no merge commit and no rebase merge, and a ruleset on `main` requires `gate / check`, a pull request, and linear history. The branch does not have to be up to date with `main`, and it is deleted on merge. The repository setting that allows auto-merge is on, but an agent does not use it: enabling it is a GraphQL call and the agent proxy refuses it. A person merges, or an agent does on an explicit merge message that names the pull request and the reviewed head SHA (`AGENTS.md` § Merge flow, `decision:an-agent-merge-sends-the-title-and-an-empty-commit-message`). The squash commit takes the pull request title followed by `(#<n>)` and has no message body and no trailers (`AGENTS.md` § Commits); the pull request body is not copied into it.
 
 ## Files
 

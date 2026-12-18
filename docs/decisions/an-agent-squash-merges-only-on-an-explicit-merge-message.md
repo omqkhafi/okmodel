@@ -1,6 +1,6 @@
 # an-agent-squash-merges-only-on-an-explicit-merge-message — An agent squash-merges only on an explicit merge message
 
-- **Status:** accepted
+- **Status:** superseded by an-agent-merge-sends-the-title-and-an-empty-commit-message
 - **Area:** ci
 - **Supersedes:** none
 

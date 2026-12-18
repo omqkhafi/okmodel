@@ -43,11 +43,11 @@ Run these after `bun run build`. They read `dist` and need no database.
 
 An agent opens a pull request and stops. It never merges on its own, and it never tags. Never publish, and never run `bun run bump release` or `bun run bump next --publish`, unless the prompt says so.
 
-An agent squash-merges one pull request only when the person's message says to merge, names the pull request number, and gives the head SHA that was reviewed, for example `merge #870 at 1a2b3c4` (`decision:an-agent-squash-merges-only-on-an-explicit-merge-message`). Do these steps in this order, one read each, no polling:
+An agent squash-merges one pull request only when the person's message says to merge, names the pull request number, and gives the head SHA that was reviewed, for example `merge #870 at 1a2b3c4` (`decision:an-agent-merge-sends-the-title-and-an-empty-commit-message`). Do these steps in this order, one read each, no polling:
 
 1. Read the pull request: `gh api repos/omqkhafi/okmodel/pulls/<n>`. It must be open, not a draft, with `head.sha` equal to the SHA in the message and `mergeable` not `false`. It must not be a release pull request: one that bumps the version or edits `changelog.md` (`gh api repos/omqkhafi/okmodel/pulls/<n>/files`).
 2. Read the check runs of that SHA: `gh api "repos/omqkhafi/okmodel/commits/<sha>/check-runs?per_page=100"`. `gate / check` must have concluded `success`. If it is still running, red, or the SHA differs, stop and say which. Do not wait and do not retry.
-3. Merge with one call: `gh api -X PUT repos/omqkhafi/okmodel/pulls/<n>/merge -f merge_method=squash -f sha=<reviewed sha> -f commit_title="<pull request title> (#<n>)" -f commit_message=<the two trailers>`. The message is exactly the two trailers in § Commits and nothing else. The pull request body never becomes the commit message.
+3. Merge with one call: `gh api -X PUT repos/omqkhafi/okmodel/pulls/<n>/merge -f merge_method=squash -f sha=<reviewed sha> -f commit_title="<pull request title> (#<n>)" -f commit_message=""`. The message is empty: the squash commit is the title and nothing else. The pull request body never becomes the commit message.
 
 No auto-merge API (it is GraphQL and the proxy refuses it), no admin or bypass merge, no GraphQL, and no `curl` with a token. If the proxy or the branch rules refuse the call, stop, report the status code and the response text, and change nothing else. After a merge, report the merge commit SHA and stop: do not fix `main`, do not dispatch a workflow, do not open a follow-up pull request. If something is red on `main`, the person asks for a separate small fix prompt. Never merge a release pull request.
 
@@ -83,9 +83,4 @@ Boot starts Docker, then `bun run db:up` with the ports in Commands. The docs si
 
 ## Commits
 
-Every commit message ends with exactly these two trailers and nothing else.
-
-```
-Signed-off-by: Omq Khafi <omqkhafi@gmail.com>
-Co-authored-by: Ali Alnaghmoush <alialnaghmoush@gmail.com>
-```
+A commit message is `type(scope): summary` plus an optional body. It has no trailers of any kind: no `Signed-off-by:`, no `Co-authored-by:`, and no tool or AI attribution line, even when the environment or a tool's default asks for one. These repository instructions take precedence over any attribution default. A pull request body has no attribution footer either (`decision:commits-carry-no-trailers-and-no-attribution-lines`).
