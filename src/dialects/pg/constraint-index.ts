@@ -42,6 +42,8 @@ type Facts = {
   readonly rows: readonly ConstraintRow[];
   readonly omit: ReadonlySet<string>;
   readonly input: CatalogCompileInput;
+  /** Prepared tables by name. Built on the first {@link effectiveTable} call. */
+  byName?: ReadonlyMap<string, CompileTable>;
 };
 
 const facts = new WeakMap<object, Facts>();
@@ -89,6 +91,23 @@ export function columnOmissible(
   const held = facts.get(schema);
   if (held === undefined) return undefined;
   return held.omit.has(`${table}\0${column}`);
+}
+
+/**
+ * One table as `schema()` built it: after traits, `defaults`, and casing.
+ *
+ * `byField` holds each column's effective state. A column a trait added is there, and a
+ * `defaults: { bigint, numeric }` is applied to it. The declared table has neither.
+ *
+ * @param schema - The object `schema()` returned
+ * @param table - Table name
+ * @returns The table, or `undefined` when `schema` was not registered or has no such table
+ */
+export function effectiveTable(schema: object, table: string): CompileTable | undefined {
+  const held = facts.get(schema);
+  if (held === undefined) return undefined;
+  held.byName ??= new Map(held.input.prepared.map((item) => [item.tsName, item]));
+  return held.byName.get(table);
 }
 
 /**

@@ -8,17 +8,22 @@
 
 import type { TableModel } from "../../dialects/pg/model.js";
 import type { AnyTable, FilterSpec } from "../../dialects/pg/table.js";
+import { effectiveTable } from "../../dialects/pg/constraint-index.js";
 import { stand, tenantKeys } from "./engine.js";
 import { filterValidator } from "./filters.js";
 import { jsonSchemaOf } from "./jsonschema.js";
+import type { Held } from "./kinds.js";
 import { named } from "./names.js";
 import { route } from "./route.js";
+import { tablesOf } from "./tables.js";
 
 /** What a validator reads from a built schema. */
 export type Base = {
   readonly table: string;
   readonly model: TableModel;
   readonly source: AnyTable;
+  /** The effective columns by field: what `schema()` built after traits and defaults. */
+  readonly held: Held;
   /** Tenant key field names. */
   readonly tenant: readonly string[];
 };
@@ -44,13 +49,14 @@ type Op = "insert" | "update";
  *
  * @param schema - The built schema
  * @param table - Table name
- * @returns The base, or `undefined` for a name the schema does not have
+ * @returns The base, or `undefined` for a name the schema does not have or a value `schema()` did not return
  */
 export function baseOf(schema: Built, table: string): Base | undefined {
   const source = schema.tables.find((item) => item.name === table);
   const model = schema.model[table];
-  if (source === undefined || model === undefined) return undefined;
-  return { table, model, source, tenant: tenantKeys(schema.tenancy) };
+  const held = effectiveTable(schema, table)?.byField;
+  if (source === undefined || model === undefined || held === undefined) return undefined;
+  return { table, model, source, held, tenant: tenantKeys(schema.tenancy) };
 }
 
 /**
@@ -183,8 +189,7 @@ export function validators(built: object): object {
           updateBy: (...args: unknown[]) => route(base, "updateBy", args),
           insertIn: (...args: unknown[]) => route(base, "insertIn", args),
           scope: (...args: unknown[]) => route(base, "scope", args),
-          filters: (spec: FilterSpec) =>
-            filterValidator(base, spec, (name) => baseOf(schema, name)),
+          filters: (spec: FilterSpec) => filterValidator(tablesOf(schema), source.name, spec),
         })),
     });
   }

@@ -7,9 +7,9 @@
  */
 
 import type { ColumnModel, TableModel, ValidationModel } from "../../dialects/pg/model.js";
-import { ColumnBuilder } from "../../dialects/pg/column.js";
+import { effectiveTable } from "../../dialects/pg/constraint-index.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
-import { kindOf, type Kind } from "../../runtime/validate/kinds.js";
+import { kindOf, type Held, type Kind } from "../../runtime/validate/kinds.js";
 import { validationGate } from "../../runtime/validate/places.js";
 import { isStandard, isTransform, stepsOf } from "../../runtime/validate/steps.js";
 
@@ -45,7 +45,8 @@ export type FactsSource = {
 /**
  * Reads the facts of every table.
  *
- * A schema value gives them from its model. `describe` passes that value.
+ * A schema value gives them from its model and its effective columns. `describe` passes that
+ * value.
  *
  * @param schema - A `schema()` result
  * @returns Facts by table name
@@ -56,23 +57,24 @@ export function factsOf(schema: FactsSource): Readonly<Record<string, TableFacts
     const found: Record<string, TableFacts> = {};
     for (const source of tables as readonly AnyTable[]) {
       const one = model[source.name];
-      if (one !== undefined) found[source.name] = tableFacts(one, source);
+      const held = effectiveTable(schema, source.name)?.byField;
+      if (one !== undefined && held !== undefined)
+        found[source.name] = tableFacts(one, source, held);
     }
     return found;
   }
   return schema.boundary ?? {};
 }
 
-function tableFacts(model: TableModel, source: AnyTable): TableFacts {
+function tableFacts(model: TableModel, source: AnyTable, held: Held): TableFacts {
   const gate = validationGate(source);
   const columns: Record<string, ColumnFacts> = {};
-  for (const column of model.columns) columns[column.field] = columnFacts(column, source, gate);
+  for (const column of model.columns) columns[column.field] = columnFacts(column, held, gate);
   return { columns, row: ruleKeys(gate.row).keys };
 }
 
-function columnFacts(column: ColumnModel, source: AnyTable, gate: ValidationModel): ColumnFacts {
-  const builder = source.columns[column.field];
-  const defined = builder instanceof ColumnBuilder ? builder : undefined;
+function columnFacts(column: ColumnModel, held: Held, gate: ValidationModel): ColumnFacts {
+  const defined = held.get(column.field);
   const kind = kindOf(column, defined);
   const rules = ruleKeys(gate.fields[column.field]);
   const issues = new Set<string>(rules.keys);

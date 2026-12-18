@@ -43,7 +43,14 @@ export function openFilters(
   };
 }
 
-function deny(
+/**
+ * Throws OKM1123 when `isHidden` says a field of a `filters()` allowlist is hidden.
+ *
+ * @param isHidden - Whether `table.field` is hidden
+ * @param table - Table name
+ * @param field - Field name
+ */
+export function deny(
   isHidden: (table: string, field: string) => boolean,
   table: string,
   field: string,
