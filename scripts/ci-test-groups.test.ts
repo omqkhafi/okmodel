@@ -57,6 +57,8 @@ test("every test file is in exactly one CI group", () => {
     "tests/topology.test.ts": 3_492,
     "tests/topology-conformance.test.ts": 2_993,
     "tests/replication.test.ts": 450,
+    "tests/topology-wal-header.test.ts": 64,
+    "tests/topology-wal-header-pg.test.ts": 825,
   };
   expectBalanced(
     groups.filter((group) => group.name.startsWith("topology ")),
