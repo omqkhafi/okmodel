@@ -796,7 +796,7 @@ export function schema<const TTables extends readonly AnyTable[]>(
   let temporal = false;
   for (const item of prepared) {
     const one = tableModel(item, edges, byName, accepted, scopeFields);
-    const declared = validateOf(declaredTables.get(item.tsName));
+    const declared = validateOf(declaredTables.get(item.tsName), item.byField);
     model[item.tsName] = declared === undefined ? one : { ...one, validate: declared };
     temporal ||= item.columns.some((column) => column.time === "temporal");
   }
@@ -2165,20 +2165,28 @@ function checkFeatures(name: string, options: object | undefined): void {
  * calls it and never imports that module.
  *
  * @param source - The table as declared
+ * @param held - The effective columns, which the checks read the types from
  * @returns The rule, or `undefined` when the table holds none
  */
 function validateOf(
   source: AnyTable | undefined,
-): { readonly feature: ValidateFeature; readonly source: AnyTable } | undefined {
+  held: ReadonlyMap<string, PreparedColumn>,
+):
+  | {
+      readonly feature: ValidateFeature;
+      readonly source: AnyTable;
+      readonly held: ReadonlyMap<string, PreparedColumn>;
+    }
+  | undefined {
   if (source === undefined) return undefined;
   const row = (source.options as { readonly validate?: readonly ValidateFeature[] } | undefined)
     ?.validate;
   const first = row?.[0];
-  if (first !== undefined) return { feature: first, source };
+  if (first !== undefined) return { feature: first, source, held };
   for (const column of Object.values(source.columns)) {
     const rule = (column as { readonly state?: { readonly validate?: ValidateModifier } }).state
       ?.validate?.rules[0];
-    if (rule !== undefined) return { feature: rule, source };
+    if (rule !== undefined) return { feature: rule, source, held };
   }
   return undefined;
 }

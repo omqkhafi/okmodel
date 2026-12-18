@@ -833,6 +833,44 @@ The first request passes and comes back as it was sent. The second fails five wa
 
 The JSON Schema takes the same three targets, and any other is OKM1203. It closes the object with `additionalProperties: false`, so it accepts the requests the Standard Schema call accepts and refuses the others. A value is typed from its column: text, uuid, time, and a number or bigint written as a string are strings, an `integer` column is an integer, a float is a number, and a boolean is a boolean. `eq` and `not` also take null. A json column, an array column, and `containedBy` or `overlaps` are not pinned down, so each is listed under `x-okmodel.unchecked` with its field and operator.
 
+### Schema facts without a live table
+
+`schemaTables(app)` and `filtersJsonSchema(tables, table, spec)` come from `okmodel/validate`, next to `validators`. They are pure: no client, no connection, and no `catalog` read. `schemaTables(app)` returns one entry per table with its SQL name, its primary key, its relations, the fields `search:` accepts, and the facts of each field: `sqlName`, `dataType` as printed SQL (a vector column reads `vector(1536)`), `nullable`, `primaryKey`, `hasDefault`, `hidden`, `sensitive`, and `json`. The facts come from the columns `schema()` built, so a column a trait added and a `defaults: { bigint: "number" }` are in them. They are built on the first call, once per schema value, and are frozen. `schema()` and `connect()` compute nothing for them.
+
+`filtersJsonSchema` writes the JSON Schema of a list request from those facts. `validators(app).<table>.filters(spec).jsonSchema(target)` calls it, so the two are the same document. It also takes `JSON.parse(JSON.stringify(tables))`, so a tool that kept the facts in a file needs none of the app code. A hidden field is OKM1123, an operator `parse` cannot apply is OKM1120, and a target other than the three above is OKM1203, as they are on `filters(spec)`.
+
+```ts title="schema-facts.ts"
+import { schema, table, t } from "okmodel/pg";
+import { filtersJsonSchema, schemaTables } from "okmodel/validate";
+
+const tasks = table(
+  "tasks",
+  {
+    id: t.identity(),
+    title: t.text(),
+    dueAt: t.timestamptz().nullable(),
+  },
+  { sqlName: "task_rows" },
+);
+
+export const app = schema({ casing: "snake", tables: [tasks] });
+
+export async function run(url: string) {
+  const tables = schemaTables(app); // [!code focus]
+  console.log(tables.tasks.sqlName, tables.tasks.fields.dueAt.sqlName, tables.tasks.field("due_at")); // [!code focus]
+  const stored = JSON.parse(JSON.stringify(tables)); // [!code focus]
+  const doc = filtersJsonSchema(stored, "tasks", { allow: { title: ["eq"] }, sort: ["dueAt"] }); // [!code focus]
+  console.log(JSON.stringify(doc.properties));
+}
+```
+
+```text title="schema-facts.out"
+task_rows due_at dueAt
+{"title":{"anyOf":[{"type":["string","null"]},{"type":"object","properties":{"eq":{"type":["string","null"]}},"additionalProperties":false,"minProperties":1}]},"sort":{"type":"string","enum":["dueAt"]},"limit":{"type":"integer","minimum":1,"maximum":9007199254740991},"after":{"type":["string","null"]}}
+```
+
+The first line is the SQL name of the table, the SQL name of a field, and the field a SQL name belongs to: `field(sqlName)` is the reverse lookup, and it is not in the JSON.
+
 ### Route keys
 
 A route carries part of its input in the path. `PATCH /tasks/:id` has the id in the path and the fields to set in the body, and a router merges both into one input. `update` does not take that input: `id` is not an update field, so it comes back as `primary_key`. Four shapes on each table read the path fields for you: `key`, `updateBy`, `insertIn`, and `scope`.

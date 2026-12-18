@@ -330,11 +330,21 @@ export type TableModel = {
    *
    * Absent when no field and no `validate` option holds a rule, and then a write
    * does not validate. `feature` is the first rule's value: the core calls it and
-   * never imports the module that made it. `source` is the table as declared.
+   * never imports the module that made it. `source` is the table as declared. `held` is
+   * the effective columns by field, which the checks read the column types from.
    */
   readonly validate?: {
     readonly feature: ValidateFeature;
     readonly source: AnyTable;
+    readonly held: ReadonlyMap<
+      string,
+      {
+        readonly state: {
+          readonly typeLabel?: string | undefined;
+          readonly enumLabels?: readonly string[] | undefined;
+        };
+      }
+    >;
   };
   /**
    * Partition key field names.

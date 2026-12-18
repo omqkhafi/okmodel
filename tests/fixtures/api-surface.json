@@ -771,6 +771,10 @@
       "kind": "stable"
     },
     {
+      "name": "FieldFacts",
+      "kind": "stable"
+    },
+    {
       "name": "FilterRequest",
       "kind": "stable"
     },
@@ -815,6 +819,10 @@
       "kind": "stable"
     },
     {
+      "name": "SchemaTables",
+      "kind": "stable"
+    },
+    {
       "name": "StandardProps",
       "kind": "stable"
     },
@@ -823,7 +831,27 @@
       "kind": "stable"
     },
     {
+      "name": "TableData",
+      "kind": "stable"
+    },
+    {
+      "name": "TableFacts",
+      "kind": "stable"
+    },
+    {
+      "name": "TablesInput",
+      "kind": "stable"
+    },
+    {
       "name": "ValidatorsApi",
+      "kind": "stable"
+    },
+    {
+      "name": "filtersJsonSchema",
+      "kind": "stable"
+    },
+    {
+      "name": "schemaTables",
       "kind": "stable"
     },
     {

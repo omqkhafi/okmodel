@@ -141,6 +141,57 @@ export function nodeSpecifiersInGraph(root: string, entries: readonly string[]):
 }
 
 /**
+ * Modules that only `okmodel/validate` loads. No other entry may reach them.
+ *
+ * `schemaTables` and `filtersJsonSchema` read facts a tool needs and a query never does. The
+ * `okmodel/pg` entry and every driver graph stay free of them, so an app that does not import
+ * `okmodel/validate` pays nothing for them.
+ */
+export const VALIDATE_ONLY_MODULES = ["src/runtime/validate/tables.ts"] as const;
+
+/**
+ * Reports a validate-only module that the `okmodel/pg` entry or a driver entry reaches.
+ *
+ * The walk follows relative imports, dynamic `import()` included, as {@link nodeSpecifiersInGraph}
+ * does.
+ *
+ * @param root - Directory that contains the entry paths
+ * @param entries - Paths relative to `root`
+ * @param banned - Paths relative to `root` that no entry may reach
+ * @returns Problem lines
+ */
+export function reachedModuleProblems(
+  root: string,
+  entries: readonly string[],
+  banned: readonly string[],
+): readonly string[] {
+  const problems: string[] = [];
+  for (const entry of entries) {
+    const seen = new Set<string>();
+    const queue = [entry];
+    while (queue.length > 0) {
+      const rel = queue.pop();
+      if (rel === undefined || seen.has(rel)) continue;
+      seen.add(rel);
+      if (banned.includes(rel)) {
+        problems.push(`bundle-purity: ${entry} reaches ${rel}, which only okmodel/validate loads`);
+        continue;
+      }
+      const abs = join(root, rel);
+      if (!existsSync(abs) || !statSync(abs).isFile()) continue;
+      for (const specifier of moduleSpecifiers(readFileSync(abs, "utf8"), abs)) {
+        if (!specifier.startsWith(".")) continue;
+        const next = resolveRelative(abs, specifier);
+        if (next === undefined) continue;
+        const nextRel = relative(root, next).split(sep).join("/");
+        if (nextRel.startsWith("src/")) queue.push(nextRel);
+      }
+    }
+  }
+  return problems;
+}
+
+/**
  * Source files for published runtime exports, including the `workerd` condition.
  *
  * @param root - Repository root
@@ -256,6 +307,13 @@ export function npmPackageProblems(metafile: unknown, label: string): readonly s
  */
 export function checkBundlePurity(root: string): readonly string[] {
   const problems: string[] = [...harnessBarrelProblems(root), ...nodeSpecifierProblems(root)];
+  problems.push(
+    ...reachedModuleProblems(
+      root,
+      [...RUNTIME_ENTRIES, ...ADAPTER_ENTRIES.map((spec) => spec.entry)],
+      VALIDATE_ONLY_MODULES,
+    ),
+  );
   problems.push(...bundleRuntimeEntries(root));
   problems.push(...bundleAdapterEntries(root));
   problems.push(...bundleHarnessProbe(root));

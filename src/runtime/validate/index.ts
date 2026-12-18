@@ -27,8 +27,11 @@ export function validators<const S extends Named>(app: S): ValidatorsApi<S> {
   return build(app) as ValidatorsApi<S>;
 }
 
+export { filtersJsonSchema } from "./filters.js";
+export { schemaTables } from "./tables.js";
 export { v } from "./rules.js";
 export type { Rule } from "./rules.js";
+export type { FieldFacts, SchemaTables, TableData, TableFacts, TablesInput } from "./tables.js";
 export type {
   BodyValidator,
   FilterRequest,

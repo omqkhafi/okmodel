@@ -6,9 +6,7 @@
  * this file does not know is `any`: it is not checked and not described.
  */
 
-import { ColumnBuilder } from "../../dialects/pg/column.js";
 import type { ColumnModel, TableModel } from "../../dialects/pg/model.js";
-import type { AnyTable } from "../../dialects/pg/table.js";
 
 /** Plain decimal text: no exponent, no leading zero. The only text a numeric column takes from the wire. */
 export const PLAIN_DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
@@ -17,12 +15,24 @@ const LIMITED = /^(?:varchar|character varying|char|character|bpchar)\((\d+)\)$/
 const NUMERIC = /^numeric(?:\((\d+)(?:,(\d+))?\))?$/;
 
 /** The parts of a column definition the kind reads. */
-type Definition = {
+export type Definition = {
   readonly state: {
     readonly typeLabel?: string | undefined;
     readonly enumLabels?: readonly string[] | undefined;
+    readonly hasDefault?: boolean | undefined;
   };
 };
+
+/** The part of a column the kind reads from its model. */
+export type KindColumn = Pick<ColumnModel, "dataType" | "time" | "accepts">;
+
+/**
+ * The effective columns of one table by field: what `schema()` built after traits and defaults.
+ *
+ * A column a trait adds is here, and `defaults: { bigint, numeric }` is applied. The declared
+ * builders are neither.
+ */
+export type Held = ReadonlyMap<string, Definition>;
 
 /** One column's wire type. */
 export type Kind =
@@ -63,14 +73,14 @@ export type Kind =
  * @param builder - The column definition, for modes the model does not keep
  * @returns The kind
  */
-export function kindOf(column: ColumnModel, builder: Definition | undefined): Kind {
+export function kindOf(column: KindColumn, builder: Definition | undefined): Kind {
   const array = column.dataType.endsWith("[]");
   const type = column.dataType.replace(/\[\]/g, "");
   const one = scalar(column, builder, type);
   return array ? { k: "array", of: one } : one;
 }
 
-function scalar(column: ColumnModel, builder: Definition | undefined, type: string): Kind {
+function scalar(column: KindColumn, builder: Definition | undefined, type: string): Kind {
   const state = builder?.state;
   if (column.time !== undefined) {
     return { k: "time", mode: column.time, accepts: column.accepts };
@@ -127,19 +137,13 @@ function scalar(column: ColumnModel, builder: Definition | undefined, type: stri
 /**
  * Reads every column of a table once.
  *
- * @param source - The table
+ * @param held - The effective columns by field
  * @param columns - Its model columns
  * @returns Kinds by field name
  */
-export function kindsOf(
-  source: AnyTable,
-  columns: readonly ColumnModel[],
-): ReadonlyMap<string, Kind> {
+export function kindsOf(held: Held, columns: readonly ColumnModel[]): ReadonlyMap<string, Kind> {
   const kinds = new Map<string, Kind>();
-  for (const column of columns) {
-    const builder = source.columns[column.field];
-    kinds.set(column.field, kindOf(column, builder instanceof ColumnBuilder ? builder : undefined));
-  }
+  for (const column of columns) kinds.set(column.field, kindOf(column, held.get(column.field)));
   return kinds;
 }
 
@@ -149,13 +153,13 @@ const kindCache = new WeakMap<TableModel, ReadonlyMap<string, Kind>>();
  * The kinds of a table's columns, read once per table model.
  *
  * @param model - The table model
- * @param source - The table definition
+ * @param held - The effective columns by field
  * @returns Kinds by field name
  */
-export function kindsFor(model: TableModel, source: AnyTable): ReadonlyMap<string, Kind> {
+export function kindsFor(model: TableModel, held: Held): ReadonlyMap<string, Kind> {
   let kinds = kindCache.get(model);
   if (kinds === undefined) {
-    kinds = kindsOf(source, model.columns);
+    kinds = kindsOf(held, model.columns);
     kindCache.set(model, kinds);
   }
   return kinds;

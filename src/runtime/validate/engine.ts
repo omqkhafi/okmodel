@@ -18,7 +18,7 @@ import type { ColumnModel, TableModel, ValidationModel } from "../../dialects/pg
 import { isOperator } from "../../dialects/pg/operators.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import { primaryKeyReason } from "../../dialects/pg/misuse.js";
-import { kindsFor, type Kind } from "./kinds.js";
+import { kindsFor, type Held, type Kind } from "./kinds.js";
 import { validationGate } from "./places.js";
 import { isStandard, isTransform, stepsOf, type Rule, type StandardRule } from "./steps.js";
 import { convert, INTEGER_RANGE, INTEGER_TEXT, wireIssue } from "./wire.js";
@@ -53,6 +53,8 @@ type Mode = "write" | "valid" | "check" | "standard";
 export type Spec = {
   readonly model: TableModel;
   readonly source: AnyTable;
+  /** The effective columns: what `schema()` built, not what the table declared. */
+  readonly held: Held;
   /** Tenant key field names. */
   readonly tenant: readonly string[];
   readonly op: Op;
@@ -152,8 +154,11 @@ function writePlan(model: TableModel, op: Op, tenancy: unknown): Plan {
   }
   let plan = held[op];
   if (plan === undefined) {
-    const source = (model.validate as { readonly source: AnyTable }).source;
-    plan = shared({ model, source, tenant: tenantKeys(tenancy), op });
+    const { source, held: columns } = model.validate as {
+      readonly source: AnyTable;
+      readonly held: Held;
+    };
+    plan = shared({ model, source, held: columns, tenant: tenantKeys(tenancy), op });
     held[op] = plan;
   }
   return plan;
@@ -213,16 +218,18 @@ export type PathRead = { readonly value: unknown } | { readonly issue: string };
  *
  * @param model - Table model
  * @param source - The table as declared
+ * @param held - The effective columns
  * @param field - The column's field name
  * @returns A function from the text to the value or the issue key
  */
 export function pathReader(
   model: TableModel,
   source: AnyTable,
+  held: Held,
   field: string,
 ): (text: unknown) => PathRead {
   const column = model.columns.find((item) => item.field === field);
-  const kind = kindsFor(model, source).get(field);
+  const kind = kindsFor(model, held).get(field);
   const derived =
     column === undefined || kind?.k === "array"
       ? undefined
@@ -313,7 +320,7 @@ function runChecks(
 function compile(spec: Spec): Plan {
   const { model, source, op } = spec;
   const stored = validationGate(source);
-  const kinds = kindsFor(model, source);
+  const kinds = kindsFor(model, spec.held);
   const chosen =
     spec.pick === undefined && spec.omit === undefined
       ? undefined

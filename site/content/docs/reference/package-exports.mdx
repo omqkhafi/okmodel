@@ -545,6 +545,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 ### `okmodel/validate`
 
 - `BodyValidator` (stable): Narrows a validator to some fields, or drops the ones it does not know.
+- `FieldFacts` (stable): What one column is.
 - `FilterRequest` (stable): A request to a list endpoint, as `filters()` and `page()` read it.
 - `FiltersValidator` (stable): What `validators(app).<table>.filters(spec)` returns: a Standard Schema for the request.
 - `Infer` (stable): The value a validator returns when a body passes.
@@ -556,9 +557,15 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `RouteApi` (stable): The route shapes of one table.
 - `RouteValidator` (stable): What `key`, `updateBy`, `insertIn`, and `scope` return: a Standard Schema for the input of a route that carries part of it in the path.
 - `Rule` (stable): One object `v` can return.
+- `SchemaTables` (stable): What `schemaTables(app)` returns: one entry per table, keyed by the name the schema gives it.
 - `StandardProps` (stable): The `~standard` member of a validator.
 - `StandardResult` (stable): The result a Standard Schema `validate` returns.
+- `TableData` (stable): One table as plain data: what filtersJsonSchema reads, and what JSON keeps.
+- `TableFacts` (stable): One table of schemaTables.
+- `TablesInput` (stable): What filtersJsonSchema takes: `schemaTables(app)`, or the same value read back from JSON.
 - `ValidatorsApi` (stable): What `validators(app)` returns: one entry per table, with or without a rule on it.
+- `filtersJsonSchema` (stable): The JSON Schema of a list request, from column facts alone.
+- `schemaTables` (stable): The facts of every table of a schema.
 - `v` (stable): Validation rules.
 - `validators` (stable): The request boundary of a schema.
 

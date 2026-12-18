@@ -66,7 +66,7 @@ export function route(table: Base, form: Form, args: readonly unknown[]): Record
   else uniqueKey(table, mapped);
   const parts: readonly Part[] = map.map((item) => ({
     ...item,
-    read: pathReader(table.model, table.source, item.column),
+    read: pathReader(table.model, table.source, table.held, item.column),
   }));
   const spec: JsonSpec | undefined =
     form === "updateBy" || form === "insertIn"
@@ -430,7 +430,7 @@ function describe(
   options: unknown,
 ): Node {
   const target = readTarget(options);
-  const kinds = kindsFor(table.model, table.source);
+  const kinds = kindsFor(table.model, table.held);
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   for (const part of parts) {
