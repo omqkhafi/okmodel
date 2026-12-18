@@ -56,11 +56,18 @@ import type {
   Timeouts,
 } from "./types.js";
 
+let clientSeq = 1;
+
 /** How many plans one client keeps. */
 const PLAN_LIMIT = 64;
 
 /** A client's connection state. The lazy read modules take it. */
 export type Session = {
+  /**
+   * Which root client this session came from. `with()`, `for()`, and transaction sessions copy it.
+   * A shared live read is keyed by it, so two clients on one pool never share rows.
+   */
+  readonly cid: number;
   readonly schema: QuerySchema;
   readonly pool: DriverPool;
   readonly ownsPool: boolean;
@@ -261,6 +268,7 @@ export function createClient<
   });
   connected.catch(() => undefined);
   const session: Session = {
+    cid: clientSeq++,
     schema,
     pool,
     ownsPool: owned,

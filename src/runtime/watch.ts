@@ -51,6 +51,7 @@ import { quoteChannel, withTimeout } from "./listen-socket.js";
 import type { CallScope } from "./plan.js";
 import type { FeedFn, NamedCall, Op, RowHandlers } from "./watch-rows.js";
 import { fromOf } from "./watch-from.js";
+import { keyOf } from "./watch-key.js";
 import type { WatchOptions, WatchState, WatchStats, WatchSubscription } from "./types.js";
 
 /** How long a delivery self-test waits for its private ping. */
@@ -471,6 +472,8 @@ function openSubscription(
   let again = false;
   let last = 0;
   let done: string | undefined;
+  // The shared-read key of a live read. The query does not change, so it is built once.
+  let liveKey: string | undefined;
   let waiting: ReturnType<typeof setTimeout> | undefined;
   let releaseWait: (() => void) | undefined;
   let chain: Promise<void> = Promise.resolve();
@@ -489,12 +492,12 @@ function openSubscription(
       counts.runs += 1;
       try {
         if (parsed.live !== undefined && table !== undefined) {
-          const key = flightKey(session, table, parsed.live.query);
-          const rows = await sharedRead(key, hub?.epoch ?? 0, () => {
+          liveKey ??= flightKey(session, table, parsed.live.query);
+          const rows = await sharedRead(liveKey, hub?.epoch ?? 0, () => {
             counts.queries += 1;
             return runRead(session, table, parsed.live?.query ?? {});
           });
-          const hash = sha256(stable(rows));
+          const hash = sha256(keyOf(rows));
           if (hash === done) return;
           await parsed.live.handler(rows);
           done = hash;
@@ -1412,8 +1415,8 @@ function flightKey(session: Session, table: string, query: Record<string, unknow
       ? ""
       : "unscoped" in scope
         ? `u:${scope.unscoped}`
-        : `t:${scope.value}:${stable(scope.values ?? {})}`;
-  return `${String(poolId(innerPool(session.pool)))}\u0000${table}\u0000${scopeText}\u0000${stable(session.settings ?? [])}\u0000${stable(query)}`;
+        : `t:${scope.value}:${keyOf(scope.values ?? {})}`;
+  return `${session.cid}\u0000${table}\u0000${scopeText}\u0000${keyOf(session.settings ?? [])}\u0000${keyOf(query)}`;
 }
 
 function sharedRead(key: string, epoch: number, load: () => Promise<unknown>): Promise<unknown> {
@@ -1544,16 +1547,6 @@ function publicReason(error: unknown, url: string | undefined): string {
 
 function pingChannel(): string {
   return `okm_p_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
-}
-
-function stable(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map((item) => stable(item)).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    const keys = Object.keys(record).sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${stable(record[key])}`).join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
 }
 
 function utf8Size(value: string): number {
