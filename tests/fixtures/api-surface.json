@@ -795,7 +795,19 @@
       "kind": "stable"
     },
     {
+      "name": "PathField",
+      "kind": "stable"
+    },
+    {
       "name": "ReadValidator",
+      "kind": "stable"
+    },
+    {
+      "name": "RouteApi",
+      "kind": "stable"
+    },
+    {
+      "name": "RouteValidator",
       "kind": "stable"
     },
     {

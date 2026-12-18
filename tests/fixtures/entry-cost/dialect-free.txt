@@ -46,6 +46,7 @@ src/runtime/tx-outcome.ts
 src/runtime/tx-probe.ts
 src/runtime/tx.ts
 src/runtime/types.ts
+src/runtime/validate/names.ts
 src/runtime/validate/steps.ts
 src/runtime/validate/surface.ts
 src/runtime/warnings/catalog.ts

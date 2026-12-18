@@ -166,7 +166,7 @@ export function readTarget(options: unknown): Target {
 }
 
 /** What the type alone says about a value. A fresh object each call. */
-function base(kind: Kind, note: (key: string) => void, target: Target): Node {
+export function base(kind: Kind, note: (key: string) => void, target: Target): Node {
   switch (kind.k) {
     case "any":
     case "json":

@@ -5,6 +5,9 @@
  * `columns` is not an index. Only the builders set these marks.
  */
 
+import { refuseValue } from "../../contracts/option.js";
+import type { ColumnHandle } from "./table.js";
+
 const COLUMN = Symbol.for("okmodel.column");
 const INDEX = Symbol.for("okmodel.index");
 
@@ -62,4 +65,41 @@ export function isIndexCall(value: unknown): boolean {
     value !== null &&
     (value as { readonly [INDEX]?: unknown })[INDEX] === true
   );
+}
+
+/**
+ * Builds the column handle `indexes` and `checks` receive.
+ *
+ * @param name - SQL column name
+ * @param extra - Order, nulls, or operator class already chosen
+ * @returns A handle
+ */
+export function columnHandle(
+  name: string,
+  extra?: {
+    readonly order?: "desc";
+    readonly nulls?: "first" | "last";
+    readonly opclass?: string;
+    readonly dataType?: string;
+  },
+): ColumnHandle {
+  return {
+    ...columnBrandValue(),
+    name,
+    ...extra,
+    desc: () => columnHandle(name, { ...extra, order: "desc" }),
+    nullsFirst: () => columnHandle(name, { ...extra, nulls: "first" }),
+    nullsLast: () => columnHandle(name, { ...extra, nulls: "last" }),
+    ops: (opclass: string) => {
+      if (typeof opclass !== "string" || opclass.length === 0) {
+        refuseValue(
+          "ops()",
+          "an operator class",
+          opclass,
+          "Pass the operator class name, such as text_pattern_ops.",
+        );
+      }
+      return columnHandle(name, { ...extra, opclass });
+    },
+  };
 }

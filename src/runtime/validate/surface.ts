@@ -135,6 +135,101 @@ export type ReadValidator<Row> = {
   readonly "~standard": StandardProps<Row>;
 };
 
+/** One path field of a route shape: the param the route names and the column it reads into. */
+export type PathField<P extends string = string, C extends string = string> = {
+  readonly param: P;
+  readonly column: C;
+};
+
+/**
+ * What `key`, `updateBy`, `insertIn`, and `scope` return: a Standard Schema for the
+ * input of a route that carries part of it in the path.
+ *
+ * `path` lists the output fields that come from the path, with the param each is
+ * read from. A shape reads its path fields by param name, as text, and returns them
+ * by column name. A failed check throws OKM1200 from `validate`.
+ *
+ * @typeParam Out - The value a passing call returns
+ * @typeParam Path - The path fields
+ */
+export type RouteValidator<Out, Path extends PathField = PathField> = {
+  /** Checks one input and returns the value frozen. A failed check throws OKM1200. */
+  validate(input: unknown): Promise<Resolved<Out>>;
+  /** The same checks. Issues come back instead of OKM1200. */
+  check(input: unknown): Promise<readonly ValidationIssue[]>;
+  /** The fields that come from the path, frozen, in the order the call named them. */
+  readonly path: readonly Path[];
+  /** JSON Schema of the input as sent. Path fields carry `x-okmodel: { in: "path" }`. */
+  jsonSchema(target?: JsonSchemaTarget): Record<string, unknown>;
+  readonly "~standard": StandardProps<Out>;
+};
+
+/** A column of a row, by name. */
+type Col<Row> = keyof Row & string;
+
+/** Param name to column name. */
+type ColumnMap<Row> = { readonly [param: string]: Col<Row> };
+
+/** The columns a map names, by column name, with the row's types. */
+type Mapped<Row, M extends ColumnMap<Row>> = { readonly [P in keyof M as M[P]]: Row[M[P]] };
+
+/** The path fields a map names. */
+type PathOf<M> = { readonly [P in keyof M & string]: PathField<P, Extract<M[P], string>> }[keyof M &
+  string];
+
+/** The columns, as a map of each to itself. */
+type Selfmap<Cols extends string> = { readonly [C in Cols]: C };
+
+/**
+ * The key a route shape with no argument reads: `id` when the row has one.
+ * The runtime reads the primary key itself. Name the columns to type any other key.
+ */
+type PrimaryKey<Row> = "id" extends keyof Row
+  ? Pick<Row, "id">
+  : { readonly [field: string]: unknown };
+
+/**
+ * The route shapes of one table.
+ *
+ * @typeParam Row - The row a read returns
+ * @typeParam Insert - The insert body
+ * @typeParam Update - The update patch
+ */
+export type RouteApi<Row, Insert, Update> = {
+  /**
+   * The key of `GET` and `DELETE /tasks/:id`: the primary key, a unique column,
+   * or a composite unique key. Another mapped column must be a foreign key.
+   */
+  key(): RouteValidator<PrimaryKey<Row>>;
+  key<const C extends readonly [Col<Row>, ...Col<Row>[]]>(
+    ...columns: C
+  ): RouteValidator<Pick<Row, C[number]>, PathOf<Selfmap<C[number]>>>;
+  key<const M extends ColumnMap<Row>>(map: M): RouteValidator<Mapped<Row, M>, PathOf<M>>;
+  /**
+   * The key and the patch of `PATCH /tasks/:id`: `{ id, ...set }`. Every mapped
+   * column is meant for `where`, and the set cannot change one.
+   */
+  updateBy(): RouteValidator<PrimaryKey<Row> & Partial<Update>>;
+  updateBy<const C extends readonly [Col<Row>, ...Col<Row>[]]>(
+    ...columns: C
+  ): RouteValidator<
+    Pick<Row, C[number]> & Partial<Omit<Update, C[number]>>,
+    PathOf<Selfmap<C[number]>>
+  >;
+  updateBy<const M extends ColumnMap<Row>>(
+    map: M,
+  ): RouteValidator<Mapped<Row, M> & Partial<Omit<Update, M[keyof M]>>, PathOf<M>>;
+  /**
+   * The body of `POST /projects/:projectId/tasks`: the insert shape, with the
+   * foreign keys from the path. The body cannot set one.
+   */
+  insertIn<const M extends ColumnMap<Row>>(
+    map: M,
+  ): RouteValidator<Omit<Insert, M[keyof M]> & Mapped<Row, M>, PathOf<M>>;
+  /** The parent of `GET /projects/:projectId/tasks`: the foreign keys only. */
+  scope<const M extends ColumnMap<Row>>(map: M): RouteValidator<Mapped<Row, M>, PathOf<M>>;
+};
+
 /** One shape a table type carries: `~insert`, `~update`, or `~row`. */
 type Shape<T, M extends string> = T extends { readonly [P in M]: infer V } ? V : never;
 
@@ -153,7 +248,11 @@ export type ValidatorsApi<S extends Named> = {
     readonly row: ReadValidator<Shape<S["~byName"][K], "~row">>;
     /** The request of a list endpoint: the allowed fields, `sort`, `limit`, and `after`. */
     readonly filters: (spec: FilterSpec) => FiltersValidator;
-  };
+  } & RouteApi<
+    Shape<S["~byName"][K], "~row">,
+    Shape<S["~byName"][K], "~insert">,
+    Shape<S["~byName"][K], "~update">
+  >;
 };
 
 /**

@@ -33,7 +33,7 @@ import {
   type ClientGenerator,
 } from "../../contracts/generator.js";
 import { loadCatalogCompiler, loadCompileExclusion } from "./catalog-load.js";
-import { isIndexCall } from "./handles.js";
+import { columnHandle, isIndexCall } from "./handles.js";
 import { isSqlText } from "./sql-text.js";
 import { rememberSchemaFacts } from "./constraint-index.js";
 import type { HeldCheck } from "./catalog-draft.js";
@@ -91,7 +91,6 @@ import {
   type UpdateFrom,
   bindIndexNames,
   clearIndexNames,
-  columnHandle,
   emittedTypeName,
 } from "./table.js";
 
