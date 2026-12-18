@@ -43,7 +43,7 @@ Run these after `bun run build`. They read `dist` and need no database.
 
 An agent opens a pull request and stops. It never merges on its own, and it never tags. Never publish, and never run `bun run bump release` or `bun run bump next --publish`, unless the prompt says so.
 
-An agent squash-merges one pull request only when the person's message says to merge, names the pull request number, and gives the head SHA that was reviewed, for example `merge #870 at 1a2b3c4` (`decision:an-agent-squash-merges-only-on-an-explicit-merge-message`). Do these steps in this order, one read each, no polling:
+An agent squash-merges one pull request only when the person's message says to merge, names the pull request number, and gives the head SHA that was reviewed, for example `merge #870 at 1a2b3c4` (`decision:an-agent-merge-sends-the-title-and-an-empty-commit-message`). Do these steps in this order, one read each, no polling:
 
 1. Read the pull request: `gh api repos/omqkhafi/okmodel/pulls/<n>`. It must be open, not a draft, with `head.sha` equal to the SHA in the message and `mergeable` not `false`. It must not be a release pull request: one that bumps the version or edits `changelog.md` (`gh api repos/omqkhafi/okmodel/pulls/<n>/files`).
 2. Read the check runs of that SHA: `gh api "repos/omqkhafi/okmodel/commits/<sha>/check-runs?per_page=100"`. `gate / check` must have concluded `success`. If it is still running, red, or the SHA differs, stop and say which. Do not wait and do not retry.
