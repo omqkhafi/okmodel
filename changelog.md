@@ -14,6 +14,34 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+## v0.12.2 — 2026-12-18
+
+This patch release makes replica reads safe (a replica gets reads only while it is a proven standby of the primary, a failure only a replica has retries once on the primary, and unlogged tables are read on the primary), stops named prepared statements from colliding across processes behind PgBouncer, adds path-key route shapes to `validators()`, and cuts scoped calls from 5 to 4 round trips. No floor moves: Bun 1.4.4, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.1. Known limits: under a topology `db.statements()` shows zeros, and the watch delivery self-test `NOTIFY` and a view over an unlogged table try the replica first and then retry on the primary; both are planned for 0.12.3.
+
+### ♻️ Changed
+
+- A replica gets reads only while its probe sees `pg_is_in_recovery()` true and the same `system_identifier` as the primary. A promoted replica, a server of another cluster, and a logical-replication subscriber get no reads, and the client warns once for a foreign one. When the role cannot run `pg_control_system()` (`42501`, or no such function), it warns once and keeps using the replica (#907).
+- A read that fails on a replica in a way only a replica fails is retried once on the primary, and `onRoute` reports it with a new reason: `fallback:recovery-conflict` (`40001`, and `40P01` raised by `CheckRecoveryConflictDeadlock`) or `fallback:replica-refused` (`25006`, `0A000`, `55000`, `42P01`). A `25006` retry counts as a write for the session watermark. `route: "replica"`, `db.route("replica")`, the later batches of a stream, and `fallback: Fallback.error` keep the replica's error (#907).
+- A table declared `unlogged` is read on the primary without trying a replica, reported as `fallback:unlogged` (with `fallback: Fallback.error` the read is refused) (#907).
+- A live read (`watch` and `until`) listens on every table its statement reads, includes at every depth too, where it listened on its own table only and left `state` at `"push"` while a change on an included table waited for `maxLag`. When an included table has no push, `state` is `"poll"` and the subscription warns once with the fix (#903).
+- Named statements on node-postgres and Neon are named `okm_<random>_<n>` per pool. The old per-process `okm_<n>` was the same in two processes behind PgBouncer in transaction mode, so one process's `Bind` could run the other's statement and change the wrong rows. postgres.js and Bun.sql already carried a random part. At most 512 shapes per pool (and no text over 16 KiB) run named on postgres.js, node-postgres, and Neon, past that a call runs unnamed, and a refused name (`42P05`, repeated `26000`) turns naming off with a breaker and one warning on every adapter. `db.statements()` now reports on postgres.js, node-postgres, and Neon (#899).
+- The client-level schema hook context now carries `session`; the `rls` tenancy and `sessionSettings` hooks arm the pool there (#901).
+
+### ✨ Added
+
+- Path-key route shapes on the `validators()` result: `key()`, `updateBy()`, `insertIn(map)`, and `scope(map)`, for routes such as `PATCH /tasks/:id` that carry a key in the path and the fields in the body. Keys are read by param name from the path and coerced from text, and the JSON Schema marks each with `x-okmodel: { in: "path", param, column }`. A key must cover one whole unique key (the primary key, a unique constraint or index; a partial unique index counts only when its predicate is the `archivable()` filter), otherwise OKM1104; any other mapped column that is not a foreign key is OKM1120. New types `PathField`, `RouteApi`, and `RouteValidator` come from `okmodel/validate` (#908; the docs name the result `shapes`, #904).
+
+### 🐛 Fixed
+
+- A `numeric` or `numrange` column holding `NaN`, `Infinity`, or `-Infinity` is read; before, the read failed with OKM1210 and printed the stored value. A write of those values is still refused (#898).
+- A primary insert position that ends exactly at a WAL page header is read as its page start, so an up-to-date replica is no longer seen 24 or 40 bytes behind and the read no longer falls back to the primary (#900).
+- Grants on views, materialized views, functions, and procedures placed in a namespace by `defineConfig({ namespace })` move with the object; they were lost, and `okm check` saw no drift (#900).
+
+### ⚡ Performance
+
+- A scoped call (`rlsTenancy`, `sessionSettings`, a replica read under either) takes 4 round trips instead of 5: `COMMIT` and the session clear go in one message. A two-statement `db.batch()` takes 4 instead of 5 (#905).
+- Table handles are built on first use. A derived client over 200 tables takes about 72 µs instead of 143 µs, and over 200 archivable tables about 80 µs instead of 7.4 ms (#901).
+
 ## v0.12.1 — 2026-12-16
 
 This patch release fixes two correctness bugs in 0.12.0 (includes sharing a cached plan across different include trees, and statements still running when a transaction ends), returns includes at every depth, turns a silent data loss beside a nested `tx()` into OKM1956, and keeps stored values out of decode errors. No floor moves: Bun 1.4.4, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.0. Known limit: a `numeric` or `numrange` column that holds NaN or Infinity cannot be read; the read fails with OKM1210 and the message prints the stored value without naming the column. This is the same in 0.12.0 and is planned for 0.12.2.
