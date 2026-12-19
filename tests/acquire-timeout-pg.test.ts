@@ -329,11 +329,11 @@ postgresTest(gate, "bun.sql class-form raw applies the statement timeout", async
       const outer = await timed(() =>
         raw(db.notes, Cell, "read", fragment`select pg_sleep(2)::text as ok`),
       );
-      assertRefused(outer.error, outer.ms);
+      assertStatementTimeout(outer.error, outer.ms);
       const inner = await timed(() =>
         db.tx((tx) => raw(tx.notes, Cell, "read", fragment`select pg_sleep(2)::text as ok`)),
       );
-      assertRefused(inner.error, inner.ms);
+      assertStatementTimeout(inner.error, inner.ms);
     } finally {
       await db.close();
     }
@@ -352,11 +352,10 @@ postgresTest(gate, "bun.sql class-form raw applies the statement timeout", async
   });
 });
 
-function assertRefused(error: unknown, ms: number): void {
-  expect(ms).toBeLessThan(200);
+function assertStatementTimeout(error: unknown, ms: number): void {
+  expect(ms).toBeGreaterThanOrEqual(250);
+  expect(ms).toBeLessThan(1_500);
   expect(error).toBeInstanceOf(OkmError);
   if (!(error instanceof OkmError)) return;
-  expect(error.code).toBe("OKM1111");
-  expect(error.kind).toBe("invalid");
-  expect(error.message).toContain("`timeout`");
+  expect(error.kind).toBe("timeout");
 }

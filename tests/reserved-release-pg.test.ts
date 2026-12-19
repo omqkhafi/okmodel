@@ -296,25 +296,20 @@ for (const driver of DRIVERS.filter((name) => name !== "PGlite")) {
     });
   });
 
-  run(
-    `${driver}: a timed-out tx() rolls back (Bun.sql refuses the timeout) and leaves no open transaction`,
-    async () => {
-      await withRig(driver, async (rig) => {
-        const pid = await rig.backend();
-        const caught = await rejection(
-          rig.db.tx({ timeout: 150 }, async (tx) => {
-            await tx.kv.insert({ namespace: "ns", key: "slow", value: "x" });
-            await pause(600);
-          }),
-        );
-        // Bun.sql cannot abort a statement, so it refuses a `timeout` before the transaction does any work.
-        if (driver === "Bun.sql") expect(caught.code).toBe("OKM1111");
-        else expect(caught.kind).toBe("timeout");
-        expect(await rig.open(pid)).toBe(false);
-        const rows = await rig.admin.unsafe(`select key from ${rig.path}.kv order by key`);
-        expect(rows.map((row) => row.key)).toEqual(["k"]);
-        expect(await rig.db.kv.one(WHERE)).toEqual({ namespace: "ns", key: "k", value: "v" });
-      });
-    },
-  );
+  run(`${driver}: a timed-out tx() rolls back and leaves no open transaction`, async () => {
+    await withRig(driver, async (rig) => {
+      const pid = await rig.backend();
+      const caught = await rejection(
+        rig.db.tx({ timeout: 150 }, async (tx) => {
+          await tx.kv.insert({ namespace: "ns", key: "slow", value: "x" });
+          await pause(600);
+        }),
+      );
+      expect(caught.kind).toBe("timeout");
+      expect(await rig.open(pid)).toBe(false);
+      const rows = await rig.admin.unsafe(`select key from ${rig.path}.kv order by key`);
+      expect(rows.map((row) => row.key)).toEqual(["k"]);
+      expect(await rig.db.kv.one(WHERE)).toEqual({ namespace: "ns", key: "k", value: "v" });
+    });
+  });
 }
