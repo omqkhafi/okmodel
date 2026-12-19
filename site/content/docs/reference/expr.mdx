@@ -91,6 +91,7 @@ create index "lines_total_idx" on "public"."lines" ((("qty" * "price")));
 | `div(col("qty"), 2)` | `("qty" / 2)` | integer | immutable |
 | `mod(col("qty"), 4)` | `("qty" % 4)` | integer | immutable |
 | `and([{ qty: gt(1) }, { title: eq("a") }])` | `("qty" > '1') and ("title" = 'a')` | boolean | immutable |
+| `or([{ qty: gt(1) }, { title: eq("a") }])` | `("qty" > '1') or ("title" = 'a')` | boolean | immutable |
 | `lower(col("title"))` | `lower("title")` | text | immutable |
 | `upper(col("title"))` | `upper("title")` | text | immutable |
 | `length(col("title"))` | `length("title")` | integer | immutable |
@@ -110,6 +111,28 @@ create index "lines_total_idx" on "public"."lines" ((("qty" * "price")));
 `concat` is not SQL `concat()`. That function is stable, so Postgres refuses it in a generated column. `concat` here reads a missing part as empty text and joins with `||`, which is immutable. A part that is not text is a compile error: cast it first.
 
 A cast to or from a date or time type is stable, because it can depend on the session. Reading a part of a `timestamptz` with `extract` is stable for the same reason. On a `timestamp` or a `date` it is immutable, and `atTimeZone` with a fixed zone turns a `timestamptz` into a `timestamp`.
+
+## `and` and `or` join conditions
+
+`and([a, b])` and `or([a, b])` take where objects and boolean expressions, in any mix, and nest in each other. Each part is parenthesised. An empty list is refused with OKM1120, because neither SQL text is valid without a part. In a policy or an index predicate, either one is accepted wherever a where object is.
+
+```ts
+import { and, or, includes } from "okmodel/expr";
+
+policies: () => ({
+  read: {
+    as: "restrictive", for: "select",
+    using: or([
+      includes(h.scopes, "invoices:read"),
+      and([includes(h.scopes, "invoices:read:own"), { ownerId: h.principal }]),
+    ]),
+  },
+}),
+```
+
+`h` is the `handles` object of a `sessionSettings()` call. The full program is under [An expression as a predicate](/docs/schema/policies#an-expression-as-a-predicate).
+
+`or` from `okmodel/expr` is not the `or` from `okmodel/pg`. The `okmodel/pg` one is a `where` operator, `where: or([{ a: 1 }, { b: 2 }])`, and holds where objects only. The `okmodel/expr` one builds an expression and holds expressions too. They live in different entries, so import the one you mean.
 
 ## Comparisons are the `where` operators [feature="expr.where"]
 

@@ -21,6 +21,7 @@ import {
   lower,
   nullif,
   now,
+  or,
   setting,
   type Expr,
   type ImmutableExpr,
@@ -49,6 +50,9 @@ expectTypeOf(jsonText(col("j"), "k")).toEqualTypeOf<Expr<string, true, "immutabl
 expectTypeOf(cast(n, "text")).toEqualTypeOf<Expr<string, false, "immutable">>();
 expectTypeOf(atTimeZone(ts, "UTC")).toEqualTypeOf<Expr<Timestamp, false, "immutable">>();
 expectTypeOf(and([{ n: gt(1) }])).toEqualTypeOf<Expr<boolean, false, "immutable">>();
+expectTypeOf(or([{ n: gt(1) }, and([{ n: gt(2) }])])).toEqualTypeOf<
+  Expr<boolean, false, "immutable">
+>();
 expectTypeOf(caseWhen([[{ n: gt(5) }, "big"]], "small")).toEqualTypeOf<
   Expr<string, false, "immutable">
 >();
@@ -108,3 +112,9 @@ setting("app.x", "jsonb");
 atTimeZone(tn, "UTC");
 // @ts-expect-error and takes where objects and boolean expressions, not a timestamp
 and(now());
+// @ts-expect-error or takes where objects and boolean expressions, not a timestamp
+or(now());
+// @ts-expect-error a non-boolean member is a type error
+or([{ n: gt(1) }, n]);
+// @ts-expect-error a text expression is not a boolean member
+or([lower(s)]);

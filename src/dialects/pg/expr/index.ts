@@ -318,22 +318,52 @@ export function mod<const A extends Num, const B extends Num>(
   return binary("%", a, b) as never;
 }
 
+/** Reads the parts of `and()` or `or()`: a non-empty array of where objects and boolean expressions. */
+function partsOf(
+  name: "and" | "or",
+  parts: readonly (Cond | Expr<boolean>)[],
+): readonly (Cond | Node)[] {
+  const fix = `Pass an array with at least one part: ${name}([a, b]).`;
+  if (!Array.isArray(parts) || parts.length === 0) {
+    refuseValue(`${name}()`, "its parts", parts, fix);
+  }
+  return parts.map((part) => (isExpr(part) ? part[EXPR] : part));
+}
+
 /**
  * Every part holds. A part is a where object or a boolean expression.
  *
  * Operands inside a where object are not tracked by the type, so Postgres is
  * the judge of those (see `checkScratch`).
  *
- * @param parts - Where objects and boolean expressions
+ * `okmodel/pg` also exports an `and` operator for where objects. This one is
+ * `okmodel/expr`'s and takes boolean expressions too.
+ *
+ * @param parts - Where objects and boolean expressions. At least one
  * @returns A boolean expression
  */
 export function and<const P extends readonly (Cond | Expr<boolean>)[]>(
   parts: P,
 ): Expr<boolean, false, Worst<VolOf<P[number]>>> {
-  if (!Array.isArray(parts)) {
-    refuseValue("and()", "its parts", parts, "Pass an array: and([a, b]).");
-  }
-  return make({ k: "and", parts: parts.map((part) => (isExpr(part) ? part[EXPR] : part)) });
+  return make({ k: "and", parts: partsOf("and", parts) });
+}
+
+/**
+ * Some part holds. A part is a where object or a boolean expression, and each
+ * is parenthesised, so `or` nests in `and` and the other way round.
+ *
+ * This is `or` from `okmodel/expr`. `okmodel/pg` exports an operator also
+ * called `or`, which joins where objects inside a `where`. That one cannot
+ * hold an expression member; this one can, so use it in a policy `using` or
+ * `check`, an index predicate, or a generated column.
+ *
+ * @param parts - Where objects and boolean expressions. At least one
+ * @returns A boolean expression
+ */
+export function or<const P extends readonly (Cond | Expr<boolean>)[]>(
+  parts: P,
+): Expr<boolean, false, Worst<VolOf<P[number]>>> {
+  return make({ k: "or", parts: partsOf("or", parts) });
 }
 
 /**

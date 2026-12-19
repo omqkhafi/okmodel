@@ -17,12 +17,13 @@ const gate = await loadPostgresGate();
 /** A schema module with one `notes` table and the given policies, as source text. */
 function program(policies: string, extra = ""): string {
   return `import { schema, table, t } from "okmodel/pg";
-import { and } from "okmodel/expr";
+import { and, includes, or } from "okmodel/expr";
 import "okmodel/policy";
 import { sessionSettings } from "okmodel/session";
 
 const session = sessionSettings({
   userId: { name: "app.user_id", type: "uuid" },
+  principal: { name: "app.principal", type: "uuid" },
   scopeList: { name: "app.scopes", type: "text[]" },
 });
 void session;
@@ -193,6 +194,21 @@ const VARIANTS: readonly Variant[] = [
       expect(policies.own?.qual).toContain("app.user_id");
       expect(policies.own?.qual).toContain("level");
       expect(pulledPolicy(pulled, "own")).toContain("app.user_id");
+    },
+  },
+  {
+    title: "an or() of expressions with and() nested, restrictive",
+    v1: program(
+      `      read: { as: "restrictive", for: "select", to: "public", using: or([includes(session.handles.scopeList, "invoices:read"), and([includes(session.handles.scopeList, "invoices:read:own"), { ownerId: session.handles.principal }])]) },`,
+    ),
+    v2: program(
+      `      read: { as: "restrictive", for: "select", to: "public", using: or([includes(session.handles.scopeList, "invoices:read"), and([includes(session.handles.scopeList, "invoices:read:own"), { ownerId: session.handles.principal }, { locked: false }]), { level: 9 }]) },`,
+    ),
+    expect(policies, pulled) {
+      expect(policies.read?.qual).toContain(" OR ");
+      expect(policies.read?.qual).toContain("app.principal");
+      expect(policies.read?.qual).toContain("level");
+      expect(pulledPolicy(pulled, "read")).toContain("app.scopes");
     },
   },
 ];

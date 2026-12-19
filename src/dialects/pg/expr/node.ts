@@ -55,6 +55,7 @@ export type Node =
     }
   | { readonly k: "setting"; readonly name: string; readonly type: SettingType }
   | { readonly k: "and"; readonly parts: readonly (Cond | Node)[] }
+  | { readonly k: "or"; readonly parts: readonly (Cond | Node)[] }
   | { readonly k: "user" }
   | { readonly k: "call"; readonly name: string }
   | { readonly k: "includes"; readonly list: Node; readonly value: Node };

@@ -1345,6 +1345,10 @@
       "kind": "stable"
     },
     {
+      "name": "or",
+      "kind": "stable"
+    },
+    {
       "name": "range",
       "kind": "stable"
     },
