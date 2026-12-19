@@ -232,8 +232,8 @@ for (const driver of DRIVERS) {
     async () => {
       const unit = await open(driver);
       try {
-        if (driver.name === "bun" || driver.name === "PGlite") {
-          // These drivers cannot cancel a running statement, so the adapter refuses the option up front.
+        if (driver.name === "PGlite") {
+          // PGlite cannot cancel a running statement, so the adapter refuses the option up front.
           const refused = await caught(() =>
             unit.scoped.execute("select pg_sleep(30)", undefined, { timeout: 300 }),
           );

@@ -64,8 +64,8 @@ export const NODE_POSTGRES_CAPABILITIES = /* @__PURE__ */ Object.freeze({
  * Bun.sql execution flags.
  *
  * Interactive transactions, cursor streaming, and listen pass the conformance
- * suite. `cancel` is false: `Query.cancel()` does not abort the backend
- * (Bun 1.4), so the cancel and in-flight timeout cases are skipped.
+ * suite. `cancel` is true: since Bun 1.4.4 `Query.cancel()` sends a
+ * CancelRequest and the backend stops (decision:bun-sql-cancels-and-honours-timeouts).
  * Bun.sql has no describe API, so that case is skipped. RAISE NOTICE is not
  * surfaced, so the notice case is skipped. `prepare` is off, so a
  * parameterized query does not leave a named statement.
@@ -74,7 +74,7 @@ export const BUNSQL_CAPABILITIES = /* @__PURE__ */ Object.freeze({
   transactions: "interactive",
   stream: true,
   listen: true,
-  cancel: false,
+  cancel: true,
 } as const satisfies DriverCapabilities);
 
 /**

@@ -107,7 +107,7 @@ export async function capabilities(url: string) {
 
 ### Bun.sql
 
-Another runtime cannot load the `bun` import. There is no package to install. [Installation](/docs/start/installation) has the minimum Bun, and an older Bun is refused with [OKM1947](/docs/reference/errors#okm1947). There is no `pool.describe`. `RAISE NOTICE` is not surfaced. `capabilities.cancel` is false. On Bun 1.4, `Query.cancel()` does not abort an in-flight backend statement.
+Another runtime cannot load the `bun` import. There is no package to install. [Installation](/docs/start/installation) has the minimum Bun, and an older Bun is refused with [OKM1947](/docs/reference/errors#okm1947). There is no `pool.describe`. `RAISE NOTICE` is not surfaced. `capabilities.cancel` is true: since Bun 1.4.4 `Query.cancel()` sends a CancelRequest and the backend stops, so a positive `timeout` and a `signal` cancel a running statement.
 
 ```ts title="bun.ts"
 import { connect } from "okmodel/pg/bun"; // [!code focus]
@@ -129,7 +129,7 @@ export async function capabilities(url: string) {
   transactions: "interactive",
   stream: true,
   listen: true,
-  cancel: false,
+  cancel: true,
 }
 ```
 
@@ -301,7 +301,7 @@ export const db = await connect(process.env.DATABASE_URL!, { schema: app }); // 
 
 ### Timeouts on drivers that cannot cancel
 
-Bun.sql, PGlite, and Neon refuse a positive `timeout` on a call, on `tx()`, and on `batch()`, because they cannot cancel a statement that is already running. The refusal is [OKM1111](/docs/reference/errors#okm1111) with the message ``This driver cannot cancel a statement, so it cannot honour option `timeout`.``, and it happens before the statement is sent. The keys and the messages for the drivers that do cancel are on [Pool deadlines](/docs/operate/session-and-pool#pool-deadlines-timeouts).
+PGlite and Neon refuse a positive `timeout` on a call, on `tx()`, and on `batch()`, because they cannot cancel a statement that is already running. The refusal is [OKM1111](/docs/reference/errors#okm1111) with the message ``This driver cannot cancel a statement, so it cannot honour option `timeout`.``, and it happens before the statement is sent. The keys and the messages for the drivers that do cancel are on [Pool deadlines](/docs/operate/session-and-pool#pool-deadlines-timeouts).
 
 ```ts title="refused-timeout.ts"
 import { connect } from "okmodel/pg/pglite";

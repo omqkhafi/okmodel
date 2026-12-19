@@ -38,22 +38,18 @@ type Db = {
 const DRIVERS: readonly {
   readonly name: string;
   readonly open: (url: string) => Db;
-  readonly timeoutWaits: boolean;
 }[] = [
   {
     name: "postgres.js",
     open: (url) => connectPostgres(url, { schema: app, max: 1 }) as unknown as Db,
-    timeoutWaits: true,
   },
   {
     name: "node-postgres",
     open: (url) => connectPg(url, { schema: app, max: 1 }) as unknown as Db,
-    timeoutWaits: true,
   },
   {
     name: "bun.sql",
     open: (url) => connectBun(url, { schema: app, max: 1 }) as unknown as Db,
-    timeoutWaits: false,
   },
 ];
 
@@ -198,12 +194,8 @@ for (const driver of DRIVERS) {
         if (!(error instanceof OkmError)) return;
         expect(elapsed).toBeLessThan(800);
         expect(ran).toBe(false);
-        if (driver.timeoutWaits) {
-          expect(error.kind).toBe("timeout");
-          expect(error.code).toBe("timeout");
-        } else {
-          expect(error.code).toBe("OKM1111");
-        }
+        expect(error.kind).toBe("timeout");
+        expect(error.code).toBe("timeout");
         await holder;
         await sleep(100);
         const next = await Promise.race([

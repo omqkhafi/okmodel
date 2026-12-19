@@ -171,8 +171,7 @@ for (const driver of DRIVERS) {
         expect(await db.tx((tx) => tx.advisoryLock(key))).toBeUndefined();
         await holding(db, key, async () => {
           const error = await failure(() => db.tx((tx) => tx.advisoryLock(key, { timeout: 300 })));
-          // Bun.sql cannot cancel a statement, so it refuses `timeout` (OKM1111) on every call.
-          expect(error.kind).toBe(driver.name === "bun.sql" ? "invalid" : "timeout");
+          expect(error.kind).toBe("timeout");
         });
       } finally {
         await db.close();

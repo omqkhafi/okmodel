@@ -13,7 +13,7 @@ The compatibility list is <SupportPhrase />. The floor is 15: Postgres 13 is pas
 Postgres: native. Since 18. Proof passes (`proof:type.uuidv7`). A check with `enforced: false` is `NOT ENFORCED`, native since 18 (`proof:check.notEnforced`). `ALTER CONSTRAINT` enforcement needs 19; 18 drops the check and adds it again.
 
 
-PGlite embeds PostgreSQL 19.0 (PGlite 0.6.1). PGlite runs in the check job. The in-process wire server runs in the check job. postgres.js, node-postgres, and Bun.sql run in the postgres job (`REQUIRE_DOCKER=1`). Bun.sql runs only under Bun. A skip means the adapter did not declare the capability that case needs. node-postgres and Bun.sql do not describe a statement without running it. Bun.sql does not surface RAISE NOTICE and does not abort an in-flight statement. PGlite has no socket to cut, so COMMIT loss (`r2.commit-loss`, `r2.batch-commit-loss`) is `unsupported` in `okm driver test`, with that reason. It is not a silent skip.
+PGlite embeds PostgreSQL 19.0 (PGlite 0.6.1). PGlite runs in the check job. The in-process wire server runs in the check job. postgres.js, node-postgres, and Bun.sql run in the postgres job (`REQUIRE_DOCKER=1`). Bun.sql runs only under Bun. A skip means the adapter did not declare the capability that case needs. node-postgres and Bun.sql do not describe a statement without running it. Bun.sql does not surface RAISE NOTICE. PGlite has no socket to cut, so COMMIT loss (`r2.commit-loss`, `r2.batch-commit-loss`) is `unsupported` in `okm driver test`, with that reason. It is not a silent skip.
 
 Each driver is tested at the lowest version its peer range allows and at its newest release, on Postgres 18: postgres.js 4.2.0, node-postgres 8.16.0, `@neondatabase/serverless` 1.2.1, and PGlite 0.6.1, which is also the newest. The peer ranges are `^4.2.0`, `^8.16.0`, `^1.2.1`, and `^0.6.1`. postgres.js 3 is not supported. The floor job installs one version in a scratch directory over the locked one, then runs the driver suite, the error suite, and the transaction suite for that driver, the files that hold the driver's own cases, and the files that read dates and times in Asia/Riyadh and America/Los_Angeles (`scripts/ci-driver-floor.ts`). Neon runs against a local endpoint and needs no credentials. A driver that fails at its declared floor raises the floor to the lowest version that passes.
 
@@ -35,10 +35,10 @@ Neon is not a column in this table. postgres.js and node-postgres pointed at Neo
 | batch rolls back a failure at each position | pass | pass | pass | pass |
 | batch reports a deferred constraint at commit | pass | pass | pass | pass |
 | rejects a pre-aborted signal before the statement | pass | pass | pass | pass |
-| cancels an in-flight statement | pass | pass | skip | skip |
-| times out an in-flight statement | pass | pass | skip | skip |
-| cancels a batch and rolls it back | pass | pass | skip | skip |
-| times out a batch and rolls it back | pass | pass | skip | skip |
+| cancels an in-flight statement | pass | pass | pass | skip |
+| times out an in-flight statement | pass | pass | pass | skip |
+| cancels a batch and rolls it back | pass | pass | pass | skip |
+| times out a batch and rolls it back | pass | pass | pass | skip |
 | runs a batch inside a transaction on a savepoint | pass | pass | pass | pass |
 | clears a custom setting and an advisory lock on release | pass | pass | pass | pass |
 | reports pool stats | pass | pass | pass | pass |
@@ -54,7 +54,7 @@ Neon is not a column in this table. postgres.js and node-postgres pointed at Neo
 | maps an exclusion violation | pass | pass | pass | pass |
 | maps serialization, deadlock, and lock timeout | pass | pass | pass | pass |
 | maps a statement timeout | pass | pass | pass | pass |
-| maps an in-flight statement timeout | pass | pass | skip | skip |
+| maps an in-flight statement timeout | pass | pass | pass | skip |
 | maps a cancelled call and does not retry it | pass | pass | pass | pass |
 | maps a connection failure | pass | pass | pass | pass |
 | carries batchIndex on a batch failure and null at commit | pass | pass | pass | pass |
