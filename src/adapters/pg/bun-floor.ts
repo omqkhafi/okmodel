@@ -9,13 +9,13 @@
 import { OkmError } from "../../contracts/error.js";
 
 /** The lowest Bun version `okmodel/pg/bun` opens on. */
-export const BUN_FLOOR = "1.4.4";
+export const BUN_FLOOR = "1.5.0";
 
 /**
  * Whether `version` is at least `minimum` (major.minor.patch; a suffix such as `-canary` is ignored).
  *
  * @param version - `Bun.version`
- * @param minimum - Floor such as `1.4.4`
+ * @param minimum - Floor such as `1.5.0`
  * @returns `true` when version meets the floor, `false` when it is lower or not a version
  */
 export function bunAtLeast(version: string, minimum: string): boolean {

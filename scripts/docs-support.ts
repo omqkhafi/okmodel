@@ -123,7 +123,7 @@ export type DriverRow = {
  * `.bun-version` for Bun, the `temporal` job matrix for Node.
  */
 export const RUNTIMES: readonly RuntimeRow[] = [
-  { name: "Bun", minimum: "1.4.4+", tested: "1.4.4", engine: "bun" },
+  { name: "Bun", minimum: "1.5.0+", tested: "1.5.0", engine: "bun" },
   { name: "Node.js", minimum: "22.18+", tested: "22, 24, 26 (portable checks)", engine: "node" },
   { name: "Cloudflare Workers (Neon)", minimum: "nodejs_compat", tested: "Miniflare" },
   { name: "Deno", minimum: `[not supported](${DENO_PAGE})`, tested: "not run" },
@@ -151,8 +151,8 @@ export const DRIVERS: readonly DriverRow[] = [
   {
     name: "Bun.sql",
     import: "okmodel/pg/bun",
-    minimum: "Bun 1.4.4+",
-    tested: "Bun 1.4.4",
+    minimum: "Bun 1.5.0+",
+    tested: "Bun 1.5.0",
     source: { engine: "bun" },
   },
   {

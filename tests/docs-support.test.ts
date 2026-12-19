@@ -144,10 +144,10 @@ test("the driver table lists the five drivers by import path", () => {
 test("a minimum that differs from engines or a peer range fails the check", () => {
   expect(manifestProblems(manifest())).toEqual([]);
   const bun = manifest();
-  bun.engines = { ...bun.engines, bun: ">=1.5.0" };
+  bun.engines = { ...bun.engines, bun: ">=1.5.1" };
   expect(manifestProblems(bun)).toEqual([
-    "docs-support: Bun minimum 1.4.4+ is not the package.json floor 1.5.0+",
-    "docs-support: Bun.sql minimum Bun 1.4.4+ is not the package.json floor 1.5.0+",
+    "docs-support: Bun minimum 1.5.0+ is not the package.json floor 1.5.1+",
+    "docs-support: Bun.sql minimum Bun 1.5.0+ is not the package.json floor 1.5.1+",
   ]);
   const node = manifest();
   node.engines = { ...node.engines, node: ">=24.0" };

@@ -258,7 +258,7 @@ function gitOutput(args: readonly string[]): {
 } {
   const proc = Bun.spawnSync(["git", ...args], { stdout: "pipe", stderr: "pipe" });
   return {
-    code: proc.exitCode,
+    code: proc.exitCode ?? 1,
     stdout: proc.stdout.toString(),
     stderr: proc.stderr.toString(),
   };

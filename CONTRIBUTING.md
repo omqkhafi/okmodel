@@ -1,6 +1,6 @@
 # Contributing
 
-OKModel is built one prompt at a time. Use Bun only (`bun`, `bunx`). Do not use npm, pnpm, yarn, or another package manager. The repository pins one Bun version in `.bun-version` (currently `1.4.4`). CI reads that file. `bun run verify:fast` prints a warning when the local Bun differs and still continues.
+OKModel is built one prompt at a time. Use Bun only (`bun`, `bunx`). Do not use npm, pnpm, yarn, or another package manager. The repository pins one Bun version in `.bun-version` (currently `1.5.0`). CI reads that file. `bun run verify:fast` prints a warning when the local Bun differs and still continues.
 
 ## Branches
 
@@ -10,7 +10,7 @@ The title `type(scope): summary` is the only pull request requirement. The workf
 
 ## Checks
 
-Run `bun run verify:fast` once, push once, and stop. It checks format, lint, types, layers, purity, docs, and the readme, then runs `bun test --changed` against the merge-base with `origin/main` (Bun 1.4, the flag landed in 1.3.13). A docs-only diff passes with no tests. Do not poll CI, except the one check-run read that an explicit merge message calls for (`AGENTS.md` § Merge flow). Do not merge `main` into the branch unless the push is rejected for a real conflict. Do not push an empty commit.
+Run `bun run verify:fast` once, push once, and stop. It checks format, lint, types, layers, purity, docs, and the readme, then runs `bun test --changed` against the merge-base with `origin/main` (Bun 1.5, the flag landed in 1.3.13). A docs-only diff passes with no tests. Do not poll CI, except the one check-run read that an explicit merge message calls for (`AGENTS.md` § Merge flow). Do not merge `main` into the branch unless the push is rejected for a real conflict. Do not push an empty commit.
 
 Do not add notes under `## Unreleased` or bump `package.json` on a pull request. A release generates the notes from merged titles. A version change that is not a prerelease publish or a release fails the release-flow check, and so does a new changelog bullet. Correcting the text of an existing shipped note is allowed when `## Unreleased` stays unchanged.
 

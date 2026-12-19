@@ -43,12 +43,12 @@ test("the Postgres 19 refusal is not supported", async () => {
 
 test("any other error is thrown, not read as a skip", async () => {
   const denied = serverError("42501", "permission denied to set parameter");
-  expect(probeStringsOff(fakeDriver(denied).run)).rejects.toBe(denied);
+  await expect(probeStringsOff(fakeDriver(denied).run)).rejects.toBe(denied);
   const sameCode = serverError(
     "0A000",
     "cannot set parameter inside a security-restricted operation",
   );
-  expect(probeStringsOff(fakeDriver(sameCode).run)).rejects.toBe(sameCode);
+  await expect(probeStringsOff(fakeDriver(sameCode).run)).rejects.toBe(sameCode);
   const noCode = new Error("non-standard string literals are not supported");
-  expect(probeStringsOff(fakeDriver(noCode).run)).rejects.toBe(noCode);
+  await expect(probeStringsOff(fakeDriver(noCode).run)).rejects.toBe(noCode);
 });

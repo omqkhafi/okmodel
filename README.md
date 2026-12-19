@@ -30,7 +30,7 @@ okmodel 0.12.2. PostgreSQL 15 and later; tested on 15 to 19. 5 tested majors. 15
 | Engine or runtime         | Minimum                                                          | Tested                       |
 | ------------------------- | ---------------------------------------------------------------- | ---------------------------- |
 | PostgreSQL                | 15+                                                              | 15 to 19                     |
-| Bun                       | 1.4.4+                                                           | 1.4.4                        |
+| Bun                       | 1.5.0+                                                           | 1.5.0                        |
 | Node.js                   | 22.18+                                                           | 22, 24, 26 (portable checks) |
 | Cloudflare Workers (Neon) | nodejs_compat                                                    | Miniflare                    |
 | Deno                      | [not supported](https://okm.omqkhafi.dev/docs/start/why-okmodel) | not run                      |
@@ -39,7 +39,7 @@ okmodel 0.12.2. PostgreSQL 15 and later; tested on 15 to 19. 5 tested majors. 15
 | --------------- | ----------------------- | ---------- | ---------------- |
 | postgres.js     | `okmodel/pg/postgresjs` | 4.2.0      | 4.2.0            |
 | node-postgres   | `okmodel/pg/pg`         | 8.16.0     | 8.16.0 to 8.23.1 |
-| Bun.sql         | `okmodel/pg/bun`        | Bun 1.4.4+ | Bun 1.4.4        |
+| Bun.sql         | `okmodel/pg/bun`        | Bun 1.5.0+ | Bun 1.5.0        |
 | PGlite          | `okmodel/pg/pglite`     | 0.6.1      | 0.6.1            |
 | Neon serverless | `okmodel/pg/neon`       | 1.2.1      | 1.2.1 to 1.2.2   |
 
