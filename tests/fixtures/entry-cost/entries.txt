@@ -259,14 +259,13 @@ entry okmodel/pg	47	308167
   shared/dialects/pg/temporal	5669
   shared/dialects/pg/text	1728
   shared/dialects/pg/time	5083
-entry okmodel/pg/bun	22	139522
+entry okmodel/pg/bun	21	138955
   runtime/pg/bun.js	2782
-  shared/adapters/capabilities	1226
+  shared/adapters/capabilities	1225
   shared/adapters/failure	4614
   shared/adapters/pg/bun-close	390
-  shared/adapters/pg/bun-floor	7159
+  shared/adapters/pg/bun-floor	6826
   shared/adapters/pg/idle-ms	487
-  shared/adapters/pg/no-inflight-timeout	233
   shared/adapters/pg/session	3349
   shared/contracts/catalog/identifier	7906
   shared/contracts/error	13312
@@ -365,9 +364,9 @@ entry okmodel/pg/hstore	17	85094
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
-entry okmodel/pg/listen	19	166870
+entry okmodel/pg/listen	19	166869
   runtime/pg/listen.js	1095
-  shared/adapters/capabilities	1226
+  shared/adapters/capabilities	1225
   shared/contracts/catalog/identifier	7906
   shared/contracts/connection-text	1764
   shared/contracts/error	13312
@@ -410,9 +409,9 @@ entry okmodel/pg/named	4	29082
   shared/adapters/pg/bunsql-shared	9178
   shared/contracts/error	13312
   shared/contracts/option	5122
-entry okmodel/pg/neon	22	142855
+entry okmodel/pg/neon	22	142854
   runtime/pg/neon.js	6111
-  shared/adapters/capabilities	1226
+  shared/adapters/capabilities	1225
   shared/adapters/failure	4614
   shared/adapters/pg/idle-ms	487
   shared/adapters/pg/neon	7377
@@ -445,9 +444,9 @@ entry okmodel/pg/partition	11	86520
   shared/dialects/pg/quote	743
   shared/dialects/pg/sql-text	706
   shared/dialects/sql-scan	11045
-entry okmodel/pg/pg	22	141452
+entry okmodel/pg/pg	22	141451
   runtime/pg/pg.js	3272
-  shared/adapters/capabilities	1226
+  shared/adapters/capabilities	1225
   shared/adapters/failure	4614
   shared/adapters/pg/idle-ms	487
   shared/adapters/pg/nodepostgres	8558
@@ -497,9 +496,9 @@ entry okmodel/pg/pgcrypto	17	85666
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
-entry okmodel/pg/pglite	19	134976
+entry okmodel/pg/pglite	19	134975
   runtime/pg/pglite.js	1315
-  shared/adapters/capabilities	1226
+  shared/adapters/capabilities	1225
   shared/adapters/failure	4614
   shared/adapters/pg/no-inflight-timeout	233
   shared/adapters/pg/pglite	8306
@@ -543,9 +542,9 @@ entry okmodel/pg/pgvector	25	146483
   shared/dialects/pg/sql-text	706
   shared/dialects/pg/storage	12468
   shared/dialects/pg/table	13218
-entry okmodel/pg/postgresjs	21	141765
+entry okmodel/pg/postgresjs	21	141764
   runtime/pg/postgresjs.js	607
-  shared/adapters/capabilities	1226
+  shared/adapters/capabilities	1225
   shared/adapters/error	2062
   shared/adapters/failure	4614
   shared/adapters/pg/idle-ms	487
@@ -624,9 +623,9 @@ entry okmodel/pg/unaccent	16	84433
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
-entry okmodel/pg/watch	23	217878
+entry okmodel/pg/watch	23	217877
   runtime/pg/watch.js	2597
-  shared/adapters/capabilities	1226
+  shared/adapters/capabilities	1225
   shared/contracts/catalog/action	314
   shared/contracts/catalog/identifier	7906
   shared/contracts/catalog/identity-key	27485

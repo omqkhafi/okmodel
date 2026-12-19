@@ -31,7 +31,6 @@ import { assertBunFloor } from "./bun-floor.js";
 import { closeWithin } from "./bun-close.js";
 import { runCall, type Watch } from "./call.js";
 import { idleMs, readIdleTimeout } from "./idle-ms.js";
-import { noTimeout } from "./no-inflight-timeout.js";
 import type { Named, Sender } from "./bunsql-named.js";
 import type { NamedHint } from "./bunsql-shared.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
@@ -95,8 +94,6 @@ export type HeldPool = {
   readonly counters: Counters;
   readonly notices: ReturnType<typeof noticeBuffer>;
   readonly isClosed: () => boolean;
-  /** Sockets this pool has closed. The count never returns to zero. */
-  readonly closures: () => number;
   /**
    * Drops a pool Bun has wedged.
    *
@@ -198,10 +195,8 @@ export function open(config: BunSqlConfig): DriverPool {
   const isClosed = (): boolean => closed;
   // A backend the server has already closed. The next statement drains it
   // before reuse. The count lives on this pool, not at module scope.
-  // `dropped` is cleared after a drain. `closures` only grows, so a reserved
-  // handle can see a reconnect that the drain already forgot.
+  // `dropped` is cleared after a drain.
   let dropped = 0;
-  let closures = 0;
 
   const feature = namedMode(config.prepared, "open()");
   let namedPool: Promise<Named> | undefined;
@@ -236,7 +231,6 @@ export function open(config: BunSqlConfig): DriverPool {
       ...(config.driver as object | undefined),
       onclose() {
         dropped += 1;
-        closures += 1;
       },
     });
   const slot = { sql: make() };
@@ -246,7 +240,6 @@ export function open(config: BunSqlConfig): DriverPool {
     // The wedged client is not closed: close() does not return (oven-sh/bun#46166).
     slot.sql = make();
     dropped = 0;
-    closures += 1;
     return slot.sql;
   };
 
@@ -272,7 +265,6 @@ export function open(config: BunSqlConfig): DriverPool {
     counters,
     notices,
     isClosed,
-    closures: () => closures,
     replaceDead,
   };
 
@@ -321,8 +313,6 @@ export function open(config: BunSqlConfig): DriverPool {
   const pool: DriverPool = {
     capabilities: BUNSQL_CAPABILITIES,
     execute(text, params, options) {
-      const refused = noTimeout(options);
-      if (refused !== undefined) return refused;
       const hint =
         feature !== undefined ? (options as { named?: NamedHint } | undefined)?.named : undefined;
       return runCall(closed, options, (watch) =>
@@ -334,8 +324,6 @@ export function open(config: BunSqlConfig): DriverPool {
       );
     },
     async batch(statements, options) {
-      const refused = noTimeout(options);
-      if (refused !== undefined) return refused;
       const connection = await checkout(true);
       try {
         return await connection.batch(statements, options);

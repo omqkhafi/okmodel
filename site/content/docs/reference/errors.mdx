@@ -6,7 +6,7 @@ since: "0.10"
 status: stable
 ---
 
-Changed in 0.12: query handles lose `.safe()` in favor of `safe(query)`, the codes OKM1030, OKM1051, OKM1061, OKM1110, OKM1191, OKM1201, OKM1202, and OKM1604 are removed, the codes OKM1129, OKM1131, OKM1402, OKM1403, OKM1805, OKM1849, OKM1951, OKM1952, OKM1953, OKM1954, and OKM1955 are new, and Bun.sql and PGlite reject a positive `timeout` as OKM1111, not OKM1120.
+Changed in 0.12: query handles lose `.safe()` in favor of `safe(query)`, the codes OKM1030, OKM1051, OKM1061, OKM1110, OKM1191, OKM1201, OKM1202, and OKM1604 are removed, the codes OKM1129, OKM1131, OKM1402, OKM1403, OKM1805, OKM1849, OKM1951, OKM1952, OKM1953, OKM1954, and OKM1955 are new, and PGlite and Neon reject a positive `timeout` as OKM1111, not OKM1120.
 
 A failure from the client is an `OkmError`. Import the class from `okmodel`.
 
@@ -257,7 +257,7 @@ These SQLSTATEs keep their kind and add a reason.
 
 `fields()` uses that reason. With a schema, the reason is the catalog object's name key for the columns the error names. With no schema, `table_pkey` becomes `pkey`, and a trailing `_fkey`, `_check`, or `_key` is removed. No constraint name leaves the kind as the reason. PostgreSQL reports a failed check with no column, so with a schema a check written with column handles takes its `columns` from the schema. A domain check is reported with no table and no column. The error takes the table of the call that failed and keeps `columns` empty, so a client can mark the form or the table but not one field.
 
-Bun.sql and PGlite reject a positive `timeout` as `OKM1111`. The message says the driver cannot cancel a statement. The kind is `invalid`. They cannot cancel a statement that is already running.
+PGlite and Neon reject a positive `timeout` as `OKM1111`. The message says the driver cannot cancel a statement. The kind is `invalid`. These drivers cannot cancel a statement that is already running.
 
 ## Doctor
 

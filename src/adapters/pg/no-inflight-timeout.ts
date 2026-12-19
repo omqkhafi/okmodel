@@ -1,7 +1,8 @@
 /**
  * Refusal for a driver that cannot cancel an in-flight statement (D224).
  *
- * Bun.sql, PGlite, and Neon refuse a positive `timeout`. The OKM1111 text loads with
+ * PGlite and Neon refuse a positive `timeout`. Bun.sql cancels since 1.4.4
+ * (decision:bun-sql-cancels-and-honours-timeouts). The OKM1111 text loads with
  * the lazy error module, so a connect entry does not carry it. Kind is
  * `invalid`, which separates it from kind `timeout`. `timeout: 0` still fails
  * immediately as kind `timeout`. `signal` is unchanged. postgres.js and

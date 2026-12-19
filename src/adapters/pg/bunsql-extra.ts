@@ -19,7 +19,6 @@ import { driverErrors, mapFailure, rejectClosed } from "../failure.js";
 import { closeWithin } from "./bun-close.js";
 import { closedSocketError, isBunClosedMessage } from "./bun-closed.js";
 import { runCall, type Watch } from "./call.js";
-import { noTimeout } from "./no-inflight-timeout.js";
 import { OUTCOME_SQL, outcomeOf } from "./outcome.js";
 import { send, type BunSqlConfig, type Counters, type HeldPool } from "./bunsql.js";
 import {
@@ -232,14 +231,6 @@ export async function checkout(
     },
   );
   let lost: Lost = { on: false };
-  // Snapshotted after the handle is reserved. A later close means this handle
-  // may already be a new connection, without the transaction or the tenant GUC.
-  const opened = held.closures();
-  const reconnected = (): Promise<never> | undefined => {
-    if (held.closures() === opened) return undefined;
-    lost.on = true;
-    return Promise.reject(new DriverError("Connection closed", { sqlstate: "08006" }));
-  };
   const guard = <T>(run: () => Promise<T>): Promise<T> =>
     refuseWhenLost(lost, () =>
       run().catch((error: unknown) => {
@@ -279,20 +270,12 @@ export async function checkout(
   const connection: DriverConnection & { evict(): void } = {
     execute: (text, params, options) => {
       cleaned = false;
-      const refused = noTimeout(options);
-      if (refused !== undefined) return refused;
-      const gone = reconnected();
-      if (gone !== undefined) return gone;
       return guard(() =>
         runCall(isClosed(), options, (watch) => session.query(text, params, watch)),
       );
     },
     batch: (statements, options) => {
       cleaned = false;
-      const refused = noTimeout(options);
-      if (refused !== undefined) return refused;
-      const gone = reconnected();
-      if (gone !== undefined) return gone;
       return guard(() =>
         runCall(isClosed(), options, async (watch: Watch | undefined) => {
           const { runAtomicBatch } = await import("./batch.js");
