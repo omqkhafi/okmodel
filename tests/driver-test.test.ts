@@ -77,10 +77,10 @@ async function expectFailure(argv: readonly string[], pattern: RegExp): Promise<
 }
 
 test("bunAtLeast matches engines.bun and refuses older versions", () => {
-  expect(bunAtLeast("1.4.4", BUN_FLOOR)).toBe(true);
-  expect(bunAtLeast("1.4.5", BUN_FLOOR)).toBe(true);
+  expect(bunAtLeast("1.5.0", BUN_FLOOR)).toBe(true);
+  expect(bunAtLeast("1.5.1", BUN_FLOOR)).toBe(true);
   expect(bunAtLeast("1.10.0", BUN_FLOOR)).toBe(true);
-  expect(bunAtLeast("1.4.3", BUN_FLOOR)).toBe(false);
+  expect(bunAtLeast("1.4.5", BUN_FLOOR)).toBe(false);
   expect(bunAtLeast("1.3.99", BUN_FLOOR)).toBe(false);
   expect(bunAtLeast("", BUN_FLOOR)).toBe(false);
 });

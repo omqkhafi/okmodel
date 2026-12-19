@@ -32,7 +32,7 @@ async function withWarmClient(
   body: (context: {
     cwd: string;
     admin: ReturnType<typeof openPostgres>;
-    db: ReturnType<typeof open>;
+    db: ReturnType<typeof openApp>;
     namedConnections: (expected: number) => Promise<number>;
   }) => Promise<void>,
 ): Promise<void> {
@@ -52,7 +52,7 @@ async function withWarmClient(
       await sleep(25);
     }
   };
-  const db = open(database.url);
+  const db = openApp(database.url);
   try {
     writeConfig(cwd, database.url);
     writeSchema(cwd);
@@ -73,10 +73,10 @@ async function withWarmClient(
     rmSync(cwd, { recursive: true, force: true });
     await database.close();
   }
+}
 
-  function open(url: string) {
-    return connect(url, { schema: app, max: 1, prepared: named({ max: 1 }) });
-  }
+function openApp(url: string) {
+  return connect(url, { schema: app, max: 1, prepared: named({ max: 1 }) });
 }
 
 postgresTest(

@@ -22,7 +22,7 @@ test("engines.bun, .bun-version, and the adapter floor are the same version", ()
 });
 
 test("a Bun below the floor is refused with OKM1947 and names the version found", () => {
-  for (const found of ["1.4.3", "1.3.12", "1.0.0", "0.9.9", "not-a-version"]) {
+  for (const found of ["1.4.5", "1.3.12", "1.0.0", "0.9.9", "not-a-version"]) {
     let failure: unknown;
     try {
       assertBunFloor(found);
@@ -36,7 +36,7 @@ test("a Bun below the floor is refused with OKM1947 and names the version found"
 });
 
 test("the floor and every newer version pass", () => {
-  for (const found of [BUN_FLOOR, "1.4.5", "1.10.0", "2.0.0", "1.4.4-canary.1"]) {
+  for (const found of [BUN_FLOOR, "1.5.1", "1.10.0", "2.0.0", "1.5.0-canary.1"]) {
     expect(() => assertBunFloor(found)).not.toThrow();
   }
 });

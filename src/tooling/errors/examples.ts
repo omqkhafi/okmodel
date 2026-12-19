@@ -721,8 +721,8 @@ thrown(
 
 thrown(
   "OKM1947",
-  () => assertBunFloor("1.4.3"),
-  () => assertBunFloor("1.4.4"),
+  () => assertBunFloor("1.4.5"),
+  () => assertBunFloor("1.5.0"),
 );
 
 thrown(
