@@ -73,21 +73,30 @@ const CASES: readonly (readonly [string, unknown, readonly number[]])[] = [
   ["column against an expression", { qty: gt(add(col<number>("limit_qty"), 1)) }, [4]],
 ];
 
-postgresTest(gate, "proof:expr.where", async () => {
-  await using(async (sql) => {
-    await create(sql);
-    await sql.unsafe(ROWS);
-    for (const [label, where, ids] of CASES) {
-      const text = await printWhere(on, where);
-      expect(text, label).not.toMatch(/\$\d/);
-      const rows = await sql.unsafe(`select id from items where ${text} order by id`);
-      expect(
-        rows.map((row) => Number(row.id)),
-        label,
-      ).toEqual([...ids]);
-    }
-  });
-});
+// Each of these creates an isolated database or a scratch server, which can pass 5 s on a loaded
+// runner (shard 18/s4 of #913). Same bound as the suite's other Postgres tests.
+const SLOW = 60_000;
+
+postgresTest(
+  gate,
+  "proof:expr.where",
+  async () => {
+    await using(async (sql) => {
+      await create(sql);
+      await sql.unsafe(ROWS);
+      for (const [label, where, ids] of CASES) {
+        const text = await printWhere(on, where);
+        expect(text, label).not.toMatch(/\$\d/);
+        const rows = await sql.unsafe(`select id from items where ${text} order by id`);
+        expect(
+          rows.map((row) => Number(row.id)),
+          label,
+        ).toEqual([...ids]);
+      }
+    });
+  },
+  SLOW,
+);
 
 postgresTest(
   gate,
@@ -106,6 +115,7 @@ postgresTest(
       ).toBe(1);
     });
   },
+  SLOW,
 );
 
 postgresTest(
@@ -119,6 +129,7 @@ postgresTest(
     ]);
     expect(verdict).toEqual({ ok: true });
   },
+  SLOW,
 );
 
 postgresTest(

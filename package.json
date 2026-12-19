@@ -257,6 +257,7 @@
     "check": "bun run format:check && bun run lint && bun run typecheck && bun run editor-check && bun run type-cost && bun run layers-check && bun run core-purity && bun run okid-drift && bun run docs:check && bun run readme:check && bun run compiler-api && bun run bundle-purity && bun run build && bun test && bun run test:runtimes && bun run publint && bun run attw && bun run pack-tracked && bun run pack-contract && bun run size",
     "ci:report": "bun ./scripts/ci-report.ts",
     "ci:fail": "bun ./scripts/ci-fail.ts",
+    "pr:check": "bun ./scripts/pr-check.ts",
     "verify:fast": "bun ./scripts/verify-fast.ts",
     "bump": "bun ./scripts/bump-version.ts",
     "release-check": "bun ./scripts/release-check.ts",
