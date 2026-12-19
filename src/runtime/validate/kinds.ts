@@ -6,6 +6,7 @@
  * this file does not know is `any`: it is not checked and not described.
  */
 
+import type { ColumnState } from "../../dialects/pg/column.js";
 import type { ColumnModel, TableModel } from "../../dialects/pg/model.js";
 
 /** Plain decimal text: no exponent, no leading zero. The only text a numeric column takes from the wire. */
@@ -14,13 +15,18 @@ export const PLAIN_DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const LIMITED = /^(?:varchar|character varying|char|character|bpchar)\((\d+)\)$/;
 const NUMERIC = /^numeric(?:\((\d+)(?:,(\d+))?\))?$/;
 
-/** The parts of a column definition the kind reads. */
+/** One effective column: the parts of its state the kind and the validation gate read. */
 export type Definition = {
   readonly state: {
     readonly typeLabel?: string | undefined;
     readonly enumLabels?: readonly string[] | undefined;
     readonly hasDefault?: boolean | undefined;
-  };
+  } & Partial<
+    Pick<
+      ColumnState<unknown>,
+      "validate" | "guarded" | "omitWrite" | "generated" | "nullable" | "picklist"
+    >
+  >;
 };
 
 /** The part of a column the kind reads from its model. */

@@ -109,7 +109,7 @@ entry okmodel/internal	12	66262
   shared/dialects/pg/expr/brand	445
   shared/dialects/pg/fn/registry	638
   shared/dialects/pg/quote	743
-entry okmodel/migrate	92	1444873
+entry okmodel/migrate	92	1444726
   shared/contracts/catalog/action	314
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/composite	1729
@@ -179,7 +179,7 @@ entry okmodel/migrate	92	1444873
   shared/runtime/connection-url	15915
   shared/runtime/preset-stack	272
   shared/runtime/presets	2947
-  shared/runtime/validate/kinds	4938
+  shared/runtime/validate/kinds	4785
   shared/runtime/warnings/catalog	19544
   shared/runtime/warnings/config	4469
   shared/tooling/cli/outcome	6667
@@ -201,7 +201,7 @@ entry okmodel/migrate	92	1444873
   shared/tooling/migrate/reprint-types	8115
   shared/tooling/migrate/unpulled	4816
   shared/tooling/migrate/weight-rate	237
-  tooling/migrate/index.js	18031
+  tooling/migrate/index.js	18037
 entry okmodel/observe	4	33762
   runtime/observe.js	368
   shared/contracts/error	13312
@@ -871,8 +871,8 @@ entry okmodel/traits	33	258573
   shared/runtime/connect-options	16481
   shared/runtime/plan	40669
   shared/runtime/safety-hook	292
-entry okmodel/validate	17	124695
-  runtime/validate/index.js	59373
+entry okmodel/validate	17	124570
+  runtime/validate/index.js	59401
   shared/contracts/catalog/action	314
   shared/contracts/catalog/identifier	7906
   shared/contracts/error	13312
@@ -888,7 +888,7 @@ entry okmodel/validate	17	124695
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/dialects/pg/sql-text	706
-  shared/runtime/validate/kinds	4938
+  shared/runtime/validate/kinds	4785
 entry okmodel/view	24	146553
   dialects/pg/view/index.js	14795
   shared/contracts/catalog/action	314

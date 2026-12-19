@@ -233,7 +233,7 @@ export function pathReader(
   const derived =
     column === undefined || kind?.k === "array"
       ? undefined
-      : derive(column, validationGate(source));
+      : derive(column, validationGate(source, held));
   return (text) => {
     if (typeof text !== "string") return { issue: "type" };
     const wire: unknown =
@@ -319,7 +319,7 @@ function runChecks(
 
 function compile(spec: Spec): Plan {
   const { model, source, op } = spec;
-  const stored = validationGate(source);
+  const stored = validationGate(source, spec.held);
   const kinds = kindsFor(model, spec.held);
   const chosen =
     spec.pick === undefined && spec.omit === undefined
