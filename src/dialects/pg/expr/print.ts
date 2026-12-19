@@ -63,9 +63,10 @@ export function printNode(
     case "includes":
       return `${printNode(node.value, column, cond)} = any (${printNode(node.list, column, cond)})`;
     case "and":
+    case "or":
       return node.parts
         .map((part) => `(${isNode(part) ? printNode(part, column, cond) : cond(part)})`)
-        .join(" and ");
+        .join(node.k === "and" ? " and " : " or ");
   }
 }
 

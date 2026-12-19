@@ -1031,6 +1031,41 @@ grant select on table "public"."notes" to "reporting";
 grant update on table "public"."notes" to "app";
 ```
 
+`or()` from `okmodel/expr` is the other join. Each part is a where object or a boolean expression, and `or` nests in `and` and the other way round. A restrictive policy that lets a broad scope through, or a narrow scope for the caller's own rows, reads like this:
+
+```ts title="or-policy.ts" roles
+import { and, includes, or } from "okmodel/expr";
+import { schema, table, t } from "okmodel/pg";
+import "okmodel/policy";
+import { sessionSettings } from "okmodel/session";
+
+const h = sessionSettings({
+  principal: { name: "app.principal", type: "uuid" },
+  scopes: { name: "app.scopes", type: "text[]" },
+}).handles;
+
+const invoices = table(
+  "invoices",
+  { id: t.uuid().primaryKey(), ownerId: t.uuid() },
+  {
+    policies: () => ({
+      read: {
+        as: "restrictive",
+        for: "select",
+        using: or([ // [!code focus]
+          includes(h.scopes, "invoices:read"),
+          and([includes(h.scopes, "invoices:read:own"), { ownerId: h.principal }]),
+        ]),
+      },
+    }),
+  },
+);
+
+export const app = schema({ tables: [invoices] });
+```
+
+`okmodel/pg` also exports an operator called `or`. It joins where objects inside a `where`, takes no expression, and is a different function. Import `or` from `okmodel/expr` for a policy or an index predicate.
+
 ### List setting [feature="session.list"]
 
 A `text[]` setting prints the cast outside the subselect, which is the form PostgreSQL accepts. `settingList` encodes the array for `set_config`, quoting elements that hold commas, quotes, braces, or backslashes. A setting that is not set reads as an empty array, not as null.

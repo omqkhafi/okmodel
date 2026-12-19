@@ -7,7 +7,12 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { and as exprAnd, call, isEmpty as exprIsEmpty } from "../src/dialects/pg/expr/index.js";
+import {
+  and as exprAnd,
+  call,
+  col,
+  isEmpty as exprIsEmpty,
+} from "../src/dialects/pg/expr/index.js";
 import { fn, statements, trigger } from "../src/dialects/pg/fn/index.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { sequence } from "../src/dialects/pg/seq/index.js";
@@ -169,7 +174,7 @@ test("an expression passed as where is refused", async () => {
   await db.connected;
   let failed: unknown;
   try {
-    const read: unknown = db.notes.find({ where: exprAnd([]) as never });
+    const read: unknown = db.notes.find({ where: exprAnd([col<boolean>("r")]) as never });
     await (read as Promise<unknown>);
   } catch (error) {
     failed = error;

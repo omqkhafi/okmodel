@@ -4,6 +4,10 @@ import { tag, type Or } from "../operators.js";
 /**
  * Disjunction of where objects.
  *
+ * This is the where-level operator from `okmodel/pg`. It cannot hold an
+ * expression member. `okmodel/expr` has its own `or`, which takes where
+ * objects and boolean expressions, for policies and index predicates.
+ *
  * @typeParam V - One branch
  * @param branches - Where objects, or-ed. One array: `or([a, b])`
  * @returns A tagged operator

@@ -66,6 +66,7 @@ const BUILT: Readonly<Record<string, helpers.Expr>> = {
   'div(col("qty"), 2)': helpers.div(helpers.col<number>("qty"), 2),
   'mod(col("qty"), 4)': helpers.mod(helpers.col<number>("qty"), 4),
   'and([{ qty: gt(1) }, { title: eq("a") }])': helpers.and([{ qty: gt(1) }, { title: eq("a") }]),
+  'or([{ qty: gt(1) }, { title: eq("a") }])': helpers.or([{ qty: gt(1) }, { title: eq("a") }]),
   'lower(col("title"))': helpers.lower(helpers.col<string>("title")),
   'upper(col("title"))': helpers.upper(helpers.col<string>("title")),
   'length(col("title"))': helpers.length(helpers.col<string>("title")),

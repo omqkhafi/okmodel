@@ -186,13 +186,18 @@ function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
         (part) => printWhere(part, sqlName, columnName),
       );
     case "and":
-      return `(${node.parts
-        .map((part) =>
-          isNode(part)
-            ? printNode(part, sqlName, columnName)
-            : printWhere(part, sqlName, columnName),
-        )
-        .join(" and ")})`;
+    case "or": {
+      const each = (part: Node | Readonly<Record<string, unknown>>): string =>
+        isNode(part) ? printNode(part, sqlName, columnName) : printWhere(part, sqlName, columnName);
+      // An `or` part is parenthesised so a where object of several keys stays one operand.
+      const wrapped = (part: Node | Readonly<Record<string, unknown>>): string =>
+        isNode(part) && (part.k === "and" || part.k === "or" || part.k === "op")
+          ? each(part)
+          : `(${each(part)})`;
+      return node.k === "or"
+        ? `(${node.parts.map(wrapped).join(" or ")})`
+        : `(${node.parts.map(each).join(" and ")})`;
+    }
     default:
       definition("This expression cannot be printed as an index.");
   }
