@@ -117,20 +117,12 @@ A cast to or from a date or time type is stable, because it can depend on the se
 `and([a, b])` and `or([a, b])` take where objects and boolean expressions, in any mix, and nest in each other. Each part is parenthesised. An empty list is refused with OKM1120, because neither SQL text is valid without a part. In a policy or an index predicate, either one is accepted wherever a where object is.
 
 ```ts
-import { and, or, includes } from "okmodel/expr";
+import { and, col, or } from "okmodel/expr";
 
-policies: () => ({
-  read: {
-    as: "restrictive", for: "select",
-    using: or([
-      includes(h.scopes, "invoices:read"),
-      and([includes(h.scopes, "invoices:read:own"), { ownerId: h.principal }]),
-    ]),
-  },
-}),
+const visible = or([{ ownerId: "u1" }, and([col<boolean>("public"), { archived: false }])]);
 ```
 
-`h` is the `handles` object of a `sessionSettings()` call. The full program is under [An expression as a predicate](/docs/schema/policies#an-expression-as-a-predicate).
+A full policy that uses `or` is on [Policies](/docs/schema/policies).
 
 `or` from `okmodel/expr` is not the `or` from `okmodel/pg`. The `okmodel/pg` one is a `where` operator, `where: or([{ a: 1 }, { b: 2 }])`, and holds where objects only. The `okmodel/expr` one builds an expression and holds expressions too. They live in different entries, so import the one you mean.
 

@@ -869,9 +869,9 @@ export function call<T = unknown, const V extends Volatility = "volatile">(
  * @param value - The element
  * @returns The comparison
  */
-export function includes(
-  list: Expr<readonly (string | null)[], boolean, Volatility>,
-  value: Expr<string, boolean, Volatility> | string,
-): Expr<boolean, boolean, Volatility> {
+export function includes<
+  const L extends Expr<readonly (string | null)[], boolean, Volatility>,
+  const V extends Expr<string, boolean, Volatility> | string,
+>(list: L, value: V): Expr<boolean, Any<NullOf<L> | NullOf<V>>, Worst<VolOf<L> | VolOf<V>>> {
   return make({ k: "includes", list: lift(list), value: lift(value) });
 }

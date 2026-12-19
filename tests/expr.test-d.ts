@@ -16,6 +16,7 @@ import {
   col,
   concat,
   extract,
+  includes,
   jsonText,
   length,
   lower,
@@ -118,3 +119,6 @@ or(now());
 or([{ n: gt(1) }, n]);
 // @ts-expect-error a text expression is not a boolean member
 or([lower(s)]);
+expectTypeOf(or([includes(setting("app.scopes", "text[]"), "a")])).toEqualTypeOf<
+  Expr<boolean, false, "stable">
+>();
