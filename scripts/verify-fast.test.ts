@@ -6,6 +6,7 @@ import { expect, test } from "bun:test";
 
 import {
   VERIFY_FAST_STEPS,
+  bunPinRefusal,
   bunPinWarning,
   changedTestCommand,
   verifyFastBase,
@@ -45,5 +46,12 @@ test("a different local Bun warns and the pinned version does not", () => {
   );
   expect(bunPinWarning("1.4.2", "1.4.4", "bun test")).toBe(
     "bun test: local Bun 1.4.2 differs from the pinned 1.4.4 in .bun-version",
+  );
+});
+
+test("the refusal adds the install command to the warning", () => {
+  expect(bunPinRefusal("1.5.0", "1.5.0", "x")).toBeUndefined();
+  expect(bunPinRefusal("1.4.4", "1.5.0", "pr:check")).toBe(
+    'pr:check: local Bun 1.4.4 differs from the pinned 1.5.0 in .bun-version\npr:check: refusing to run. Install it with: curl -fsSL https://bun.sh/install | bash -s "bun-v1.5.0"',
   );
 });

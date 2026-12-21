@@ -40,6 +40,7 @@ import {
 import { dialectFreeFiles, runtimeDialectReach } from "./entry-source.js";
 import { type Trace, type TraceRuntime, traceLoads } from "./entry-trace.js";
 import { repoRoot } from "./root.js";
+import { requirePinnedBun } from "./verify-fast.js";
 import { measureSingleFileConnect } from "./size.js";
 
 /** Directory of the committed baselines, relative to the repository root. */
@@ -688,6 +689,7 @@ if (import.meta.main) {
   const command = process.argv[2] ?? "check";
   const started = performance.now();
   if (command === "update") {
+    requirePinnedBun(root, "entry-cost update");
     for (const line of updateEntryCost(root)) console.log(line);
   } else if (command === "report") {
     for (const line of entryCostReport(root)) console.log(line);

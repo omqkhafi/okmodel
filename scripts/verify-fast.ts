@@ -61,6 +61,47 @@ export function bunPinWarning(
 }
 
 /**
+ * Refusal text when the running Bun is not the version in `.bun-version`.
+ *
+ * It is {@link bunPinWarning} plus the install command. Commands that write a
+ * committed baseline stop on it, because a different Bun builds different chunk
+ * hashes and the baseline then fails CI.
+ *
+ * @param local - `Bun.version`, without a leading `v`
+ * @param pinned - The trimmed contents of `.bun-version`
+ * @param tool - Prefix naming the command that refuses
+ * @returns The refusal text, or undefined when they match
+ */
+export function bunPinRefusal(local: string, pinned: string, tool: string): string | undefined {
+  const warning = bunPinWarning(local, pinned, tool);
+  if (warning === undefined) return undefined;
+  const pin = pinned.replace(/^v/, "");
+  return `${warning}\n${tool}: refusing to run. Install it with: curl -fsSL https://bun.sh/install | bash -s "bun-v${pin}"`;
+}
+
+/**
+ * Exits 1 with {@link bunPinRefusal} when this Bun is not the pinned one.
+ *
+ * A missing `.bun-version` passes: `verify:fast` reports that.
+ *
+ * @param root - Repository root that holds `.bun-version`
+ * @param tool - Prefix naming the command that refuses
+ * @param local - The running Bun version. Injected by tests
+ */
+export function requirePinnedBun(root: string, tool: string, local = Bun.version): void {
+  let pinned: string;
+  try {
+    pinned = readFileSync(join(root, ".bun-version"), "utf8").trim();
+  } catch {
+    return;
+  }
+  const refusal = bunPinRefusal(local, pinned, tool);
+  if (refusal === undefined) return;
+  console.error(refusal);
+  process.exit(1);
+}
+
+/**
  * Prints {@link bunPinWarning} for this checkout.
  *
  * A missing pin file is a warning too. The process still continues.
