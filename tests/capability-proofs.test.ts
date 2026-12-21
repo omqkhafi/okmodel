@@ -37,7 +37,7 @@ import { connect } from "../src/runtime/pg/pglite.js";
 import { archivable } from "../src/runtime/traits/index.js";
 import { featuresUsed } from "../src/tooling/capabilities/used.js";
 import { describe } from "../src/tooling/migrate/index.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import { retargetSteps } from "../src/tooling/migrate/sandbox.js";
 
 const EMPTY: ExecuteResult = { rows: [], count: 0, notices: [] };

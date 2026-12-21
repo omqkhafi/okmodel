@@ -3286,16 +3286,15 @@ function commentLookup(
  */
 export async function invalidIndexNames(
   runner: CatalogQuery,
-  schema: string,
+  schemas: readonly string[],
 ): Promise<readonly string[]> {
   const rows = await runner.query(
     `select n.nspname as schema, c.relname as name
      from pg_index i
      join pg_class c on c.oid = i.indexrelid
      join pg_namespace n on n.oid = c.relnamespace
-     where n.nspname = $1 and not i.indisvalid
-     order by c.relname`,
-    [schema],
+     where n.nspname in (${schemas.map(quoteLiteral).join(", ")}) and not i.indisvalid
+     order by n.nspname, c.relname`,
   );
   return rows.map((row) => `${quoteIdent(text(row, "schema"))}.${quoteIdent(text(row, "name"))}`);
 }

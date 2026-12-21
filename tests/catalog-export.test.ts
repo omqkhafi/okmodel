@@ -14,7 +14,7 @@ import {
   snapshotFromCatalog,
   type CatalogSnapshot,
 } from "../src/tooling/migrate/export.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 
 const users = table("users", {
   id: t.uuid().primaryKey(),

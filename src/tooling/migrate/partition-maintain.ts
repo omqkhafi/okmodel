@@ -30,6 +30,7 @@ import { LOCK_COMMAND, lockDatabase, unlockDatabase, type LockRunner } from "./d
 import { driverUrl } from "./driver-url.js";
 import { lockWaiter, type LockTally } from "./lock-wait.js";
 import { refusePooler } from "./pooler.js";
+import { catalogNamespaces, tableSchema } from "./namespaces.js";
 import { expectedChildren, readRetired, retireStatement, withChildren } from "./retired.js";
 
 /** One child as `okm partitions` reports it. */
@@ -100,7 +101,8 @@ export async function ensurePartitionWindow(input: {
     for (const table of tables) {
       await createMissing(
         sql,
-        input.schema,
+        catalogNamespaces(input.catalog, input.schema),
+        tableSchema(input.catalog, table, input.schema),
         table,
         input.catalog,
         input.lockTimeoutMs,
@@ -143,10 +145,19 @@ export async function maintainPartitions(input: {
   try {
     await lockDatabase(sqlLock(sql));
     locked = true;
-    await assertPartitioned(sql, input.schema, input.table);
+    const home = tableSchema(input.catalog, input.table, input.schema);
+    await assertPartitioned(sql, home, input.table);
+    const namespaces = catalogNamespaces(input.catalog, input.schema);
     const statements = [
-      ...(await missingStatements(sql, input.schema, input.table, input.catalog)),
-      ...(await keepStatements(sql, input.schema, input.table, partition, input.allowProtected)),
+      ...(await missingStatements(sql, namespaces, home, input.table, input.catalog)),
+      ...(await keepStatements(
+        sql,
+        input.schema,
+        home,
+        input.table,
+        partition,
+        input.allowProtected,
+      )),
     ];
     if (!input.dryRun) {
       await runStatements(sql, statements, input.lockTimeoutMs, input.lockWaitMs);
@@ -176,13 +187,17 @@ export async function partitionDoctorLines(
   const sql = client(url);
   try {
     const lines: string[] = [];
+    const namespaces = catalogNamespaces(catalog, schema);
     for (const table of tables) {
-      const report = await describeOn(sql, schema, table);
+      const home = tableSchema(catalog, table, schema);
+      const report = await describeOn(sql, home, table);
       // A key or hash count that no longer matches is a refusal of `maintain`, and drift reports it.
-      const missing = await missingChildren(sql, schema, table).catch((error: unknown) => {
-        if (error instanceof OkmError) return [];
-        throw error;
-      });
+      const missing = await missingChildren(sql, namespaces, home, table).catch(
+        (error: unknown) => {
+          if (error instanceof OkmError) return [];
+          throw error;
+        },
+      );
       if (missing.length > 0) {
         const count = String(missing.length);
         // `ahead` belongs to a rule. A list or an explicit range map has only declared children.
@@ -192,13 +207,13 @@ export async function partitionDoctorLines(
             : `ahead is not satisfied (${count} missing)`;
         lines.push(`OKM2130 ${table.identity.name}: ${what}. Run okm partitions maintain.`);
       }
-      const live = await liveOf(sql, schema, table.identity.name);
+      const live = await liveOf(sql, home, table.identity.name);
       if (report.defaultRows > 0) {
         lines.push(
           `OKM2130 ${table.identity.name}: default partition has about ${String(report.defaultRows)} rows. Move them before adding a partition for that range.`,
         );
       }
-      lines.push(...(await childGrantLines(sql, schema, table.identity.name, live)));
+      lines.push(...(await childGrantLines(sql, home, table.identity.name, live)));
     }
     return lines;
   } finally {
@@ -230,7 +245,7 @@ export async function adoptExistingChildren(
   if (tables.length === 0) return before;
   const sql = client(url);
   try {
-    const retired = await readRetired((text) => sql.unsafe(text), schema);
+    const retired = await readRetired((text) => sql.unsafe(text), catalogNamespaces(after, schema));
     const adopted = new Map<string, readonly PartitionChild[]>();
     for (const table of tables) {
       const key = identityKey(table.identity);
@@ -240,7 +255,7 @@ export async function adoptExistingChildren(
       );
       const known = previous?.definition.partition?.children;
       if (known === undefined) continue;
-      const live = await liveOf(sql, schema, table.identity.name);
+      const live = await liveOf(sql, tableSchema(after, table, schema), table.identity.name);
       const more = (table.definition.partition?.children ?? []).filter(
         (child) =>
           !known.some((item) => sameBound(item.bound, child.bound)) &&
@@ -439,6 +454,7 @@ async function assertPartitioned(sql: Sql, schema: string, table: TableObject): 
 
 async function createMissing(
   sql: Sql,
+  namespaces: readonly string[],
   schema: string,
   table: TableObject,
   catalog: Catalog,
@@ -446,7 +462,7 @@ async function createMissing(
   lockWaitMs: number,
 ): Promise<void> {
   await assertPartitioned(sql, schema, table);
-  const statements = await missingStatements(sql, schema, table, catalog);
+  const statements = await missingStatements(sql, namespaces, schema, table, catalog);
   await runStatements(sql, statements, lockTimeoutMs, lockWaitMs);
 }
 
@@ -455,12 +471,14 @@ async function createMissing(
  * so the warning and the work are one predicate.
  *
  * @param sql - Target connection
- * @param schema - Concrete schema
+ * @param namespaces - Schemas from {@link catalogNamespaces}, where retired rows are read
+ * @param schema - Concrete schema the table is in
  * @param table - Declared table with a rule
  * @returns The children to attach. Empty when the window is whole
  */
 async function missingChildren(
   sql: Sql,
+  namespaces: readonly string[],
   schema: string,
   table: TableObject,
 ): Promise<readonly PartitionChild[]> {
@@ -477,7 +495,7 @@ async function missingChildren(
       return sub === undefined ? child : { ...child, sub };
     }),
   };
-  const retired = await readRetired((text) => sql.unsafe(text), schema);
+  const retired = await readRetired((text) => sql.unsafe(text), namespaces);
   const change = partitionChange(before, {
     ...partition,
     children: expectedChildren(table, retired),
@@ -487,17 +505,19 @@ async function missingChildren(
 
 async function missingStatements(
   sql: Sql,
+  namespaces: readonly string[],
   schema: string,
   table: TableObject,
   catalog: Catalog,
 ): Promise<readonly string[]> {
-  const missing = await missingChildren(sql, schema, table);
+  const missing = await missingChildren(sql, namespaces, schema, table);
   if (missing.length === 0) return [];
   return liveAttachStatements(table, catalog, schema, missing).map((statement) => statement.sql);
 }
 
 async function keepStatements(
   sql: Sql,
+  ledger: string,
   schema: string,
   table: TableObject,
   partition: TablePartition,
@@ -524,7 +544,7 @@ async function keepStatements(
     const name = childName(table.identity.name, suffix);
     const bound = live.find((child) => child.suffix === suffix)?.text ?? "";
     if (then === "detach") {
-      statements.push(retireStatement(schema, { name, parent: table.identity.name, bound }));
+      statements.push(retireStatement(ledger, { name, parent: table.identity.name, bound }));
     }
     statements.push(`alter table ${parent} detach partition ${qualify(schema, name)} concurrently`);
     if (then === "drop") statements.push(`drop table ${qualify(schema, name)}`);

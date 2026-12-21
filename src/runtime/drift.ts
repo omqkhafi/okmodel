@@ -34,7 +34,8 @@ export type CatalogArtifact = {
  * @param recordedHash - Hash from the startup query
  * @param source - Optional build artifact, or a directory that contains one
  * @param options - Cancellation and deadline for the history query
- * @param namespace - Schema that stores `okm_history`. `public` stays unqualified
+ * @param namespace - Schema that stores `okm_history`. `public` stays unqualified. A hash taken
+ *   from `schema()` places the catalog there, when a table sets its own `namespace`
  */
 export async function assertCompatible(
   pool: DriverPool,
@@ -47,7 +48,7 @@ export async function assertCompatible(
   options: ExecuteOptions | undefined,
   namespace = "public",
 ): Promise<void> {
-  const code = await codeHash(schema, source);
+  const code = await codeHash(schema, source, namespace);
   if (code.hash === recordedHash) return;
   const { loadOnce } = await import("./catalog-cache.js");
   if (code.artifact !== undefined) {
@@ -82,6 +83,7 @@ async function codeHash(
     readonly catalog?: CatalogArtifact | undefined;
     readonly catalogDir?: string | undefined;
   },
+  namespace: string,
 ): Promise<{
   readonly hash: string;
   readonly artifact?: CatalogArtifact;
@@ -97,7 +99,21 @@ async function codeHash(
   const { catalogHash } = await import("../contracts/catalog/document.js");
   const catalog = await schemaCatalog(schema);
   sealGenerated(catalog);
-  return { hash: catalogHash(catalog), fromFile: false };
+  return { hash: catalogHash(await placed(schema, catalog, namespace)), fromFile: false };
+}
+
+/**
+ * The catalog `okm build` would hash, when a table sets `namespace`.
+ *
+ * `schema()` compiles every table into `public`, and the build places them. Without that a
+ * schema with the option never matches `okm_meta` (OKM1520). A schema with no table option is
+ * returned as it is, so its hash does not change and placement is not loaded.
+ */
+async function placed(schema: QuerySchema, source: Catalog, namespace: string): Promise<Catalog> {
+  if (!Object.values(schema.model).some((table) => table.namespace !== undefined)) return source;
+  const { declaredPlacement, placeCatalog } = await import("../dialects/pg/place-catalog.js");
+  const declared = declaredPlacement(schema);
+  return placeCatalog(source, namespace, new Map(), declared.functions, declared.tables);
 }
 
 async function schemaCatalog(schema: QuerySchema): Promise<Catalog> {

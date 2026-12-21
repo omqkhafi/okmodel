@@ -53,7 +53,7 @@ import { omitRetired, readRetired } from "./retired.js";
 import { withoutUnpulled } from "./unpulled.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { driverUrl } from "./driver-url.js";
-import { outsideSchemas } from "./namespaces.js";
+import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 
@@ -94,6 +94,7 @@ export async function assertAuthorDrift(
   refusePooler(await resolvePooler(url, allowPooler), allowPooler);
   const schema = namespace ?? authorSchema(author);
   const outside = outsideSchemas(author, schema);
+  const namespaces = catalogNamespaces(author, schema);
   // pg_get_viewdef qualifies a table that is not on the search path, so a
   // namespace's views would read back as `appns.tasks` and never match.
   // An extension schema is on the path too, so a scratch column sees citext.
@@ -120,7 +121,7 @@ export async function assertAuthorDrift(
       await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
       return { information: [], compared: false };
     }
-    const retired = await readRetired((text) => sql.unsafe(text), schema);
+    const retired = await readRetired((text) => sql.unsafe(text), namespaces);
     const omitted = omitRetired(
       await sealStoredChecks(
         runner,
@@ -131,7 +132,7 @@ export async function assertAuthorDrift(
     );
     const authorOnServer = omitted.author;
     const live = omitted.live;
-    const invalid = await invalidIndexReport(runner, schema);
+    const invalid = await invalidIndexReport(runner, namespaces);
     // Pull lists policies and does not write them. After baseline, okm_meta
     // exists, so a full plan would drop that security. A schema with no
     // policy leaves the live policies in place. rlsTenancy declares policies
@@ -261,17 +262,17 @@ function stripUnmanaged(
  * still in `started`.
  *
  * @param runner - Database connection
- * @param schema - Concrete schema the live catalog was read from
+ * @param namespaces - Concrete schemas the live catalog was read from. The first holds the ledger
  * @returns Empty when every index is valid
  */
 export async function invalidIndexReport(
   runner: CatalogQuery,
-  schema: string,
+  namespaces: readonly [string, ...string[]],
 ): Promise<readonly string[]> {
-  const names = await invalidIndexNames(runner, schema);
+  const names = await invalidIndexNames(runner, namespaces);
   if (names.length === 0) return [];
   const lines = names.map((name) => `Index ${name} is INVALID (pg_index.indisvalid is false).`);
-  const table = ledgerTables(schema).steps;
+  const table = ledgerTables(namespaces[0]).steps;
   const present = await runner.query(`select to_regclass(${quoteLiteral(table)})::text as reg`);
   if (present[0]?.["reg"] == null) return lines;
   const steps = await runner.query(

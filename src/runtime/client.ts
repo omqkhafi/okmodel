@@ -71,6 +71,8 @@ export type Session = {
    */
   readonly cid: number;
   readonly schema: QuerySchema;
+  /** The catalog namespace: where the tables without their own `namespace` are, and `okm_*`. */
+  readonly ns: string;
   readonly pool: DriverPool;
   readonly ownsPool: boolean;
   readonly http: ErrorStatuses | undefined;
@@ -292,6 +294,7 @@ export function createClient<
   const session: Session = {
     cid: clientSeq++,
     schema,
+    ns: namespace,
     pool,
     ownsPool: owned,
     http,

@@ -2,7 +2,8 @@
  * Places a `schema()` catalog into the namespace from `defineConfig`.
  *
  * `schema()` compiles `public`. Planning reads this copy, so two catalogs
- * on one database do not share table identities. An `external` table keeps
+ * on one database do not share table identities. `connect()` reads it too,
+ * when a table names a namespace and no build artifact holds the hash. An `external` table keeps
  * the namespace from its snapshot. A catalog that is already `public` and
  * has no external namespace is returned as itself, so its hash does not change.
  *
@@ -12,10 +13,12 @@
  */
 
 import { catalog } from "../../contracts/catalog/build.js";
-import { grantSlotKind, moveGrants } from "../../dialects/pg/role/grant-slot.js";
+import { grantSlotKind, moveGrants } from "./role/grant-slot.js";
 import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
-import { quoteIdent } from "../../dialects/pg/quote.js";
-import { FEED_CHANGES_REF } from "../../dialects/pg/watch-feed-ddl.js";
+import { declaredFunctions } from "./constraint-index.js";
+import { namesNamespace } from "./fn/call-mark.js";
+import { quoteIdent } from "./quote.js";
+import { FEED_CHANGES_REF } from "./watch-feed-ddl.js";
 import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import type {
   Catalog,
@@ -53,13 +56,50 @@ export function placeCatalog(
   const outside = outsideHomes(homes, namespace);
   let changed = false;
   const objects = source.objects.map((object) => {
-    const next = qualifiedText(relocateObject(object, homes, namespace, pinned), outside);
+    const moved = relocateObject(object, homes, namespace, pinned);
+    const next = qualifiedText(moved, referencedOutside(moved, homes, outside, namespace));
     if (next !== object) changed = true;
     return next;
   });
   if (!changed) return source;
   retargetGrants(source.objects, objects);
   return catalog(objects);
+}
+
+/** What a `schema()` result says about where its objects live. */
+export type DeclaredPlacement = {
+  /** SQL table name to the schema its `namespace` option names. Tables that set none are absent. */
+  readonly tables: ReadonlyMap<string, string>;
+  /** Functions whose declaration named a namespace. `fn({ namespace })` keeps them there. */
+  readonly functions: readonly ObjectIdentity[];
+};
+
+/**
+ * Reads the placement a schema declares, for `okm build` and for `connect()` without an artifact.
+ *
+ * @param built - The `schema()` result, or a placed copy of it
+ */
+export function declaredPlacement(built: {
+  readonly model: Readonly<
+    Record<string, { readonly sql: string; readonly namespace?: string | undefined }>
+  >;
+}): DeclaredPlacement {
+  const tables = new Map<string, string>();
+  for (const model of Object.values(built.model)) {
+    if (model.namespace !== undefined) tables.set(model.sql, model.namespace);
+  }
+  const functions = declaredFunctions(built)
+    .filter(namesNamespace)
+    .map((item) => {
+      const routine = item as { schema: string; name: string; argTypes: readonly string[] };
+      return {
+        kind: "function" as const,
+        namespace: staticNamespace(routine.schema),
+        name: routine.name,
+        argTypes: routine.argTypes,
+      };
+    });
+  return { tables, functions };
 }
 
 /**
@@ -223,6 +263,23 @@ function outsideHomes(
   const outside = new Map<string, string>();
   for (const [name, home] of homes) if (home !== namespace) outside.set(name, home);
   return outside;
+}
+
+/**
+ * The tables a view or policy text has to name with their schema.
+ *
+ * Seen from the catalog schema those are the outside tables. A policy of an outside table is
+ * read the other way round as well, so it names every table with its schema.
+ */
+function referencedOutside(
+  object: CatalogObject,
+  homes: ReadonlyMap<string, string>,
+  outside: ReadonlyMap<string, string>,
+  namespace: string,
+): ReadonlyMap<string, string> {
+  if (object.identity.kind !== "policy") return outside;
+  const parent = object.identity.parent.namespace;
+  return parent.form === "static" && parent.name !== namespace ? homes : outside;
 }
 
 /**

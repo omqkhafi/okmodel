@@ -7,9 +7,9 @@
  */
 
 import type { DeclaredRename } from "../../contracts/catalog/rename.js";
-import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
+import type { Catalog, CatalogObject, TableObject } from "../../contracts/catalog/types.js";
 import type { DdlDialect, DdlStep, LogicalChange } from "../../dialects/ddl.js";
-import { relocateTables, tableNamespaces } from "./place.js";
+import { relocateTables, tableNamespaces } from "../../dialects/pg/place-catalog.js";
 
 /** One table that changes schema in a plan. */
 export type TableMove = {
@@ -79,6 +79,52 @@ export function outsideSchemas(source: Catalog, base: string): ReadonlyMap<strin
     }
   }
   return found;
+}
+
+/**
+ * Every schema a catalog declares objects in: the catalog schema first, then each schema a
+ * managed table, view, materialized view, or function names, in name order.
+ *
+ * One reader asks here rather than building its own list, so what reads the database sees the
+ * same schemas the plan writes. An external object is its owner's and is left out.
+ *
+ * @param source - The catalog the schema declares, placed
+ * @param base - The catalog schema, which also holds the ledger
+ */
+export function catalogNamespaces(source: Catalog, base: string): readonly [string, ...string[]] {
+  const found = new Set<string>();
+  for (const object of source.objects) {
+    if (
+      object.kind !== "table" &&
+      object.kind !== "view" &&
+      object.kind !== "materializedView" &&
+      object.kind !== "function"
+    ) {
+      continue;
+    }
+    const namespace = object.identity.namespace;
+    if (object.owner !== "external" && namespace.form === "static") found.add(namespace.name);
+  }
+  found.delete(base);
+  return [base, ...[...found].sort()];
+}
+
+/**
+ * The schema to read a table's partitions in: the one its `namespace` option names, else the
+ * run's `schema`.
+ *
+ * A run may aim a `public` catalog at another schema, so an identity alone does not say where
+ * the table is. The catalog schema is `schema` when a table is in it, and `public` when none is.
+ *
+ * @param source - The catalog that holds the table
+ * @param table - Declared table
+ * @param schema - Concrete catalog schema of the run
+ */
+export function tableSchema(source: Catalog, table: TableObject, schema: string): string {
+  const own = table.identity.namespace;
+  if (own.form !== "static") return schema;
+  const base = [...tableNamespaces(source).values()].includes(schema) ? schema : "public";
+  return own.name === base ? schema : own.name;
 }
 
 /** Schemas the plan has to create: where a table is made or moved to, other than `schema`. */

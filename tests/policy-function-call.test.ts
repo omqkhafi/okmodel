@@ -17,7 +17,7 @@ import { ident, schema, sql, table, t } from "../src/dialects/pg/index.js";
 import "../src/dialects/pg/policy.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
 import { lintPlan } from "../src/tooling/migrate/lint.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
 function code(run: () => unknown): string {

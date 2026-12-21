@@ -44,7 +44,7 @@ import {
   sessionKeyText,
   type SessionKeyFacts,
 } from "../../runtime/session/key-guard.js";
-import { isSignedCatalog, readSessionKeyFacts } from "./session-key-check.js";
+import { readSessionKeyFacts, signedKeyTable } from "./session-key-check.js";
 
 /**
  * How serious a finding is. Any `fail` makes the command exit non-zero. `skip` is a check the login
@@ -731,6 +731,7 @@ async function readFacts(
   );
   const major = await serverMajor(runner);
   const roleRow = role.rows[0];
+  const keyTable = signedKeyTable(opened.built.catalog);
   return {
     metaPresent: cellText(meta.rows[0]?.[0]) === "true",
     role:
@@ -747,9 +748,7 @@ async function readFacts(
     minimum: await refusal(() => assertMajorAgainstPool(runner, opened.built), input.target.url),
     roleConfig: await roleConfigOf(runner, opened, input),
     extensions: await extensionFacts(runner, opened, input),
-    sessionKeys: isSignedCatalog(opened.built.catalog)
-      ? await readSessionKeyFacts(runner)
-      : undefined,
+    sessionKeys: keyTable === undefined ? undefined : await readSessionKeyFacts(runner, keyTable),
     invokerGaps: await invokerGaps(runner),
     sequences: await sequenceFindings(runner, schema),
   };

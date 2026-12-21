@@ -22,7 +22,7 @@ import { feedFunctionBody, FEED_CHANGES_REF } from "../src/dialects/pg/watch-fee
 import { createClient } from "../src/runtime/client.js";
 import { placeSchema, recordedExternals } from "../src/runtime/place.js";
 import { watch } from "../src/runtime/pg/watch.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import { externalHomes } from "../src/tooling/migrate/project.js";
 import {
   replicationReport,

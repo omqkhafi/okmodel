@@ -52,22 +52,38 @@ export function retireStatement(schema: string, child: RetiredChild): string {
 /**
  * Reads the recorded children.
  *
+ * The catalog schema's `okm_meta` is the ledger `maintain` writes. A database that two
+ * configs built also has one in a declared namespace until it is dropped, and the children it
+ * recorded are still retained, so every declared namespace is read.
+ *
  * @param run - Runs a statement on the target
- * @param schema - Catalog schema that holds `okm_meta`
- * @returns The children, or none when the target has no `okm_meta`
+ * @param namespaces - Schemas from {@link catalogNamespaces}
+ * @returns The children, or none when no namespace has an `okm_meta`
  */
-export async function readRetired(run: Run, schema: string): Promise<readonly RetiredChild[]> {
-  const meta = qualify(schema, "okm_meta");
-  const present = await run(`select to_regclass(${quoteLiteral(meta)})::text as reg`);
-  if (present[0]?.reg == null) return [];
-  const rows = await run(
-    `select id, catalog_hash, migration_id from ${meta} where id like 'retired:%' order by id`,
-  );
-  return rows.map((row) => ({
-    name: (row.id ?? "").slice(PREFIX.length),
-    bound: row.catalog_hash ?? "",
-    parent: row.migration_id ?? "",
-  }));
+export async function readRetired(
+  run: Run,
+  namespaces: readonly string[],
+): Promise<readonly RetiredChild[]> {
+  const found: RetiredChild[] = [];
+  for (const schema of namespaces) {
+    const meta = qualify(schema, "okm_meta");
+    // The column too: a table of that name that is not a ledger is not read.
+    const present = await run(
+      `select 1 as ok from pg_attribute where attrelid = to_regclass(${quoteLiteral(meta)}) and attname = 'migration_id' and not attisdropped`,
+    );
+    if (present.length === 0) continue;
+    const rows = await run(
+      `select id, catalog_hash, migration_id from ${meta} where id like 'retired:%' order by id`,
+    );
+    for (const row of rows) {
+      found.push({
+        name: (row.id ?? "").slice(PREFIX.length),
+        bound: row.catalog_hash ?? "",
+        parent: row.migration_id ?? "",
+      });
+    }
+  }
+  return found;
 }
 
 /**

@@ -29,7 +29,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { closedLoop } from "./closed-loop.js";
 import { liveIntrospectOptions } from "../src/tooling/migrate/drift.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
 for (const key of Object.keys(process.env)) {

@@ -133,12 +133,14 @@ export default schema({ tables: [accounts, events] });
 - **Migration.** `okm generate` writes `create schema if not exists "oke_console"` first, as the migration role. That role needs CREATE on the database, or the schema must already exist and be owned by it. A schema is never dropped.
 - **Moving a table.** Change the option and `okm generate` writes `alter table ... set schema ...`. Rows, indexes, constraints, owned sequences, and policies move with the table. Table names stay unique per catalog (OKM1023), so a move never renames.
 - **Grants.** USAGE on a schema follows the grants on its tables. A role with no grants there gets none, including through identity sequences. `okm roles apply` and `okm roles status` cover every declared namespace.
-- **Checks.** `okm check`, `okm migrate verify`, and `okm pull --namespace` read every declared namespace. A table in one of them that the schema does not declare is drift. `okm pull` writes `namespace` back.
+- **Commands.** `okm check`, `okm migrate verify`, `okm migrate baseline`, `okm push`, `okm partitions`, the [fleet](/docs/reference/cli/migrate) run, and startup read every declared namespace. A table in one of them that the schema does not declare is drift. An invalid index or a retired object there is reported like one in the catalog namespace.
+- **Pull.** [`okm pull`](/docs/reference/cli/introspect#pull) without `--namespace` reads every namespace the schema file declares, or, in a project with no schema file yet, the ones that hold OKM's tables. It writes `namespace` back.
+- **Startup without `.okm`.** The hash computed from `schema()` is the hash in the artifact.
 - **Refused.** An invalid name, a template, or `namespace` on `external()` is OKM1120. A declared namespace that already holds another catalog's `okm_meta` is [OKM1826](/docs/reference/errors#okm1826) at apply.
 
-Views, enums, and functions stay in the catalog namespace. A schema with no table option hashes as before.
+Views, enums, and functions stay in the catalog namespace. A view or a policy that reads a table in another namespace prints it schema-qualified. A schema with no table option hashes as before.
 
-**Adopting two configs.** Declare both sets of tables in one schema with the option on the second set, run `okm generate init` and `okm migrate baseline`. Then drop the old ledger tables (`okm_meta`, `okm_history`, `okm_steps`, `okm_backfill`) from the extra schema, or OKM1826 refuses the next apply. Baseline plans no create statement.
+**Adopting two configs.** Declare both sets of tables in one schema with the option on the second set, run `okm generate init` and `okm migrate baseline`. If the extra schema's `okm_meta` holds `retired:` rows, copy them into the catalog's `okm_meta` first, or those objects are reported as drift. Then drop the old ledger tables (`okm_meta`, `okm_history`, `okm_steps`, `okm_backfill`) from the extra schema, or OKM1826 refuses the next apply. Baseline plans no create statement.
 
 ### Replication
 

@@ -17,7 +17,7 @@ import { quoteLiteral } from "../src/dialects/pg/quote.js";
 import { sequence } from "../src/dialects/pg/seq/index.js";
 import { watch } from "../src/runtime/pg/watch.js";
 import { assertLiveExternal, snapshotFromCatalog } from "../src/tooling/migrate/export.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import { readReference, referenceInserts } from "../src/tooling/migrate/reference.js";
 import { stampOwnership } from "../src/dialects/pg/owner.js";
 import { external } from "../src/dialects/pg/index.js";

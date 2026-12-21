@@ -26,7 +26,7 @@ import {
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { changesRole } from "../../dialects/pg/role/sql.js";
 import { introspectNamespaces } from "../../dialects/pg/introspect.js";
-import { outsideSchemas } from "./namespaces.js";
+import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
 import { batchSizeField } from "./backfill.js";
 import {
   assumeRole,
@@ -961,9 +961,9 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
           ),
         ),
         sealed,
-        await readRetired((text) => sql.unsafe(text), schema),
+        await readRetired((text) => sql.unsafe(text), catalogNamespaces(sealed, schema)),
       );
-      const invalid = await invalidIndexReport(runner, schema);
+      const invalid = await invalidIndexReport(runner, catalogNamespaces(sealed, schema));
       if (invalid.length > 0) {
         throw new OkmError("OKM1520", invalid.join("\n"), {
           fix: {

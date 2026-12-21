@@ -310,9 +310,11 @@ test("each new code has a registry entry", () => {
 
 test("session-keys: ok when the role cannot reach the keys, a fail for a grant or a membership, a warning for the owner", () => {
   const facts = {
+    table: '"public"."okm_session_keys"',
     role: "app",
     missing: false,
     canSelect: false,
+    columnSelect: "",
     writes: "",
     owns: false,
     member: false,
@@ -322,6 +324,9 @@ test("session-keys: ok when the role cannot reach the keys, a fail for a grant o
   const readable = sessionKeysFinding({ ...facts, canSelect: true });
   expect([readable.severity, readable.code]).toEqual(["fail", "OKM1710"]);
   expect(readable.fix).toContain("revoke select");
+  const column = sessionKeysFinding({ ...facts, columnSelect: "select (kid)" });
+  expect([column.severity, column.code]).toEqual(["fail", "OKM1710"]);
+  expect(column.fix).toContain('revoke select (kid) on "public"."okm_session_keys"');
   const writable = sessionKeysFinding({ ...facts, writes: "insert, update" });
   expect([writable.severity, writable.code]).toEqual(["fail", "OKM1710"]);
   expect(writable.fix).toContain("revoke insert, update on");

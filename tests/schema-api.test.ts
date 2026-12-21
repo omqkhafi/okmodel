@@ -12,7 +12,7 @@ import { external, index, schema, sql as sqlText, t, table } from "../src/dialec
 import { stampOwnership } from "../src/dialects/pg/owner.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { buildCatalog, describe } from "../src/tooling/migrate/index.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import { app as archivable } from "../scripts/app-archivable.js";
 import { app as startup } from "../scripts/app-startup.js";
 import { app as validate } from "../scripts/app-validate.js";
