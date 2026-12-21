@@ -59,6 +59,33 @@ The list is how often you reach for each part while opening a client. The target
 | 9 | [Generators](/docs/schema/keys-and-identity#id-generators) | `uuidv4`, `uuidv7`, and `okid`. |
 | 10 | [Observability](/docs/operate/observability) | Observers and OpenTelemetry spans. |
 
+## Decode settings
+
+Three session settings change how Postgres prints a value, so they change what a read returns. OKM pins one and checks the other two. It never sends `SET`, because behind a transaction pooler a `SET` stays on the server connection and leaks to the next client.
+
+| Setting | What OKM does | Why |
+| --- | --- | --- |
+| `DateStyle` | Pins `ISO` as a startup key on postgres.js, node-postgres, and Neon WebSocket. Bun.sql already sends `ISO, MDY`. | `'SQL, DMY'` and `'German'` print `04.03.2026` and swap day and month in `date` mode. |
+| `IntervalStyle` | Checks that it is `postgres` when the schema has an `interval` column. | `sql_standard` and `postgres_verbose` print text no decoder reads. `iso_8601` is read, but only `postgres` is accepted. |
+| `extra_float_digits` | Checks that it is 1 or more when the schema has a `real` or `double precision` column. | At 0 the largest double is refused and `0.1 + 0.2` reads as `0.3`. At -3 precision is lost without an error. 1, 2, and 3 print the same on every tested major. |
+
+The check rides in the startup query, so it adds no round trip. {/* proof: tests/decode-frames-pg.test.ts */} A database or role whose `DateStyle` is `'SQL, DMY'` or `'German'` reads as a default database does. {/* proof: tests/decode-settings-pg.test.ts */} Neon over HTTP takes no startup settings, so only the check covers it.
+
+When a check fails, `connected` rejects with [OKM1806](/docs/reference/errors#okm1806). The message names the setting and the value the connection reports. Reset it where it is set:
+
+```sql
+alter database app reset IntervalStyle;
+alter role app_login reset extra_float_digits;
+```
+
+Also remove the setting from the connection URL (`?DateStyle=German`), from `options`, and from a pooler's connect query. A setting the schema has no column for is not checked. A schema with no `interval` column connects on a database set to `sql_standard`.
+
+On node-postgres and Neon WebSocket a URL `?options=` and `searchPath` are both sent: the URL text first, then `-c search_path=...`.
+
+### PgBouncer
+
+A stock PgBouncer in transaction mode accepts the `DateStyle` startup key. {/* proof: tests/decode-pooler-pg.test.ts */} That is why it is a startup key. PgBouncer 1.18 refuses `IntervalStyle` as a startup key, and every version refuses an `extra_float_digits` key and `options=-c ...` with `08P01`, so OKM sends none of them and checks instead.
+
 ## Close
 
 A script calls `close()` when it is done. A server keeps the client for the life of the process. The call ends the pool only when this client opened it. Who opened it is [Target](/docs/operate/target).

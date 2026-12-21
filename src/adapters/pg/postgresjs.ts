@@ -206,6 +206,9 @@ function driverOptions(
     ...(config.channelBinding !== undefined ? { channel_binding: config.channelBinding } : {}),
     connection: {
       application_name: "okmodel",
+      // A startup key, never `SET` or `options`: PgBouncer accepts it and it
+      // cannot leak to another client. See decision:pin-datestyle-iso-and-check-the-other-decode-settings.
+      DateStyle: "ISO",
       ...(config.searchPath !== undefined ? { search_path: config.searchPath } : {}),
     },
     onnotice(notice: postgres.Notice) {

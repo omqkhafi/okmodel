@@ -31,7 +31,7 @@ import {
 } from "../failure.js";
 import { lazyNames, reportNames, runCall, viaNames, type Names } from "./call.js";
 import { idleMs, readIdleTimeout } from "./idle-ms.js";
-import { searchPathOptions } from "./search-path.js";
+import { startupClient } from "./startup-client.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 
 export { NODE_POSTGRES_CAPABILITIES as capabilities } from "../capabilities.js";
@@ -216,7 +216,7 @@ export function open(config: NodePostgresConfig): DriverPool {
     application_name: "okmodel",
     types: WIRE,
     ...(config.ssl !== undefined ? { ssl: config.ssl } : {}),
-    ...(config.searchPath !== undefined ? { options: searchPathOptions(config.searchPath) } : {}),
+    Client: startupClient(pg.Client, config.searchPath),
     ...(config.driver as object | undefined),
   });
   // The pool has already removed the idle client before this runs.

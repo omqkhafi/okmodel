@@ -23,6 +23,7 @@ export const PGBOUNCER_IMAGES = {
  * @param maxPrepared - `max_prepared_statements`
  * @param port - Listen port on the host network
  * @param primary - Primary URL the pooler connects to
+ * @param stock - When true, no `ignore_startup_parameters`: only `pool_mode = transaction` is set, as a fresh install
  * @returns The pooler
  */
 export async function startPgbouncer(
@@ -30,6 +31,7 @@ export async function startPgbouncer(
   maxPrepared: number,
   port: number,
   primary: string,
+  stock = false,
 ): Promise<Pgbouncer> {
   const upstream = new URL(primary);
   const dir = mkdtempSync(join(tmpdir(), "okm-pgb-"));
@@ -46,7 +48,7 @@ export async function startPgbouncer(
       "pool_mode = transaction",
       "default_pool_size = 2",
       `max_prepared_statements = ${String(maxPrepared)}`,
-      "ignore_startup_parameters = extra_float_digits,options",
+      ...(stock ? [] : ["ignore_startup_parameters = extra_float_digits,options"]),
       "",
     ].join("\n"),
   );
@@ -78,7 +80,7 @@ export async function startPgbouncer(
   const url = new URL(primary);
   url.port = String(port);
   url.hostname = "127.0.0.1";
-  for (let attempt = 0; attempt < 50; attempt += 1) {
+  for (let attempt = 0; attempt < 150; attempt += 1) {
     const probe = await Bun.connect({
       hostname: "127.0.0.1",
       port,
@@ -90,6 +92,13 @@ export async function startPgbouncer(
       },
     }).catch(() => undefined);
     if (probe !== undefined) break;
+    if (attempt === 149) {
+      const logs = Bun.spawnSync(["docker", "logs", name]);
+      Bun.spawnSync(["docker", "rm", "-f", name]);
+      throw new Error(
+        `pgbouncer never listened on ${String(port)}: ${logs.stderr.toString()}${logs.stdout.toString()}`,
+      );
+    }
     await Bun.sleep(100);
   }
   return {

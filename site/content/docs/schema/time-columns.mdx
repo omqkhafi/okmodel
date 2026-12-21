@@ -396,7 +396,7 @@ export async function run(url: string) {
 
 ### Span (`interval`)
 
-`t.interval()` is `interval`, in 16 bytes. It stores a span. `fields` limits the units: `year`, `month`, `day`, `hour`, `minute`, `second`, `year to month`, `day to hour`, `day to minute`, `day to second`, `hour to minute`, `hour to second`, or `minute to second`. Any other `fields` value is OKM1060. In `"temporal"` mode an interval that mixes signs, such as `1 day -01:00:00`, cannot be one `Temporal.Duration` and is OKM1210. The decoders take the default `IntervalStyle` (`postgres`) and ISO-8601. Output in `sql_standard` and `postgres_verbose` is not read.
+`t.interval()` is `interval`, in 16 bytes. It stores a span. `fields` limits the units: `year`, `month`, `day`, `hour`, `minute`, `second`, `year to month`, `day to hour`, `day to minute`, `day to second`, `hour to minute`, `hour to second`, or `minute to second`. Any other `fields` value is OKM1060. In `"temporal"` mode an interval that mixes signs, such as `1 day -01:00:00`, cannot be one `Temporal.Duration` and is OKM1210. The decoders take the default `IntervalStyle` (`postgres`) and ISO-8601. A connection whose `IntervalStyle` is another one is refused with [OKM1806](/docs/reference/errors#okm1806) when the schema has an interval column ([Decode settings](/docs/operate/connect#decode-settings)).
 
 ```ts title="type-interval.ts"
 import { connect } from "okmodel/pg/postgresjs";

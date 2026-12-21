@@ -997,6 +997,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.12",
   },
   {
+    code: "OKM1806",
+    title: "Decode setting",
+    summary:
+      "A session setting changes how Postgres prints a type this schema has, so a read would return wrong or refused values. DateStyle must be ISO when the schema has date or time columns, IntervalStyle must be postgres when it has interval columns, and extra_float_digits must be 1 or more when it has real or double precision columns. OKM pins DateStyle=ISO as a startup key and checks the three; it never sends SET.",
+    fix: "Reset the setting where it is set: alter database <name> reset <setting>, or alter role <login> reset <setting>. Remove it from the connection URL, from options, and from a pooler connect query.",
+    since: "0.12",
+  },
+  {
     code: "OKM1810",
     title: "Extension not declared",
     summary: "An extension builder was used but the extension is not declared on the schema.",
@@ -1622,7 +1630,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "Write one sentence that says why this step is safe here: what was checked, and who agreed.",
     since: "0.10",
   },
-  // Reserved, not registered (no raising path): version OKM1806–OKM1809,
+  // Reserved, not registered (no raising path): version OKM1807–OKM1809,
   // extension OKM1815–OKM1819, adapter capability refusal OKM1880 and OKM1889. OKM1881–OKM1888 (agent files) and
   // OKM1890–OKM1903 are registered.
   // OKM1140–OKM1179 stay reserved (D291).
