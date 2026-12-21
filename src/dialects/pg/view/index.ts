@@ -461,6 +461,7 @@ function declare<const Sources extends readonly Named[]>(
       client.install(model, tenancy, tables, names, scoped);
     },
     sources,
+    settle: client.settle,
     hook: client.hook,
     contribute(
       peers: unknown,

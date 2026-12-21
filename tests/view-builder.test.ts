@@ -77,3 +77,20 @@ test("a callback that does not return find() is OKM1121", () => {
   }).toThrow(OkmError);
   expect(code).toBe("OKM1121");
 });
+
+test("a view over an unlogged table is unlogged, and so is a view over that view", () => {
+  const scratch = table("scratch", { id: t.text().primaryKey() }, { storage: { unlogged: true } });
+  const inner = view("scratch_ids", { tables: [scratch] }, (q) => q.scratch.find());
+  const outer = view("scratch_again", { tables: [inner] }, (q) => q.scratch_ids.find());
+  const plain = view("plain_notes", { tables: [notes] }, (q) => q.notes.find());
+  // The outer view is listed first: it is marked once the inner one is installed.
+  const app = schema({
+    tables: [notes, scratch],
+    views: [outer, inner, plain],
+  });
+  const model: Record<string, { readonly unlogged?: true } | undefined> = app.model;
+  expect(model.scratch?.unlogged).toBe(true);
+  expect(model.scratchIds?.unlogged).toBe(true);
+  expect(model.scratchAgain?.unlogged).toBe(true);
+  expect(model.plainNotes?.unlogged).toBeUndefined();
+});

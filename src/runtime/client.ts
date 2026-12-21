@@ -324,7 +324,7 @@ function namedOf(pool: DriverPool): { readonly n?: NamedFeature } {
   const found = (pool as unknown as Record<symbol, { readonly feature: NamedFeature } | undefined>)[
     Symbol.for("okm.statements")
   ];
-  return found === undefined ? {} : { n: found.feature };
+  return found?.feature === undefined ? {} : { n: found.feature };
 }
 
 /**

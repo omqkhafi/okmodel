@@ -1059,7 +1059,18 @@ function bindViews(
     const install = (item as { readonly install?: ViewBind }).install;
     install?.call(item, model, tenancy, tables, names, scoped);
   }
+  // A view over a view declared later is unlogged too: repeat until no view changes.
+  const settle = views.flatMap((item) => {
+    const one = (item as { readonly settle?: ViewSettle } | null)?.settle;
+    return typeof one === "function" ? [one.bind(item)] : [];
+  });
+  for (let again = settle.length > 0; again;) {
+    again = settle.map((one) => one(model)).some(Boolean);
+  }
 }
+
+/** The `settle` method a view declaration may carry. */
+type ViewSettle = (model: { [name: string]: TableModel }) => boolean;
 
 /** The `install` method a view declaration may carry. */
 type ViewBind = (

@@ -390,6 +390,100 @@ postgresTest(
   40_000,
 );
 
+// The own table never notifies: an include that pushes still has to reach the hub.
+const gadgets = table(
+  "gadgets",
+  { id: t.integer().primaryKey(), title: t.text() },
+  {
+    watch: watch({ notify: false }),
+    relations: { parts: many("parts", "gadgetId") },
+  },
+);
+const widgets = table(
+  "widgets",
+  { id: t.integer().primaryKey(), title: t.text() },
+  {
+    watch: watch({ notify: false }),
+    relations: { bolts: many("bolts", "widgetId") },
+  },
+);
+const parts = table(
+  "parts",
+  { id: t.integer().primaryKey(), gadgetId: t.integer().references("gadgets") },
+  { watch: watch() },
+);
+const bolts = table("bolts", {
+  id: t.integer().primaryKey(),
+  widgetId: t.integer().references("widgets"),
+});
+const pushOnly = schema({ casing: "snake", tables: [gadgets, parts] });
+const noPush = schema({ casing: "snake", tables: [widgets, bolts] });
+
+postgresTest(
+  gate,
+  "a live read on a notify: false table hears an included table that pushes, within 2 s",
+  async () => {
+    await withApp(pushOnly, connect, async (db) => {
+      await db.gadgets.insert({ id: 1, title: "first" });
+      const seen: { [k: string]: object[] | undefined }[][] = [];
+      const sub = db.gadgets.watch(
+        {
+          query: {
+            where: { id: 1 },
+            limit: 1,
+            include: { parts: { limit: 5 } },
+          },
+          maxLag: "30s",
+        },
+        (rows: never) => {
+          seen.push(rows);
+        },
+      );
+      await sub.run();
+      // The own table is polled, so the state stays honest.
+      expect(sub.state).toBe("poll");
+      await db.unsafe?.("insert into parts (id, gadget_id) values (1, 1)");
+      await until(() => (seen.at(-1)?.[0]?.parts?.length ?? 0) === 1, QUICK);
+      await sub.stop();
+    });
+  },
+  40_000,
+);
+
+postgresTest(
+  gate,
+  "a live read on a notify: false table opens no LISTEN connection when nothing it reads pushes",
+  async () => {
+    const warn = console.warn;
+    console.warn = () => undefined;
+    try {
+      await withApp(noPush, connect, async (db) => {
+        await db.widgets.insert({ id: 1, title: "first" });
+        const sub = db.widgets.watch(
+          {
+            query: {
+              where: { id: 1 },
+              limit: 1,
+              include: { bolts: { limit: 5 } },
+            },
+          },
+          () => undefined,
+        );
+        await sub.run();
+        const rows = (await db.unsafe!(
+          "select count(*)::int as n from pg_stat_activity where query ilike 'listen %'",
+        )) as unknown as { n: number }[];
+        expect(rows[0]?.n).toBe(0);
+        expect(sub.state).toBe("poll");
+        await sub.stop();
+      });
+    } finally {
+      console.warn = warn;
+    }
+  },
+  40_000,
+);
+
 postgresTest(
   gate,
   "a scoped live read is woken by its own tenant on an included table, not by another tenant",

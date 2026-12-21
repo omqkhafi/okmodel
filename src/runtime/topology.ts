@@ -37,6 +37,9 @@ import { startupSearchPath } from "./namespace.js";
 import { servedBy } from "./served-by.js";
 import type { ConnectOptions, Connected } from "./types.js";
 
+/** Most statements remembered as refused by a standby. The oldest is dropped first. */
+const REFUSED_CAP = 256;
+
 /** How many consecutive probe failures open a replica's circuit. */
 const CIRCUIT_AT = 2;
 
@@ -425,6 +428,8 @@ type Handle = {
   replicaState: ReplicaState | undefined;
   /** Quoted SQL names of the schema's unlogged tables. A standby cannot read them. */
   unlogged: readonly string[];
+  /** Statements a standby refused with 0A000, such as a hand-made view over an unlogged table. Capped at {@link REFUSED_CAP}. */
+  refused: Set<string>;
   endpoints: Endpoint[];
   closing: Promise<void> | undefined;
 };
@@ -530,6 +535,7 @@ export async function connectTopology<
       onRoute: options.onRoute,
       replicaState: options.replicaState,
       unlogged: unloggedNames(options.schema),
+      refused: new Set(),
       endpoints: opened,
       closing: undefined,
     };
@@ -1382,6 +1388,8 @@ type Choice = {
   skipGuard?: boolean;
   /** A stream batch. A connection failure does not move to another endpoint. */
   pinned?: boolean;
+  /** The statement, on an automatic replica read, so a 0A000 refusal can be remembered. */
+  text?: string;
 };
 
 type ClientOpts = Parameters<typeof createClient>[2];
@@ -1480,11 +1488,61 @@ function routePool(handle: Handle): DriverPool {
       generation: endpoint.generation,
       pool: endpoint.pool,
     }));
+  reportStatements(pool, handle);
   const watchKind = (primary.pool as unknown as Record<symbol, unknown>)[Symbol.for("okm.w")];
   if (typeof watchKind === "number") {
     Object.defineProperty(pool, Symbol.for("okm.w"), { value: watchKind });
   }
   return pool;
+}
+
+type NamedReport = {
+  readonly mode: "named" | "unnamed";
+  readonly breaker: "closed" | "open" | "latched";
+  readonly routed: { readonly named: number; readonly unnamed: number; readonly fallback: number };
+  readonly unnamedBecause: Readonly<Record<string, number>>;
+};
+
+const BREAKER_RANK = { closed: 0, open: 1, latched: 2 } as const;
+
+/**
+ * Lets `db.statements()` sum the named-statement counters of every endpoint. The value carries
+ * `report` only: `feature` stays off, so Bun.sql with a topology and `named()` is still refused.
+ * Nothing runs on the hot path.
+ *
+ * @param pool - The routed pool
+ * @param handle - Pools of every endpoint
+ */
+function reportStatements(pool: DriverPool, handle: Handle): void {
+  Object.defineProperty(pool, Symbol.for("okm.statements"), {
+    enumerable: true,
+    value: {
+      report: async (): Promise<NamedReport> => {
+        const sum = {
+          mode: "unnamed" as NamedReport["mode"],
+          breaker: "closed" as NamedReport["breaker"],
+          routed: { named: 0, unnamed: 0, fallback: 0 },
+        };
+        const because: Record<string, number> = {};
+        for (const endpoint of handle.endpoints) {
+          const found = (
+            endpoint.pool as unknown as Record<symbol, { report?: () => Promise<NamedReport> }>
+          )[Symbol.for("okm.statements")];
+          const one = await found?.report?.();
+          if (one === undefined) continue;
+          if (one.mode === "named") sum.mode = "named";
+          if (BREAKER_RANK[one.breaker] > BREAKER_RANK[sum.breaker]) sum.breaker = one.breaker;
+          sum.routed.named += one.routed.named;
+          sum.routed.unnamed += one.routed.unnamed;
+          sum.routed.fallback += one.routed.fallback;
+          for (const [key, count] of Object.entries(one.unnamedBecause)) {
+            because[key] = (because[key] ?? 0) + count;
+          }
+        }
+        return { ...sum, unnamedBecause: because };
+      },
+    },
+  });
 }
 
 /**
@@ -1744,7 +1802,11 @@ async function choose(handle: Handle, text: string, route: string | undefined): 
   }
   const explicit = route === "replica";
   // A standby cannot read an unlogged table (0A000). The schema knows which they are.
-  if (!explicit && handle.hasReplicas && readsUnlogged(handle, text)) {
+  if (
+    !explicit &&
+    handle.hasReplicas &&
+    (readsUnlogged(handle, text) || handle.refused.has(text))
+  ) {
     if (handle.fallback === "error") fallbackRefused("unlogged");
     return { endpoint: primary, op, reason: "fallback:unlogged" };
   }
@@ -1755,6 +1817,7 @@ async function choose(handle: Handle, text: string, route: string | undefined): 
       endpoint: replica,
       op,
       reason: explicit ? "constraint:replica" : `auto:${replica.name}`,
+      ...(explicit ? {} : { text }),
     };
   }
   if (explicit) noReplica();
@@ -1853,6 +1916,15 @@ async function attempt(
   }
 }
 
+/** Remembers a statement a standby refused with 0A000, so the next one goes to the primary. */
+function remember(handle: Handle, text: string): void {
+  if (handle.refused.size >= REFUSED_CAP) {
+    const oldest = handle.refused.values().next().value;
+    if (oldest !== undefined) handle.refused.delete(oldest);
+  }
+  handle.refused.add(text);
+}
+
 /** What a replica's own failure is, and so what the primary's retry is called. */
 type ReplicaFailure = { readonly reason: string; readonly wrote: boolean };
 
@@ -1913,6 +1985,9 @@ async function fromReplica(
   const failure = replicaFailure(error);
   const primary = handle.endpoints[0];
   if (failure === undefined || primary === undefined) return undefined;
+  if (choice.text !== undefined && errorCodes(error).includes("0A000")) {
+    remember(handle, choice.text);
+  }
   tell(handle, { op: "read", endpoint: primary.name, reason: failure.reason });
   if (choice.skipGuard !== true) await callGuard(primary);
   const result = await tracked(primary, false, () => run(primary));

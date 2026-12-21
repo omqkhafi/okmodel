@@ -53,6 +53,24 @@ export type ViewInstall = (
   scoped: Set<string>,
 ) => void;
 
+/** Called after every view installed, so a view over a later view is marked too. True when it changed. */
+export type ViewSettle = (model: { [name: string]: TableModel }) => boolean;
+
+/**
+ * Whether the query names a table or view the model marks unlogged.
+ *
+ * @param text - Author SQL
+ * @param model - Query model with the tables and the views installed so far
+ * @returns Whether a source is unlogged
+ */
+function readsUnloggedSource(text: string, model: { [name: string]: TableModel }): boolean {
+  for (const key in model) {
+    const source = model[key];
+    if (source?.unlogged === true && viewMentions(text, source.sql)) return true;
+  }
+  return false;
+}
+
 /**
  * One output column. `source` is the table field a `q.from` column reads. The
  * client key comes from it, so a cased SQL name cannot change the key.
@@ -109,15 +127,29 @@ export function viewClient(
   query: QuerySource,
   tenancy: unknown,
   refresh: "plain" | "blocking" | "concurrently" = "plain",
-): { readonly field: string; readonly install: ViewInstall; readonly hook: SchemaHook } {
+): {
+  readonly field: string;
+  readonly install: ViewInstall;
+  readonly settle: ViewSettle;
+  readonly hook: SchemaHook;
+} {
   const field = camelCase(name);
   const marked = readGlobal(name, tenancy);
   let strictFields: readonly string[] = [];
+  let sourceText = "";
   return {
     field,
+    settle(model) {
+      const built = model[field];
+      if (built === undefined || built.unlogged === true) return false;
+      if (!readsUnloggedSource(sourceText, model)) return false;
+      (built as { unlogged?: true }).unlogged = true;
+      return true;
+    },
     install(model, scope, tables, names, scoped) {
       const listed = readColumns(columns);
       const text = readQuery(query);
+      sourceText = text;
       if (Object.hasOwn(model, field)) {
         throw new OkmError("OKM1023", `View ${name} uses the client name ${field}.`, {
           fix: { summary: "Give the view a name that no table uses." },
@@ -154,6 +186,8 @@ export function viewClient(
       };
       if (marked !== undefined) globalViews.set(built, marked);
       model[field] = built;
+      // A standby cannot read a view over an unlogged table (0A000), so a topology reads it on the primary.
+      this.settle(model);
     },
     hook(target, ctx) {
       if (ctx.table === field && ctx.session !== undefined) {

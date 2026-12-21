@@ -113,7 +113,6 @@ test.each([
     "fallback:recovery-conflict",
   ],
   ["25006", failing("25006"), "fallback:replica-refused"],
-  ["0A000", failing("0A000"), "fallback:replica-refused"],
   ["55000", failing("55000"), "fallback:replica-refused"],
   ["42P01", failing("42P01"), "fallback:replica-refused"],
 ])(
@@ -134,6 +133,26 @@ test.each([
     }
   },
 );
+
+test("a replica's 0A000 runs once on the primary, is remembered, and does not count toward the circuit", async () => {
+  const { db, events, ran } = await open({ read: failing("0A000") });
+  try {
+    for (let i = 0; i < 4; i += 1) expect(await db.notes.find({ limit: 1 })).toEqual([]);
+    // The first read tries the standby and is refused. The same statement then skips the standby.
+    expect(reads(events)).toEqual([
+      AUTO,
+      "primary:fallback:replica-refused",
+      ...Array.from({ length: 3 }, () => "primary:fallback:unlogged"),
+    ]);
+    expect(ran.replica).toHaveLength(1);
+    expect(ran.primary).toHaveLength(4);
+    const replica = readTopology(db)?.endpoints.find((endpoint) => endpoint.role === "replica");
+    expect(replica?.failures).toBe(0);
+    expect(replica?.circuit).toBe("closed");
+  } finally {
+    await db.close();
+  }
+});
 
 test("a deadlock that is the caller's own reaches the caller", async () => {
   const { db, events, ran } = await open({ read: failing("40P01", { routine: "DeadLockReport" }) });
