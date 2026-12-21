@@ -39,6 +39,7 @@ import { gzipSync } from "node:zlib";
 
 import { exitOnProblems } from "./report.js";
 import { repoRoot } from "./root.js";
+import { requirePinnedBun } from "./verify-fast.js";
 import { posixRelative } from "./posix.js";
 import {
   ADAPTER_ENTRIES,
@@ -1240,6 +1241,7 @@ async function main(): Promise<void> {
     strict: true,
   });
   const root = repoRoot();
+  if (values.update === true) requirePinnedBun(root, "size-attribution --update");
   const graphs = await attributeRepo(root);
   const problems = graphs.flatMap(totalProblems);
   const baseline = readAttributionBaseline(root);

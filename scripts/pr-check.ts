@@ -7,12 +7,18 @@
  * is printed. Nothing is updated here: a gained file or a moved budget is a
  * decision for the pull request body. Each step's wall time is printed last.
  *
+ * It refuses to start on a Bun that differs from `.bun-version`: a baseline
+ * regenerated on another Bun has chunk hashes CI does not reproduce.
+ *
  *   bun run pr:check
  */
 
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { repoRoot } from "./root.js";
+import { bunPinRefusal } from "./verify-fast.js";
 
 /** One gate: its label, argv, and what to run when a stale baseline is the cause. */
 export interface PrCheckStep {
@@ -76,12 +82,40 @@ export function formatTimings(timings: readonly (readonly [string, number])[]): 
 }
 
 /**
+ * The refusal text when this Bun is not the pinned one.
+ *
+ * @param local - The running Bun version
+ * @param root - Repository root that holds `.bun-version`
+ * @returns The message, or undefined when the versions match or no pin exists
+ */
+export function pinnedBunRefusal(local: string, root: string): string | undefined {
+  try {
+    return bunPinRefusal(
+      local,
+      readFileSync(join(root, ".bun-version"), "utf8").trim(),
+      "pr:check",
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Runs the gates and exits non-zero at the first failure.
  *
  * @param steps - The gates to run
+ * @param local - The running Bun version. Injected by tests
  * @returns The process exit code
  */
-export function runPrCheck(steps: readonly PrCheckStep[] = PR_CHECK_STEPS): number {
+export function runPrCheck(
+  steps: readonly PrCheckStep[] = PR_CHECK_STEPS,
+  local: string = Bun.version,
+): number {
+  const refusal = pinnedBunRefusal(local, repoRoot());
+  if (refusal !== undefined) {
+    console.error(refusal);
+    return 1;
+  }
   const timings: [string, number][] = [];
   let failed: PrCheckStep | undefined;
   for (const step of steps) {

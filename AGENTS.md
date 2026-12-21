@@ -59,7 +59,7 @@ Do not edit `changelog.md` or bump the version on a pull request.
 
 ## Pull request body
 
-Run `bun run pr:check` before opening a pull request. It is the fixed gate on top of the tests your change needs, which stay the rule. It runs the PR gates that need no database (format, lint, layers, purity, docs, typecheck, build, the cross-cutting tests, entry-cost, pack-contract, size) and stops at the first failure. A stale baseline is updated with the command it prints, and the diff is explained in the PR body.
+Run `bun run pr:check` before opening a pull request. It is the fixed gate on top of the tests your change needs, which stay the rule. It runs the PR gates that need no database (format, lint, layers, purity, docs, typecheck, build, the cross-cutting tests, entry-cost, pack-contract, size) and stops at the first failure. A stale baseline is updated with the command it prints, and the diff is explained in the PR body. Run checks and baseline updates on the pinned Bun (`.bun-version`); `pr:check` and the baseline writers refuse otherwise.
 
 The template `.github/pull_request_template.md` is the rule (`decision:pull-request-bodies-follow-one-structure`). Every body, small or large, follows its sections in order (Measurements is left out when nothing was measured) and explains what happened without the diff or the chat. A one-line change still gets Summary, Changes with a code block, and Tests. Write the body once, after the last push: a body edit does not rerun `gate / check`. The report to the person stays at most 40 lines and links to the body for the detail.
 

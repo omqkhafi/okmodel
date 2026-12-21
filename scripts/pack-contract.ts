@@ -31,6 +31,7 @@ import { parseArgs } from "node:util";
 
 import { exitOnProblems } from "./report.js";
 import { repoRoot } from "./root.js";
+import { requirePinnedBun } from "./verify-fast.js";
 import { restorePackedDocs } from "./docs-pack.js";
 import { restoreWorkspaces } from "./strip-workspaces.js";
 
@@ -192,6 +193,7 @@ if (import.meta.main) {
     args: process.argv.slice(2),
     strict: true,
   });
+  if (values.update) requirePinnedBun(repoRoot(), "pack-contract --update");
   const root = values.root === undefined || values.root.length === 0 ? repoRoot() : values.root;
   const snapshotPath = resolveSnapshot(root, values.snapshot);
   const manifest = readManifest(root);
