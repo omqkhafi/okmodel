@@ -2352,8 +2352,8 @@
     "code": "OKM2117",
     "kind": "invalid",
     "category": "input",
-    "summary": "A restrictive SELECT policy also filters INSERT ... RETURNING and DELETE ... RETURNING. A row that fails it raises 42501 on insert and is omitted from a delete count.",
-    "fix": "Express write restrictions with for: insert, update, or delete policies.",
+    "summary": "A restrictive SELECT policy also filters INSERT ... RETURNING and DELETE ... RETURNING. A row that fails it raises 42501 on insert (a forbidden error, reason returning) and is omitted from a delete count.",
+    "fix": "Express write restrictions with for: insert, update, or delete policies. A caller that may insert but not read passes { returning: false }. See the policies guide, Insert without read.",
     "retryable": false,
     "safeAlternatives": [
       {
