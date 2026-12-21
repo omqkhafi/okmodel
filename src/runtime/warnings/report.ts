@@ -49,14 +49,14 @@ export function throwWarning(rule: WarningRule): never {
  * @param rule - Registered rule
  * @param level - `hint` or `warn`
  * @param onWarning - Replaces the console when set
- * @param stack - Stack captured where the read was written
+ * @param stack - Stack, or the `Error` captured where the read was written. Formatted only here
  * @param limit - What the read reached, or what the rule found, when the rule names it
  */
 export function reportWarning(
   rule: WarningRule,
   level: WarningNotice["level"],
   onWarning: ((notice: WarningNotice) => void) | undefined,
-  stack?: string,
+  stack?: string | Error,
   limit?: string,
 ): void {
   const location = callerLocation(stack);
@@ -107,9 +107,9 @@ function formatNotice(notice: WarningNotice): string {
 }
 
 function callerLocation(
-  captured?: string,
+  captured?: string | Error,
 ): { readonly file: string; readonly line: number } | undefined {
-  const stack = captured ?? new Error().stack;
+  const stack = typeof captured === "string" ? captured : (captured ?? new Error()).stack;
   if (stack === undefined) return undefined;
   for (const line of stack.split("\n")) {
     const found = frameLocation(line);

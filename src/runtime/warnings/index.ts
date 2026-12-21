@@ -59,7 +59,7 @@ function advise(
   schema: QuerySchema,
   call: WarningCall,
   parsed: ParsedWarnings,
-  stack: string | undefined,
+  stack: string | Error | undefined,
   done: ReadDone | undefined,
 ): void {
   const ignores = [...parsed.ignore, ...readCallIgnore(call.ignore)];
