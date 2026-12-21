@@ -657,7 +657,7 @@ A replica can also fail a read in a way only a replica does. An automatic read t
 - `fallback:recovery-conflict`: the standby cancelled the read to replay WAL (`40001`, or `40P01` raised by `CheckRecoveryConflictDeadlock`). An ordinary deadlock is the caller's and is not retried.
 - `fallback:replica-refused`: the replica cannot run this read at all: a read through a function that writes (`25006`), `0A000`, `55000`, or a table the replica has not replayed yet (`42P01`). A `25006` run on the primary is a write, so the session watermark rises after it like after any primary write.
 
-A read of a table declared `unlogged` is sent to the primary without trying a replica, because a standby cannot read it. Its reason is `fallback:unlogged`.
+A read of a table declared `unlogged` is sent to the primary without trying a replica, because a standby cannot read it. Its reason is `fallback:unlogged`. A declared view over an unlogged table, directly or through another view, is the same. A view you made by hand is tried on a standby once. When the standby refuses it with `0A000`, the statement is remembered (up to 256) and goes to the primary from then on. The `watch` delivery self-test sends its `pg_notify` to the primary.
 
 `route: "replica"`, `db.route("replica")`, and the later batches of a stream keep the replica's error. `fallback: Fallback.error` keeps its meaning too: nothing reads the primary. A read that fails on the primary as well returns the primary's error, and runs there once.
 

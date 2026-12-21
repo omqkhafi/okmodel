@@ -485,7 +485,9 @@ function openSubscription(
   const own = {};
   ensureWatchLocal();
   const token = tenantToken(session.scope, model?.tenant);
-  const hub = wantsPush ? hubFor(session, table === undefined ? "listen" : "watch") : undefined;
+  // A table that is `notify: false` opens no hub up front. A live read opens one in `reach` when a
+  // table it includes pushes.
+  let hub = wantsPush ? hubFor(session, table === undefined ? "listen" : "watch") : undefined;
 
   const invoke = async (): Promise<void> => {
     const body = async (): Promise<void> => {
@@ -652,7 +654,7 @@ function openSubscription(
   // The other tables of a live read, from the statement it runs. They are registered before the
   // first read, so a change after that read is a wake, and the first read is not early.
   const reach = async (): Promise<void> => {
-    if (parsed.live === undefined || table === undefined || hub === undefined) return;
+    if (parsed.live === undefined || table === undefined) return;
     let names: readonly string[];
     try {
       names = await liveTables(session, table, parsed.live.query);
@@ -661,6 +663,7 @@ function openSubscription(
       return;
     }
     const quiet: string[] = [];
+    const pushing: { readonly channel: string; readonly token: string | undefined }[] = [];
     for (const name of names) {
       if (name === table) continue;
       const other = session.schema.model[name];
@@ -668,10 +671,18 @@ function openSubscription(
         quiet.push(name);
         continue;
       }
-      listenOn(watchChannel(other.sql), tenantToken(session.scope, other.watch.tenant));
+      pushing.push({
+        channel: watchChannel(other.sql),
+        token: tenantToken(session.scope, other.watch.tenant),
+      });
     }
-    polled = quiet;
-    if (quiet.length > 0 && !stopped) console.warn(quietWarning(table, quiet, session, everyMs));
+    if (hub === undefined && pushing.length > 0 && !stopped) hub = hubFor(session, "watch");
+    for (const item of pushing) listenOn(item.channel, item.token);
+    // The own table is polled when it does not push, so `state` is "poll" while the hub is open.
+    polled = wantsPush ? quiet : [table, ...quiet];
+    if (quiet.length > 0 && hub !== undefined && !stopped) {
+      console.warn(quietWarning(table, quiet, session, everyMs));
+    }
   };
 
   const timer = setInterval(() => {
@@ -1463,7 +1474,8 @@ function poolId(pool: DriverPool): number {
 }
 
 async function notify(pool: DriverPool, channel: string): Promise<void> {
-  await pool.execute("select pg_notify($1, '')", [channel]);
+  // A topology must send it to the primary: a standby refuses it (25006), and the retry would raise the watermark.
+  await pool.execute("select pg_notify($1, '')", [channel], { route: "primary" });
 }
 
 async function readQueue(pool: DriverPool): Promise<number | undefined> {

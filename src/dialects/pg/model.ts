@@ -283,7 +283,7 @@ export type TableModel = {
    */
   readonly conceal?: true;
   /**
-   * The table is `unlogged`. A standby cannot read it, so a topology reads it on the primary.
+   * The table is `unlogged`, or the view reads one that is. A standby cannot read it, so a topology reads it on the primary.
    *
    * Absent for a logged table.
    */
