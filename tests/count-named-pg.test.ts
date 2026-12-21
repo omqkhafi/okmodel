@@ -12,7 +12,16 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { countOnly, fragment, ident, raw, schema, t, table } from "../src/dialects/pg/index.js";
+import {
+  countOnly,
+  fragment,
+  ident,
+  raw,
+  schema,
+  t,
+  table,
+  trusted,
+} from "../src/dialects/pg/index.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect as connectPostgresjs } from "../src/runtime/pg/postgresjs.js";
 import { named } from "../src/runtime/pg/named.js";
@@ -340,7 +349,7 @@ postgresTest(
       await insertRun(db.for({ tenantId: "acme" }), { id: "a" });
       const before = await db.statements();
       const rows = await raw(
-        db.for({ tenantId: "acme" }).runs,
+        trusted(db.for({ tenantId: "acme" }), "the fragment reads only its own table").runs,
         countOnly(["text"]),
         "read",
         fragment`select ${ident("id")} from runs where ${ident("id")} = ${"a"}`,

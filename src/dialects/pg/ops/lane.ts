@@ -53,6 +53,10 @@ type LaneSession = {
   readonly timeouts?: { readonly statement?: number };
   /** Set by `guarded()`. A raw call asks it first. */
   readonly guard?: CallGuard;
+  /** From `hatches.trusted`. Throws OKM1703 for a caller that may not use `trusted()`. */
+  readonly vetTrusted?: (settings: LaneSession["settings"]) => void;
+  /** `db.with()` values as setting name and wire text. Absent on the root client. */
+  readonly settings?: readonly (readonly [string, string])[];
   readonly logger?: {
     error?(event: { readonly code: string; readonly summary: string }): void;
   };
@@ -87,6 +91,7 @@ type ClassWriter = {
     table: string,
     text: string,
     params: readonly (string | null)[],
+    trust?: string,
   ): Promise<ClassWriteResult>;
   runCount(
     session: object,
@@ -96,7 +101,9 @@ type ClassWriter = {
     params: readonly (string | null)[],
     types: unknown,
     declared: number,
+    trust?: string,
   ): Promise<CountRows>;
+  vetRaw(session: object, trust: string): void;
 };
 
 /** What the runtime chunk exposes to a typed `raw()` call. */
@@ -224,9 +231,9 @@ export function raw<S extends string>(
  * `count` is the value from `countOnly`. No cell is read. A `"write"` outside
  * `tx()` is one autocommit statement, and a reply that never arrives is
  * OKM1402. Inside `tx()` the statement stays unnamed. A class beside
- * `countOnly` is OKM1120. `trusted()` does not reach this form. The guard
- * still sees the session's tenant or unscoped reason, and `scope.trusted`
- * stays absent.
+ * `countOnly` is OKM1120. On a schema with tenancy it needs `trusted(client,
+ * reason)` or `unscoped(reason)` (OKM1702), as typed raw does. The guard sees
+ * the session's tenant or unscoped reason and `scope.trusted`.
  *
  * @param handle - Table handle (`db.notes`, including one from `for()`)
  * @param count - Parameter types from `countOnly`
@@ -248,8 +255,12 @@ export function raw(
  * field's decode. Any other key uses the initializer: a number, a boolean, or
  * driver text. `null` stays `null`.
  *
- * `trusted()` does not reach this form. The guard still sees the session's
- * tenant or unscoped reason, and `scope.trusted` stays absent.
+ * On a schema with tenancy this form needs `trusted(client, reason)` (or
+ * `trusted(handle, reason)`) or `unscoped(reason)`, as typed raw does
+ * (OKM1702). A subquery or join in the fragment reads every tenant, so the
+ * outer tenant predicate on a read does not make it safe. The guard sees the
+ * session's tenant or unscoped reason and `scope.trusted`. A write on a tenant
+ * table is still refused.
  *
  * A `"write"` outside `tx()` is one autocommit statement. A reply that never
  * arrives is OKM1402 (`outcome_unknown`, and not retried). A `"read"`, a write
@@ -284,26 +295,73 @@ export function raw(
 }
 
 /**
- * Lets typed `raw()` run on a tenant client.
+ * Lets raw SQL run on a tenant client.
  *
- * A raw statement has no tenant predicate, so on a schema with tenancy the
- * client refuses it (OKM1702). This returns the same client for typed `raw()`
- * to accept. The reason is required. It reaches the safety hatches as
- * `trusted`, the write observer as the event `tag`, and a call guard on typed
- * `raw()` as `scope.trusted`. It does not reach class `raw(handle, Class, ...)`,
- * `countOnly`, or a table method. The statement still has no tenant predicate
- * and no archive filter.
+ * A raw statement has no tenant predicate of its own, so on a schema with
+ * tenancy every raw form refuses it (OKM1702): typed `raw(db, sql, params)`,
+ * class `raw(handle, Class, ...)`, and `countOnly`. This returns the same
+ * client, or table handle, for raw to accept. The reason is required. It
+ * reaches the safety hatches as `trusted`, the write observer as the event
+ * `tag`, and a call guard as `scope.trusted`, on every raw form. A table
+ * method is unchanged. The statement still has no archive filter, and the
+ * class form still wraps the handle's own rows in the tenant predicate.
  *
- * @typeParam C - Client type
- * @param client - The connected client
+ * When the session sets `hatches.trusted`, a caller whose kind is not listed,
+ * a client with no kind, and the root client get OKM1703 here.
+ *
+ * @typeParam C - Client or table handle type
+ * @param client - The connected client, or a table handle
  * @param reason - Why this statement may run without a tenant predicate
- * @returns A client that typed `raw()` accepts. Other methods are unchanged
+ * @returns A client or handle that raw accepts. Other methods are unchanged
+ * @throws OkmError OKM1703 when `hatches.trusted` does not list this caller's kind
  */
 export function trusted<C extends object>(client: C, reason: string): C {
   if (typeof reason !== "string" || reason.trim().length === 0) {
     unverifiable("trusted() needs a reason.", 'Pass trusted(client, "why this SQL is safe").');
   }
-  return Object.create(client, { [TRUSTED]: { value: reason.trim() } }) as C;
+  const why = reason.trim();
+  const vet: unknown = Reflect.get(client, Symbol.for("okm.vetTrusted"));
+  if (typeof vet === "function") (vet as () => void)();
+  else {
+    const held = peekSession(client);
+    held?.vetTrusted?.(held.settings);
+  }
+  const marked = Object.create(client, { [TRUSTED]: { value: why } }) as C;
+  // A table read from the marked client carries the reason too.
+  for (const name of Object.keys(client)) {
+    const own = Object.getOwnPropertyDescriptor(client, name);
+    if (own === undefined || typeof own.value === "function") continue;
+    let handle: unknown;
+    Object.defineProperty(marked, name, {
+      get() {
+        if (handle !== undefined) return handle;
+        const value: unknown = Reflect.get(client, name);
+        handle =
+          typeof value === "object" && value !== null && Array.isArray(Reflect.get(value, LANE))
+            ? Object.create(value, { [TRUSTED]: { value: why } })
+            : value;
+        return handle;
+      },
+      enumerable: own.enumerable === true,
+      configurable: true,
+    });
+  }
+  return marked;
+}
+
+/** The session behind a client or a table handle, or undefined when it has none. */
+function peekSession(target: object): LaneSession | undefined {
+  let lane: unknown = Reflect.get(target, LANE);
+  if (!Array.isArray(lane)) {
+    for (const key in target) {
+      const item: unknown = Reflect.get(target, key);
+      if (typeof item !== "object" || item === null) continue;
+      lane = Reflect.get(item, LANE);
+      if (Array.isArray(lane)) break;
+    }
+  }
+  const session: unknown = Array.isArray(lane) ? lane[0] : undefined;
+  return isSession(session) ? session : undefined;
 }
 
 async function rawTyped(handle: object, sql: string, params: unknown): Promise<readonly unknown[]> {
@@ -343,6 +401,8 @@ type CompiledCall = {
   readonly params: readonly string[];
   /** Parameters the fragment bound, before a tenant predicate is appended. */
   readonly declared: number;
+  /** The reason `trusted()` stored, when the handle came through it. */
+  readonly trust: string | undefined;
 };
 
 async function compileCall(
@@ -351,12 +411,14 @@ async function compileCall(
   source: unknown,
 ): Promise<CompiledCall> {
   const lane = readLane(handle);
+  const stored: unknown = Reflect.get(handle, TRUSTED);
+  const trust = typeof stored === "string" ? stored : undefined;
   const callGuard = lane.session.guard;
   if (callGuard !== undefined) {
     // Loaded here, not by the lane module. The lane shares a chunk with schema(),
     // so a static import would put this file on the featureless graph.
     const { withScope } = await import("../../../contracts/call-scope.js");
-    callGuard(withScope({ kind: "raw", method: "raw", table: lane.table }, lane.session));
+    callGuard(withScope({ kind: "raw", method: "raw", table: lane.table }, lane.session, trust));
   }
   const kind = readClass(statement);
   const indexed = openTable(lane);
@@ -382,6 +444,16 @@ async function compileCall(
       "Use update or delete, or select the primary key with ident(name).",
     );
   }
+  if (lane.session.schema.tenancy !== undefined && trust === undefined) {
+    const scope = lane.session.scope;
+    if (scope === undefined || !("unscoped" in scope)) {
+      unverifiable(
+        "Raw SQL has no tenant predicate for a subquery or join, so a tenant client refuses it.",
+        'Pass trusted(client, "reason") to run it on purpose, or use the table API, which adds the tenant predicate.',
+      );
+    }
+  }
+  if (trust !== undefined) (await doorOf(handle)()).vetRaw(lane.session, trust);
   const guard = kind === READ ? guardOf(indexed, tenancy, compiled.params.length) : undefined;
   if (guard !== undefined) requireKey(indexed, lane.session.schema.tenancy?.key, parts);
   const text =
@@ -389,7 +461,7 @@ async function compileCall(
       ? compiled.text
       : wrap(indexed, lane.session.schema.tenancy?.key, compiled.text, guard.text);
   const params = guard === undefined ? compiled.params : [...compiled.params, ...guard.params];
-  return { lane, kind, indexed, text, params, declared: compiled.params.length };
+  return { lane, kind, indexed, text, params, declared: compiled.params.length, trust };
 }
 
 async function rawClass<C extends new () => object>(
@@ -403,7 +475,7 @@ async function rawClass<C extends new () => object>(
   try {
     const result =
       call.kind === WRITE
-        ? await sentWrite(handle, call.lane, call.text, call.params)
+        ? await sentWrite(handle, call.lane, call.text, call.params, call.trust)
         : await call.lane.session.pool.execute(
             call.text,
             call.params,
@@ -435,6 +507,7 @@ async function rawCount(
       call.params,
       Reflect.get(count, COUNT),
       call.declared,
+      call.trust,
     );
   } catch (error) {
     return raise(call.lane, error);
@@ -467,10 +540,11 @@ async function sentWrite(
   lane: Lane,
   text: string,
   params: readonly (string | null)[],
+  trust: string | undefined,
 ): Promise<ClassWriteResult> {
   const door = doorOf(handle);
   const runner = await door();
-  return runner.runClassWrite(lane.session, lane.table, text, params);
+  return runner.runClassWrite(lane.session, lane.table, text, params, trust);
 }
 
 /**

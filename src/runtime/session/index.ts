@@ -115,7 +115,8 @@ export type SignedOptions = {
  *
  * `by` names the setting that says what kind of caller this is. A hatch that is not listed here is
  * not restricted. `unscoped` is the kinds that may call `unscoped()`. `trusted` is the kinds that
- * may use `trusted()`: it is accepted and typed, and the next release enforces it.
+ * may call `trusted()`. A caller with another kind, with no kind, or the root client gets OKM1703
+ * from `trusted()`, and the raw runner checks again before it sends SQL.
  */
 export type HatchOptions<M> = {
   readonly by: keyof M & string;
@@ -170,6 +171,8 @@ export type SessionContext<M extends AnySettingMap = AnySettingMap> = SchemaSess
   readonly signer?: () => Signer;
   /** The key table rows `okm migrate apply` writes. Present when `signed` was set. */
   readonly keys?: () => readonly KeyRow[];
+  /** Throws OKM1703 when the settings are not of a kind that may use `trusted()`. Present when `hatches.trusted` was set. */
+  readonly vetTrusted?: (settings: Pairs | undefined) => void;
 };
 
 type Entry = {
@@ -297,6 +300,9 @@ export function sessionSettings(
     handles: handlesOf(entries, signed !== undefined) as SessionHandles<AnySettingMap>,
     ...(role !== undefined ? { role } : {}),
     ...(hatches !== undefined ? { hatches } : {}),
+    ...(hatches?.trusted !== undefined
+      ? { vetTrusted: trustedVet(hatches.by, hatches.trusted, entries) }
+      : {}),
     ...(signed === undefined
       ? {}
       : {
@@ -381,6 +387,25 @@ function readSigned(value: SignedOptions | undefined): SignedConfig | undefined 
     );
   }
   return { keys: value.keys, maxAge };
+}
+
+function trustedVet(
+  by: string,
+  allowed: readonly string[],
+  entries: readonly Entry[],
+): (settings: Pairs | undefined) => void {
+  const name = entries.find((entry) => entry.key === by)?.name;
+  return (settings) => {
+    const kind = settings?.find((pair) => pair[0] === name)?.[1];
+    if (kind !== undefined && allowed.includes(kind)) return;
+    refuseHatch(
+      kind === undefined
+        ? `trusted() needs a caller kind. Call db.with({ ${by} }) first.`
+        : `A caller of kind ${kind} may not call trusted().`,
+      `Only a caller whose ${by} is one of ${allowed.join(", ")} may call trusted(). Open the client with db.with({ ${by} }) first.`,
+      { hatch: "trusted", kind: kind ?? "none" },
+    );
+  };
 }
 
 function readHatches(
@@ -496,6 +521,13 @@ function install(
   if (set !== undefined)
     target.with = (values: unknown) =>
       set((was) => merge(entries, was, values, held?.signer !== undefined));
+  // `trusted()` is a function, not a method. A tenant root has no table handle to read a session from, so the client carries the check.
+  if (hatches?.trusted !== undefined) {
+    const vet = trustedVet(hatches.by, hatches.trusted, entries);
+    Object.defineProperty(target, Symbol.for("okm.vetTrusted"), {
+      value: () => vet(held?.settings),
+    });
+  }
   if (hatches?.unscoped !== undefined && typeof target.unscoped === "function") {
     const open = target.unscoped as (reason: string) => unknown;
     const by = entries.find((entry) => entry.key === hatches.by)?.name;

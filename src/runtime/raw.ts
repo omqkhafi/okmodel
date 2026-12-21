@@ -14,7 +14,9 @@
  *
  * The lock is `.okm/raw.lock.json`, read once per directory, or the value
  * `registerRawLock` was given. A raw statement has no archive filter and no
- * hidden-column guard, and on a schema with tenancy it needs `trusted()`.
+ * hidden-column guard, and on a schema with tenancy every raw form needs
+ * `trusted()` or `unscoped()`. A session with `hatches.trusted` is checked again
+ * here, before any SQL.
  */
 
 import type { ExecuteOptions, ExecuteResult, WireValue } from "../contracts/driver.js";
@@ -82,12 +84,7 @@ export async function runTypedRaw(
       'Pass trusted(client, "reason") to run it on purpose, or use the table API, which adds the tenant predicate.',
     );
   }
-  if (safetyInstalled()) {
-    const hatches: SafetyHatch[] = [];
-    if (reason !== undefined) hatches.push({ name: "trusted", reason });
-    if (unscoped !== undefined) hatches.push({ name: "unscoped", reason: unscoped });
-    runSafety([], hatches.length === 0 ? undefined : hatches);
-  }
+  vetRaw(live, reason);
   await live.connected;
   const statement = await lockedStatement(live, sql);
   await (await import("../dialects/pg/time.js")).loadTimeCodecs();
@@ -120,6 +117,28 @@ export async function runTypedRaw(
   }
   const result = await executeRead(live, statement, wire);
   return decodeRows(live, bound.columns, result.rows);
+}
+
+/**
+ * Checks a `trusted()` call before any SQL is sent, for every raw form.
+ *
+ * A session with `hatches.trusted` refuses a caller whose kind is not listed (OKM1703),
+ * which also covers a client built before the list was checked. The safety hook then sees
+ * `trusted`, and `unscoped` when the client has both.
+ *
+ * @param session - Client session from the lane
+ * @param reason - The reason `trusted()` stored, when the call used it
+ */
+export function vetRaw(session: object, reason: string | undefined): void {
+  const live = session as Session;
+  if (reason !== undefined) live.vetTrusted?.(live.settings);
+  if (!safetyInstalled()) return;
+  const scope = live.scope;
+  const unscoped = scope !== undefined && "unscoped" in scope ? scope.unscoped : undefined;
+  const hatches: SafetyHatch[] = [];
+  if (reason !== undefined) hatches.push({ name: "trusted", reason });
+  if (unscoped !== undefined) hatches.push({ name: "unscoped", reason: unscoped });
+  runSafety([], hatches.length === 0 ? undefined : hatches);
 }
 
 async function lockedStatement(session: Session, sql: string): Promise<RawLockStatement> {
@@ -253,6 +272,7 @@ async function executeWrite(
  * @param table - Table the handle names
  * @param text - One insert, update, or delete
  * @param params - Bound parameters
+ * @param trust - The reason `trusted()` stored. The write observer sees it as the event `tag`
  * @returns The driver result. The lane decodes `rows`
  */
 export async function runClassWrite(
@@ -260,6 +280,7 @@ export async function runClassWrite(
   table: string,
   text: string,
   params: readonly (string | null)[],
+  trust?: string,
 ): Promise<ExecuteResult> {
   const live = session as Session;
   const timeout = live.timeouts?.statement;
@@ -274,6 +295,7 @@ export async function runClassWrite(
           tenant: null,
           settings: settingNames(live.settings),
           source: "raw",
+          ...(trust !== undefined ? { tag: `trusted: ${trust}` } : {}),
           ...(/\breturning\b/i.test(text) ? { returning: true as const } : {}),
         },
       ]
@@ -313,6 +335,7 @@ const countHints = (): Promise<typeof import("./named.js")> => import("./named.j
  * @param params - Bound parameters, including a tenant predicate on a read
  * @param types - The list `countOnly` stored
  * @param declared - How many parameters the fragment bound
+ * @param trust - The reason `trusted()` stored. The write observer sees it as the event `tag`
  * @returns The row count. `length` is the only field
  */
 export async function runCount(
@@ -323,6 +346,7 @@ export async function runCount(
   params: readonly (string | null)[],
   types: unknown,
   declared: number,
+  trust?: string,
 ): Promise<{ readonly length: number }> {
   const { countHint } = await countHints();
   const live = session as Session;
@@ -344,6 +368,7 @@ export async function runCount(
             tenant: null,
             settings: settingNames(live.settings),
             source: "raw",
+            ...(trust !== undefined ? { tag: `trusted: ${trust}` } : {}),
             ...(/\breturning\b/i.test(text) ? { returning: true as const } : {}),
           },
         ]

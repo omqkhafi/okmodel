@@ -6,7 +6,16 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { t, explain, fragment, ident, raw, schema, table } from "../src/dialects/pg/index.js";
+import {
+  t,
+  explain,
+  fragment,
+  ident,
+  raw,
+  schema,
+  table,
+  trusted,
+} from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -53,10 +62,12 @@ postgresTest(
         await db.connected;
         const a = db.for({ tenantId: TENANT_A });
         const b = db.for({ tenantId: TENANT_B });
+        const own = trusted(a, "each fragment reads only its own table");
+        const theirs = trusted(b, "each fragment reads only its own table");
         await a.notes.insert({ id: NOTE_A, title: "hello" });
         await b.notes.insert({ id: NOTE_B, title: PAYLOAD });
         const rows = await raw(
-          a.notes,
+          own.notes,
           NoteRow,
           "read",
           fragment`select ${ident("id")}, ${ident("title")}, ${5} from notes`,
@@ -66,14 +77,14 @@ postgresTest(
         expect(rows[0]?.n).toBe(5);
         expect(rows[0]).toBeInstanceOf(NoteRow);
         const injected = await raw(
-          a.notes,
+          own.notes,
           NoteRow,
           "read",
           fragment`select ${ident("id")}, ${ident("title")}, ${0} from notes where ${ident("title")} = ${PAYLOAD}`,
         );
         expect(injected).toEqual([]);
         const other = await raw(
-          b.notes,
+          theirs.notes,
           NoteRow,
           "read",
           fragment`select ${ident("id")}, ${ident("title")}, ${0} from notes where ${ident("title")} = ${PAYLOAD}`,
@@ -82,7 +93,7 @@ postgresTest(
         let hidden: unknown;
         try {
           await raw(
-            a.notes,
+            own.notes,
             NoteRow,
             "read",
             fragment`select ${ident("id")}, ${ident("secret")} from notes`,

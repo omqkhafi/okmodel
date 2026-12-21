@@ -8,7 +8,17 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import { explain, fragment, ident, one, raw, schema, t, table } from "../src/dialects/pg/index.js";
+import {
+  explain,
+  fragment,
+  ident,
+  one,
+  raw,
+  schema,
+  t,
+  table,
+  trusted,
+} from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { connectTopology } from "../src/runtime/topology.js";
 import { archivable } from "../src/runtime/traits/index.js";
@@ -66,7 +76,7 @@ test("a raw read binds parameters, decodes the class, and keeps the tenant predi
   );
   await db.connected;
   calls.length = 0;
-  const scoped = db.for({ tenantId: TENANT });
+  const scoped = trusted(db.for({ tenantId: TENANT }), "the fragment reads only its own table");
   const rows = await raw(
     scoped.notes,
     NoteRow,
@@ -118,7 +128,10 @@ test("a raw read renumbers two tenant markers past nine user parameters", async 
   );
   await db.connected;
   calls.length = 0;
-  const scoped = db.for({ organizationId: organization, workspaceId: workspace });
+  const scoped = trusted(
+    db.for({ organizationId: organization, workspaceId: workspace }),
+    "the fragment reads only its own table",
+  );
   await raw(
     scoped.projects,
     ProjectRow,
@@ -203,7 +216,7 @@ test("a bad statement is OKM1602", async () => {
     { schema: app },
   );
   await db.connected;
-  const scoped = db.for({ tenantId: TENANT });
+  const scoped = trusted(db.for({ tenantId: TENANT }), "the fragment reads only its own table");
   class Empty {
     declare id: string;
   }

@@ -2,9 +2,9 @@
  * The scope a call guard sees (`decision:a-guarded-call-carries-its-scope`).
  *
  * Built when the guard runs, from the session the lane or the listen slot
- * already holds. Typed raw also passes the reason `trusted()` stored.
- * `guarded()` and typed raw load this module. Class raw loads it only when a
- * guard is installed, because the lane shares a chunk with `schema()`.
+ * already holds. Every raw form also passes the reason `trusted()` stored.
+ * `guarded()` and typed raw load this module. Class raw and `countOnly` load it
+ * only when a guard is installed, because the lane shares a chunk with `schema()`.
  */
 
 /** What `for()`, `unscoped()`, and `trusted()` left on one call. The object is frozen. */
@@ -13,7 +13,7 @@ type GuardScope = {
   tenant?: unknown;
   /** The trimmed reason from `unscoped()`. */
   unscoped?: string;
-  /** The reason `trusted()` stored. Typed raw only. */
+  /** The reason `trusted()` stored. Present on every raw form that went through it. */
   trusted?: string;
 };
 
@@ -48,7 +48,7 @@ type Held = {
  * `use()` would grow the type cost.
  *
  * @param session - The call's session, or `undefined` when the wrap could not read one
- * @param trusted - The reason `trusted()` stored, for typed raw. Anything else is ignored
+ * @param trusted - The reason `trusted()` stored, for a raw call. Anything else is ignored
  * @returns The frozen scope, or `undefined` when none of the three fields apply
  */
 export function callScope(session: object | undefined, trusted?: string): GuardScope | undefined {
@@ -72,7 +72,7 @@ export function callScope(session: object | undefined, trusted?: string): GuardS
  *
  * @param call - Kind, method, and table
  * @param session - The call's session
- * @param trusted - The reason `trusted()` stored, for typed raw
+ * @param trusted - The reason `trusted()` stored, for a raw call
  * @returns `call`, plus `scope` when one applies
  */
 export function withScope<C extends object>(

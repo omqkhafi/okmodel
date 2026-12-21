@@ -60,7 +60,7 @@ A `find` with `lock` is a `write`, because it takes row locks. A method that thi
 
 ## The scope of a call
 
-`scope` tells a guard which client made the call. It is absent on a root call that has no tenant, no unscoped reason, and no trusted reason. Otherwise it is a frozen object, and each field is present only when it applies. `tenant` is what `for()` was given: one key is `{ key: value }`, and composite tenancy is the composite value. `unscoped` is the trimmed reason. `trusted` is the reason passed to `trusted()`, and only typed `raw(db, sql, params)` carries it.
+`scope` tells a guard which client made the call. It is absent on a root call that has no tenant, no unscoped reason, and no trusted reason. Otherwise it is a frozen object, and each field is present only when it applies. `tenant` is what `for()` was given: one key is `{ key: value }`, and composite tenancy is the composite value. `unscoped` is the trimmed reason. `trusted` is the reason passed to `trusted()`, and every raw form that went through `trusted()` carries it.
 
 The value is the caller's own tenant, not a secret the library is hiding. A guard that logs `call.scope` logs that tenant.
 
@@ -71,7 +71,7 @@ The value is the caller's own tenant, not a secret the library is hiding. A guar
 | A table method, including `watch` and `until` | The session's | Absent. `trusted()` does not change the method |
 | `batch`, `notify`, `advisoryLock`, a procedure, and `listen` | The session's. `listen` is reported as `watch` and has no table | Absent |
 | Typed `raw(db, sql, params)` | The session's | The `trusted()` reason |
-| Class `raw(handle, Class, ...)` and `countOnly` | The handle's session | Absent. `trusted()` does not reach a table handle |
+| Class `raw(handle, Class, ...)` and `countOnly` | The handle's session | The `trusted()` reason, when the client or the handle went through it |
 | `explain` | Not a call. The guard already ran when the handle was made | |
 | `tx`, `for`, `unscoped`, `with`, `use`, `table` | Not calls. The client they return carries its own scope on the calls inside it | |
 
@@ -182,4 +182,4 @@ Inside `flow.tx()` a refused write rolls the transaction back, because the error
 
 ## No raw SQL
 
-`raw` is its own kind, so a flow can keep typed API calls and refuse SQL that the application wrote. A guard that throws on `call.kind === "raw"` refuses `raw(db, sql, params)`, `raw(db.table, Class, "read", fragment)`, and `countOnly`. The first carries no table. The other two carry the table of the handle. Typed `raw(db, sql, params)` is the only call that carries `scope.trusted`. Class raw and `countOnly` carry the handle's tenant or unscoped reason and never `trusted`, because `trusted()` wraps the client and does not reach the table handle.
+`raw` is its own kind, so a flow can keep typed API calls and refuse SQL that the application wrote. A guard that throws on `call.kind === "raw"` refuses `raw(db, sql, params)`, `raw(db.table, Class, "read", fragment)`, and `countOnly`. The first carries no table. The other two carry the table of the handle. Every raw form carries `scope.trusted` when the client or the handle went through `trusted()`, and on a schema with tenancy a raw call without `trusted()` or `unscoped()` is refused after the guard has seen it.

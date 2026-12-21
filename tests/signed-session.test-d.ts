@@ -26,6 +26,17 @@ sessionSettings(
   { signed: { keys }, hatches: { by: "kind", trusted: ["a"] } },
 );
 
+sessionSettings(
+  { kind: { name: "app.kind", type: "text" } },
+  { hatches: { by: "kind", unscoped: ["a"], trusted: ["a", "b"] } },
+);
+
+sessionSettings(
+  // @ts-expect-error `trusted` is a list of kinds
+  { kind: { type: "text" } },
+  { signed: { keys }, hatches: { by: "kind", trusted: "a" } },
+);
+
 const rls = rlsTenancy({ key: "tenantId", type: "uuid" });
 expectTypeOf(rls.tenant).not.toBeAny();
 

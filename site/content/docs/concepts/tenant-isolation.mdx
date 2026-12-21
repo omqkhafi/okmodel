@@ -23,7 +23,7 @@ The root client does not expose a tenant table. The call is `for({ key })`, and 
 
 A unique on a tenant table includes the key, unless that one constraint is marked global with a reason. When the table has a primary key, the tenant key is added to it. A global table that references a tenant table is OKM1705.
 
-Typed raw SQL has no tenant predicate, so a schema with tenancy refuses it (OKM1702) unless the client went through `trusted(reason)` or `unscoped`.
+Raw SQL has no tenant predicate for a subquery or join, so on a schema with tenancy every raw form (typed raw, class raw, and `countOnly`) is refused (OKM1702) unless the client went through `trusted(reason)` or `unscoped`.
 
 `rlsTenancy` keeps the column predicate and adds policies as a backstop. It takes one key. A table that uses `via()` under it is OKM1060. An array of keys is refused.
 
@@ -58,5 +58,5 @@ Use [Policies](/docs/schema/policies) when the filter is a Postgres policy, and 
 - [OKM1190](/docs/reference/errors#okm1190): Input that sets the tenant key is OKM1190.
 - [OKM1704](/docs/reference/errors#okm1704): An update or a filter that sets the tenant key is OKM1704.
 - [OKM1705](/docs/reference/errors#okm1705): A global table that references a tenant table is OKM1705.
-- [OKM1702](/docs/reference/errors#okm1702): Typed raw SQL on a tenancy schema is OKM1702 unless the client went through `trusted(reason)` or `unscoped`.
+- [OKM1702](/docs/reference/errors#okm1702): Raw SQL of any form on a tenancy schema is OKM1702 unless the client went through `trusted(reason)` or `unscoped`.
 - [OKM1060](/docs/reference/errors#okm1060): A table that uses `via()` under this tenancy shape is OKM1060.

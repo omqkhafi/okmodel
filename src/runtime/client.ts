@@ -129,6 +129,8 @@ export type Session = {
   readonly settings?: readonly (readonly [string, string])[];
   /** SQL role for `SET LOCAL ROLE` on each unit. Absent when the session declares none. */
   readonly role?: string;
+  /** From `hatches.trusted`. Throws OKM1703 for settings that may not use `trusted()`. Absent when the session does not restrict it. */
+  readonly vetTrusted?: (settings: Session["settings"]) => void;
   /** Signs the context of each unit. Absent unless the session is `signed`. */
   readonly signer?: import("./session/signed.js").Signer;
   /**
@@ -202,7 +204,13 @@ const SINGLE_ENDPOINT: RoutingDecision = {
  */
 export function createClient<
   S extends QuerySchema,
-  C extends { readonly hook: SchemaHook; readonly role?: string } | undefined = undefined,
+  C extends
+    | {
+        readonly hook: SchemaHook;
+        readonly role?: string;
+        readonly vetTrusted?: Session["vetTrusted"];
+      }
+    | undefined = undefined,
 >(
   schema: S,
   pool: DriverPool,
@@ -295,6 +303,9 @@ export function createClient<
         ? schema.hooks
         : [...(schema.hooks ?? []), options.session.hook],
     ...(options.session?.role !== undefined ? { role: options.session.role } : {}),
+    ...(options.session?.vetTrusted !== undefined
+      ? { vetTrusted: options.session.vetTrusted }
+      : {}),
     ...signerOf(options.session),
     ...namedOf(pool),
     ...(options.listenUrl !== undefined ? { listenUrl: options.listenUrl } : {}),
