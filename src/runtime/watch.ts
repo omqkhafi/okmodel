@@ -36,6 +36,7 @@ import {
 } from "../contracts/option.js";
 import { sha256 } from "../contracts/sha256.js";
 import { PUSH_DRIVER } from "../adapters/capabilities.js";
+import { poolerUrlSignal, sessionUrlFor } from "../dialects/pg/pooler-url.js";
 import { parseKeep } from "../dialects/pg/watch-keep.js";
 import { watchChannel } from "../dialects/pg/watch-channel.js";
 import { statementTables } from "./watch-tables.js";
@@ -118,6 +119,10 @@ type Hub = {
   /** What the first subscriber called itself, for the polling warning. */
   readonly noun: "watch" | "listen";
   readonly url: string | undefined;
+  /** The listen URL derived from a pooled target, as the caller would write it. */
+  readonly derived: string | undefined;
+  /** The target or listen URL names a pooler. The polling warning then names `listen`. */
+  readonly pooled: boolean;
   readonly tls: ListenTls | undefined;
   readonly pool: DriverPool;
   readonly kind: PushKind | undefined;
@@ -745,18 +750,23 @@ function openSubscription(
 function hubFor(session: Session, noun: "watch" | "listen"): Hub {
   const pool = innerPool(session.pool);
   const kind = pushKind(pool);
-  const url = session.listenTls?.url ?? session.listenUrl;
   const tls = session.listenTls;
+  const given = session.listenGiven === true;
   const key =
     kind === 3
       ? `pglite:${poolId(pool)}`
-      : `${String(kind ?? 0)}:${session.listenUrl ?? ""}:${tlsMark(tls)}`;
+      : `${String(kind ?? 0)}:${given ? "given" : ""}:${session.listenUrl ?? ""}:${tlsMark(tls)}`;
   const found = hubs.get(key);
   if (found !== undefined && !found.closed) return found;
+  // Once per hub. An explicit `listen` is opened as written.
+  const written = tls?.url ?? session.listenUrl;
+  const rewritten = given || written === undefined ? undefined : sessionUrlFor(written);
   const hub: Hub = {
     key,
     noun,
-    url,
+    url: rewritten ?? written,
+    derived: rewritten === undefined ? undefined : sessionUrlFor(session.listenUrl ?? ""),
+    pooled: poolerUrlSignal(session.targetUrl ?? session.listenUrl ?? "") !== undefined,
     tls,
     pool,
     kind,
@@ -821,7 +831,7 @@ async function connectHub(hub: Hub): Promise<Proof> {
     if (stale()) return await abandon(hub, socket, proof);
     hub.proof = proof;
     hub.mode = proof.ok ? "push" : "poll";
-    if (!proof.ok) warnOnce(hub.noun, proof.reason);
+    if (!proof.ok) warnOnce(hub.noun, proof.reason, listenFix(hub, true));
     else hub.attempt = 0;
     armHeart(hub);
     if (proof.ok && reconnecting) kickAll(hub);
@@ -831,7 +841,7 @@ async function connectHub(hub: Hub): Promise<Proof> {
     const reason = publicReason(error, hub.url);
     hub.proof = { ok: false, reason };
     hub.mode = "poll";
-    warnOnce(hub.noun, reason);
+    warnOnce(hub.noun, reason, listenFix(hub, false));
     await socket?.close().catch(() => undefined);
     hub.socket = undefined;
     if (!listenRefused(error)) scheduleReconnect(hub);
@@ -1531,10 +1541,30 @@ function quietWarning(
   return `okmodel: the live read on ${table} also reads ${named.join(", ")}, which has no push. A change there waits for maxLag (${String(everyMs)} ms), and state is "poll".`;
 }
 
-function warnOnce(noun: Hub["noun"], reason: string): void {
+/**
+ * What the polling warning says to do when a pooler is the likely cause.
+ *
+ * Empty for another failure, such as a server that refused the connection.
+ * `silent` is a listen connection that opened and heard nothing back.
+ */
+function listenFix(hub: Hub, silent: boolean): string {
+  if (hub.derived !== undefined) {
+    return ` Tried listen: "${withoutPassword(hub.derived)}", derived from the pooler URL. Pass connect({ listen }) a session URL that delivers.`;
+  }
+  return silent || hub.pooled ? ' Pass connect({ listen: "<session URL>" }).' : "";
+}
+
+/** The URL with `***` for the password. */
+function withoutPassword(url: string): string {
+  const parsed = new URL(url);
+  if (parsed.password.length > 0) parsed.password = "***";
+  return parsed.href;
+}
+
+function warnOnce(noun: Hub["noun"], reason: string, fix = ""): void {
   if (warned) return;
   warned = true;
-  console.warn(`okmodel: ${noun} is polling (${reason}).`);
+  console.warn(`okmodel: ${noun} is polling (${reason}).${fix}`);
 }
 
 function publicReason(error: unknown, url: string | undefined): string {

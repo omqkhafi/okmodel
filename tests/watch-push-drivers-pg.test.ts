@@ -7,14 +7,16 @@
  * the listen path is down. A wake is read from the table, never from the payload.
  */
 
-import { expect } from "bun:test";
+import { expect, test } from "bun:test";
 
+import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { openBunListen } from "../src/runtime/listen-bun.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { listen } from "../src/runtime/pg/listen.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
+import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -126,6 +128,28 @@ for (const [name, open] of ALL) {
     30_000,
   );
 }
+
+test("a table watch on PGlite wakes by push", async () => {
+  const pool = await openPglite();
+  try {
+    for (const statement of renderCatalog(app.catalog, "public")) await pool.execute(statement);
+    const db = (await connectPglite(pool, { schema: app })) as unknown as Db;
+    let runs = 0;
+    const sub = db.orders.watch(() => {
+      runs += 1;
+    });
+    await sub.run();
+    expect(sub.state).toBe("push");
+    const before = runs;
+    await db.orders.insert({ id: 1, status: "open" });
+    // Under the 30 s `maxLag`, so the run is the wake.
+    await waitFor(() => runs > before, 5_000, 1);
+    await sub.stop();
+    await db.close();
+  } finally {
+    await pool.close();
+  }
+}, 30_000);
 
 for (const [name, open] of RECOVERING) {
   for (const how of ["cut", "terminate"] as const) {

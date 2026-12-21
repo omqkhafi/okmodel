@@ -3514,10 +3514,12 @@ export type CatalogArtifact = {
 export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limits = Limits> = {
   readonly schema: S;
   /**
-   * Direct URL for `LISTEN` when the pool connects through a pooler.
+   * Direct or session URL for `LISTEN` when the pool connects through a pooler.
    *
    * A string is the URL. `{ url, ssl }` sets TLS for that socket alone.
    * Absent, `watch` uses the URL passed to `connect` when that target is a string.
+   * For a Neon pooled host it drops `-pooler`, and for a Supabase pooler it turns
+   * port 6543 into 5432. Any other transaction pooler needs this option to push.
    */
   readonly listen?:
     | string

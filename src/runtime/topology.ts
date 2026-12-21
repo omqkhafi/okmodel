@@ -577,6 +577,10 @@ export async function connectTopology<
       generators: options.generators,
       session: options.session,
       listenUrl: options.listenUrl ?? primaryUrl,
+      // `createClient` reads whether the caller named it.
+      ...((options as { listen?: unknown }).listen !== undefined
+        ? { listen: (options as { listen?: unknown }).listen }
+        : {}),
       ...(options.listenTls !== undefined ? { listenTls: options.listenTls } : {}),
       targetUrl: primaryUrl,
       ...(defaults.searchPath !== undefined ? { searchPath: defaults.searchPath } : {}),
