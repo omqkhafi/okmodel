@@ -2,9 +2,8 @@
  * A guarded call carries the scope of the client that makes it.
  *
  * Real Postgres. `for()` shows its tenant, `unscoped()` its trimmed reason,
- * and typed raw the `trusted()` reason as well. A child derived after
- * `guarded()` shows its own scope. Class raw and `countOnly` carry the
- * session and not `trusted`. A guard that refuses sends nothing
+ * and every raw form the `trusted()` reason as well. A child derived after
+ * `guarded()` shows its own scope. A guard that refuses sends nothing
  * (`decision:a-guarded-call-carries-its-scope`).
  */
 
@@ -181,12 +180,19 @@ postgresTest(
       await run(trusted(flow.for({ tenantId: A }), "backfill"), SQL, []);
       expect(scopeOf(last())).toEqual({ tenant: { tenantId: A }, trusted: "backfill" });
 
-      await raw(
-        flow.for({ tenantId: A }).notes,
-        IdRow,
-        "read",
-        fragment`select ${ident("id")} from notes`,
-      );
+      // Class raw on a tenant schema is OKM1702 without trusted(), after the guard saw the call.
+      let bare: unknown;
+      try {
+        await raw(
+          flow.for({ tenantId: A }).notes,
+          IdRow,
+          "read",
+          fragment`select ${ident("id")} from notes`,
+        );
+      } catch (error) {
+        bare = error;
+      }
+      expect((bare as { code?: string }).code).toBe("OKM1702");
       expect(last().table).toBe("notes");
       expect(scopeOf(last())).toEqual({ tenant: { tenantId: A } });
       expect(Object.hasOwn(scopeOf(last()), "trusted")).toBe(false);
@@ -197,8 +203,23 @@ postgresTest(
         "read",
         fragment`select ${ident("id")} from notes`,
       );
-      expect(scopeOf(last())).toEqual({ tenant: { tenantId: A } });
-      expect(Object.hasOwn(scopeOf(last()), "trusted")).toBe(false);
+      expect(scopeOf(last())).toEqual({ tenant: { tenantId: A }, trusted: "backfill" });
+
+      await raw(
+        trusted(flow.for({ tenantId: A }).notes, "handle"),
+        countOnly([]),
+        "read",
+        fragment`select ${ident("id")} from notes`,
+      );
+      expect(scopeOf(last())).toEqual({ tenant: { tenantId: A }, trusted: "handle" });
+
+      await raw(
+        flow.unscoped("migration").notes,
+        IdRow,
+        "read",
+        fragment`select ${ident("id")} from notes`,
+      );
+      expect(scopeOf(last())).toEqual({ unscoped: "migration" });
 
       const shops = connect(database.url, { schema: compositeApp });
       await shops.connected;
@@ -276,7 +297,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "countOnly carries the session scope, and a refusal sends nothing",
+  "countOnly carries the session scope and trusted, and a refusal sends nothing",
   async () => {
     const database = await createIsolatedDatabase();
     const admin = openPostgres(database.url);
@@ -300,9 +321,13 @@ postgresTest(
         if (call === undefined) throw new Error("the guard saw no call");
         return call;
       };
-      expect(await raw(flow.for({ tenantId: A }).notes, countOnly([]), "read", read)).toEqual({
-        length: 0,
-      });
+      let bare: unknown;
+      try {
+        await raw(flow.for({ tenantId: A }).notes, countOnly([]), "read", read);
+      } catch (caught) {
+        bare = caught;
+      }
+      expect((bare as { code?: string }).code).toBe("OKM1702");
       expect(scopeOf(last())).toEqual({ tenant: { tenantId: A } });
       expect(Object.hasOwn(scopeOf(last()), "trusted")).toBe(false);
 
@@ -320,8 +345,7 @@ postgresTest(
           read,
         ),
       ).toEqual({ length: 0 });
-      expect(scopeOf(last())).toEqual({ tenant: { tenantId: A } });
-      expect(Object.hasOwn(scopeOf(last()), "trusted")).toBe(false);
+      expect(scopeOf(last())).toEqual({ tenant: { tenantId: A }, trusted: "backfill" });
 
       const refused = db.use(
         guarded(() => {
@@ -331,7 +355,7 @@ postgresTest(
       relay.reset();
       let error: unknown;
       try {
-        await raw(refused.for({ tenantId: A }).notes, countOnly([]), "read", read);
+        await raw(trusted(refused.for({ tenantId: A }), "x").notes, countOnly([]), "read", read);
       } catch (caught) {
         error = caught;
       }
