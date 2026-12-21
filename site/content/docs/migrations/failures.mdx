@@ -63,7 +63,7 @@ A built-in probe reads the catalog. It does not re-run the statement to find out
 | --- | --- |
 | `create-index` with `CONCURRENTLY` | `pg_index.indisvalid` and `pg_stat_progress_create_index`. Valid is applied. In progress is unknown. Absent is not applied. |
 | `drop-index` with `CONCURRENTLY` | `pg_class`. Absent is applied. Still listed is not applied. |
-| `add-constraint` | `pg_constraint` and `convalidated`. Valid is applied. |
+| `add-constraint` and `add-not-null-check` | `pg_constraint` and `convalidated`. Valid is applied. |
 | `validate-constraint` | `pg_constraint.convalidated`. |
 | `add-enum-value` | `pg_enum`. |
 
@@ -100,6 +100,7 @@ The table is generated from `STEP_KINDS`, `postgresHasProbe`, and `unitMode`. Do
 | `set-identity-always` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `set-identity-by-default` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `add-constraint` | yes | yes | rolls back with the history row; a committed copy follows the probe | OKM1553 |
+| `add-not-null-check` | yes | yes | rolls back with the history row; a committed copy follows the probe | OKM1553 |
 | `validate-constraint` | no | yes | follows the probe: applied writes history, absent runs the statement, unknown stops | OKM1553, OKM1556 |
 | `drop-constraint` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `drop-not-null-check` | yes | no | rolls back with the history row; the next apply runs the step again | — |
