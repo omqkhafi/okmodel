@@ -15,7 +15,9 @@ import {
   isPostgresShard,
   parsePostgresShard,
   postgresFileNeedsBuild,
+  postgresShardCount,
   postgresShards,
+  postgresShardsFromEnv,
   postgresTestFiles,
 } from "./ci-postgres-shards.js";
 import { readTimings } from "./ci-shard-timings.js";
@@ -62,12 +64,61 @@ test("every Postgres file is on exactly one shard, and every file is in a group 
   }
 });
 
-test("the Postgres 18 suite has at most six shards, and the workflow matrix lists them all", () => {
+test("the Postgres 18 suite has at most six shards, and the workflow starts them all by default", () => {
   expect(POSTGRES_SHARDS.length).toBeLessThanOrEqual(6);
   const workflow = readFileSync(join(repoRoot(), ".github/workflows/postgres-suite.yml"), "utf8");
-  const matrix = /\n {8}shard:\n((?: {10}- \S+\n)+)/.exec(workflow)?.[1] ?? "";
-  const listed = [...matrix.matchAll(/- (\S+)\n/g)].map((match) => match[1]);
-  expect(listed).toEqual([...POSTGRES_SHARDS]);
+  const listed = /\n {6}shards:\n(?: {8}.*\n)*? {8}default: '([^']+)'/.exec(workflow)?.[1] ?? "[]";
+  expect(JSON.parse(listed)).toEqual([...POSTGRES_SHARDS]);
+  expect(workflow).toContain("shard: ${{ fromJSON(inputs.shards) }}");
+});
+
+test("a partial run starts one shard per five minutes, at most six, and none for no files", () => {
+  const files = Array.from({ length: 20 }, (_, index) => `tests/f${String(index)}-pg.test.ts`);
+  const timings = new Map(files.map((file) => [file, 60_000]));
+  expect(postgresShardCount([], timings)).toBe(0);
+  expect(postgresShardCount(files.slice(0, 1), timings)).toBe(1);
+  expect(postgresShardCount(files.slice(0, 5), timings)).toBe(1);
+  expect(postgresShardCount(files.slice(0, 6), timings)).toBe(2);
+  expect(postgresShardCount(files.slice(0, 20), timings)).toBe(4);
+  expect(postgresShardCount(files, new Map(files.map((file) => [file, 600_000])))).toBe(6);
+  // Files that need dist/ fill one shard between them, so no shard is left empty.
+  const build = ["tests/quickstart.test.ts", "tests/package.test.ts"];
+  expect(postgresShardCount(build, new Map(build.map((file) => [file, 600_000])))).toBe(1);
+  const mixed = [...build, "tests/f0-pg.test.ts"];
+  const heavy = new Map(mixed.map((file) => [file, 600_000]));
+  expect(postgresShardCount(mixed, heavy)).toBe(2);
+});
+
+test("the files that need dist land on s1, which alone builds, whatever the shard count", () => {
+  const { files, timings } = synthetic();
+  for (let count = 1; count <= POSTGRES_SHARDS.length; count += 1) {
+    const plan = assignPostgresShards(files, timings, count);
+    expect(plan.groups.map((group) => group.name)).toEqual(POSTGRES_SHARDS.slice(0, count));
+    expect(layoutProblems(files, layoutOf(plan))).toEqual([]);
+    expect(plan.groups.filter((group) => group.needsBuild).map((group) => group.name)).toEqual([
+      POSTGRES_BUILD_SHARD,
+    ]);
+    expect(plan.groups[0]?.files).toContain("tests/quickstart.test.ts");
+  }
+  const without = assignPostgresShards(["tests/f00-pg.test.ts"], timings, 1);
+  expect(without.groups[0]?.needsBuild).toBe(false);
+});
+
+test("a shard job deals the selection the workflow passed, or every file", () => {
+  const root = repoRoot();
+  const discovered = discoverTestFiles(root);
+  expect(postgresShardsFromEnv(root, discovered, { OKM_PG_FILES: "" })).toEqual(
+    postgresShards(root, discovered),
+  );
+  const files = ["tests/named-collision-pg.test.ts"];
+  const plan = postgresShardsFromEnv(root, discovered, {
+    OKM_PG_FILES: JSON.stringify(files),
+    OKM_PG_SHARDS: '["s1"]',
+  });
+  expect(plan.groups.map((group) => [group.name, group.files])).toEqual([["s1", files]]);
+  expect(() => postgresShardsFromEnv(root, discovered, { OKM_PG_FILES: "[]" })).toThrow(
+    /OKM_PG_SHARDS/,
+  );
 });
 
 test("the deal is the same for the same files and times, in any input order", () => {

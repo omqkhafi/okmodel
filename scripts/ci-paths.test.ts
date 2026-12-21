@@ -3,6 +3,8 @@
  */
 
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import {
   compositionRelevant,
@@ -10,10 +12,14 @@ import {
   examplesRelevant,
   lifecycleRelevant,
   postgres18Relevant,
+  postgresFullRunReason,
+  postgresOutputs,
   packContractRelevant,
   siteTestsRelevant,
 } from "./ci-paths.js";
+import { POSTGRES_SHARDS } from "./ci-postgres-shards.js";
 import { suitesFor } from "./perf-suites.js";
+import { repoRoot } from "./root.js";
 
 test("dialects, adapters, migrate, and runtime paths run Postgres 18", () => {
   expect(postgres18Relevant(["src/dialects/pg/ddl.ts"])).toBe(true);
@@ -87,46 +93,121 @@ test("dialects, migrate, and tests/lifecycle run the lifecycle property", () => 
 });
 
 test("a handbook page starts the docs loop", () => {
-  expect(docsLoopRelevant(["site/content/docs/queries/transactions.mdx"])).toBe(true);
-  expect(docsLoopRelevant(["site/content/docs/start/cheat-sheet.mdx", "docs/github.md"])).toBe(
+  expect(docsLoopRelevant(["site/content/docs/queries/transactions.mdx"], [])).toBe(true);
+  expect(docsLoopRelevant(["site/content/docs/start/cheat-sheet.mdx", "docs/github.md"], [])).toBe(
     true,
   );
 });
 
 test("the loop, what it imports, and the CLI and packages it runs start the docs loop", () => {
-  expect(docsLoopRelevant(["tests/docs-examples-pg.test.ts"])).toBe(true);
-  expect(docsLoopRelevant(["tests/closed-loop.ts"])).toBe(true);
-  expect(docsLoopRelevant(["site/lib/handbook-fences.ts"])).toBe(true);
-  expect(docsLoopRelevant(["scripts/docs-loop-cache.ts"])).toBe(true);
-  expect(docsLoopRelevant(["packages/harness/src/postgres.ts"])).toBe(true);
-  expect(docsLoopRelevant(["src/tooling/cli.ts"])).toBe(true);
-  expect(docsLoopRelevant(["src/tooling/describe/render.ts"])).toBe(true);
-  expect(docsLoopRelevant(["src/contracts/error.ts"])).toBe(true);
-  expect(docsLoopRelevant(["package.json"])).toBe(true);
-  expect(docsLoopRelevant(["bun.lock"])).toBe(true);
+  expect(docsLoopRelevant(["tests/docs-examples-pg.test.ts"], [])).toBe(true);
+  expect(docsLoopRelevant(["tests/closed-loop.ts"], [])).toBe(true);
+  expect(docsLoopRelevant(["site/lib/handbook-fences.ts"], [])).toBe(true);
+  expect(docsLoopRelevant(["scripts/docs-loop-cache.ts"], [])).toBe(true);
+  expect(docsLoopRelevant(["packages/harness/src/postgres.ts"], [])).toBe(true);
+  expect(docsLoopRelevant(["src/tooling/cli.ts"], [])).toBe(true);
+  expect(docsLoopRelevant(["src/tooling/describe/render.ts"], [])).toBe(true);
+  expect(docsLoopRelevant(["src/contracts/error.ts"], [])).toBe(true);
+  expect(docsLoopRelevant(["package.json"], [])).toBe(true);
+  expect(docsLoopRelevant(["bun.lock"], [])).toBe(true);
 });
 
 test("a path the loop does not read leaves the docs loop off", () => {
-  expect(docsLoopRelevant(["docs/github.md"])).toBe(false);
-  expect(docsLoopRelevant(["docs/decisions/notes.md"])).toBe(false);
-  expect(docsLoopRelevant(["site/lib/hero-derived.json"])).toBe(false);
-  expect(docsLoopRelevant(["site/content/blog/post.mdx"])).toBe(false);
-  expect(docsLoopRelevant(["examples/express/src/server.ts"])).toBe(false);
-  expect(docsLoopRelevant(["tests/lifecycle/lifecycle-pg.test.ts"])).toBe(false);
-  expect(docsLoopRelevant(["scripts/ci-paths.ts"])).toBe(false);
-  expect(docsLoopRelevant([".github/workflows/ci.yml"])).toBe(false);
-  expect(docsLoopRelevant(["srcs/other.ts", "packages/harnessed/x.ts"])).toBe(false);
-  expect(docsLoopRelevant([])).toBe(false);
+  expect(docsLoopRelevant(["docs/github.md"], [])).toBe(false);
+  expect(docsLoopRelevant(["docs/decisions/notes.md"], [])).toBe(false);
+  expect(docsLoopRelevant(["site/lib/hero-derived.json"], [])).toBe(false);
+  expect(docsLoopRelevant(["site/content/blog/post.mdx"], [])).toBe(false);
+  expect(docsLoopRelevant(["examples/express/src/server.ts"], [])).toBe(false);
+  expect(docsLoopRelevant(["tests/lifecycle/lifecycle-pg.test.ts"], [])).toBe(false);
+  expect(docsLoopRelevant(["scripts/ci-paths.ts"], [])).toBe(false);
+  expect(docsLoopRelevant([".github/workflows/ci.yml"], [])).toBe(false);
+  expect(docsLoopRelevant(["srcs/other.ts", "packages/harnessed/x.ts"], [])).toBe(false);
+  expect(docsLoopRelevant([], [])).toBe(false);
 });
 
-test("a diff that runs the Postgres 18 suite does not run the docs loop twice", () => {
-  expect(docsLoopRelevant(["src/dialects/pg/ddl.ts"])).toBe(false);
-  expect(docsLoopRelevant(["src/adapters/pg/bunsql.ts"])).toBe(false);
-  expect(
-    docsLoopRelevant(["src/runtime/client.ts", "site/content/docs/queries/transactions.mdx"]),
-  ).toBe(false);
-  expect(docsLoopRelevant(["src/tooling/migrate/apply.ts", "tests/closed-loop.ts"])).toBe(false);
-  expect(postgres18Relevant(["src/tooling/migrate/apply.ts", "tests/closed-loop.ts"])).toBe(true);
+test("a selection that holds the docs loop does not run it twice", () => {
+  const suite = ["tests/docs-examples-pg.test.ts"];
+  expect(docsLoopRelevant(["src/dialects/pg/ddl.ts"], suite)).toBe(false);
+  expect(docsLoopRelevant(["site/content/docs/queries/transactions.mdx"], suite)).toBe(false);
+  expect(docsLoopRelevant(["src/dialects/pg/ddl.ts"], ["tests/a-pg.test.ts"])).toBe(true);
+});
+
+test("what the import graph cannot see runs the whole Postgres suite", () => {
+  for (const path of [
+    "packages/harness/src/postgres.ts",
+    "packages/harness/docker/compose.yml",
+    "packages/harness/package.json",
+    "tests/fixtures/api-surface.json",
+    "tests/helpers/tls-lab.ts",
+    "package.json",
+    "bun.lock",
+    ".bun-version",
+    "bunfig.toml",
+    "tsconfig.json",
+    "tsconfig.build.json",
+    "packages/reference-app/tsconfig.json",
+    ".github/workflows/postgres-suite.yml",
+    ".github/actions/postgres-up/action.yml",
+    "scripts/postgres-suite.ts",
+    "scripts/ci-postgres-select.ts",
+  ]) {
+    expect(postgresFullRunReason(path), path).toBeDefined();
+  }
+  for (const path of [
+    "src/runtime/client.ts",
+    "tests/named-collision-pg.test.ts",
+    "tests/fixtures/ci-timings/postgres.json",
+    "site/package.json",
+    "scripts/size.ts",
+    "docs/github.md",
+  ]) {
+    expect(postgresFullRunReason(path), path).toBeUndefined();
+  }
+});
+
+test("the suite job gets the selection, only the shards it needs, and none for nothing", () => {
+  const root = repoRoot();
+  const none = postgresOutputs(root, ["LICENSE"], { files: [], total: 3, full: undefined });
+  expect(none).toEqual({ postgres: false, files: "", shards: [], drivers: false });
+
+  const one = postgresOutputs(root, ["tests/a-pg.test.ts"], {
+    files: ["tests/a-pg.test.ts"],
+    total: 3,
+    full: undefined,
+  });
+  expect(one).toEqual({
+    postgres: true,
+    files: '["tests/a-pg.test.ts"]',
+    shards: ["s1"],
+    drivers: false,
+  });
+  const pooler = { files: ["tests/pooler-proof-pg.test.ts"], total: 3, full: undefined };
+  expect(postgresOutputs(root, ["tests/pooler-proof-pg.test.ts"], pooler).drivers).toBe(true);
+  const runtime = { files: ["tests/a-pg.test.ts"], total: 3, full: undefined };
+  expect(postgresOutputs(root, ["src/runtime/client.ts"], runtime).drivers).toBe(true);
+
+  const full = postgresOutputs(root, ["bun.lock"], {
+    files: ["tests/a-pg.test.ts"],
+    total: 1,
+    full: "bun.lock changed",
+  });
+  expect(full).toEqual({
+    postgres: true,
+    files: "",
+    shards: [...POSTGRES_SHARDS],
+    drivers: true,
+  });
+});
+
+test("the push to main runs the whole Postgres 18 suite, outside the gate", () => {
+  const yaml = readFileSync(join(repoRoot(), ".github/workflows/postgres-main.yml"), "utf8");
+  const parsed = Bun.YAML.parse(yaml) as {
+    on: Record<string, unknown>;
+    jobs: { suite: { uses: string; with: Record<string, string> } };
+  };
+  expect(parsed.on).toEqual({ push: { branches: ["main"] } });
+  expect(parsed.jobs.suite.uses).toBe("./.github/workflows/postgres-suite.yml");
+  expect(parsed.jobs.suite.with).toEqual({ versions: '["18"]' });
 });
 
 test("a hot path of PERF.md selects its bench suites and nothing else does", () => {

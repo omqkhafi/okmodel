@@ -1,14 +1,15 @@
 name: Postgres
 
 # Reusable suite. The caller job is named `suite`, so a run reads
-# `Postgres / suite / 18 / s3`. A pull request runs Postgres 18 when
-# the diff touches dialects, migrate, or runtime. Before release is manual and
-# passes every supported major. A release does the same. Each shard has its own
+# `Postgres / suite / 18 / s3`. A pull request passes `files` and `shards`, the
+# part of the suite its diff can affect (`scripts/ci-postgres-select.ts`).
+# Before release, a release, and the push to main pass neither and run every
+# file on all six shards. Each shard has its own
 # topology. Which files a shard runs is decided by `scripts/ci-postgres-shards.ts`
 # from measured times, so the shard names carry no meaning. The `Plan` step
 # lists the shard's files with no timing, and says whether it needs `dist`.
-# A shard that has no files fails, and the matrix below lists every shard the
-# script can deal to (`scripts/ci-postgres-shards.test.ts` holds them equal).
+# A shard that has no files fails, and the default of `shards` lists every shard
+# the script can deal to (`scripts/ci-postgres-shards.test.ts` holds them equal).
 # The pooler proof is its own job, so apt-get is not on the suite path. That
 # job also starts a PgBouncer service container (transaction mode, pool size
 # 1) and runs the opt-in smoke test. `versions` is unchanged (D230).
@@ -24,6 +25,21 @@ on:
         required: false
         default: ""
         type: string
+      files:
+        description: JSON list of the files to run. Empty runs every file.
+        required: false
+        default: ""
+        type: string
+      shards:
+        description: JSON list of the shards to start.
+        required: false
+        default: '["s1","s2","s3","s4","s5","s6"]'
+        type: string
+      drivers:
+        description: Whether the driver floor and pooler jobs run.
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -38,13 +54,10 @@ jobs:
       fail-fast: false
       matrix:
         version: ${{ fromJSON(inputs.versions) }}
-        shard:
-          - s1
-          - s2
-          - s3
-          - s4
-          - s5
-          - s6
+        shard: ${{ fromJSON(inputs.shards) }}
+    env:
+      OKM_PG_FILES: ${{ inputs.files }}
+      OKM_PG_SHARDS: ${{ inputs.shards }}
     steps:
       # The image is the longest wait before the topology starts. It downloads
       # while checkout and install run, and the start step below finds it there.
@@ -108,7 +121,7 @@ jobs:
     # A floor is `peerDependencies` in package.json; `tests/ci-driver-floor.test.ts`
     # holds this list equal to it.
     name: floor / ${{ matrix.driver }} ${{ matrix.version }}
-    if: contains(fromJSON(inputs.versions), '18')
+    if: inputs.drivers && contains(fromJSON(inputs.versions), '18')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -150,6 +163,7 @@ jobs:
 
   pooler:
     name: pooler / ${{ matrix.version }}
+    if: inputs.drivers
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

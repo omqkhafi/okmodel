@@ -1,0 +1,30 @@
+name: Postgres on main
+
+# The whole Postgres 18 suite on every push to main. A pull request runs only the
+# files its diff can affect (scripts/ci-postgres-select.ts), so a file the
+# selection missed fails here, on the day it merged. This is outside
+# `gate / check` and blocks nothing: a failure is a red run on main, and nothing
+# here opens an issue. Before release still runs every major.
+on:
+  push:
+    branches:
+      - main
+
+# A run in progress finishes. A newer push replaces the one that waits, and its
+# run covers the commits of both.
+concurrency:
+  group: postgres-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: suite
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/postgres-suite.yml
+    with:
+      versions: '["18"]'

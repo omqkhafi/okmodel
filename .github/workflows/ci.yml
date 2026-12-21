@@ -3,7 +3,8 @@ name: CI
 # Pull requests only. `gate / check` is the required status. It runs after
 # success or failure (`if: always() && !cancelled()`). A cancelled run,
 # including one concurrency replaced, does not record a failed gate. Before
-# release is manual (`workflow_dispatch` on after-merge.yml, D331).
+# release is manual (`workflow_dispatch` on after-merge.yml,
+# decision:pull-requests-run-the-postgres-files-they-can-affect).
 #
 # The gate is format, lint, typecheck, the build, tests for files changed
 # since the merge base, the cross-cutting tests, the size report, and the
@@ -17,11 +18,20 @@ name: CI
 # package, quickstart, release gate, provenance, specifiers, testing). They
 # run on every pull request, because `--changed` skips them when a change
 # touches what they check without touching what they import.
-# Postgres 18 runs when the diff touches src/dialects, src/runtime, or
-# src/tooling/migrate. A label does not start it. The docs loop
-# (tests/docs-examples-pg.test.ts) is part of that suite. A diff that does not
-# start the suite but can change what a handbook program prints starts the loop
-# alone on Postgres 18: a page under site/content/docs/, the loop and what it
+# Postgres 18 runs the suite files the diff can affect: a file that changed, or
+# whose import closure (imports and the repository paths it names) reaches a
+# changed file. scripts/ci-postgres-select.ts picks them. Everything runs when
+# the diff touches packages/harness/, tests/fixtures/ or tests/helpers/, a
+# package.json, bun.lock, .bun-version, tsconfig, a workflow or action, or the
+# suite runner (scripts/ci-paths.ts holds the list). Shards are started for the
+# selected time only, and none for an empty selection. The job summary of
+# changes / filter says how many files run. A label does not start it. The full
+# suite also runs on every push to main (postgres-main.yml), outside this gate.
+# The driver floor and pooler jobs run when the diff touches src/dialects,
+# src/adapters, src/runtime, or src/tooling/migrate, on a full run, and when a
+# pooler file is selected. The docs loop (tests/docs-examples-pg.test.ts) is a
+# suite file. When the selection does not hold it and the diff can change what a
+# handbook program prints, the loop runs alone on Postgres 18: a page under site/content/docs/, the loop and what it
 # imports, packages/harness/, any other path under src/, package.json, or the
 # lockfile. scripts/ci-paths.ts holds the list. A title edit starts this
 # workflow again, because the title lint is part of the gate. A body edit
@@ -58,6 +68,9 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       postgres: ${{ steps.plan.outputs.postgres }}
+      pg_files: ${{ steps.plan.outputs.pg_files }}
+      pg_shards: ${{ steps.plan.outputs.pg_shards }}
+      pg_drivers: ${{ steps.plan.outputs.pg_drivers }}
       lifecycle: ${{ steps.plan.outputs.lifecycle }}
       composition: ${{ steps.plan.outputs.composition }}
       site: ${{ steps.plan.outputs.site }}
@@ -372,6 +385,9 @@ jobs:
     with:
       versions: '["18"]'
       dist_artifact: dist
+      files: ${{ needs.changes.outputs.pg_files }}
+      shards: ${{ needs.changes.outputs.pg_shards }}
+      drivers: ${{ needs.changes.outputs.pg_drivers == 'true' }}
 
   docsloop:
     name: docs loop / 18

@@ -22,6 +22,10 @@
  * The first prints that shard's files, one path per line. The second writes
  * `needs_build=yes|no` to `GITHUB_OUTPUT` and the shard's time and the files
  * with no timing to the step summary.
+ *
+ * On a pull request the suite runs only the files `scripts/ci-postgres-select.ts` picked, on only
+ * as many shards as their measured time needs. `scripts/ci-paths.ts` passes both as
+ * `OKM_PG_FILES` and `OKM_PG_SHARDS`, JSON lists. Without them every file is dealt to every shard.
  */
 
 import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -43,6 +47,9 @@ export const POSTGRES_SHARDS = ["s1", "s2", "s3", "s4", "s5", "s6"] as const;
 
 /** One Postgres suite job. */
 export type PostgresShard = (typeof POSTGRES_SHARDS)[number];
+
+/** Suite time one shard of a partial run is sized for. */
+export const SHARD_TARGET_MS = 5 * 60_000;
 
 /**
  * The shard that runs `bun run build`.
@@ -145,24 +152,29 @@ const POSTGRES_GATE = /process\.env(?:\.REQUIRE_DOCKER\b|\[["']REQUIRE_DOCKER["'
 const SPECIFIER =
   /(?:^|[\s;}])(?:import|export)(?!\s+type\s)(?:[\s\w{},*$]*?\sfrom\s*|\s*\(\s*|\s+)["']([^"']+)["']/g;
 
+/** One file of the import graph. */
+export type GraphModule = {
+  /** The file's text. */
+  readonly source: string;
+  /** Whether it reads `REQUIRE_DOCKER`. */
+  readonly gate: boolean;
+  /** Repository files its import specifiers name. */
+  readonly imports: readonly string[];
+};
+
 /**
- * Test files that need Postgres.
+ * Reads one checkout's files as graph nodes, each file once.
  *
- * A file needs Postgres when its import closure reaches a module that reads
- * `REQUIRE_DOCKER`: the harness gate behind `postgresTest`, or a test that
- * reads it itself. That is the rule the tests use to skip without a
- * database, so a file outside this list runs the same tests with or without
- * one. Relative imports and workspace packages (`@okmodel/*` exports) are
- * followed; other packages are not, since `src/` never reads the gate.
+ * Relative imports and workspace packages (`@okmodel/*` exports) are followed; other packages are
+ * not.
  *
  * @param root - Repository root
- * @param files - Test files, repository-root paths
- * @returns The files that need Postgres, in input order
+ * @returns The node of a repository-root path
  */
-export function postgresTestFiles(root: string, files: readonly string[]): readonly string[] {
+export function importGraph(root: string): (file: string) => GraphModule {
   const workspaces = workspaceExports(root);
-  const modules = new Map<string, { readonly gate: boolean; readonly imports: string[] }>();
-  const read = (file: string): { readonly gate: boolean; readonly imports: string[] } => {
+  const modules = new Map<string, GraphModule>();
+  return (file) => {
     const known = modules.get(file);
     if (known !== undefined) return known;
     const source = readFileSync(join(root, file), "utf8");
@@ -171,10 +183,27 @@ export function postgresTestFiles(root: string, files: readonly string[]): reado
       const target = resolveSpecifier(root, workspaces, file, match[1] ?? "");
       if (target !== undefined) imports.push(target);
     }
-    const module = { gate: POSTGRES_GATE.test(source), imports };
+    const module = { source, gate: POSTGRES_GATE.test(source), imports };
     modules.set(file, module);
     return module;
   };
+}
+
+/**
+ * Test files that need Postgres.
+ *
+ * A file needs Postgres when its import closure reaches a module that reads
+ * `REQUIRE_DOCKER`: the harness gate behind `postgresTest`, or a test that
+ * reads it itself. That is the rule the tests use to skip without a
+ * database, so a file outside this list runs the same tests with or without
+ * one. `src/` never reads the gate.
+ *
+ * @param root - Repository root
+ * @param files - Test files, repository-root paths
+ * @returns The files that need Postgres, in input order
+ */
+export function postgresTestFiles(root: string, files: readonly string[]): readonly string[] {
+  const read = importGraph(root);
   return files.filter((file) => {
     const seen = new Set([file]);
     const pending = [file];
@@ -271,21 +300,24 @@ function toRootPath(path: string): string {
  *
  * @param files - Files from {@link postgresTestFiles}, repository-root paths
  * @param timings - Committed durations, from {@link readTimings}
+ * @param count - How many of {@link POSTGRES_SHARDS}, from the first, take files
  * @returns The shards, the files with no timing, and the weight those got
  */
 export function assignPostgresShards(
   files: readonly string[],
   timings: Timings,
+  count: number = POSTGRES_SHARDS.length,
 ): PostgresShardPlan {
   const weight = medianWeight(files, timings);
   const timeOf = (file: string): number => timings.get(file) ?? weight;
-  const buckets = POSTGRES_SHARDS.map(() => [] as string[]);
-  const loads = POSTGRES_SHARDS.map(() => 0);
+  const names = POSTGRES_SHARDS.slice(0, count);
+  const buckets = names.map(() => [] as string[]);
+  const loads = names.map(() => 0);
   const place = (file: string, index: number): void => {
     buckets[index]?.push(file);
     loads[index] = (loads[index] ?? 0) + timeOf(file);
   };
-  const build = POSTGRES_SHARDS.indexOf(POSTGRES_BUILD_SHARD);
+  const build = names.indexOf(POSTGRES_BUILD_SHARD);
   const rest: string[] = [];
   for (const file of files) {
     if (postgresFileNeedsBuild(file)) place(file, build);
@@ -302,15 +334,66 @@ export function assignPostgresShards(
     place(file, lightest);
   }
   return {
-    groups: POSTGRES_SHARDS.map((name, index) => ({
+    groups: names.map((name, index) => ({
       name,
       files: [...(buckets[index] ?? [])].sort(),
-      needsBuild: name === POSTGRES_BUILD_SHARD,
+      needsBuild: (buckets[index] ?? []).some(postgresFileNeedsBuild),
       milliseconds: loads[index] ?? 0,
     })),
     missing: missingTimings(files, timings),
     weight,
   };
+}
+
+/**
+ * How many shards a partial run starts.
+ *
+ * One per {@link SHARD_TARGET_MS} of measured time, never more than there are shards, and never
+ * so many that one would be empty: the files that need `dist/` all go to one shard.
+ *
+ * @param files - Selected files
+ * @param timings - Committed durations
+ * @param weight - Milliseconds a file with no timing weighs
+ * @returns Zero for no files
+ */
+export function postgresShardCount(
+  files: readonly string[],
+  timings: Timings,
+  weight: number = medianWeight(files, timings),
+): number {
+  if (files.length === 0) return 0;
+  const total = files.reduce((sum, file) => sum + (timings.get(file) ?? weight), 0);
+  const free = files.filter((file) => !postgresFileNeedsBuild(file)).length;
+  const fillable = free + (free === files.length ? 0 : 1);
+  return Math.max(
+    1,
+    Math.min(POSTGRES_SHARDS.length, fillable, Math.ceil(total / SHARD_TARGET_MS)),
+  );
+}
+
+/**
+ * The shards of one job: the selection the workflow passed, or every Postgres file.
+ *
+ * @param root - Repository root
+ * @param discovered - Every discovered test file
+ * @param env - `OKM_PG_FILES` and `OKM_PG_SHARDS`, or neither
+ * @returns The same deal on every runner for the same environment
+ * @throws When the variables are not JSON lists
+ */
+export function postgresShardsFromEnv(
+  root: string,
+  discovered: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): PostgresShardPlan {
+  const files = env.OKM_PG_FILES;
+  if (files === undefined || files === "") return postgresShards(root, discovered);
+  const shards = JSON.parse(env.OKM_PG_SHARDS ?? "null") as unknown;
+  if (!Array.isArray(shards)) throw new Error("OKM_PG_FILES is set without OKM_PG_SHARDS");
+  return assignPostgresShards(
+    JSON.parse(files) as string[],
+    readTimings(root, "postgres"),
+    shards.length,
+  );
 }
 
 /**
@@ -336,7 +419,7 @@ if (import.meta.main) {
   const { discoverTestFiles, POSTGRES_EXCLUSIONS } = await import("./postgres-suite.js");
   const { repoRoot } = await import("./root.js");
   const root = repoRoot();
-  const dealt = postgresShards(root, discoverTestFiles(root));
+  const dealt = postgresShardsFromEnv(root, discoverTestFiles(root));
   const group = dealt.groups.find((item) => item.name === name);
   if (group === undefined || group.files.length === 0) {
     console.error(`postgres shard ${name} has no files`);

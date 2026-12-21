@@ -3,7 +3,7 @@
  *
  * Format, lint, typecheck, build, changed tests, the title lint, and the
  * size report must be `success`. The Postgres 18 suite must be
- * `success` when the diff touches dialects, adapters, runtime, or migrate. The lifecycle
+ * `success` when the diff selects at least one suite file. The lifecycle
  * property must be `success` when the diff touches dialects, migrate, or
  * `tests/lifecycle`. The composition cases must be `success` when the diff
  * touches dialects, runtime, or `tests/composition`. The site tests must be
@@ -12,7 +12,7 @@
  * `src/runtime/`, `src/dialects/`, or Frameworks handbook pages. The pack
  * contract must be `success` when the diff touches a packed path, `src/`,
  * `scripts/`, or `package.json`. The docs loop must be `success` when the diff
- * touches a handbook page or code the loop runs and the Postgres 18 suite does
+ * touches a handbook page or code the loop runs and the Postgres 18 selection does
  * not already hold it. Otherwise a skipped suite, lifecycle, composition, site,
  * examples, pack, or docs loop job is a pass. A failure is not.
  *

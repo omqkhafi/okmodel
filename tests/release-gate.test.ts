@@ -411,9 +411,7 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   const setupBun = readFileSync(join(root, ".github/actions/setup-bun/action.yml"), "utf8");
   expect(setupBun).toContain("actions/cache@caa296126883cff596d87d8935842f9db880ef25");
   expect(unpinnedActions(setupBun)).toEqual([]);
-  for (const shard of POSTGRES_SHARDS) {
-    expect(suite).toContain(`- ${shard}\n`);
-  }
+  expect(suite).toContain(`default: '${JSON.stringify(POSTGRES_SHARDS)}'`);
   expect(after).toContain("name: test / ${{ matrix.group }}");
   expect(after).toContain("bun ./scripts/ci-test-groups.ts --matrix");
   expect(after).toContain("fromJSON(needs.changes.outputs.source)");
