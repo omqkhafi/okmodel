@@ -328,19 +328,25 @@ export function sqlIdentifiers(sql: string): readonly SqlName[] {
 }
 
 /**
- * Renames a double-quoted schema qualifier.
+ * Renames a schema qualifier.
  *
  * Only an identifier is rewritten: `"from".name`, or `"from"` after the
  * keyword `schema`. A string, an escape string, a comment, and a dollar quote
  * that is not a routine or `DO` body keep their text. A routine or `DO` body
  * is code, so it is rewritten the same way.
  *
+ * With `bare`, a plain `from` is rewritten too when it is the schema of a call,
+ * `from.name(`. That is how Postgres reprints a function in another schema in a
+ * policy. It is not for a routine body: the server stores a body as written, so
+ * a body that named a schema bare has to keep naming it.
+ *
  * @param sql - Step text
  * @param from - Schema name as stored, unquoted
  * @param to - Replacement schema name, unquoted
+ * @param bare - Also rewrite a bare `from.name(` call
  * @returns `sql` with each matching qualifier renamed
  */
-export function replaceSchemaName(sql: string, from: string, to: string): string {
+export function replaceSchemaName(sql: string, from: string, to: string, bare = false): string {
   const quoted = `"${to.replaceAll('"', '""')}"`;
   const out: string[] = [];
   let index = 0;
@@ -392,6 +398,10 @@ export function replaceSchemaName(sql: string, from: string, to: string): string
       const word = readWord(sql, index);
       end = index + word.length;
       const lower = word.toLowerCase();
+      if (bare && !named && lower === from && qualifiesCall(sql, index, end)) {
+        out.push(quoted);
+        keep = false;
+      }
       named =
         lower === "schema" || (named && (lower === "if" || lower === "not" || lower === "exists"));
     } else if (char === ";") {
@@ -404,6 +414,33 @@ export function replaceSchemaName(sql: string, from: string, to: string): string
     index = end;
   }
   return out.join("");
+}
+
+/**
+ * Whether the bare word at `start..end` is the schema of a function call: `oke.can_see(`.
+ *
+ * Postgres reprints a policy that calls a function in another schema as `oke.can_see(...)`, no
+ * quotes, so the stored text and the step text that came from it name the schema that way.
+ * Only a call is read as a schema. A table alias has no `(` after its column.
+ */
+function qualifiesCall(sql: string, start: number, end: number): boolean {
+  let before = start - 1;
+  while (before >= 0 && /\s/.test(sql[before] ?? "")) before -= 1;
+  if (sql[before] === ".") return false;
+  const dot = skipTrivia(sql, end);
+  if (sql[dot] !== ".") return false;
+  const name = skipTrivia(sql, dot + 1);
+  let after: number;
+  if (sql[name] === '"') {
+    const ident = takeIdent(sql, name + 1);
+    if (ident.open) return false;
+    after = ident.index;
+  } else if (isIdentStart(sql.charCodeAt(name))) {
+    after = name + readWord(sql, name).length;
+  } else {
+    return false;
+  }
+  return sql[skipTrivia(sql, after)] === "(";
 }
 
 function isCodeBody(head: string): boolean {

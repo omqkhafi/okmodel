@@ -14,12 +14,14 @@ import type {
   ObjectIdentity,
   PolicyCommand,
   RowSecurity,
+  TriggerCall,
 } from "../../contracts/catalog/types.js";
 import { quoteIdent } from "./quote.js";
 import { isExpr } from "./expr/brand.js";
 import type { Cond, StableExpr } from "./expr/index.js";
 import { closedKeys } from "../../contracts/option.js";
-import { printIndexText } from "./index-print.js";
+import { collectCalls, printIndexText, type PrintedCall } from "./index-print.js";
+import { staticNamespace } from "../../contracts/catalog/identity.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { installPolicyCompiler, type PolicyCompiler, type PolicyTableView } from "./policy-slot.js";
 
@@ -143,19 +145,22 @@ function compileTable(
     if (command !== "insert" && using === undefined) {
       refuse(`Policy ${key} on ${tsName} needs using.`);
     }
-    const expression =
+    const main =
       command === "insert"
         ? printPredicate(tsName, key, "check", check, info, objects)
         : printPredicate(tsName, key, "using", using, info, objects);
-    const checkText =
+    const second =
       command === "insert" || check === undefined
         ? undefined
         : printPredicate(tsName, key, "check", check, info, objects);
+    const expression = main.text;
+    const checkText = second?.text;
+    const calls = declaredCalls(tsName, key, [...main.calls, ...(second?.calls ?? [])], objects);
     const comment = spec.comment;
     if (comment !== undefined && typeof comment !== "string") {
       refuse(`Policy ${key} on ${tsName} comment must be text.`);
     }
-    const dependencies = policyEdges(expression, checkText, info, objects);
+    const dependencies = policyEdges(expression, checkText, info, objects, calls);
     objects.push(
       policyObject({
         parent: info.parent,
@@ -169,6 +174,7 @@ function compileTable(
         ...(command === "insert" ? { checkOnly: true as const } : {}),
         ...(state.enable ? {} : { disabled: true as const }),
         ...(comment !== undefined ? { comment } : {}),
+        ...(calls.length > 0 ? { calls } : {}),
         provenance: info.provenance,
         dependencies,
       }),
@@ -311,15 +317,79 @@ function printPredicate(
   value: unknown,
   info: PolicyTableView,
   objects: readonly CatalogObject[],
-): string {
+): { readonly text: string; readonly calls: readonly PrintedCall[] } {
   try {
-    return printPolicyValue(value, info, objects, `Policy ${key} on ${tsName} ${clause}`);
+    const printed = collectCalls(() =>
+      printPolicyValue(value, info, objects, `Policy ${key} on ${tsName} ${clause}`),
+    );
+    return { text: printed.value, calls: printed.calls };
   } catch (error) {
     if (error instanceof OkmError) throw error;
     refuse(
       `Policy ${key} on ${tsName} could not be printed. ${error instanceof Error ? error.message : ""}`,
     );
   }
+}
+
+/**
+ * Checks that every typed call names a function `schema({ functions })` declares.
+ *
+ * A call to a function the schema does not declare would print and then fail in the
+ * database, or work only until someone drops the function by hand. The policy would
+ * also have no edge to the function, so a plan could order them wrongly.
+ *
+ * @returns The calls as catalog records, in the order they were printed
+ */
+function declaredCalls(
+  tsName: string,
+  key: string,
+  printed: readonly PrintedCall[],
+  objects: readonly CatalogObject[],
+): readonly TriggerCall[] {
+  const calls: TriggerCall[] = [];
+  for (const call of printed) {
+    const declared = objects.some(
+      (object) =>
+        object.kind === "function" &&
+        object.identity.namespace.form === "static" &&
+        object.identity.namespace.name === call.schema &&
+        object.identity.name === call.name &&
+        object.identity.argTypes.length === call.argTypes.length &&
+        object.identity.argTypes.every((type, index) => type === call.argTypes[index]),
+    );
+    if (!declared) {
+      throw new OkmError(
+        "OKM1938",
+        `Policy ${key} on ${tsName} calls ${call.schema}.${call.name}(${call.argTypes.join(", ")}), which schema({ functions }) does not declare.`,
+        {
+          fix: {
+            summary:
+              "Declare it in schema({ functions }), or write the call as sql text in the policy.",
+          },
+        },
+      );
+    }
+    if (
+      !calls.some(
+        (one) =>
+          one.name === call.name &&
+          sameTypes(one.argTypes, call.argTypes) &&
+          one.namespace.form === "static" &&
+          one.namespace.name === call.schema,
+      )
+    ) {
+      calls.push({
+        namespace: staticNamespace(call.schema),
+        name: call.name,
+        argTypes: [...call.argTypes],
+      });
+    }
+  }
+  return calls;
+}
+
+function sameTypes(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((type, index) => type === right[index]);
 }
 
 function printPolicyValue(
@@ -404,6 +474,7 @@ function policyEdges(
   check: string | undefined,
   info: PolicyTableView,
   objects: readonly CatalogObject[],
+  calls: readonly TriggerCall[],
 ): readonly ObjectIdentity[] {
   const sql = `${expression}\n${check ?? ""}`;
   const edges: ObjectIdentity[] = [
@@ -415,15 +486,49 @@ function policyEdges(
     } else if (object.kind === "table" && object.identity.name !== info.sqlName) {
       if (sql.includes(quoteIdent(object.identity.name))) edges.push(object.identity);
     } else if (object.kind === "function") {
-      if (
-        sql.includes(`${object.identity.name}(`) ||
-        sql.includes(quoteIdent(object.identity.name))
-      ) {
-        edges.push(object.identity);
-      }
+      const typed = calls.some(
+        (call) =>
+          call.name === object.identity.name &&
+          call.namespace.form === "static" &&
+          object.identity.namespace.form === "static" &&
+          call.namespace.name === object.identity.namespace.name,
+      );
+      // A typed call is an exact edge, from `calls`. Text is scanned for the rest.
+      if (!typed && callsFunction(sql, object.identity)) edges.push(object.identity);
     }
   }
   return edges;
+}
+
+/**
+ * Whether raw SQL text calls a function.
+ *
+ * The name has to start and end on an identifier boundary, so `xtenant(` is not `tenant(`. A
+ * name with a schema in front names that schema's function only, so `public.tenant()` is not
+ * `oke.tenant`. A bare name could be any schema's, and matches the function.
+ *
+ * @param sql - Policy text
+ * @param identity - A declared function
+ */
+function callsFunction(
+  sql: string,
+  identity: Extract<ObjectIdentity, { kind: "function" }>,
+): boolean {
+  const name = identifier(identity.name);
+  const bare = new RegExp(`(?<![\\w$".])${name}\\s*\\(`);
+  if (bare.test(sql)) return true;
+  if (identity.namespace.form !== "static") return false;
+  const qualified = new RegExp(
+    `(?<![\\w$"])${identifier(identity.namespace.name)}\\s*\\.\\s*${name}\\s*\\(`,
+  );
+  return qualified.test(sql);
+}
+
+/** A pattern for one identifier, quoted, or bare when Postgres folds it the same way. */
+function identifier(value: string): string {
+  const quoted = `"${value.replaceAll('"', '""')}"`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!/^[a-z_][a-z0-9_$]*$/.test(value)) return quoted;
+  return `(?:${quoted}|${value.replace(/\$/g, "\\$")})`;
 }
 
 function assertNoCycle(reads: readonly { readonly table: string; readonly sql: string }[]): void {

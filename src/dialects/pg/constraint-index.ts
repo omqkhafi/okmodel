@@ -49,6 +49,12 @@ type Facts = {
 const facts = new WeakMap<object, Facts>();
 
 /**
+ * Where a schema keeps its `functions` list. A global symbol, so the CLI reads what a schema file
+ * wrote even when the two load separate copies of this module, as `facts` could not.
+ */
+const FUNCTIONS = Symbol.for("okmodel.schema.functions");
+
+/**
  * Stores the index for one `schema()` result.
  *
  * The key is the object `schema()` returns. A later read does not compile the catalog.
@@ -63,6 +69,20 @@ export function rememberSchemaFacts(schema: object, input: CatalogCompileInput):
   for (const foreignKey of input.foreignKeys)
     pushConstraint(rows, foreignKey.parent.name, foreignKey);
   facts.set(schema, { rows, omit, input });
+  if (input.functions !== undefined) {
+    Object.defineProperty(schema, FUNCTIONS, { value: input.functions, enumerable: false });
+  }
+}
+
+/**
+ * The `schema({ functions })` list of a schema `rememberSchemaFacts` stored.
+ *
+ * @param schema - The object `schema()` returns
+ * @returns The declarations, empty when there are none or `schema` is not a `schema()` result
+ */
+export function declaredFunctions(schema: object): readonly unknown[] {
+  const listed = (schema as { readonly [FUNCTIONS]?: unknown })[FUNCTIONS];
+  return Array.isArray(listed) ? listed : [];
 }
 
 /**

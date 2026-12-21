@@ -167,7 +167,8 @@ export async function replayCheckHistory(
       // stores them so a non-canonical author spelling is not OKM1547 when
       // generate is empty (B-37, D128). The live catalog is sealed too: author
       // SQL stores the first printer pass, and that pass is not always stable.
-      const sealed = withoutEventTriggers(await sealAuthored(runner, migration.catalog));
+      const stored = retargetPolicies(migration.catalog, scratch, logical);
+      const sealed = withoutEventTriggers(await sealAuthored(runner, stored));
       const sealedLive = await sealStoredChecks(runner, withoutEventTriggers(live));
       // A comment the previous snapshot did not record is unmanaged (D345).
       const previous = index === 0 ? undefined : history[index - 1]?.catalog;
@@ -308,11 +309,7 @@ export function retargetSteps(
   source = "public",
   routines: ReadonlyMap<string, string> = new Map(),
 ): readonly PlanStep[] {
-  const retarget = (sql: string): string => {
-    let next = replaceSchemaName(sql, source, schema);
-    for (const [named, scratch] of routines) next = replaceSchemaName(next, named, scratch);
-    return next;
-  };
+  const retarget = (sql: string): string => retargetText(sql, schema, source, routines);
   return steps.map((step) => ({
     ...step,
     sql: retarget(step.sql),
@@ -320,6 +317,67 @@ export function retargetSteps(
       ? {}
       : { backfill: { ...step.backfill, table: retarget(step.backfill.table) } }),
   }));
+}
+
+/** A policy statement. The server reprints its function calls with a bare schema name. */
+const POLICY_STATEMENT = /^\s*(?:--[^\n]*\n\s*)*(?:create|alter)\s+policy\b/i;
+
+/**
+ * Aims one piece of stored SQL at the scratch schemas.
+ *
+ * Step SQL and a policy's stored text name the same schemas, so both take the same map.
+ *
+ * @param sql - SQL text
+ * @param schema - Scratch schema
+ * @param source - Schema the text currently names
+ * @param routines - Scratch schema for each routine schema
+ * @returns `sql` aimed at the scratch schemas
+ */
+function retargetText(
+  sql: string,
+  schema: string,
+  source: string,
+  routines: ReadonlyMap<string, string>,
+  bare = POLICY_STATEMENT.test(sql),
+): string {
+  let next = replaceSchemaName(sql, source, schema, bare);
+  for (const [named, scratch] of routines) next = replaceSchemaName(next, named, scratch, bare);
+  return next;
+}
+
+/**
+ * The catalog with each policy's text aimed at the scratch schemas.
+ *
+ * A policy that calls `"oke"."f"()` is stored with that name. The replay creates the function
+ * in a scratch schema, so the stored text has to name the scratch one or the server cannot
+ * reprint it, and the comparison reads that as drift (OKM1547).
+ *
+ * @param source - Catalog of the migration
+ * @param scratch - Scratch schema of the replay
+ * @param logical - Namespace the catalog stores
+ * @returns `source` when no policy names a schema
+ */
+function retargetPolicies(source: Catalog, scratch: string, logical: string): Catalog {
+  const routines = scratchRoutineSchemas(source, scratch);
+  let changed = false;
+  const objects = source.objects.map((object) => {
+    if (object.kind !== "policy") return object;
+    const { expression, check } = object.definition;
+    const nextExpression = retargetText(expression, scratch, logical, routines, true);
+    const nextCheck =
+      check === undefined ? undefined : retargetText(check, scratch, logical, routines, true);
+    if (nextExpression === expression && nextCheck === check) return object;
+    changed = true;
+    return {
+      ...object,
+      definition: {
+        ...object.definition,
+        expression: nextExpression,
+        ...(nextCheck !== undefined ? { check: nextCheck } : {}),
+      },
+    };
+  });
+  return changed ? { version: source.version, objects } : source;
 }
 
 /**
