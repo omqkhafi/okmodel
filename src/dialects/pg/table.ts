@@ -15,6 +15,7 @@ import type {
   WatchFeature,
 } from "../../contracts/feature.js";
 import { closedKeys, invalidOption, refuseValue } from "../../contracts/option.js";
+import { utf8ByteLength } from "../../contracts/utf8.js";
 import { indexBrandValue, isColumnHandle, type ColumnBrand, type IndexBrand } from "./handles.js";
 import { printIndexText } from "./index-print.js";
 import { isSqlText, sqlText, type SqlText } from "./sql-text.js";
@@ -652,7 +653,7 @@ function readTableNamespace(name: string, value: unknown): void {
   }
   // eslint-disable-next-line no-control-regex
   const bad = text.length === 0 || /[\u0000-\u001f\u007f]/.test(text);
-  if (bad || new TextEncoder().encode(text).length > 63 || text.startsWith("pg_")) {
+  if (bad || utf8ByteLength(text) > 63 || text.startsWith("pg_")) {
     invalidOption(
       `${where} sets namespace to ${JSON.stringify(text)}, which is not a usable schema name.`,
       "Use 1 to 63 bytes, no control characters, and no `pg_` prefix.",

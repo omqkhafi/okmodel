@@ -116,7 +116,7 @@ One catalog can place a table in its own schema. Set `namespace` on the table. T
 
 Before 0.12.3 the table option was refused with OKM1120, so Console tables in `oke_console` beside app tables in `public` took two configs, two ledgers, two roles blocks, and `external()` for every foreign key. Now:
 
-```ts title="schema.ts"
+```ts title="schema.ts" roles
 import { schema, table, t } from "okmodel/pg";
 
 const accounts = table("accounts", { id: t.identity(), name: t.text() });

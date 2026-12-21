@@ -56,7 +56,10 @@ const DOCS_ROLES = `roles: {
     reader: { name: "okm_docs_reader" },
   }`;
 
-/** Creates the docs roles once per cluster and gives the migrator the schema to create in. */
+/**
+ * Creates the docs roles once per cluster. The migrator owns `public` and may create the other
+ * schemas a table's `namespace` names.
+ */
 async function prepareRoles(url: string): Promise<void> {
   const sql = openPostgres(url);
   try {
@@ -65,6 +68,8 @@ async function prepareRoles(url: string): Promise<void> {
       await sql.unsafe(`create role okm_docs_${role}`).catch(() => undefined);
     }
     await sql.unsafe("alter schema public owner to okm_docs_migrator");
+    const [database] = await sql`select current_database() as name`;
+    await sql.unsafe(`grant create on database "${String(database?.name)}" to okm_docs_migrator`);
   } finally {
     await sql.end({ timeout: 5 });
   }

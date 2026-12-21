@@ -117,6 +117,17 @@ function coverageRequests(): readonly PlanRequest[] {
       provenance,
     }),
   ]);
+  const audit = staticNamespace("audit");
+  const moved = catalog([
+    table({ namespace: audit, name: "notes", provenance }),
+    column({
+      parent: { namespace: audit, name: "notes" },
+      name: "id",
+      dataType: "bigint",
+      nullable: false,
+      provenance,
+    }),
+  ]);
   const policy = policyObject({
     parent,
     name: "notes_tenant",
@@ -150,6 +161,7 @@ function coverageRequests(): readonly PlanRequest[] {
       after: schema({ tables: [defineTable("jobs", { n: t.identity() })] }).catalog,
       name: "add-identity",
     },
+    { before: bare, after: moved, placed: true, name: "set-table-schema" },
     { before: catalog([...bare.objects, policy]), after: bare, name: "drop-policy" },
     {
       before: catalog([role, privilege]),

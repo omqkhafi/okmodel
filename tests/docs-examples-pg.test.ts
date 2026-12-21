@@ -290,6 +290,7 @@ postgresTest(
           const program = fence.program?.body ?? TRIVIAL_SCHEMA;
           const outcome = await closedLoop(program, database.url, {
             documented: () => false,
+            ...(fence.program?.roles === true ? { roles: true } : {}),
             after: fence.commands,
           });
           if (outcome.kind !== "passed") {

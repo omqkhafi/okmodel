@@ -112,7 +112,9 @@ export type CliFence = {
   readonly commands: readonly (readonly string[])[];
   readonly expected: string;
   /** The last complete program above the fence, which the loop applies first. */
-  readonly program: { readonly title: string; readonly body: string } | undefined;
+  readonly program:
+    | { readonly title: string; readonly body: string; readonly roles: boolean }
+    | undefined;
 };
 
 /**
