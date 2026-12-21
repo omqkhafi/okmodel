@@ -13,6 +13,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { From, watch } from "../src/runtime/pg/watch.js";
+import { feedLease } from "../src/runtime/watch-feed.js";
 import { watchDoctorText } from "../src/tooling/migrate/doctor-watch.js";
 
 const gate = await loadPostgresGate();
@@ -219,3 +220,46 @@ for (const transaction of [true, false]) {
     30_000,
   );
 }
+
+postgresTest(
+  gate,
+  "a running handler renews the lease, so a standby does not take it",
+  async () => {
+    await withDatabase(async (url, sql) => {
+      await using one = client(url, 3);
+      await using two = client(url, 3);
+      await one.products.insert({ id: 1, name: "Lamp" });
+      const ttl = feedLease.ttlMs;
+      feedLease.ttlMs = 900;
+      try {
+        let taken = 0;
+        const entered = Promise.withResolvers<void>();
+        const resume = Promise.withResolvers<void>();
+        const holder = one.products.watch(
+          "search",
+          { from: From.start, maxLag: "30s" },
+          async () => {
+            entered.resolve();
+            await resume.promise;
+          },
+        );
+        const running = holder.run();
+        await entered.promise;
+        await Bun.sleep(2_000);
+        const standby = two.products.watch("search", { from: From.start, maxLag: "30s" }, () => {
+          taken += 1;
+        });
+        await standby.run();
+        expect(taken).toBe(0);
+        const lease = await sql.unsafe(`select epoch::int from okm_feed_leases`);
+        expect(lease[0]?.epoch).toBe(1);
+        resume.resolve();
+        await running;
+        await holder.stop();
+        await standby.stop();
+      } finally {
+        feedLease.ttlMs = ttl;
+      }
+    });
+  },
+);

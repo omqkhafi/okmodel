@@ -247,7 +247,8 @@ async function leaseLines(pool: Pool, feed: Feed): Promise<Map<string, string>> 
   );
   for (const row of result.rows) {
     const left = Number(text(row[4]));
-    const expiry = left > 0 ? `expires in ${seconds(left)}` : `expired ${seconds(-left)} ago`;
+    const expiry =
+      left > 0 ? `expires in ${seconds(String(left))}` : `expired ${seconds(String(-left))} ago`;
     lines.set(
       `${text(row[0])}/${text(row[1])}`,
       `lease holder ${text(row[2]).slice(0, 8)}, ${expiry}, epoch ${text(row[3])}`,
@@ -293,11 +294,7 @@ async function takeLease(
  * A renewal that cannot run (one connection, held by the handler's transaction) waits or fails.
  * The fenced cursor update is what decides, so a late renewal is never wrong.
  */
-function renewWhileRunning(
-  pool: Pool,
-  feed: Feed,
-  held: Held,
-): ReturnType<typeof setInterval> {
+function renewWhileRunning(pool: Pool, feed: Feed, held: Held): ReturnType<typeof setInterval> {
   let pending = false;
   return setInterval(() => {
     if (pending) return;
@@ -384,7 +381,12 @@ async function pass(
   if (input.stopped()) return;
   const pool = input.session.pool;
   const { rel, name } = held;
-  const env: Env = { session: input.session, table: input.table, client: undefined, end: input.end };
+  const env: Env = {
+    session: input.session,
+    table: input.table,
+    client: undefined,
+    end: input.end,
+  };
   let cursor = stored;
   if (cursor === undefined) {
     // The first pass writes the cursor even when there is nothing to read, so a change committed

@@ -638,7 +638,8 @@ test("OKM1060 names a bad column and a bad casing", () => {
 });
 
 test("OKM1201, OKM1204, OKM1030, and OKM1936 are retired", () => {
-  for (const code of ["OKM1201", "OKM1204", "OKM1030", "OKM1936"]) expect(errorDoc(code)).toBeUndefined();
+  for (const code of ["OKM1201", "OKM1204", "OKM1030", "OKM1936"])
+    expect(errorDoc(code)).toBeUndefined();
 });
 
 test("registered table columns narrow OkmError.is", () => {

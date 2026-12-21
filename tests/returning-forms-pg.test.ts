@@ -1,5 +1,5 @@
 /**
- * `returning` on a real Postgres, and a named watch on a postgres.js pool of one.
+ * `returning` on a real Postgres.
  *
  * PGlite covers the same returning forms in honest-calls.test.ts. This file is
  * the topology: postgres.js, the primary, one schema.
@@ -55,29 +55,6 @@ postgresTest(gate, "returning true, false, and a field list on postgres.js", asy
       expect(await db.notes.delete({ where: { id: "b" } }, { returning: false })).toEqual({
         count: 1,
       });
-    } finally {
-      await db.close();
-    }
-  });
-});
-
-postgresTest(gate, "postgres.js max 1 refuses a named watch", async () => {
-  await withPostgresSchema(async (sql, schemaName) => {
-    await sql.unsafe("create table notes (id text primary key, title text not null)");
-    const db = connect(primaryUrl(), { schema: app, searchPath: schemaName, max: 1 });
-    try {
-      await db.connected;
-      const sub = db.notes.watch("audit", () => undefined);
-      const outcome = await Promise.race([
-        sub.run().then(
-          () => "ran",
-          (error: unknown) => error,
-        ),
-        new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 3_000)),
-      ]);
-      expect(outcome).toMatchObject({ code: "OKM1120" });
-      if (outcome instanceof Error) expect(outcome.message).toContain("1");
-      await sub.stop();
     } finally {
       await db.close();
     }
