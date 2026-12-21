@@ -107,6 +107,7 @@ const SPEC_CODES = [
   "OKM1605",
   "OKM1701",
   "OKM1702",
+  "OKM1703",
   "OKM1704",
   "OKM1705",
   "OKM1706",

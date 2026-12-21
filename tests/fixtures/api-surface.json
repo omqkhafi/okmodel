@@ -695,6 +695,14 @@
   ],
   "okmodel/session": [
     {
+      "name": "HatchOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "PlainSessionOptions",
+      "kind": "stable"
+    },
+    {
       "name": "SessionContext",
       "kind": "stable"
     },
@@ -720,6 +728,22 @@
     },
     {
       "name": "SettingType",
+      "kind": "stable"
+    },
+    {
+      "name": "SignedOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "SignedSessionOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "SignedSettingDecl",
+      "kind": "stable"
+    },
+    {
+      "name": "SignedSettingMap",
       "kind": "stable"
     },
     {

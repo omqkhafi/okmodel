@@ -160,9 +160,13 @@ export type ErrorFields = Readonly<Record<string, string>>;
  * `privilege` is a missing grant. `policy` is a row-level security check that
  * rejected the row. `returning` is a SELECT policy that refused the row a
  * write read back with RETURNING: the caller may write but not read it.
+ * `hatch` is an escape hatch the session refuses its kind of caller (OKM1703).
+ * `context` is a signed session context the database did not accept: the
+ * signature does not match, or it is stale. `key` is a context signed with a
+ * key the database does not hold.
  * `OkmError.fieldReason` carries one of these on such an error.
  */
-export type ForbiddenReason = "privilege" | "policy" | "returning";
+export type ForbiddenReason = "privilege" | "policy" | "returning" | "hatch" | "context" | "key";
 
 /** Body of {@link OkmError.toHttp}. */
 export type HttpErrorBody = {

@@ -13,7 +13,7 @@ import type { DriverPool } from "../../contracts/driver.js";
 /** What the message of a 42501 says. */
 export type ForbiddenMessage = {
   /** `privilege` is a missing grant. `policy` is a row-level security check. */
-  readonly reason: Exclude<ForbiddenReason, "returning">;
+  readonly reason: Extract<ForbiddenReason, "privilege" | "policy">;
   /** Policy name, when PostgreSQL named one. A permissive check has none. */
   readonly policy?: string;
   /** Table, view, sequence, schema, or function the message names. */

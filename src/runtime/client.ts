@@ -129,6 +129,8 @@ export type Session = {
   readonly settings?: readonly (readonly [string, string])[];
   /** SQL role for `SET LOCAL ROLE` on each unit. Absent when the session declares none. */
   readonly role?: string;
+  /** Signs the context of each unit. Absent unless the session is `signed`. */
+  readonly signer?: import("./session/signed.js").Signer;
   /**
    * Direct URL for the `watch` listen socket.
    *
@@ -230,7 +232,9 @@ export function createClient<
     readonly catalogDir?: string | undefined;
     readonly requireMeta?: boolean | undefined;
     readonly generators?: IdGenerators | undefined;
-    readonly session?: C | undefined;
+    readonly session?:
+      | (C & { readonly signer?: () => import("./session/signed.js").Signer })
+      | undefined;
     readonly listenUrl?: string | undefined;
     readonly listenTls?: Session["listenTls"] | undefined;
     readonly targetUrl?: string | undefined;
@@ -291,6 +295,7 @@ export function createClient<
         ? schema.hooks
         : [...(schema.hooks ?? []), options.session.hook],
     ...(options.session?.role !== undefined ? { role: options.session.role } : {}),
+    ...signerOf(options.session),
     ...namedOf(pool),
     ...(options.listenUrl !== undefined ? { listenUrl: options.listenUrl } : {}),
     ...(options.listenTls !== undefined ? { listenTls: options.listenTls } : {}),
@@ -352,6 +357,13 @@ export function gated(pool: DriverPool, under: DriverPool): DriverPool {
   Object.defineProperty(pool, Symbol.for("okmodel.pool.inner"), { value: under });
   Object.defineProperty(pool, Symbol.for("okmodel.pool.gate"), { value: true });
   return pool;
+}
+
+/** The signer of a signed session. The keys are checked here, so a bad key fails `connect()`. */
+function signerOf(
+  session: { readonly signer?: () => import("./session/signed.js").Signer } | undefined,
+): { readonly signer?: import("./session/signed.js").Signer } {
+  return session?.signer === undefined ? {} : { signer: session.signer() };
 }
 
 /**

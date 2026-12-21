@@ -367,13 +367,13 @@ alter table "public"."notes" force row level security;
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "notes_tenant" on "public"."notes" as permissive for all using ("tenantId" = (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid) with check ("tenantId" = (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid);
+create policy "notes_tenant" on "public"."notes" as permissive for all using ("tenantId" = ( SELECT (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid AS "nullif")) with check ("tenantId" = ( SELECT (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid AS "nullif"));
 
 -- class: expand
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "notes_unscoped_select" on "public"."notes" as permissive for select using (current_setting('app.unscoped'::text, true) = 'on'::text);
+create policy "notes_unscoped_select" on "public"."notes" as permissive for select using (( SELECT current_setting('app.unscoped'::text, true) AS current_setting) = 'on'::text);
 ```
 
 The migration creates two policies on `notes`: `notes_tenant` for the tenant set in the transaction setting `app.tenant`, and `notes_unscoped_select` for reads when `app.unscoped` is set. Every view is created `security_invoker` unless it is declared with `{ definer: reason }`. A view that exposes the key is read through those policies. `unscoped()` can read and cannot write. A key list and `via()` are refused.
@@ -383,8 +383,18 @@ A partitioned table keeps the policies on the parent. Its [children](/docs/schem
 On connect, okmodel checks that the role cannot skip the policies: it must not own the tables, be a superuser, or have `BYPASSRLS` ([OKM1707](/docs/reference/errors#okm1707)). An owner can turn row-level security off or change the policies, and `FORCE ROW LEVEL SECURITY` only applies them until it does, so the owner is refused too. Each table must also force RLS with the expected policies ([OKM1708](/docs/reference/errors#okm1708)). A passing check is cached for that endpoint until its generation changes. A failed check is not cached, and the message names the endpoint.
 
 <Callout type="warning" title="What row-level security does not stop">
-The policies trust the transaction settings. A role that can run arbitrary SQL can set `app.tenant` to any tenant and read or write that tenant's rows. A reporting role can set `app.unscoped` and read every tenant through the select policy, although it still cannot write. RLS protects against a query that forgets the filter, not against a role that sets the settings on purpose. [Tenant isolation](/docs/concepts/tenant-isolation) covers where the filter applies and how `unscoped` and `trusted` leave it off.
+Without a signed session, the policies trust the transaction settings. A role that can run arbitrary SQL can set `app.tenant` to any tenant and read or write that tenant's rows. A reporting role can set `app.unscoped` and read every tenant through the select policy, although it still cannot write. RLS protects against a query that forgets the filter, not against a role that sets the settings on purpose. A [signed session](/docs/operate/session-settings#signed-context) closes that gap: the policies read a verified context, and a raw `set` of any name changes nothing. [Tenant isolation](/docs/concepts/tenant-isolation) covers where the filter applies and how `unscoped` and `trusted` leave it off.
 </Callout>
+
+### Closing the escape hatches
+
+Three options narrow what a caller can do under `rlsTenancy()`.
+
+A table declared with `{ unscoped: false }` has no `<table>_unscoped_select` policy, the startup check expects it absent, and `unscoped()` touching the table throws [OKM1703](/docs/reference/errors#okm1703) before any SQL runs. Use it for a table no report should read across tenants.
+
+`hatches` on a signed `sessionSettings()` lists which callers may use a hatch. `hatches: { by: "kind", unscoped: ["system", "operator"] }` reads the `kind` setting of the unit and refuses `unscoped()` for any other value, also with OKM1703 (`fieldReason: "hatch"`). Only a listed hatch is restricted. `trusted` is accepted and typed, and is not enforced yet. Call `with({ kind })` before `unscoped()`: the check runs at the call.
+
+`rlsTenancy(...).tenant` is an expression that prints exactly what the generated tenant policy reads, signed or not. Use it in a hand-written policy so the two never drift: `or([{ tenantId: tenancy.tenant }, { tenantId: null }])` lets a `global()` table show its shared rows along with the tenant's own. It does not exist on `columnTenancy()`.
 
 ## Tables that differ from the default
 

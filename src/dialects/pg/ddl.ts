@@ -8,7 +8,7 @@
 import { isComposite } from "../../contracts/catalog/composite.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import { isRange } from "../../contracts/catalog/range.js";
-import { isGeneratedPolicy } from "../../contracts/catalog/policy.js";
+import { isGeneratedPolicy, SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import { fitIdentifier, printedIdentifier } from "../../contracts/catalog/identifier.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
 import { creationOrder } from "../../contracts/catalog/document.js";
@@ -285,6 +285,10 @@ export function functionSql(object: FunctionObject, schema: string, replace: boo
  */
 export function definerRevokeSql(object: FunctionObject, schema: string): string | undefined {
   if (object.definition.security !== "definer") return undefined;
+  // The verifier of a signed session context is called by the application role, through getters it
+  // runs as itself. It answers only a context whose signature it checked, so PUBLIC may run it. What it
+  // protects is the key table, which nobody but its owner can read.
+  if (object.provenance.name === SESSION_PROVENANCE) return undefined;
   const word = object.definition.routine === "procedure" ? "procedure" : "function";
   return `revoke execute on ${word} ${qualify(schema, object.identity.name)}(${object.identity.argTypes.join(", ")}) from public`;
 }
@@ -356,10 +360,13 @@ export function policyCreatePlan(object: PolicyObject, schema: string): readonly
   const table = qualify(schema, object.identity.parent.name);
   const name = quoteIdent(object.identity.name);
   const command = object.definition.command === "all" ? "all" : "select";
-  const check =
-    object.definition.command === "all" ? ` with check ${object.definition.expression}` : "";
+  // `using` and `with check` need their own parentheses. A bare subquery, as the server prints a
+  // `(select …)` policy, has only the one pair that makes it an expression.
+  const bare = object.definition.expression;
+  const written = bare.startsWith("( SELECT") ? `(${bare})` : bare;
+  const check = object.definition.command === "all" ? ` with check ${written}` : "";
   const create: PolicyPlanStep = {
-    sql: `create policy ${name} on ${table} as permissive for ${command} using ${object.definition.expression}${check}`,
+    sql: `create policy ${name} on ${table} as permissive for ${command} using ${written}${check}`,
     kind: "create-policy",
   };
   if (object.definition.command !== "all") return [create];

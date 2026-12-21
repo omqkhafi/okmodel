@@ -4,6 +4,7 @@
  * Generated enable, force, and create steps stay clean. An allow needs a reason.
  */
 
+import { tenantPolicyExpression } from "../src/contracts/catalog/policy.js";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -98,7 +99,7 @@ test("enable, force, and NOBYPASSRLS are not OKM1550", () => {
   expect(reasons("alter table other owner to app")).toEqual([]);
   expect(
     reasons(
-      "create policy notes_tenant on notes using (tenant_id = (nullif(current_setting('app.tenant'::text, true), ''::text))::uuid)",
+      `create policy notes_tenant on notes using ${tenantPolicyExpression("tenant_id", "uuid")}`,
     ),
   ).toEqual([]);
 });

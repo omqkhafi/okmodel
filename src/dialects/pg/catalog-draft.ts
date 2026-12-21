@@ -86,8 +86,12 @@ export type CatalogCompileInput = {
   readonly schemaTraits: readonly Trait[] | undefined;
   readonly extra: { readonly gist: boolean };
   readonly foreignKeys: readonly ConstraintInput[];
+  /** The session context, when `schema({ session })` was given one. */
+  readonly session?: import("./session-slot.js").SchemaSession;
   /** Tenant field names, in key order. Absent when the schema has no tenancy. */
   readonly tenancyFields?: readonly string[];
+  /** The tenant key type, when the tenancy is row-level security. */
+  readonly tenancyKeyType?: "uuid" | "text" | "integer" | "bigint";
   /** True for a path table, which has no tenant column of its own. */
   readonly isPath?: (table: string) => boolean;
 };

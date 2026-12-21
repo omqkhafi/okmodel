@@ -516,6 +516,8 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 ### `okmodel/session`
 
+- `HatchOptions` (stable): The `hatches` option: which kind of caller may use each escape hatch.
+- `PlainSessionOptions` (stable): Options of a session without `signed`.
 - `SessionContext` (stable): The value `sessionSettings()` returns and `connect({ session })` takes.
 - `SessionHandles` (stable): One handle per declared setting.
 - `SessionOptions` (stable): Options for sessionSettings.
@@ -523,6 +525,10 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `SettingDecl` (stable): One declared setting.
 - `SettingMap` (stable): Declared settings by the key `db.with()` takes.
 - `SettingType` (stable): Column types a setting can declare.
+- `SignedOptions` (stable): The `signed` option.
+- `SignedSessionOptions` (stable): Options of a session with `signed`.
+- `SignedSettingDecl` (stable): One setting of a signed session.
+- `SignedSettingMap` (stable): Declared settings of a signed session, by the key `db.with()` takes.
 - `sessionSettings` (stable): Declares transaction-local session settings.
 
 ### `okmodel/session/role`

@@ -700,7 +700,7 @@ export function planMigration(
     }
   };
   for (const object of reverse) {
-    if (object.kind !== "policy" || isGeneratedPolicy(object)) continue;
+    if (object.kind !== "policy" || plainGenerated(object)) continue;
     const key = identityKey(object.identity);
     if (!dropKeys.has(key) || deferred.has(key)) continue;
     steps.push(...take(dialect.lower({ op: "drop-policy", object, schema })));
@@ -721,7 +721,7 @@ export function planMigration(
     if (object.kind === "view" || object.kind === "materializedView") emitDrop(object);
   }
   for (const object of reverse) {
-    if (object.kind !== "policy" || !isGeneratedPolicy(object)) continue;
+    if (object.kind !== "policy" || !plainGenerated(object)) continue;
     const key = identityKey(object.identity);
     if (!dropKeys.has(key) || deferred.has(key)) continue;
     steps.push(...take(dialect.lower({ op: "drop-policy", object, schema })));
@@ -963,10 +963,12 @@ export function planMigration(
     ),
   );
   for (const object of policyAlters) {
+    // A policy that now calls a function waits for it, with the authored ones.
+    if (callsFunction(object)) continue;
     steps.push(...take(dialect.lower({ op: "alter-policy", object, schema })));
   }
   for (const object of creationOrder(request.after)) {
-    if (object.kind !== "policy" || !isGeneratedPolicy(object)) continue;
+    if (object.kind !== "policy" || !plainGenerated(object)) continue;
     const key = identityKey(object.identity);
     if (!createKeys.has(key) || emitted.has(key)) continue;
     emitted.add(key);
@@ -1023,8 +1025,12 @@ export function planMigration(
       ),
     );
   }
+  for (const object of policyAlters) {
+    if (!callsFunction(object)) continue;
+    steps.push(...take(dialect.lower({ op: "alter-policy", object, schema })));
+  }
   for (const object of creationOrder(request.after)) {
-    if (object.kind !== "policy" || isGeneratedPolicy(object)) continue;
+    if (object.kind !== "policy" || plainGenerated(object)) continue;
     const key = identityKey(object.identity);
     if (!createKeys.has(key) || emitted.has(key)) continue;
     emitted.add(key);
@@ -2058,6 +2064,22 @@ function policyShapeSame(before: PolicyObject, after: PolicyObject): boolean {
     (before.definition.restrictive === true) === (after.definition.restrictive === true) &&
     (before.definition.checkOnly === true) === (after.definition.checkOnly === true)
   );
+}
+
+/** A policy whose text calls a function. */
+function callsFunction(object: PolicyObject): boolean {
+  return (object.definition.calls?.length ?? 0) > 0;
+}
+
+/**
+ * A tenancy policy that reads no function.
+ *
+ * It is created before functions and dropped after them, as it always was. A signed tenancy
+ * policy calls the getters of the session context, so it is ordered like an authored policy that
+ * calls a function: created after the function, dropped before it.
+ */
+function plainGenerated(object: CatalogObject): boolean {
+  return object.kind === "policy" && isGeneratedPolicy(object) && !callsFunction(object);
 }
 
 function policyBodySame(before: PolicyObject, after: PolicyObject): boolean {

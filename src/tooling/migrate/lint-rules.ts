@@ -653,7 +653,17 @@ function matchesEmitted(
 }
 
 function sameExpression(found: string, expected: string): boolean {
-  return found === expected || unwrap(found) === unwrap(expected);
+  return found === expected || bare(found) === bare(expected);
+}
+
+/** The expression with every pair of parentheses that encloses all of it removed. */
+function bare(expression: string): string {
+  let current = expression.trim();
+  for (;;) {
+    const next = unwrap(current);
+    if (next === current) return current;
+    current = next;
+  }
 }
 
 function unwrap(expression: string): string {

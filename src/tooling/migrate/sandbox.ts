@@ -9,7 +9,8 @@
 import postgres, { type ISql } from "postgres";
 
 import { catalog } from "../../contracts/catalog/build.js";
-import type { Catalog } from "../../contracts/catalog/types.js";
+import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
+import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import { isConnectionLost } from "../../contracts/connection.js";
 import type { DriverConnection, ExecuteResult, WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
@@ -361,6 +362,17 @@ function retargetPolicies(source: Catalog, scratch: string, logical: string): Ca
   const routines = scratchRoutineSchemas(source, scratch);
   let changed = false;
   const objects = source.objects.map((object) => {
+    if (object.kind === "function" && object.provenance.name === SESSION_PROVENANCE) {
+      // The verifier and getters name their catalog's schema in the body. The replay ran the
+      // body with that name aimed at the scratch schema.
+      const body = object.definition.body.replaceAll(
+        `${quoteIdent(logical)}.`,
+        `${quoteIdent(scratch)}.`,
+      );
+      if (body === object.definition.body) return object;
+      changed = true;
+      return { ...object, definition: { ...object.definition, body } } as CatalogObject;
+    }
     if (object.kind !== "policy") return object;
     const { expression, check } = object.definition;
     const nextExpression = retargetText(expression, scratch, logical, routines, true);

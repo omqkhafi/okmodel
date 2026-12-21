@@ -94,23 +94,49 @@ export function isGeneratedPolicy(object: {
   return name === `${table}_tenant` || name === `${table}_unscoped_select`;
 }
 
+/** The provenance name of everything a signed session context adds to the catalog. */
+export const SESSION_PROVENANCE = "okm.session";
+
+/** The getter functions a signed session context adds to the catalog's namespace. */
+export const TENANT_GETTER = "okm_ctx_tenant";
+export const UNSCOPED_GETTER = "okm_ctx_unscoped";
+
+/**
+ * How a generated policy reads the tenant and the unscoped flag.
+ *
+ * `plain` reads the settings `for()` sets, in a `(select ...)` so the planner
+ * evaluates them once per statement. `signed` calls the getters of a signed
+ * session context in the same wrapper.
+ */
+export type PolicyMode = "plain" | "signed";
+
 /**
  * Predicate stored for `{table}_tenant`.
  *
  * The text is what `pg_get_expr` prints, so a replayed catalog matches.
- * An unset `app.tenant` becomes null and the comparison matches no row.
- * PostgreSQL drops a cast to the type the value already has, so a `text` key
- * is stored with no cast and no parentheses around `NULLIF`. The other key
- * types keep both.
+ * An unset `app.tenant` becomes null and the comparison matches no row. The
+ * read is a `(select ...)`, which PostgreSQL plans once per statement instead
+ * of once per row. PostgreSQL drops a cast to the type the value already has,
+ * so a `text` key is stored with no cast and no parentheses around `NULLIF`.
+ * The other key types keep both. A `signed` policy calls
+ * `"public"."okm_ctx_tenant"()`, and placement moves the schema name.
  *
  * @param column - SQL name of the tenant column
  * @param dataType - Postgres type of that column
+ * @param mode - `plain` (default) or `signed`
  * @returns The `USING` and `WITH CHECK` expression
  */
-export function tenantPolicyExpression(column: string, dataType: string): string {
-  const setting = "NULLIF(current_setting('app.tenant'::text, true), ''::text)";
-  const value = dataType === "text" ? setting : `(${setting})::${dataType}`;
-  return `(${printedIdentifier(column)} = ${value})`;
+export function tenantPolicyExpression(
+  column: string,
+  dataType: string,
+  mode: PolicyMode = "plain",
+): string {
+  if (mode === "signed") {
+    return `(${printedIdentifier(column)} = ( SELECT "public"."${TENANT_GETTER}"() AS ${TENANT_GETTER}))`;
+  }
+  const read = "NULLIF(current_setting('app.tenant'::text, true), ''::text)";
+  const value = dataType === "text" ? read : `(${read})::${dataType}`;
+  return `(${printedIdentifier(column)} = ( SELECT ${value} AS "nullif"))`;
 }
 
 /**
@@ -118,10 +144,31 @@ export function tenantPolicyExpression(column: string, dataType: string): string
  *
  * `SELECT` only. Writes stay on the tenant policy.
  *
+ * @param mode - `plain` (default) or `signed`
  * @returns The `USING` expression
  */
-export function unscopedPolicyExpression(): string {
-  return `(current_setting('app.unscoped'::text, true) = 'on'::text)`;
+export function unscopedPolicyExpression(mode: PolicyMode = "plain"): string {
+  if (mode === "signed") {
+    return `( SELECT "public"."${UNSCOPED_GETTER}"() AS ${UNSCOPED_GETTER})`;
+  }
+  return `(( SELECT current_setting('app.unscoped'::text, true) AS current_setting) = 'on'::text)`;
+}
+
+/** A schema name, quoted or bare, then a getter name, quoted or bare, then `(`. */
+const GETTER_CALL = /(?:(?:"(?:[^"]|"")+"|[A-Za-z_][\w$]*)\s*\.\s*)?"?(okm_ctx_[a-z0-9_]+)"?\(/g;
+
+/**
+ * Policy text with every getter call written the way a server prints it on the default search path.
+ *
+ * A server prints `public.okm_ctx_tenant()` as `okm_ctx_tenant()` and a call in another schema
+ * with that schema in front, depending on the search path of the connection that reads it. The
+ * author text names the schema and quotes both names. Compare two policy texts after this.
+ *
+ * @param text - A policy `USING` or `WITH CHECK`
+ * @returns The text with `"schema"."okm_ctx_x"(` as `okm_ctx_x(`
+ */
+export function bareGetterCalls(text: string): string {
+  return text.replace(GETTER_CALL, "$1(");
 }
 
 /**

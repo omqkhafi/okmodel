@@ -75,6 +75,7 @@ export async function provision(options: ProvisionOptions = {}): Promise<string>
     allowPooler: allowPooler || config.allowPooler === true,
     ...backfillTiming(config.backfill),
     migrations,
+    ...(built.session?.keys !== undefined ? { sessionKeys: built.session.keys() } : {}),
     directoryComplete: true,
     snapshot: {
       catalog: head.catalog,

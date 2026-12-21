@@ -577,6 +577,32 @@ type ForbiddenHint = {
   readonly fields?: ErrorFields;
 };
 
+/** What the verifier of a signed session context puts in the DETAIL of its 42501. */
+const SIGNED_CONTEXT = /\breason=(signature|stale|key)\b/;
+
+function contextRefusal(why: "signature" | "stale" | "key"): ForbiddenHint {
+  if (why === "key") {
+    return {
+      reason: "key",
+      fields: { reason: why },
+      fix: {
+        summary:
+          "The context was signed with a key the database does not hold. Run okm migrate apply so the key table has every key in signed.keys.",
+      },
+    };
+  }
+  return {
+    reason: "context",
+    fields: { reason: why },
+    fix: {
+      summary:
+        why === "stale"
+          ? "The signed context is older or newer than maxAge. Check the clock of the app host against the database host, or raise maxAge."
+          : "The database did not accept the signed context. It was changed, or signed with the wrong key. Set it only through db.with().",
+    },
+  };
+}
+
 /**
  * The reason, fix, and fields of a 42501 refusal.
  *
@@ -589,6 +615,8 @@ type ForbiddenHint = {
  * @returns The hint for the mapped error
  */
 function forbiddenOf(error: DriverShape, options?: MapPostgresErrorOptions): ForbiddenHint {
+  const signed = SIGNED_CONTEXT.exec(error.detail ?? "");
+  if (signed !== null) return contextRefusal(signed[1] as "signature" | "stale" | "key");
   const parsed = parseForbidden(error.message);
   const table = error.table ?? parsed?.table;
   const on = table === undefined ? "this table" : `"${table}"`;

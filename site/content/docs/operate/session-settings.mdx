@@ -315,8 +315,36 @@ with() does not know other.
 A declaration with a name that has no dot is `Setting userId name needs a dot, like app.user_id.` A reserved name is `Setting userId name app.tenant is taken by Postgres or okm.` A value of the wrong type is `with() userId is not a uuid.` An unknown key is `with() does not know other.` A required key that is not given is `Session setting userId is required.` None of them reach the database.
 </Callout>
 
+### Signed context
+
+With `signed`, the settings, the tenant, and the unscoped flag travel as one HMAC-signed value, `okm.ctx`. The database verifies it before it reads anything, so a raw `set` of `app.tenant`, `app.unscoped`, or any setting name does nothing.
+
+```ts
+const session = sessionSettings(
+  { principal: { type: "text" }, kind: { type: "text" }, scopes: { type: "text[]" } },
+  {
+    signed: { keys: [process.env.OKE_CONTEXT_KEY!], maxAge: "30s" },
+    hatches: { by: "kind", unscoped: ["system", "operator"] },
+  },
+);
+const scoped = root.with({ principal, kind, scopes }).for({ tenantId });
+```
+
+A signed setting takes no `name`: it lives inside the context. Pass the same value to `schema({ session })` so the schema generates the verifier `okm_ctx()`, one getter per setting, the key table `okm_session_keys`, and the policies that call them. Read a setting in SQL with its handle, which prints `(select "ns".okm_ctx_<name>())`.
+
+What the database does with a context:
+
+- No context, or an empty one, reads as no tenant: 0 rows under tenancy. A client without `with()` is that case.
+- A bad signature, a forged flag, or unsigned text is refused with `forbidden` and reason `context`. An unknown key id is reason `key`. A context whose time is more than `maxAge` from the database clock is reason `context` (stale).
+- The context is set with `set_config(..., true)`, so it ends with the transaction and works behind PgBouncer in transaction mode. Every unit sends it, empty when there is none, so a session-level `set okm.ctx` is overridden.
+- The time is checked against `now()`, which is the start of the transaction. A transaction that runs longer than `maxAge` before its first statement is stale, and clock skew between the application and the database counts against `maxAge`.
+
+**Keys.** `okm migrate apply` stores one row per key: an id (the first 16 hex characters of the key's SHA-256) and two derived pads. The secret is never stored, never written to the ledger, and not part of the catalog hash. A key is at least 32 bytes. The first key signs, every listed key verifies. To rotate, put the new key first and apply, deploy, then drop the old key from the list and apply again: apply deletes the ids the list no longer names. An empty list is refused, so a missing environment variable never deletes the keys.
+
+**PGlite.** PGlite runs in the same process as the application, so there is no boundary: code that can reach the connection can read the key. Signed mode runs the same code there for tests and gives no isolation.
+
 ### Limits of session settings
 
-It does not authenticate. Your application decides the value. A role that can run SQL can run `set_config('app.user_id', ..., true)` itself, so the setting is not a credential and the role's privileges are still what protects the data.
+A plain session does not authenticate. Your application decides the value. A role that can run SQL can run `set_config('app.user_id', ..., true)` itself, so the setting is not a credential and the role's privileges are still what protects the data. [Signed context](#signed-context) is the mode that does authenticate.
 
 It is Postgres only. The MySQL family has only connection-level variables, which a pooled connection hands to the next client, and SQLite has none. Both refuse with OKM1860 and point at [column, composite, or path tenancy](/docs/schema/tenancy#choose-a-tenancy-mode).

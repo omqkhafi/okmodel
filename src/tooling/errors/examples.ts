@@ -2490,6 +2490,28 @@ thrown(
 );
 
 thrown(
+  "OKM1703",
+  async () => {
+    const db = connect(pool, {
+      schema: schema({
+        tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+        tables: [table("payments", { id: t.text().primaryKey() }, { unscoped: false })],
+      }),
+    });
+    await db.unscoped("month-end report").payments.find({ limit: 1 });
+  },
+  async () => {
+    const db = connect(pool, {
+      schema: schema({
+        tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+        tables: [table("payments", { id: t.text().primaryKey() }, { unscoped: false })],
+      }),
+    });
+    await db.for({ tenantId: TENANT }).payments.find({ limit: 1 });
+  },
+);
+
+thrown(
   "OKM1704",
   async () => {
     const db = connect(pool, {

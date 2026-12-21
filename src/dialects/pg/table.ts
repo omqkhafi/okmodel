@@ -411,6 +411,15 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
    */
   readonly tenantIndexes?: boolean;
   /**
+   * `false` forbids `unscoped()` on this table.
+   *
+   * Under `rlsTenancy` the `{table}_unscoped_select` policy is not generated and the
+   * startup check expects it absent. Under either tenancy a call on `unscoped()` that
+   * touches the table throws OKM1703 before it reaches the database. Only `false` is accepted:
+   * omit the option to keep today's behaviour.
+   */
+  readonly unscoped?: false;
+  /**
    * Named foreign keys. The key is the stored constraint name.
    *
    * Use this for a composite key. A single column can still use `.references()`.
@@ -740,6 +749,7 @@ export function table<
       "tenantIndexes",
       "traits",
       "unique",
+      "unscoped",
       "validate",
       "watch",
     ],
@@ -750,6 +760,14 @@ export function table<
   );
   readOmitDefaults(name, options?.omitDefaults);
   readTableTenancy(name, options?.tenancy);
+  if (options?.unscoped !== undefined && options.unscoped !== false) {
+    refuseValue(
+      `Table ${name}`,
+      "the option `unscoped`",
+      options.unscoped,
+      "Pass false to forbid unscoped() on the table, or leave the option out.",
+    );
+  }
   closedKeys(`Table ${name} requiredRows`, options?.requiredRows, ["key", "rows"]);
   if (options?.storage !== undefined) {
     compileTableStorage(options.storage, `Table ${name}`, options.partition !== undefined);
