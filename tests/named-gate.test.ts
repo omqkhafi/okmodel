@@ -136,6 +136,24 @@ test("42P05 runs the call unnamed, opens the breaker, and warns once", async () 
   }
 });
 
+test("refuse opens the breaker at once, warns once, and names what was seen", () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+  try {
+    let tripped = 0;
+    const gate = createGate({ label: "Bun.sql", onTrip: () => (tripped += 1) });
+    gate.refuse("an answer from another client's statement");
+    gate.refuse("an answer from another client's statement");
+    expect(gate.report().breaker).toBe("open");
+    expect(tripped).toBe(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = String(warn.mock.calls[0]?.[0]);
+    expect(line).toContain("okmodel: Bun.sql named statements are off");
+    expect(line).toContain("an answer from another client's statement");
+  } finally {
+    warn.mockRestore();
+  }
+});
+
 test("26000 runs the call unnamed, and the second inside a minute opens the breaker", async () => {
   const warn = spyOn(console, "warn").mockImplementation(() => undefined);
   try {

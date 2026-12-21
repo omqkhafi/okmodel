@@ -14,13 +14,19 @@
  * (`countOnly`) is the exception: the caller reads the row count, so the
  * adapter does not decode cells and does not compare result column OIDs.
  * `returning 1` is int4, which is binary on a named statement.
+ *
+ * Bun names a statement `P0`, `P1`, ... by a counter on each connection and has no option to
+ * change it, so two clients that share a server connection (a transaction-mode pooler that does
+ * not track statements) use the same name for different text, and a cached `Bind` can run the
+ * other client's statement without an error. The first named call therefore checks the
+ * endpoint ({@link sharesServerConnections}) and runs unnamed when the answer is not "no".
  */
 
 import { SQL as BunSQL } from "bun";
 
 import type { WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import type { SQL } from "./bun-sql.js";
+import type { ReservedSQL, SQL } from "./bun-sql.js";
 import { PROVEN_TEXT, type NamedHint, type StatementsReport } from "./bunsql-shared.js";
 import { closeWithin } from "./bun-close.js";
 import { idleMs } from "./idle-ms.js";
@@ -72,6 +78,106 @@ type Shape = {
   demoted: boolean;
 };
 
+/** The answer of {@link sharesServerConnections}: no sign of sharing, a sign of it, or no answer. */
+type Sharing = "none" | "unknown" | { readonly what: string };
+
+/**
+ * Looks for two clients on one server connection, which is what makes Bun's statement names unsafe.
+ *
+ * Two reserved connections of a throwaway client prepare different text at the same time. Bun names
+ * both `P0`. A third connection then holds a transaction open, which pins one server connection
+ * behind a pooler, and each of the two runs its statement again. Every answer carries the
+ * statement's own marker. A direct connection, a session-mode pooler, and a pooler that tracks
+ * statements (PgBouncer 1.21 or newer with `max_prepared_statements` above 0) answer every call
+ * from its own statement. A pooler that passes names through to whichever server connection a
+ * transaction lands on answers one with the other's text or refuses the name (`42P05`, `26000`),
+ * and a pool of one server connection makes the second wait. A direct connection never waits.
+ *
+ * The probe client is closed before the first named call. An error that is not one of those
+ * is `unknown`: the call runs unnamed and the next call asks again.
+ *
+ * @param config - Where the named client connects
+ * @returns Whether a sign of sharing was seen
+ */
+async function sharesServerConnections(config: NamedConfig): Promise<Sharing> {
+  const probe = new BunSQL(config.url, {
+    max: 3,
+    idleTimeout: 1,
+    maxLifetime: 0,
+    prepare: true,
+    bigint: false,
+    connectionTimeout: 5,
+    connection: {
+      application_name: "okmodel-named-probe",
+      ...(config.searchPath !== undefined ? { search_path: config.searchPath } : {}),
+    },
+    ...(config.ssl !== undefined ? { tls: config.ssl } : {}),
+    ...(config.channelBinding !== undefined ? { channelBinding: config.channelBinding } : {}),
+  }) as unknown as SQL;
+  const reserved: ReservedSQL[] = [];
+  try {
+    for (let index = 0; index < 3; index += 1) reserved.push(await probe.reserve());
+    const [first, second, pin] = reserved as [ReservedSQL, ReservedSQL, ReservedSQL];
+    const tag = crypto.randomUUID();
+    const textOf = (who: string): string =>
+      `select $1::text as v, '${who}' as who /* okm ${tag} */`;
+    const run = async (client: ReservedSQL, who: string): Promise<boolean> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(WAITED)), PROBE_WAIT_MS);
+      });
+      try {
+        const rows = (await Promise.race([client.unsafe(textOf(who), ["x"]), late])) as readonly {
+          readonly who: string;
+        }[];
+        return rows[0]?.who === who;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    const both = async (): Promise<boolean> => {
+      const answers = await Promise.all([run(first, "a"), run(second, "b")]);
+      return answers[0] && answers[1];
+    };
+    let own = await both();
+    for (let round = 0; round < 4 && own; round += 1) {
+      await pin.unsafe("begin");
+      try {
+        await pin.unsafe("select 1");
+        own = await both();
+      } finally {
+        await pin.unsafe("commit").catch(() => undefined);
+      }
+    }
+    return own ? "none" : { what: "an answer from another client's statement" };
+  } catch (error) {
+    const errno = (error as { errno?: unknown } | null)?.errno;
+    if (errno === "42P05") return { what: "a prepared statement that already exists (42P05)" };
+    if (errno === "26000") return { what: "a prepared statement that does not exist (26000)" };
+    if (error instanceof Error && error.message === WAITED) {
+      return {
+        what: "a wait for a second server connection that a direct connection does not have",
+      };
+    }
+    return "unknown";
+  } finally {
+    for (const client of reserved) {
+      try {
+        client.release();
+      } catch {
+        // A connection the failed call already dropped.
+      }
+    }
+    await closeWithin(probe, 1_000);
+  }
+}
+
+const WAITED = "okm-probe-wait";
+/** What a call gets when the endpoint was not shown to give each client its own server connection. */
+const REFUSED = Symbol("okm.named.refused");
+/** Longest the probe waits for one answer. A direct connection answers in a round trip. */
+const PROBE_WAIT_MS = 2_000;
+
 /**
  * Opens the bookkeeping for one pool's named client. No socket opens until a call is routed.
  *
@@ -88,6 +194,20 @@ export function createNamed(config: NamedConfig): Named {
     ...(config.random !== undefined ? { random: config.random } : {}),
   });
   let client: SQL | undefined;
+  /** The check of this endpoint. Kept once it found no sharing. Dropped when it refused or had no answer. */
+  let checked: Promise<boolean> | undefined;
+  let proven = false;
+
+  const verify = (): Promise<boolean> =>
+    (checked ??= sharesServerConnections(config).then((found) => {
+      if (found === "none") {
+        proven = true;
+        return true;
+      }
+      checked = undefined;
+      if (found !== "unknown") gate.refuse(found.what);
+      return false;
+    }));
 
   const open = (): SQL =>
     (client ??= new BunSQL(config.url, {
@@ -120,7 +240,12 @@ export function createNamed(config: NamedConfig): Named {
       if (!count) {
         for (const type of hint.columns) if (!PROVEN_TEXT.includes(type)) return "column-type";
       }
-      return { columns: count ? [] : hint.columns, count, seen: undefined, demoted: false };
+      return {
+        columns: count ? [] : hint.columns,
+        count,
+        seen: undefined,
+        demoted: false,
+      };
     });
     return typeof found === "string" ? found : found.demoted ? "demoted" : found;
   };
@@ -145,16 +270,19 @@ export function createNamed(config: NamedConfig): Named {
       gate.fell();
       return config.unnamed(text, params);
     };
-    let pending: Promise<unknown>;
-    try {
-      pending = open()
+    const send = (): Promise<unknown> =>
+      open()
         .unsafe(hint.text, [...(params as readonly WireValue[])])
         .raw();
+    let pending: Promise<unknown>;
+    try {
+      pending = proven ? send() : verify().then((safe) => (safe ? send() : REFUSED));
     } catch (error) {
       return Promise.reject(error) as WireQuery;
     }
     return pending.then(
       (result) => {
+        if (result === REFUSED) return plain();
         if (!shape.count) {
           const columns = (result as { columns?: unknown }).columns;
           if (!sameColumns(shape, columns)) {
@@ -218,7 +346,10 @@ export function createNamed(config: NamedConfig): Named {
  * @param result - The driver's raw result
  * @returns A result whose rows have no cells
  */
-function counted(result: unknown): { readonly count: number; readonly rows: readonly [][] } {
+function counted(result: unknown): {
+  readonly count: number;
+  readonly rows: readonly [][];
+} {
   const length = Array.isArray(result) ? result.length : 0;
   const rows: [][] = [];
   for (let index = 0; index < length; index += 1) rows.push([]);
