@@ -64,6 +64,14 @@ export type Gate = {
    * @returns Whether the call may run again unnamed
    */
   pooler(state: string): boolean;
+  /**
+   * Turns naming off because the endpoint was seen to share server connections between clients.
+   *
+   * Warns once, then opens the breaker like {@link Gate.pooler} does.
+   *
+   * @param what - What was seen, for the warning
+   */
+  refuse(what: string): void;
   /** A named call was answered. Closes an expired breaker. */
   ran(): void;
   /** A named call failed and ran unnamed after all. */
@@ -143,8 +151,7 @@ export function createGate(config: GateConfig): Gate {
     },
     pooler(state) {
       if (state === "42P05") {
-        warn("a prepared statement that already exists (42P05)");
-        gate.trip();
+        gate.refuse("a prepared statement that already exists (42P05)");
         return true;
       }
       if (state === "26000") {
@@ -158,6 +165,10 @@ export function createGate(config: GateConfig): Gate {
         return true;
       }
       return false;
+    },
+    refuse(what) {
+      warn(what);
+      gate.trip();
     },
     ran() {
       routed.named += 1;
@@ -175,7 +186,9 @@ export function createGate(config: GateConfig): Gate {
         gate.skip("breaker");
         return Promise.resolve(send(undefined));
       }
-      const found = gate.shape(text, () => ({ name: `${prefix}${String(shapes.size)}` }));
+      const found = gate.shape(text, () => ({
+        name: `${prefix}${String(shapes.size)}`,
+      }));
       if (typeof found === "string") {
         gate.skip(found);
         return Promise.resolve(send(undefined));
