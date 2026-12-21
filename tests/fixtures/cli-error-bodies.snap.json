@@ -1143,6 +1143,15 @@
     "docs": "docs/errors/OKM1924.md"
   },
   {
+    "code": "OKM1938",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A policy calls a function with a typed fn() call, and schema({ functions }) does not declare that function. The policy would have no link to the function, so a plan could create it first, drop the function from under it, or fail on a database where the function is missing. Nothing reached the database.",
+    "fix": "Add the function to schema({ functions }), or write the call as sql text in the policy.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1938.md"
+  },
+  {
     "code": "OKM1925",
     "kind": "invalid",
     "category": "input",

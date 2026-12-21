@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { fixtureHash, generateFixture, renderFixtureDdl } from "../../harness/src/fixtures.js";
+import { benchUuidCodec } from "./codec-uuid.js";
 
 const root = join(import.meta.dir, "..");
 const started = performance.now();
@@ -29,3 +30,4 @@ const results = join(root, "results");
 mkdirSync(results, { recursive: true });
 writeFileSync(join(results, "latest.json"), `${JSON.stringify(output, null, 2)}\n`);
 console.log(JSON.stringify(output));
+benchUuidCodec();

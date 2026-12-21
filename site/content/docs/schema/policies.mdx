@@ -1080,6 +1080,143 @@ export const app = schema({ tables: [invoices] });
 
 `okmodel/pg` also exports an operator called `or`. It joins where objects inside a `where`, takes no expression, and is a different function. Import `or` from `okmodel/expr` for a policy or an index predicate.
 
+### Calling a function in a policy
+
+A policy can call a function declared in `schema({ functions })`. Before, the call was `sql` text. Postgres runs it, but okm does not know the policy reads the function: the text names a schema by hand, a config `namespace` does not move it, and `okm migrate verify` can fail on it (OKM1547).
+
+```ts title="hand-call.ts" roles
+import { fn } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
+import "okmodel/policy";
+
+const isMember = fn("is_member", {
+  arguments: [{ name: "org", type: t.uuid() }],
+  returns: t.boolean(),
+  language: "sql",
+  volatility: "stable",
+  body: sql`begin atomic select org is not null; end`,
+});
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), orgId: t.uuid() },
+  {
+    policies: () => ({
+      member: { using: sql`"public"."is_member"("orgId")` }, // [!code focus]
+    }),
+  },
+);
+
+export const app = schema({ functions: [isMember], tables: [notes] });
+```
+
+Now the call is the function itself. It takes a column as `ident(field)`, a string, number or boolean, `null`, another call, or a session handle. It works as a value (`{ ownerId: currentUser() }`), as the whole predicate, and as a part of `and()` and `or()`.
+
+```ts title="typed-call.ts" roles
+import { fn } from "okmodel/fn";
+import { ident, schema, sql, table, t } from "okmodel/pg";
+import "okmodel/policy";
+
+const isMember = fn("is_member", {
+  arguments: [{ name: "org", type: t.uuid() }],
+  returns: t.boolean(),
+  language: "sql",
+  volatility: "stable",
+  body: sql`begin atomic select org is not null; end`,
+});
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), orgId: t.uuid() },
+  {
+    policies: () => ({
+      member: { using: isMember(ident("orgId")) }, // [!code focus]
+    }),
+  },
+);
+
+export const app = schema({ functions: [isMember], tables: [notes] });
+```
+
+```text title="typed-call.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "orgId" uuid not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."is_member"("org" uuid) returns boolean language sql stable security invoker begin atomic select org is not null; end;
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "member" on "public"."notes" as permissive for all to "app" using ("public"."is_member"("orgId"));
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant execute on function "public"."is_member"(uuid) to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
+
+The policy stores which function it calls, so the plan creates the function first and drops it last. A call to a function that `schema({ functions })` does not declare is [OKM1938](/docs/reference/errors#okm1938): declare the function, or write the call as `sql` text. Text is still the way to call a function okm does not manage. okm finds the function in that text by its whole name, with its schema when the text gives one, so `xtenant(` is not `tenant(` and `public.tenant()` is not `oke.tenant`.
+
+When `defineConfig({ namespace })` moves the function, the call moves with it. A function that names its own [`namespace`](/docs/schema/functions#install-schema) stays there, and the call prints that schema. A change to the function's body is `create or replace function`: the plan replaces the function and leaves the policies that call it alone, with no `--ack OKM1550`. A function that is dropped and created again, because its arguments or return type changed, recreates them.
+
 ### List setting [feature="session.list"]
 
 A `text[]` setting prints the cast outside the subselect, which is the form PostgreSQL accepts. `settingList` encodes the array for `set_config`, quoting elements that hold commas, quotes, braces, or backslashes. A setting that is not set reads as an empty array, not as null.
