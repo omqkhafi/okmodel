@@ -1,14 +1,5 @@
 /**
- * Vendored from okengine `src/okid.ts` (Apache-2.0).
- *
- * okengine stays the source of truth. `bun run okid-drift` fails when this
- * copy or the sibling okengine files leave the recorded hashes. The only
- * local change is a static import of the options path, so the file has no
- * okengine dependency and stays synchronous.
- */
-
-/**
- * OKID — OKE's native id generator.
+ * OKID — OKModel's native id generator.
  *
  * A compact, URL-safe, cryptographically random identifier with an opt-in
  * time-sortable variant and opt-in alphabet control. Zero dependencies, zero
@@ -36,17 +27,20 @@
  *   sampling, so every character remains equally likely — no modulo bias at
  *   any alphabet size.
  * - **Randomness** — exclusively `crypto.getRandomValues()`. Never
- *   `Math.random`. Stateless, therefore concurrency-safe.
+ *   `Math.random`. Bytes come from a per-isolate pool refilled by one CSPRNG
+ *   call (see `okid-pool.ts`); each byte is served once, so entropy is
+ *   unchanged. Single-threaded JS makes concurrent calls safe, and each worker
+ *   owns its pool.
  *
  * Use OKID for application identifiers: database primary keys, request /
  * job / workflow / resource ids. Do NOT use it as a secret or token (ids are
- * not unguessable credentials), and use UUID instead where an external
+ * not unguessable credentials; the pool lives in process memory), and use UUID instead where an external
  * protocol explicitly requires that format. Sortable ids embed their creation
  * time (~ms precision) — keep them internal, not publicly enumerable.
  *
  * @example
  * ```ts
- * import { okid } from "okengine/okid";
+ * import { okid } from "okmodel/ids";
  *
  * const userId = okid();                       // 21 chars, 126 bits
  * const requestId = okid(16);                  // explicit length
@@ -62,6 +56,7 @@
  */
 
 import { okidWithOptions } from "./okid-extended.js";
+import { decodeScratch, pool, scratch, takeBytes } from "./okid-pool.js";
 import {
   assertLength,
   OKID_DEFAULT_CHARS,
@@ -82,8 +77,11 @@ export {
   OKID_SORTABLE_MIN_LENGTH,
 } from "./okid-shared.js";
 
+/** Char codes of {@link OKID_DEFAULT_CHARS}, so the hot loop never builds a string. */
+const DEFAULT_CODES = Uint8Array.from(OKID_DEFAULT_CHARS, (c) => c.charCodeAt(0));
+
 /**
- * Generate an OKE-native id.
+ * Generate an OKModel id.
  *
  * Accepts either a bare length or an options object; the bare-number form is
  * the hot path and skips all option resolution beyond validation.
@@ -97,11 +95,9 @@ export {
 export function okid(options: number | OkidOptions = OKID_DEFAULT_LENGTH): string {
   if (typeof options === "number") {
     assertLength(options, OKID_MIN_LENGTH, "length");
-    const bytes = new Uint8Array(options);
-    crypto.getRandomValues(bytes);
-    let out = "";
-    for (let i = 0; i < options; i++) out += OKID_DEFAULT_CHARS[bytes[i]! & 63]!;
-    return out;
+    const start = takeBytes(options);
+    for (let i = 0; i < options; i++) scratch[i] = DEFAULT_CODES[pool[start + i]! & 63]!;
+    return decodeScratch(options);
   }
   return okidWithOptions(options);
 }
