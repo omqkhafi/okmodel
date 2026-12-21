@@ -1,7 +1,7 @@
 /**
  * Signed session keys on real Postgres: rotation through `okm migrate apply` with live clients, a
  * missing key refused before apply can delete one, and the startup check that a session role
- * cannot read the signing keys (OKM1710), with `okm doctor --production` and `okm check` agreeing.
+ * cannot read or write the signing keys (OKM1710), with `okm doctor --production` and `okm check` agreeing.
  */
 
 import { cpSync } from "node:fs";
@@ -270,18 +270,35 @@ postgresTest(
               on: "grant select on okm_session_keys to keys_app",
               off: "revoke select on okm_session_keys from keys_app",
               reason: "readable",
+              fix: "revoke select on",
             },
             {
               name: "grant to public",
               on: "grant select on okm_session_keys to public",
               off: "revoke select on okm_session_keys from public",
               reason: "readable",
+              fix: "revoke select on",
+            },
+            {
+              name: "grant insert",
+              on: "grant insert on okm_session_keys to keys_app",
+              off: "revoke insert on okm_session_keys from keys_app",
+              reason: "writable",
+              fix: "revoke insert on",
+            },
+            {
+              name: "grant update",
+              on: "grant update on okm_session_keys to keys_app",
+              off: "revoke update on okm_session_keys from keys_app",
+              reason: "writable",
+              fix: "revoke update on",
             },
             {
               name: "member of the migration role",
               on: `grant "${owner}" to keys_app`,
               off: `revoke "${owner}" from keys_app`,
               reason: "member",
+              fix: `revoke "${owner}"`,
             },
           ];
           // Clean: starts, doctor is ok, check does not name OKM1710.
@@ -296,9 +313,7 @@ postgresTest(
             expect((error as OkmError & { reason: string }).reason).toBe(item.reason);
             expect(error.message).toContain('"keys_app"');
             expect(error.message).toContain('"public"."okm_session_keys"');
-            expect(error.fix.summary).toContain(
-              item.reason === "member" ? `revoke "${owner}"` : "revoke select",
-            );
+            expect(error.fix.summary).toContain(item.fix);
             const seen = await reports();
             expect(seen.doctor, item.name).toBe("fail OKM1710");
             expect(seen.checkStatus, item.name).not.toBe(0);

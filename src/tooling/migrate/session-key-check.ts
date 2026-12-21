@@ -53,10 +53,12 @@ export async function readSessionKeyFacts(
  * and a table that is not there yet is a target that has not been applied. Neither is refused here.
  *
  * @param facts - From {@link readSessionKeyFacts}
- * @throws SessionKeyError OKM1710 for `readable` and `member`
+ * @throws SessionKeyError OKM1710 for `readable`, `writable`, and `member`
  */
 export function assertTargetKeys(facts: SessionKeyFacts | undefined): void {
   if (facts === undefined) return;
   const reason = sessionKeyReason(facts);
-  if (reason === "readable" || reason === "member") throw new SessionKeyError(reason, facts);
+  if (reason === "readable" || reason === "writable" || reason === "member") {
+    throw new SessionKeyError(reason, facts);
+  }
 }

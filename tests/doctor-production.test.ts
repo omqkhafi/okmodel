@@ -313,6 +313,7 @@ test("session-keys: ok when the role cannot reach the keys, a fail for a grant o
     role: "app",
     missing: false,
     canSelect: false,
+    writes: "",
     owns: false,
     member: false,
     ownerName: "migrator",
@@ -321,6 +322,9 @@ test("session-keys: ok when the role cannot reach the keys, a fail for a grant o
   const readable = sessionKeysFinding({ ...facts, canSelect: true });
   expect([readable.severity, readable.code]).toEqual(["fail", "OKM1710"]);
   expect(readable.fix).toContain("revoke select");
+  const writable = sessionKeysFinding({ ...facts, writes: "insert, update" });
+  expect([writable.severity, writable.code]).toEqual(["fail", "OKM1710"]);
+  expect(writable.fix).toContain("revoke insert, update on");
   const member = sessionKeysFinding({ ...facts, canSelect: true, member: true });
   expect(member.severity).toBe("fail");
   expect(member.fix).toContain('revoke "migrator" from "app"');

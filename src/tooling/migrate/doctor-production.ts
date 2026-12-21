@@ -331,7 +331,8 @@ export function sessionKeysFinding(facts: SessionKeyFacts | undefined): Producti
     return {
       id,
       severity: "ok",
-      summary: "The login role cannot read okm_session_keys and is not a member of its owner.",
+      summary:
+        "The login role cannot read or write okm_session_keys and is not a member of its owner.",
       fix: OK_FIX,
     };
   }
