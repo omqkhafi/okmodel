@@ -181,7 +181,7 @@ export type Mods = {
    * it for warnings so distinct, distinctOn, and other lazy reads keep their
    * own location instead of collapsing after the import.
    */
-  readonly at?: string | undefined;
+  readonly at?: Error | undefined;
 };
 
 const SINGLE_ENDPOINT: RoutingDecision = {
@@ -632,6 +632,7 @@ function batchHandle(
     {
       replica: () => batchHandle(session, ops, options, true),
     },
+    writeSite(session),
   ) as unknown as Promise<unknown> & Record<string, unknown>;
 }
 
@@ -654,19 +655,119 @@ function loadWrite(): Promise<typeof import("./write.js")> {
 }
 
 /**
+ * Runs where V8 builds the stack. Bun (JavaScriptCore) gives no user frame to a
+ * thenable, so it keeps a creation capture when `warnings` is set.
+ */
+const V8 = (globalThis as { readonly Bun?: unknown }).Bun === undefined;
+
+/** The `src/` or `dist/` directory this file loads from. Frames under it are OKM's. */
+const OWN: readonly string[] = (() => {
+  const url = typeof import.meta.url === "string" ? import.meta.url : "";
+  const cut = Math.max(url.lastIndexOf("/dist/"), url.lastIndexOf("/src/"));
+  if (cut === -1) return [];
+  const dir = url.slice(0, cut + 5).replace(/^file:\/\/(?=\/[A-Za-z]:)?/, "");
+  return [dir, dir.replaceAll("/", "\\")];
+})();
+
+/** `at async Promise.all (index 0)`: V8 names the combinator, not a line of code. */
+const ENGINE = /^\s+at async Promise\.\w+ \(index \d+\)$/;
+
+const isFrame = (line: string): boolean => /^\s+at /.test(line);
+
+/**
+ * Puts the caller's frames on an error's stack and drops OKM's own.
+ *
+ * Runs on the error path only. With `site` (an `Error` made where the call was
+ * written) the frames come from it; without, from the error itself. The message
+ * line stays. When no caller frame is left, the stack is kept as it is. A value
+ * that is not an `OkmError` is left alone.
+ *
+ * @param error - The rejection
+ * @param site - Creation capture, when the call kept one
+ */
+export function stampSite(error: unknown, site?: Error): void {
+  if (!(error instanceof OkmError)) return;
+  try {
+    const stack = error.stack;
+    if (typeof stack !== "string") return;
+    const lines = stack.split("\n");
+    const first = lines.findIndex(isFrame);
+    const head = first === -1 ? lines : lines.slice(0, first);
+    const frames = (site?.stack ?? stack)
+      .split("\n")
+      .filter(
+        (line) => isFrame(line) && !ENGINE.test(line) && !OWN.some((dir) => line.includes(dir)),
+      );
+    // With no caller frame to show (Bun, no `warnings`), OKM's own frames stay: they are all there is.
+    if (frames.length > 0) error.stack = [...head, ...frames].join("\n");
+  } catch {
+    // A frozen error keeps its stack.
+  }
+}
+
+/**
+ * V8 lists the `async` functions of an `await` chain when the stack is taken
+ * after the caller's await has attached, which two awaited ticks allow. The
+ * capture runs on the rejection only, so a success pays one derived promise.
+ */
+async function recapture(error: unknown): Promise<never> {
+  if (error instanceof OkmError) {
+    await Promise.resolve();
+    await Promise.resolve();
+    Error.captureStackTrace(error, recapture);
+    stampSite(error);
+  }
+  throw error;
+}
+
+/** Bun, no creation capture: drop OKM's frames and rethrow. Shared, so a handle allocates nothing. */
+function stampPlain(error: unknown): never {
+  stampSite(error);
+  throw error;
+}
+
+/** Bun fails a handle with the frames of the `site` the call kept, and without it drops OKM's. */
+function stampBun(site: Error | undefined): (error: unknown) => never {
+  return (error) => {
+    stampSite(error, site);
+    throw error;
+  };
+}
+
+/**
+ * Where a write or batch was called, kept only on Bun with `warnings` set.
+ *
+ * @param session - Client session
+ * @returns An `Error` to read the frames from when the call fails
+ */
+function writeSite(session: Session): Error | undefined {
+  return !V8 && session.w !== undefined ? new Error() : undefined;
+}
+
+/**
  * A query handle that starts its work once, the first time it is awaited.
+ *
+ * A failed call reports where the caller wrote it. V8 recaptures the stack at
+ * the rejection. Bun reads `site`, which a call keeps only under `warnings`.
+ * OKM's own frames are dropped on both.
  *
  * @param run - The work. Called at most once
  * @param extra - Methods that stay on the handle beside `then`
+ * @param site - Stack of the call, where one was kept
  * @returns The handle
  */
 export function queryHandle<T extends object>(
   run: () => Promise<unknown>,
   extra: T,
+  site?: Error,
 ): Promise<unknown> & T {
   let pending: Promise<unknown> | undefined;
   const once = (): Promise<unknown> => {
-    pending ??= run();
+    // V8 reads the caller's `async` frames only from a handler on the promise the caller awaits.
+    pending ??= run().then(
+      undefined,
+      V8 ? recapture : site === undefined ? stampPlain : stampBun(site),
+    );
     return pending;
   };
   const self = {
@@ -706,20 +807,24 @@ function writeHandle(
     new Promise((resolve) => resolve(validated(session, op, table, input, options))).then((next) =>
       loadWrite().then((mod) => mod.explainHandle(session, op, table, next, options, mods, kind)),
     );
-  return queryHandle(() => runWrite(session, op, table, input, options, mods), {
-    // `batch` plans each operation and runs the statements of all of them as one unit.
-    "~plan": () => runWrite(session, op, table, input, options, mods, true),
-    "~session": session,
-    sql: () => view("sql"),
-    inspect: () => view("inspect"),
-    describe: () => view("describe"),
-    expect(count: number) {
-      return writeHandle(session, op, table, input, options, { ...mods, expect: count });
+  return queryHandle(
+    () => runWrite(session, op, table, input, options, mods),
+    {
+      // `batch` plans each operation and runs the statements of all of them as one unit.
+      "~plan": () => runWrite(session, op, table, input, options, mods, true),
+      "~session": session,
+      sql: () => view("sql"),
+      inspect: () => view("inspect"),
+      describe: () => view("describe"),
+      expect(count: number) {
+        return writeHandle(session, op, table, input, options, { ...mods, expect: count });
+      },
+      all(reason: string) {
+        return writeHandle(session, op, table, input, options, { ...mods, all: reason });
+      },
     },
-    all(reason: string) {
-      return writeHandle(session, op, table, input, options, { ...mods, all: reason });
-    },
-  }) as unknown as Promise<unknown> & Record<string, unknown>;
+    writeSite(session),
+  ) as unknown as Promise<unknown> & Record<string, unknown>;
 }
 
 /**
@@ -1058,7 +1163,7 @@ function lazyRead(
 ): Promise<unknown> & Record<string, unknown> {
   // Capture before the import. After await the caller frame is gone, and every
   // lazy read would share one empty location key in the warning dedupe set.
-  if (session.w) mods = { ...mods, at: new Error().stack };
+  if (session.w) mods = { ...mods, at: new Error() };
   // The handle is a thenable, so it travels inside an object to stay a handle.
   const read = () => load().then((mod) => ({ it: mod.build(session, table, options, mods, view) }));
   const sql = () => read().then((box) => (box.it.sql as () => unknown)());
@@ -1071,8 +1176,11 @@ function lazyRead(
     extra.all = (reason: string) =>
       lazyRead(session, load, table, options, { ...mods, all: reason }, view);
   }
-  return queryHandle(() => read().then((box) => box.it), extra) as unknown as Promise<unknown> &
-    Record<string, unknown>;
+  return queryHandle(
+    () => read().then((box) => box.it),
+    extra,
+    mods.at,
+  ) as unknown as Promise<unknown> & Record<string, unknown>;
 }
 
 /** A bound plan and its wire parameters. */
@@ -1120,7 +1228,9 @@ export function readHandle(
 ): Promise<unknown> & Record<string, unknown> {
   let prepared: Prepared | undefined;
   const origin = call;
-  const warnStack = mods.at || (session.w && new Error().stack);
+  // The `Error` goes to the warning slot unformatted and `callerLocation` reads `.stack` only when a
+  // warning fires. The slot's declared `stack?: string` stays, so the public declaration is unchanged.
+  const warnStack = mods.at ?? (session.w ? new Error() : undefined);
   const searched = "search" in call;
   const prepare = async (): Promise<Prepared> => {
     if (prepared !== undefined) return prepared;
@@ -1148,7 +1258,7 @@ export function readHandle(
       if (session.w !== undefined) decode = limits.watch(session, call, warnStack, decode);
     }
     if ((mark & 4) !== 0) call = { ...call, dot: true };
-    session.w?.(session.schema, call, warnStack);
+    session.w?.(session.schema, call, warnStack as string | undefined);
     const bound = bindCall(session.schema, call, hooks);
     let plan = session.cache.get(bound.key);
     if (plan === undefined) {
@@ -1208,35 +1318,39 @@ export function readHandle(
       return failRead(session, table, call, error);
     }
   };
-  return queryHandle(run, {
-    // A query is awaitable and also has inspect and sql. It stays lazy until awaited.
-    inspect(): Inspection | Promise<Inspection> {
-      const source = session.schema.model[table]?.source;
-      if (call.include === undefined && prepared !== undefined) {
-        return finish(session, inspection(prepared.plan, prepared.params, call, source), call);
-      }
-      if (sync()) {
-        const bound = bindNow(session, call);
-        prepared = bound;
-        return finish(session, inspection(bound.plan, bound.params, call, source), call);
-      }
-      return prepare().then(({ plan, params }) =>
-        finish(session, inspection(plan, params, call, source), call),
-      );
+  return queryHandle(
+    run,
+    {
+      // A query is awaitable and also has inspect and sql. It stays lazy until awaited.
+      inspect(): Inspection | Promise<Inspection> {
+        const source = session.schema.model[table]?.source;
+        if (call.include === undefined && prepared !== undefined) {
+          return finish(session, inspection(prepared.plan, prepared.params, call, source), call);
+        }
+        if (sync()) {
+          const bound = bindNow(session, call);
+          prepared = bound;
+          return finish(session, inspection(bound.plan, bound.params, call, source), call);
+        }
+        return prepare().then(({ plan, params }) =>
+          finish(session, inspection(plan, params, call, source), call),
+        );
+      },
+      sql() {
+        if (call.include === undefined && prepared !== undefined) {
+          return { text: prepared.plan.text, params: prepared.params };
+        }
+        if (sync()) {
+          const { plan, params } = bindNow(session, call);
+          prepared = { plan, params };
+          return { text: plan.text, params };
+        }
+        return prepare().then(({ plan, params }) => ({ text: plan.text, params }));
+      },
+      ...extra?.(prepare),
     },
-    sql() {
-      if (call.include === undefined && prepared !== undefined) {
-        return { text: prepared.plan.text, params: prepared.params };
-      }
-      if (sync()) {
-        const { plan, params } = bindNow(session, call);
-        prepared = { plan, params };
-        return { text: plan.text, params };
-      }
-      return prepare().then(({ plan, params }) => ({ text: plan.text, params }));
-    },
-    ...extra?.(prepare),
-  }) as unknown as Promise<unknown> & Record<string, unknown>;
+    warnStack,
+  ) as unknown as Promise<unknown> & Record<string, unknown>;
 }
 
 function streamLazy(

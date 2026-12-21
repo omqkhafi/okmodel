@@ -41,6 +41,10 @@ There is no `docs` field on the error. Open the matching row on [Errors](/docs/r
 
 `summary` is the same string as `message`. `fields()` maps each named column to a reason and never includes row values. `log()` is the structured record for a log line.
 
+## Where the stack points
+
+`error.stack` lists your code first. On Node, Deno, and workerd the stack is taken when the call fails and shows the `async` functions that awaited it, at no cost to a call that succeeds. On Bun a call that is awaited later has no caller frame, so a failed read shows OKModel's own frames. Set `connect({ warnings })` and Bun keeps one `Error` per call, in development, and the stack starts at the line that wrote the call. A `watch` or `listen` subscription keeps one capture per subscription on every runtime, so an error passed to `onError` names the line that opened it. OKModel's own frames are left out of the stack when a caller frame is there to show.
+
 ## Branching
 
 Branch on `code` or `kind`, not on `message`. Message text can name values the database sent and is not a contract.

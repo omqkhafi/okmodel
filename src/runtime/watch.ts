@@ -44,6 +44,7 @@ import {
   runRead,
   type ListenSocket,
   type ListenTls,
+  stampSite,
   type Session,
 } from "./client.js";
 import { loadConnectionUrl, type SslOption } from "./connect-options.js";
@@ -464,6 +465,9 @@ function openSubscription(
   const throttleMs =
     options.throttle === undefined ? 0 : requireDuration(options.throttle, "watch()", "throttle");
   const counts: Counts = { runs: 0, errors: 0, wakes: 0, queries: 0 };
+  // One capture per subscription, on every runtime. An error reaches `onError` from a timer or a
+  // notification, where no caller frame is left, so it takes the frames of the line that opened it.
+  const site = new Error();
   const model = table === undefined ? undefined : session.schema.model[table]?.watch;
   const wantsPush = parsed.channel !== undefined || model?.push !== false;
   const required = options.requirePush === true;
@@ -515,6 +519,7 @@ function openSubscription(
             stopped: () => stopped,
             hub,
             end: (reason) => {
+              stampSite(reason, site);
               fatal = reason;
               void stop();
             },
@@ -524,6 +529,7 @@ function openSubscription(
         await parsed.wake?.handler();
       } catch (error) {
         counts.errors += 1;
+        stampSite(error, site);
         if (error instanceof OkmError && (error.code === "OKM1101" || error.code === "OKM1121")) {
           fatal = error;
           void stop();
@@ -694,6 +700,7 @@ function openSubscription(
     }
   })();
   first.catch((error: unknown) => {
+    stampSite(error, site);
     try {
       options.onError?.(error);
     } catch {

@@ -113,12 +113,12 @@ export function limit(session: Session, call: ReadCall): ReadCall {
 export function watch(
   session: Session,
   call: ReadCall,
-  stack: string | undefined,
+  stack: string | Error | undefined,
   decode: (plan: Plan, rows: readonly (readonly (string | null)[])[]) => unknown,
 ): typeof decode {
   return async (plan, rows) => {
     const value = await decode(plan, rows);
-    session.w?.(session.schema, call, stack, { plan, value });
+    session.w?.(session.schema, call, stack as string | undefined, { plan, value });
     return value;
   };
 }
