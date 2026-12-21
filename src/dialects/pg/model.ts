@@ -226,6 +226,8 @@ export type ThroughEmit = (
 export type ArchiveLink = {
   readonly table: string;
   readonly sql: string;
+  /** `"ns"."table"` of the linked table, as `TableModel.ref`. */
+  readonly ref: string;
   readonly at: string;
   readonly id: string;
   readonly local: readonly string[];
@@ -256,6 +258,23 @@ export type ArchiveModel = {
 export type TableModel = {
   readonly name: string;
   readonly sql: string;
+  /**
+   * Schema the table lives in.
+   *
+   * `public` until `connect` places the schema: the catalog namespace from
+   * `.okm/namespace` for a managed table, the snapshot namespace from
+   * `.okm/externals` for an `external(...)` table.
+   */
+  readonly ns: string;
+  /**
+   * `"ns"."table"`, quoted once when the model is made or placed.
+   *
+   * Every statement prints this string and never the bare `sql` name, so a
+   * table of the same name in another schema cannot be read instead.
+   */
+  readonly ref: string;
+  /** The table is `external(...)`: another catalog owns it. Absent on a managed table. */
+  readonly external?: true;
   /** Primary-key field names, in catalog order. */
   readonly primary: readonly string[];
   /**

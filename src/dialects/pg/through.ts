@@ -23,7 +23,7 @@ const emit: ThroughEmit = (planner, schema, relation, child, sink, parent, alias
   const { quote } = planner;
   const joinAlias = `j${alias}`;
   sink.mark(`via:${through.table}`);
-  sink.text(`${quote(join.model.sql)} ${joinAlias} join ${quote(child.model.sql)} ${alias} on `);
+  sink.text(`${join.model.ref} ${joinAlias} join ${child.model.ref} ${alias} on `);
   for (let index = 0; index < through.local.length; index += 1) {
     const local = through.local[index];
     const remote = through.remote[index];

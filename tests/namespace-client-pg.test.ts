@@ -212,9 +212,10 @@ for (const driver of DRIVERS) {
 
   postgresTest(
     gate,
-    `${driver.name}: a searchPath that does not start at the namespace is refused`,
+    `${driver.name}: a searchPath that does not start at the namespace still writes to the namespace`,
     async () => {
       await withDatabase(async (url) => {
+        let id = 0;
         for (const searchPath of ["beta", "public", "public, alpha"]) {
           const db = driver.connect(url, {
             schema: app,
@@ -223,17 +224,15 @@ for (const driver of DRIVERS) {
             max: 1,
           });
           try {
-            const error = await caught(() => db.connected);
-            expect(error).toBeInstanceOf(OkmError);
-            const refused = error as OkmError;
-            expect(refused.code).toBe("OKM1804");
-            expect(refused.message).toContain("alpha");
-            expect(refused.fix.summary).toContain("searchPath");
+            await db.connected;
+            id += 1;
+            await db.notes.insert({ id, title: searchPath });
           } finally {
             await db.close();
           }
         }
-        expect(await counts(url)).toEqual({ alpha: 0, beta: 0, public: 1 });
+        // Statements name their schema, so the path picks no table.
+        expect(await counts(url)).toEqual({ alpha: 3, beta: 0, public: 1 });
       });
     },
     60_000,
@@ -445,17 +444,14 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a pool the caller opened without the namespace path is OKM1804, and one opened with it connects",
+  "a pool the caller opened without the namespace path writes to the namespace, and so does one opened with it",
   async () => {
     await withDatabase(async (url) => {
       const bare = openPostgres({ url, max: 1 });
-      const refused = connectPostgres(bare, { schema: app, catalogDir: catalogDir("alpha") });
+      const unpathed = connectPostgres(bare, { schema: app, catalogDir: catalogDir("alpha") });
       try {
-        const error = await caught(() => refused.connected);
-        expect(error).toBeInstanceOf(OkmError);
-        expect((error as OkmError).code).toBe("OKM1804");
-        expect((error as OkmError).message).toContain('"alpha"');
-        expect((error as OkmError).fix.summary).toContain("searchPath");
+        await unpathed.connected;
+        await unpathed.notes.insert({ id: 2, title: "bare pool" });
       } finally {
         await bare.close();
       }
@@ -464,7 +460,7 @@ postgresTest(
       try {
         await db.connected;
         await db.notes.insert({ id: 1, title: "own pool" });
-        expect(await counts(url)).toEqual({ alpha: 1, beta: 0, public: 1 });
+        expect(await counts(url)).toEqual({ alpha: 2, beta: 0, public: 1 });
       } finally {
         await pool.close();
       }
@@ -520,10 +516,12 @@ test("PGlite starts at the namespace and keeps one session path", async () => {
   }
   const bare = await openPglite({});
   try {
-    const refused = await connectPglite(bare, { schema: app, catalogDir: dir });
-    const error = await caught(() => refused.connected);
-    expect(error).toBeInstanceOf(OkmError);
-    expect((error as OkmError).code).toBe("OKM1804");
+    await bare.execute("create schema alpha");
+    await bare.execute("create table alpha.notes (id integer primary key, title text not null)");
+    const unpathed = await connectPglite(bare, { schema: app, catalogDir: dir });
+    await unpathed.connected;
+    await unpathed.notes.insert({ id: 1, title: "bare" });
+    expect((await bare.execute("select count(*) from alpha.notes")).rows[0]?.[0]).toBe("1");
   } finally {
     await bare.close();
   }

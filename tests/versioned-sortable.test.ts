@@ -213,9 +213,11 @@ test("version: Version.any claims with one lock and repeats the predicate", asyn
     {},
   );
   const text = planned.statements[0]?.text ?? "";
-  expect(text.startsWith('with claimed as (select s."id" as okm_0 from "tasks" as s')).toBe(true);
+  expect(
+    text.startsWith('with claimed as (select s."id" as okm_0 from "public"."tasks" as s'),
+  ).toBe(true);
   expect(text).toContain('order by s."id" limit $2::integer for update of s skip locked');
-  expect(text).toContain('update "tasks" as t set ');
+  expect(text).toContain('update "public"."tasks" as t set ');
   expect(text).toContain('"version" = t."version" + 1');
   expect(text).toContain('from claimed where t."id" = claimed.okm_0 and ');
   expect(occurrences(text, 't."id" = ')).toBe(2);

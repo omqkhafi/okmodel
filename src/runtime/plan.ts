@@ -661,7 +661,7 @@ export function emitRelationFrom(
     relation.through.emit(planner, schema, relation, child, sink, parent, alias, depth);
     return;
   }
-  sink.text(quote(child.model.sql));
+  sink.text(child.model.ref);
   sink.text(" ");
   sink.text(alias);
   sink.text(" where ");
@@ -1068,7 +1068,7 @@ function emitRead(
   sink.mark(`${call.op}|${call.table}|`);
   if (call.op === "count") {
     sink.text("select count(*)::text from ");
-    sink.text(quote(table.model.sql));
+    sink.text(table.model.ref);
     sink.text(" t");
     if (call.dot === true) paths().joins(schema, sink);
     emitWhere(schema, table, call.where, sink, "t", 0);
@@ -1076,7 +1076,7 @@ function emitRead(
   }
   if (call.op === "exists") {
     sink.text("select exists(select 1 from ");
-    sink.text(quote(table.model.sql));
+    sink.text(table.model.ref);
     sink.text(" t");
     if (call.dot === true) paths().joins(schema, sink);
     emitWhere(schema, table, call.where, sink, "t", 0);
@@ -1134,7 +1134,7 @@ function emitRead(
     sink.text("'1'");
   }
   sink.text(" from ");
-  sink.text(quote(table.model.sql));
+  sink.text(table.model.ref);
   sink.text(" t");
   if (cursor !== undefined) sink.text(" join c on true");
   for (let index = 0; index < includes.length; index += 1) {
@@ -1202,6 +1202,7 @@ export function emitVisibility(
   const held =
     schema.tenancy?.predicate({
       table: table.model.name,
+      refs: schema.model,
       fieldSql: (field) => table.columns.get(field)?.sql,
       alias,
       appended,

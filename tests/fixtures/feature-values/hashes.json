@@ -4,16 +4,16 @@
     "plan": "b46e21088bc6fc4a5a6da39dc60cd6b95311193ede67c7013d823580c78fc5e5"
   },
   "watch feed keep 7d": {
-    "catalog": "42383302d091424b040bc164748e9bf0a20630c04df89696b39f5b0415caebfd",
-    "plan": "1022ec2c194eec622d1ce6494e08d50bf10b753dbc49888300665b94a02c1eaf"
+    "catalog": "580c3aec9158d5cb317ce0baeb8cdf2063a8184be722e1b03c32dec18482e76a",
+    "plan": "673a1b26add59e55b9a74fcfe49bf2ebfdb76909f6f8805bb73862f60fe3cdda"
   },
   "watch push false and feed keep 12h": {
-    "catalog": "f113cc8f7d745f2937cf868bb8a063cd781696e7d3b0085e6d91d9be8b9b9a1a",
-    "plan": "b9d90ff212c465b6ed687d06c5d0565a0bafd2f1bb4544a3af71ff1e2c012918"
+    "catalog": "12cd7f036e92d777374e2db63aa479439053ebadbbaecd5c1f0e2c9da694fa15",
+    "plan": "2801281fe4767e47fd5751b98d3770d24736383a9e0d94d78178308e12b7d259"
   },
   "watch feed keep in milliseconds": {
-    "catalog": "6c507073efcb6ca12d8077f1f7bd7d15c5e575657e53099111c3bf28ef6ad969",
-    "plan": "27366dfeb47917b7d445fda4042a9a31874bf475e5b6e4fac2bc3f3a3ca6ff3d"
+    "catalog": "a6ddc6b630b01a0677893b5d02d079eec7c909968293c02f01084a1b5b6ae87e",
+    "plan": "9e31ba9498416b669ae457389ccfdab0aba3810fa7c739b4f705ef9b16799215"
   },
   "partition range rule with at, from, and ahead": {
     "catalog": "32f435c17de54467ada71a9c0c4a2e7f5f4090b9fa3b373dd7847e73c9fa4e6a",

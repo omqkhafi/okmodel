@@ -51,6 +51,7 @@ import { attachRoles, type RolesInput, type TableExposure } from "../../dialects
 import type { BuiltSchema } from "../../dialects/pg/schema.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { Catalog, ObjectIdentity } from "../../contracts/catalog/types.js";
+import { compareText } from "../../contracts/catalog/object.js";
 import { assertNotEnforcedDeclared, assertVirtualDeclared } from "./requirements.js";
 import { batchSizeField } from "./backfill.js";
 import { type MigrateConfig } from "./config.js";
@@ -970,13 +971,38 @@ async function checkOpenedProject(
     opened.built.catalog,
     opened.config.namespace ?? "public",
   );
-  const information = [...drift.information, ...partitionNotes];
   await rawOnlineCheck(cwd, opened.config, target.url, allowPooler);
+  const replication = await liveReplication(target.url, catalogNamespace(opened.config));
+  findings.push(...replication.findings);
+  const information = [...drift.information, ...partitionNotes, ...replication.information];
   return finish({
     findings,
     ...(information.length > 0 ? { information } : {}),
     ...(drift.compared ? {} : { notice: noMetaComparisonNotice() }),
   });
+}
+
+/**
+ * Runs the replication guards on the target.
+ *
+ * @param url - Target URL
+ * @param namespace - Catalog schema
+ * @returns Warnings and information lines. A publication that includes an `okm_*` table throws OKM1807
+ */
+async function liveReplication(
+  url: string,
+  namespace: string,
+): Promise<import("./replication-check.js").ReplicationReport> {
+  const [{ open }, { replicationReport }] = await Promise.all([
+    import("../../adapters/pg/postgresjs.js"),
+    import("./replication-check.js"),
+  ]);
+  const pool = open({ url, max: 1 });
+  try {
+    return await replicationReport(pool, namespace);
+  } finally {
+    await pool.close().catch(() => undefined);
+  }
 }
 
 /**
@@ -1616,7 +1642,55 @@ function writeArtifact(cwd: string, config: MigrateConfig, built: Built): string
   writeFileSync(join(directory, "catalog.hash"), `${sha256(text)}\n`);
   writeFileSync(join(directory, "types.d.ts"), typesText(cwd, config.schema, built));
   writeNamespace(directory, catalogNamespace(config));
+  writeExternals(directory, externalHomes(built.catalog, catalogNamespace(config)));
   return directory;
+}
+
+/**
+ * The schema of each external table that is not in the catalog's own schema.
+ *
+ * Placement already put every external table where its snapshot says, so the
+ * placed catalog is the one record. A table in the catalog schema needs no entry:
+ * `connect` reads a missing entry as "the catalog schema".
+ *
+ * @param source - Placed catalog
+ * @param namespace - Schema from `defineConfig`
+ * @returns SQL table name to schema, sorted by table name
+ */
+export function externalHomes(
+  source: Catalog,
+  namespace: string,
+): Readonly<Record<string, string>> {
+  const homes: Record<string, string> = {};
+  for (const object of source.objects) {
+    if (object.kind !== "table" && object.kind !== "view" && object.kind !== "materializedView") {
+      continue;
+    }
+    if (object.owner !== "external" || object.identity.namespace.form !== "static") continue;
+    if (object.identity.namespace.name === namespace) continue;
+    homes[object.identity.name] = object.identity.namespace.name;
+  }
+  return Object.fromEntries(
+    Object.entries(homes).sort(([left], [right]) => compareText(left, right)),
+  );
+}
+
+/**
+ * Records where `external(...)` tables live, for `connect`.
+ *
+ * Nothing is written when every external table is in the catalog schema, and a
+ * stale file is deleted, so a project without cross-schema tables keeps no extra file.
+ *
+ * @param directory - `.okm` directory
+ * @param homes - The map {@link externalHomes} returns
+ */
+function writeExternals(directory: string, homes: Readonly<Record<string, string>>): void {
+  const path = join(directory, "externals");
+  if (Object.keys(homes).length === 0) {
+    if (existsSync(path)) unlinkSync(path);
+    return;
+  }
+  writeFileSync(path, `${JSON.stringify(homes, null, 2)}\n`);
 }
 
 /**

@@ -19,9 +19,10 @@ armListen(1, () =>
  * Runs the self-test against `url` and returns the doctor lines.
  *
  * @param url - Target URL, or `listen` when the target is pooled
+ * @param namespace - Catalog schema, where the feed tables live
  * @returns Text ending in a newline. Empty when the connection cannot open
  */
-export async function watchDoctorText(url: string): Promise<string> {
+export async function watchDoctorText(url: string, namespace = "public"): Promise<string> {
   const pool = open({ url: driverUrl(url), max: 1 });
   try {
     const report = await explainDelivery(pool, url);
@@ -30,7 +31,7 @@ export async function watchDoctorText(url: string): Promise<string> {
       : `watch: push does not work on this URL (${report.reason}).`;
     const warning = queueWarning(report.queue);
     const { feedDoctorText } = await import("../../runtime/watch-feed.js");
-    const feed = await feedDoctorText(pool);
+    const feed = await feedDoctorText(pool, namespace);
     const head = warning === undefined ? `${line}\n` : `${line}\n${warning}\n`;
     return `${head}${feed}`;
   } finally {

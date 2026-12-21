@@ -19,6 +19,17 @@ const FLOOR = "okm_feed_floor";
 
 const MANAGED = new Set([CHANGES, CURSORS, FLOOR]);
 
+/**
+ * The feed table as a function body names it: schema-qualified, so the body
+ * does not read the session `search_path`.
+ *
+ * `pg_restore --data-only` and `search_path = ''` sessions fire the trigger
+ * with no schema on the path. `schema()` compiles in `public`, and
+ * `placeCatalog` moves the schema with the catalog (the same way it moves the
+ * session getters).
+ */
+export const FEED_CHANGES_REF = `"public".${quoteIdent(CHANGES)}`;
+
 /** One primary-key column, as the app names it, as SQL names it, and its catalog type. */
 export type FeedKey = {
   readonly field: string;
@@ -167,8 +178,10 @@ export function managedFeedObjects(namespace: Namespace, provenance: Provenance)
 /**
  * Function body that inserts change rows and, when `push` is set, notifies.
  *
+ * Every `okm_*` table the body names is schema-qualified ({@link FEED_CHANGES_REF}).
+ *
  * Truncate has no transition table. It inserts one row and returns before any
- * read of `okm_new` or `okm_old`. An update also writes a `delete` row for every
+ * read of `okm_new` or `okm_old` (transition tables take no schema). An update also writes a `delete` row for every
  * key of `okm_old` that `okm_new` no longer holds: a key change, or a row that
  * moved to another partition, fires no delete trigger, so the old key would stay
  * in the consumer's index. The test is an anti-join on the raw key columns, so
@@ -190,7 +203,7 @@ export function feedFunctionBody(input: {
   const tenant = tenantExpr(input.tenant);
   const insert = (op: string, from: string, where = ""): string =>
     [
-      "    insert into okm_changes (xid, rel, op, key, tenant)",
+      `    insert into ${FEED_CHANGES_REF} (xid, rel, op, key, tenant)`,
       `    select pg_current_xact_id(), ${rel}, '${op}', ${key}, ${tenant}`,
       `    from ${from}${where};`,
     ].join("\n");
@@ -208,7 +221,7 @@ export function feedFunctionBody(input: {
     ...declared,
     "begin",
     "  if tg_op = 'TRUNCATE' then",
-    "    insert into okm_changes (xid, rel, op, key, tenant)",
+    `    insert into ${FEED_CHANGES_REF} (xid, rel, op, key, tenant)`,
     `    values (pg_current_xact_id(), ${rel}, 'truncate', '{}'::jsonb, null);`,
     ...truncateNotify,
     "    return null;",

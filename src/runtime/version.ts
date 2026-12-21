@@ -322,7 +322,7 @@ function targetStatement(
     sql.text(" as (select s.ctid as tid, s.tableoid as toid, s.");
     sql.text(quote(column.sql));
     sql.text(" as okm_version from ");
-    sql.text(quote(table.model.sql));
+    sql.text(table.model.ref);
     sql.text(" as s");
     emitWhere(schema, table, row.where, sql.sink(), "s", 0);
     sql.text(" for update of s)");
@@ -382,7 +382,7 @@ function claimStatement(
   if (row === undefined) emptySet();
   const sql = new Sql();
   sql.text("with claimed as (select s.tableoid as toid, s.ctid as tid from ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as s");
   emitWhere(schema, table, row.where, sql.sink(), "s", 0);
   sql.text(" and s.");
@@ -392,7 +392,7 @@ function claimStatement(
   sql.text(" for update of s skip locked limit ");
   sql.param(String(limit), "integer");
   sql.text("), stale_free as (select 1 as hit from ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as s");
   emitWhere(schema, table, row.where, sql.sink(), "s", 0);
   sql.text(" and s.");
@@ -400,7 +400,7 @@ function claimStatement(
   sql.text(" is distinct from ");
   sql.param(column.encode(readChecked(row, table.model.name)), column.dataType);
   sql.text(" for update of s skip locked limit 1), updated as (update ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t set ");
   emitSet(sql, table, row.set, "t");
   bump(sql, column);
@@ -448,7 +448,7 @@ function anyClaimStatement(
     sql.text(String(index));
   }
   sql.text(" from ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as s");
   emitWhere(schema, table, row.where, sql.sink(), "s", 0);
   sql.text(" order by ");
@@ -462,7 +462,7 @@ function anyClaimStatement(
   sql.text(" limit ");
   sql.param(String(limit), "integer");
   sql.text(" for update of s skip locked) update ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t set ");
   emitSet(sql, table, row.set, "t");
   bump(sql, column);

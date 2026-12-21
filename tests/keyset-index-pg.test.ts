@@ -92,7 +92,7 @@ postgresTest(gate, "keyset sql keeps is null only on a nullable key", async () =
       const primary = await db.rows
         .page({ select: ["id"], orderBy: { id: "asc" }, limit: 2, after: PREVIOUS_CURSOR })
         .sql();
-      expect(primary.text).toBe(
+      expect(bare(primary.text)).toBe(
         'select t."id" from "rows" t where ((t."id" > $1)) order by t."id" asc nulls last limit $2',
       );
       expect(primary.text.includes("is null")).toBe(false);
@@ -106,7 +106,7 @@ postgresTest(gate, "keyset sql keeps is null only on a nullable key", async () =
           after: encodeCursor(["rows:label.asc.last,id.asc.last", "a", "2"]),
         })
         .sql();
-      expect(nullable.text).toBe(
+      expect(bare(nullable.text)).toBe(
         'select t."id", t."label" from "rows" t where (((t."label" > $1 or t."label" is null)) or (t."label" = $2 and t."id" > $3)) order by t."label" asc nulls last, t."id" asc nulls last limit $4',
       );
       expect(nullable.params).toEqual(["a", "a", "2", "3"]);
@@ -299,4 +299,9 @@ async function proveInserts(
 function originals(seen: readonly number[], oracle: readonly number[]): number[] {
   const known = new Set(oracle);
   return seen.filter((id) => known.has(id));
+}
+
+/** The statement without the schema its tables are named in, which is a scratch schema here. */
+function bare(text: string): string {
+  return text.replace(/"[^"]+"\."rows"/g, '"rows"');
 }

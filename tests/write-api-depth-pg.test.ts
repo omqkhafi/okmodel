@@ -99,7 +99,9 @@ postgresTest(
           )
           .sql();
         expect(described.statements).toHaveLength(1);
-        expect(described.statements[0]?.text).toContain(
+        expect(
+          described.statements[0]?.text.replace(/"[^"]+"\."rate_hits"/g, '"rate_hits"'),
+        ).toContain(
           'on conflict ("key", "window_start") do update set "hits" = "rate_hits"."hits" +',
         );
         await harness.expectQueries(1, () =>

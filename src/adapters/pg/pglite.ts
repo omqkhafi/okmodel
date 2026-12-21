@@ -5,6 +5,7 @@
  * running cannot be aborted. `@electric-sql/pglite` is a peer of this entry.
  */
 
+import { stampSearchPath } from "./search-path.js";
 import type { PGlite, QueryOptions } from "@electric-sql/pglite";
 
 import type {
@@ -212,7 +213,10 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
   };
   markPushDriver(pool, 3);
   Object.defineProperty(pool, Symbol.for("okm.driver.entry"), { value: "pglite" });
-  return Object.assign(pool, { prepareExtensions, prepareTemplate });
+  return stampSearchPath(
+    Object.assign(pool, { prepareExtensions, prepareTemplate }),
+    config.searchPath,
+  );
 }
 
 type Started = { readonly db: PGlite; readonly session: PgliteSession };

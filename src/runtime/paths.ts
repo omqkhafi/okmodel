@@ -165,7 +165,7 @@ function joinsOf(schema: QuerySchema, sink: Sink): void {
     }
     sink.mark(`pj:${join.name}`);
     sink.text(" ");
-    sink.text(toOneJoinSql(quote(join.child.model.sql), join.alias, "t", pairs));
+    sink.text(toOneJoinSql(join.child.model.ref, join.alias, "t", pairs));
     emitWhere(schema, join.child, undefined, sink, join.alias, 1, true);
   }
 }

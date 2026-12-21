@@ -805,7 +805,7 @@ function statement(spec: Spec, buckets: BucketChunk | undefined): ReadBuild {
       );
     }
     sink.text(" from ");
-    sink.text(quote(table.model.sql));
+    sink.text(table.model.ref);
     sink.text(" t");
     if (call.dot === true) emitPathJoins(schema, sink);
     emitWhere(schema, table, call.where, sink, "t", 0);

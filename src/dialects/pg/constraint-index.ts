@@ -49,6 +49,24 @@ type Facts = {
 const facts = new WeakMap<object, Facts>();
 
 /**
+ * The facts of a schema, or of the schema it was placed from.
+ *
+ * `connect` places a schema in its namespace with `Object.create`, so a placed
+ * copy has the `schema()` result as its prototype and holds no entry of its own.
+ */
+function factsOf(schema: object): Facts | undefined {
+  for (
+    let at: object | null = schema;
+    at !== null;
+    at = Object.getPrototypeOf(at) as object | null
+  ) {
+    const held = facts.get(at);
+    if (held !== undefined) return held;
+  }
+  return undefined;
+}
+
+/**
  * Where a schema keeps its `functions` list. A global symbol, so the CLI reads what a schema file
  * wrote even when the two load separate copies of this module, as `facts` could not.
  */
@@ -92,7 +110,7 @@ export function declaredFunctions(schema: object): readonly unknown[] {
  * @returns The rows, or `undefined` when this object is not a `schema()` result
  */
 export function constraintRows(schema: object): readonly ConstraintRow[] | undefined {
-  return facts.get(schema)?.rows;
+  return factsOf(schema)?.rows;
 }
 
 /**
@@ -108,7 +126,7 @@ export function columnOmissible(
   table: string,
   column: string,
 ): boolean | undefined {
-  const held = facts.get(schema);
+  const held = factsOf(schema);
   if (held === undefined) return undefined;
   return held.omit.has(`${table}\0${column}`);
 }
@@ -124,7 +142,7 @@ export function columnOmissible(
  * @returns The table, or `undefined` when `schema` was not registered or has no such table
  */
 export function effectiveTable(schema: object, table: string): CompileTable | undefined {
-  const held = facts.get(schema);
+  const held = factsOf(schema);
   if (held === undefined) return undefined;
   held.byName ??= new Map(held.input.prepared.map((item) => [item.tsName, item]));
   return held.byName.get(table);
@@ -137,7 +155,7 @@ export function effectiveTable(schema: object, table: string): CompileTable | un
  * @returns The compile input, or `undefined` when the schema was not registered
  */
 export function compileInputOf(schema: object): CatalogCompileInput | undefined {
-  return facts.get(schema)?.input;
+  return factsOf(schema)?.input;
 }
 
 /**

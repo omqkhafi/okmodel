@@ -401,7 +401,7 @@ function writeJoin(schema: QuerySchema, join: Join, sink: Sink, parent: string):
     return;
   }
   sink.text(" left join ");
-  sink.text(quote(join.child.model.sql));
+  sink.text(join.child.model.ref);
   sink.text(" ");
   sink.text(join.alias);
   sink.text(" on ");

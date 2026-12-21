@@ -20,6 +20,7 @@ import type {
 } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import { poolerUrlSignal } from "../dialects/pg/pooler-url.js";
+import { qualifiedIdent, quoteLiteral } from "../dialects/pg/quote.js";
 import { parseKeep } from "../dialects/pg/watch-keep.js";
 import type { Session } from "./client.js";
 import type { FeedChange, FeedResync } from "./types.js";
@@ -159,10 +160,12 @@ export async function releaseFeed(
  * Empty when `okm_changes` is absent. The host and the query text are not included.
  *
  * @param pool - A pool that can read `pg_stat_activity`
+ * @param namespace - Schema of the feed tables, the catalog namespace
  * @returns Lines, each ending in a newline
  */
-export async function feedDoctorText(pool: Pool): Promise<string> {
-  const exists = await pool.execute("select to_regclass('public.okm_changes')::text", [], {
+export async function feedDoctorText(pool: Pool, namespace = "public"): Promise<string> {
+  const feed = feedOf(namespace);
+  const exists = await pool.execute(`select to_regclass(${quoteLiteral(feed.changes)})::text`, [], {
     replay: true,
   });
   const name = cell(exists, 0);
@@ -171,15 +174,15 @@ export async function feedDoctorText(pool: Pool): Promise<string> {
     `select c.rel, c.name, c.xid::text, c.seq::text,
        coalesce(h.xid, c.xid)::text, coalesce(h.seq, c.seq)::text,
        coalesce(extract(epoch from (clock_timestamp() - u.at)), 0)::text
-     from okm_cursors c
+     from ${feed.cursors} c
      left join lateral (
-       select ch.xid, ch.seq from okm_changes ch
+       select ch.xid, ch.seq from ${feed.changes} ch
        where ch.rel = c.rel and ch.xid < pg_snapshot_xmin(pg_current_snapshot())
        order by ch.xid desc, ch.seq desc
        limit 1
      ) h on true
      left join lateral (
-       select min(ch.at) as at from okm_changes ch
+       select min(ch.at) as at from ${feed.changes} ch
        where ch.rel = c.rel
          and (ch.xid, ch.seq) > (c.xid, c.seq)
          and ch.xid < pg_snapshot_xmin(pg_current_snapshot())
@@ -189,8 +192,8 @@ export async function feedDoctorText(pool: Pool): Promise<string> {
   );
   const behind = await pool.execute(
     `select c.rel, c.name, c.xid::text, c.seq::text, f.xid::text, f.seq::text
-     from okm_cursors c
-     join okm_feed_floor f on f.rel = c.rel
+     from ${feed.cursors} c
+     join ${feed.floor} f on f.rel = c.rel
      where (c.xid, c.seq) < (f.xid, f.seq)
      order by c.rel, c.name`,
     [],
@@ -305,6 +308,30 @@ type Mark = { readonly xid: string; readonly seq: string };
 
 const ZERO: Mark = { xid: "0", seq: "0" };
 
+/** The feed tables, schema-qualified, so a read never depends on the session `search_path`. */
+type Feed = { readonly changes: string; readonly cursors: string; readonly floor: string };
+
+const feeds = new Map<string, Feed>();
+
+/**
+ * The feed table names in one schema.
+ *
+ * The feed tables live in the catalog namespace, with the tables that opt in.
+ * Built once per schema and kept.
+ */
+function feedOf(namespace: string): Feed {
+  let feed = feeds.get(namespace);
+  if (feed === undefined) {
+    feed = {
+      changes: qualifiedIdent(namespace, "okm_changes"),
+      cursors: qualifiedIdent(namespace, "okm_cursors"),
+      floor: qualifiedIdent(namespace, "okm_feed_floor"),
+    };
+    feeds.set(namespace, feed);
+  }
+  return feed;
+}
+
 type Stored = FeedChange & Mark;
 
 async function pass(
@@ -322,20 +349,21 @@ async function pass(
     end: input.end,
   };
   const name = input.call.name;
-  let cursor = await readCursor(pool, rel, name);
+  const feed = feedOf(input.session.schema.model[input.table]?.ns ?? "public");
+  let cursor = await readCursor(pool, feed, rel, name);
   if (cursor === undefined) {
     // The first pass writes the cursor even when there is nothing to read, so a change committed
     // between this pass and the next is delivered and not lost to a later "now".
-    const start = await firstMark(pool, rel, input.call.from);
+    const start = await firstMark(pool, feed, rel, input.call.from);
     if (input.call.from === "snapshot" && !(await scanSnapshot(input.call, env, input.stopped))) {
       return;
     }
-    await advance(pool, rel, name, start);
+    await advance(pool, feed, rel, name, start);
     cursor = start;
   }
-  const floor = await readFloor(pool, rel);
+  const floor = await readFloor(pool, feed, rel);
   if (floor !== undefined && later(floor, cursor)) {
-    const visible = await readHead(pool, rel);
+    const visible = await readHead(pool, feed, rel);
     const head = later(visible, floor) ? visible : floor;
     const info: FeedResync = {
       table: input.table,
@@ -361,11 +389,12 @@ async function pass(
     }
     const again = input.call.onResync;
     if (typeof again === "function") await Promise.resolve(again(info));
-    await advance(pool, rel, name, head);
+    await advance(pool, feed, rel, name, head);
     cursor = head;
   }
   const changes = await readAll(
     pool,
+    feed,
     rel,
     cursor,
     input.token,
@@ -375,9 +404,9 @@ async function pass(
   if (changes.length > 0) {
     await deliverBatch(input.call, env, changes.map(publish));
     const last = changes[changes.length - 1];
-    if (last !== undefined) await advance(pool, rel, name, last);
+    if (last !== undefined) await advance(pool, feed, rel, name, last);
   }
-  if (!input.stopped()) await prune(pool, rel, keepMs);
+  if (!input.stopped()) await prune(pool, feed, rel, keepMs);
 }
 
 /**
@@ -388,17 +417,27 @@ async function pass(
  * transaction below it has finished, and every one at or above it is read later. The floor wins
  * when it is ahead, because a change that old is not "after now".
  */
-async function firstMark(pool: Pool, rel: string, from: NamedCall["from"]): Promise<Mark> {
-  const floor = await readFloor(pool, rel);
+async function firstMark(
+  pool: Pool,
+  feed: Feed,
+  rel: string,
+  from: NamedCall["from"],
+): Promise<Mark> {
+  const floor = await readFloor(pool, feed, rel);
   if (from === "start") return floor ?? ZERO;
   const result = await pool.execute("select pg_snapshot_xmin(pg_current_snapshot())::text", []);
   const mark: Mark = { xid: text(result.rows[0]?.[0]), seq: "0" };
   return floor !== undefined && later(floor, mark) ? floor : mark;
 }
 
-async function readCursor(pool: Pool, rel: string, name: string): Promise<Mark | undefined> {
+async function readCursor(
+  pool: Pool,
+  feed: Feed,
+  rel: string,
+  name: string,
+): Promise<Mark | undefined> {
   const result = await pool.execute(
-    "select xid::text, seq::text from okm_cursors where rel = $1 and name = $2",
+    `select xid::text, seq::text from ${feed.cursors} where rel = $1 and name = $2`,
     [rel, name],
   );
   const row = result.rows[0];
@@ -415,9 +454,9 @@ async function readCursor(pool: Pool, rel: string, name: string): Promise<Mark |
  * two visible sequences and arrive later with a higher xid. Only a floor
  * ahead of the cursor means retention dropped a row the cursor still needs.
  */
-async function readFloor(pool: Pool, rel: string): Promise<Mark | undefined> {
+async function readFloor(pool: Pool, feed: Feed, rel: string): Promise<Mark | undefined> {
   const result = await pool.execute(
-    "select xid::text, seq::text from okm_feed_floor where rel = $1",
+    `select xid::text, seq::text from ${feed.floor} where rel = $1`,
     [rel],
   );
   const row = result.rows[0];
@@ -427,9 +466,9 @@ async function readFloor(pool: Pool, rel: string): Promise<Mark | undefined> {
   return { xid, seq };
 }
 
-async function readHead(pool: Pool, rel: string): Promise<Mark> {
+async function readHead(pool: Pool, feed: Feed, rel: string): Promise<Mark> {
   const result = await pool.execute(
-    `select xid::text, seq::text from okm_changes
+    `select xid::text, seq::text from ${feed.changes}
      where rel = $1 and xid < pg_snapshot_xmin(pg_current_snapshot())
      -- The casts are also named xid and seq. Qualify so the order is numeric.
      order by okm_changes.xid desc, okm_changes.seq desc
@@ -465,6 +504,7 @@ function exactColumns(session: Session, table: string): Exact[] {
 
 async function readAll(
   pool: Pool,
+  feed: Feed,
   rel: string,
   cursor: Mark,
   token: string | undefined,
@@ -478,7 +518,7 @@ async function readAll(
     if (stopped()) return rows;
     const result = await pool.execute(
       `select xid::text, seq::text, op, key::text, tenant${extra}
-       from okm_changes
+       from ${feed.changes}
        where rel = $1 and (xid, seq) > ($2::xid8, $3::bigint)
          and xid < pg_snapshot_xmin(pg_current_snapshot())
          and ($4::text is null or tenant is null or tenant = $4)
@@ -509,9 +549,15 @@ async function readAll(
   return rows;
 }
 
-async function advance(pool: Pool, rel: string, name: string, mark: Mark): Promise<void> {
+async function advance(
+  pool: Pool,
+  feed: Feed,
+  rel: string,
+  name: string,
+  mark: Mark,
+): Promise<void> {
   await pool.execute(
-    `insert into okm_cursors (rel, name, xid, seq)
+    `insert into ${feed.cursors} (rel, name, xid, seq)
      values ($1, $2, $3::xid8, $4::bigint)
      on conflict (rel, name) do update
      set xid = excluded.xid, seq = excluded.seq
@@ -520,17 +566,17 @@ async function advance(pool: Pool, rel: string, name: string, mark: Mark): Promi
   );
 }
 
-async function prune(pool: Pool, rel: string, keepMs: number): Promise<void> {
+async function prune(pool: Pool, feed: Feed, rel: string, keepMs: number): Promise<void> {
   await pool.execute(
     `with doomed as (
-       delete from okm_changes
+       delete from ${feed.changes}
        where rel = $1
          and at < clock_timestamp() - ($2::double precision * interval '1 millisecond')
        returning xid, seq
      ), top as (
        select xid, seq from doomed order by xid desc, seq desc limit 1
      )
-     insert into okm_feed_floor (rel, xid, seq)
+     insert into ${feed.floor} (rel, xid, seq)
      select $1, xid, seq from top
      on conflict (rel) do update
      set xid = excluded.xid, seq = excluded.seq

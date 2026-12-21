@@ -141,7 +141,7 @@ test("a raw read renumbers two tenant markers past nine user parameters", async 
   const sent = calls.filter((call) => !call.text.startsWith("select current_setting"));
   expect(sent).toHaveLength(1);
   expect(sent[0]?.text).toBe(
-    'select okm_raw.* from (select "id" from projects where "id" <> $1 and "id" <> $2 and "id" <> $3 and "id" <> $4 and "id" <> $5 and "id" <> $6 and "id" <> $7 and "id" <> $8 and "id" <> $9) as okm_raw where okm_raw."id" in (select "id" from "projects" as okm_tenant where exists (select 1 from "organizations" p0 where p0."id" = okm_tenant."organization_id" and p0."organization_id" = $10 and p0."workspace_id" = $11))',
+    'select okm_raw.* from (select "id" from projects where "id" <> $1 and "id" <> $2 and "id" <> $3 and "id" <> $4 and "id" <> $5 and "id" <> $6 and "id" <> $7 and "id" <> $8 and "id" <> $9) as okm_raw where okm_raw."id" in (select "id" from "public"."projects" as okm_tenant where exists (select 1 from "public"."organizations" p0 where p0."id" = okm_tenant."organization_id" and p0."organization_id" = $10 and p0."workspace_id" = $11))',
   );
   expect(sent[0]?.params).toEqual([
     "u1",

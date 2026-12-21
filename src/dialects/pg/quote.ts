@@ -18,6 +18,20 @@ export function quoteIdent(name: string): string {
 }
 
 /**
+ * Quotes a schema-qualified relation name, `"schema"."name"`.
+ *
+ * The model builds this once per table. A statement prints the string and
+ * never joins the two parts per call.
+ *
+ * @param schema - Schema the relation lives in
+ * @param name - Relation name
+ * @returns The two quoted parts joined by a dot
+ */
+export function qualifiedIdent(schema: string, name: string): string {
+  return `${quoteIdent(schema)}.${quoteIdent(name)}`;
+}
+
+/**
  * Wraps text in a SQL string literal.
  *
  * A plain `'...'` reads a backslash as itself only while `standard_conforming_strings` is on.

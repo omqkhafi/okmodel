@@ -570,7 +570,7 @@ async function planWrite(
   rejectKeys(record, accepted, op);
   refuseNonBoolean(op, record, "validate");
   if (op === "insert") {
-    return planInsert(table, input, record, mods, generators, scope, schema.tenancy);
+    return planInsert(table, input, record, mods, generators, scope, schema.tenancy, schema.model);
   }
   if (op === "update") {
     if (traitNamed(table, "versioned")) {
@@ -600,6 +600,7 @@ async function planInsert(
   generators: IdGenerators | undefined,
   scope: CallScope | undefined,
   tenancy: QuerySchema["tenancy"],
+  refs: QuerySchema["model"],
 ): Promise<Planned> {
   const allow = allowSet(table, options.allow);
   noteGuarded(table, allow, "insert");
@@ -624,7 +625,7 @@ async function planInsert(
   }
   const sorting = traitNamed(table, "sortable");
   if (columns.length === 0 && !sorting) {
-    const text = `insert into ${quote(table.model.sql)} default values${clause}`;
+    const text = `insert into ${table.model.ref} default values${clause}`;
     return {
       statements: rows.map(() => ({ text })),
       outputs,
@@ -682,7 +683,7 @@ async function planInsert(
     const built =
       head ??
       (path
-        ? pathInsert(table, columns, chunk, scope, tenancy)
+        ? pathInsert(table, columns, chunk, scope, tenancy, refs)
         : insertHead(table, columns, chunk));
     if (head !== undefined) {
       quiet.push(statements.length);
@@ -847,7 +848,7 @@ function planUpdate(
   }
   const sql = new Sql();
   sql.text("update ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t set ");
   emitSet(sql, table, set, "t");
   emitFilter(schema, table, where, sql, "t");
@@ -857,6 +858,7 @@ function planUpdate(
     sql.sink(),
     scope,
     (field) => table.columns.get(field)?.sql,
+    schema.model,
   );
   sql.text(returningClause(returning, "t"));
   return {
@@ -914,7 +916,7 @@ function unlimitedDelete(
 ): Statement {
   const sql = new Sql();
   sql.text("delete from ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t");
   emitFilter(schema, table, where, sql, "t");
   sql.text(returningClause(returning, "t"));
@@ -946,7 +948,7 @@ function limitedDelete(
   limit: number,
 ): Statement {
   const sql = new Sql();
-  const name = quote(table.model.sql);
+  const name = table.model.ref;
   sql.text("delete from ");
   sql.text(name);
   sql.text(" as t where (t.tableoid, t.ctid) in (select ");
@@ -1168,11 +1170,11 @@ function pathSetUpdate(
   sql.text("with matched as (select ");
   sql.text(rowId("t"));
   sql.text(" from ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t");
   emitFilter(schema, table, where, sql, "t");
   sql.text("), updated as (update ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t set ");
   emitSet(sql, table, set, "t");
   sql.text(" where (");
@@ -1184,6 +1186,7 @@ function pathSetUpdate(
     sql.sink(),
     scope,
     (field) => table.columns.get(field)?.sql,
+    schema.model,
   );
   endParent(sql, returning);
   return sql.statement();
@@ -1205,7 +1208,7 @@ function pathListUpdate(
     sql.text("select t.ctid as tid, ");
     sql.text(String(index));
     sql.text(" as ord from ");
-    sql.text(quote(table.model.sql));
+    sql.text(table.model.ref);
     sql.text(" as t where ");
     emitBare(schema, table, row.where, sql, "t");
   }
@@ -1259,6 +1262,7 @@ function noteParentNot(
     },
     scope,
     (field) => table.columns.get(field)?.sql,
+    schema.model,
   );
 }
 
@@ -1298,7 +1302,7 @@ export function updateSliceBody(
   }
   if (fields.length === 0) fail("OKM1120", "update set is empty.", EMPTY_SET_FIX);
   sql.text("update ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t set ");
   for (let field = 0; field < fields.length; field += 1) {
     const column = fields[field];
@@ -1559,7 +1563,7 @@ function conflictSetInsert(
   sql.text(head);
   sql.text(intro);
   sql.text(" do update set ");
-  emitSet(sql, table, set, quote(table.model.sql));
+  emitSet(sql, table, set, table.model.ref);
   sql.text(returning);
   return sql.statement();
 }
@@ -1590,7 +1594,7 @@ function insertHead(
   }
   const names = columns.map((column) => quote(column.sql)).join(", ");
   return {
-    text: `insert into ${quote(table.model.sql)} (${names}) values ${lists.join(", ")}`,
+    text: `insert into ${table.model.ref} (${names}) values ${lists.join(", ")}`,
     params,
   };
 }
@@ -1643,7 +1647,7 @@ function emitClaim(
 ): Statement {
   const sql = new Sql();
   sql.text("update ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t set ");
   emitSet(sql, table, set, "t");
   sql.text(" where (");
@@ -1651,7 +1655,7 @@ function emitClaim(
   sql.text(") in (select ");
   sql.text(rowId("s"));
   sql.text(" from ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as s");
   emitFilter(schema, table, where, sql, "s");
   sql.text(" for update of s skip locked limit ");
@@ -2436,11 +2440,12 @@ function pathInsert(
   rows: readonly Cell[][],
   scope: CallScope | undefined,
   tenancy: QuerySchema["tenancy"],
+  refs: QuerySchema["model"],
 ): Statement {
   const sql = new Sql();
   const names = columns.map((column) => quote(column.sql)).join(", ");
   const selected = columns.map((column) => `v.${quote(column.sql)}`).join(", ");
-  sql.text(`insert into ${quote(table.model.sql)} (${names}) select ${selected} from (values `);
+  sql.text(`insert into ${table.model.ref} (${names}) select ${selected} from (values `);
   for (let row = 0; row < rows.length; row += 1) {
     const cells = rows[row];
     if (cells === undefined) continue;
@@ -2466,6 +2471,7 @@ function pathInsert(
   sql.text(`) as v(${names})`);
   tenancy?.lockPredicate?.({
     table: table.model.name,
+    refs,
     fieldSql: (field) => table.columns.get(field)?.sql,
     alias: "v",
     appended: false,
@@ -2692,11 +2698,11 @@ function treeSetUpdate(
   sql.text("with matched as (select ");
   sql.text(rowId("t"));
   sql.text(" from ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t");
   emitFilter(schema, table, where, sql, "t");
   sql.text("), updated as (update ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t set ");
   emitSet(sql, table, set, "t");
   sql.text(" where (");
@@ -2706,7 +2712,7 @@ function treeSetUpdate(
   );
   sql.text(quote(cycle.identity.sql));
   sql.text(" as k from ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" where ");
   sql.text(quote(cycle.column.sql));
   sql.text(" = ");
@@ -2714,7 +2720,7 @@ function treeSetUpdate(
   sql.text(" union all select c.");
   sql.text(quote(cycle.identity.sql));
   sql.text(" from ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" c join d on c.");
   sql.text(quote(cycle.column.sql));
   sql.text(" = d.k) select 1 from d where d.k = ");

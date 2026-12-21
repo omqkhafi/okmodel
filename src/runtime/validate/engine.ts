@@ -13,6 +13,7 @@
  * same order and report the same issues.
  */
 
+import { placedFrom } from "../place.js";
 import { OkmError, throwNamed, type ValidationIssue } from "../../contracts/error.js";
 import type { ColumnModel, TableModel, ValidationModel } from "../../dialects/pg/model.js";
 import { isOperator } from "../../dialects/pg/operators.js";
@@ -895,7 +896,9 @@ function sealRow(row: Record<string, unknown>, model: TableModel): Record<string
 }
 
 function isBranded(value: object, model: TableModel): boolean {
-  return Object.hasOwn(value, BRAND) && (value as Record<symbol, unknown>)[BRAND] === model;
+  if (!Object.hasOwn(value, BRAND)) return false;
+  const brand = (value as Record<symbol, unknown>)[BRAND];
+  return brand === model || brand === placedFrom.get(model);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

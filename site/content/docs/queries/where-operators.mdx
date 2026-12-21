@@ -469,9 +469,9 @@ keyboard 0.54545456
 
 | Operator | Types | Value | Example | SQL |
 | --- | --- | --- | --- | --- |
-| `has` | a relation | a where on the related table | `has({ body: "ship it" })` | `exists (select 1 from "comments" r0_comments where r0_comments."noteId" = t."id" and r0_comments."body" = $1)` |
-| `none` | a relation | a where on the related table | `none({ body: "ship it" })` | `not exists (select 1 from "comments" r0_comments where r0_comments."noteId" = t."id" and r0_comments."body" = $1)` |
-| `every` | a relation | a where on the related table | `every({ body: "ship it" })` | `not exists (select 1 from "comments" r0_comments where r0_comments."noteId" = t."id" and not (r0_comments."body" = $1))` |
+| `has` | a relation | a where on the related table | `has({ body: "ship it" })` | `exists (select 1 from "public"."comments" r0_comments where r0_comments."noteId" = t."id" and r0_comments."body" = $1)` |
+| `none` | a relation | a where on the related table | `none({ body: "ship it" })` | `not exists (select 1 from "public"."comments" r0_comments where r0_comments."noteId" = t."id" and r0_comments."body" = $1)` |
+| `every` | a relation | a where on the related table | `every({ body: "ship it" })` | `not exists (select 1 from "public"."comments" r0_comments where r0_comments."noteId" = t."id" and not (r0_comments."body" = $1))` |
 
 `has` keeps a note with at least one matching comment. `none` keeps a note with no matching comment, and `every` keeps a note whose comments all match, so a note with no comments passes `every`.
 

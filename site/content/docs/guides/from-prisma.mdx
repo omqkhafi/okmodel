@@ -53,7 +53,7 @@ export async function demo(url: string): Promise<void> {
 ```
 
 ```text
-select t."id", t."title", t."body", t."authorId", i0.c0, i0.c1 from "notes" t left join lateral (select r0_author."id" as c0, r0_author."email" as c1 from "users" r0_author where r0_author."id" = t."authorId" limit 1) i0 on true where t."authorId" = $1 order by t."id" asc nulls last limit $2
+select t."id", t."title", t."body", t."authorId", i0.c0, i0.c1 from "public"."notes" t left join lateral (select r0_author."id" as c0, r0_author."email" as c1 from "public"."users" r0_author where r0_author."id" = t."authorId" limit 1) i0 on true where t."authorId" = $1 order by t."id" asc nulls last limit $2
 [{"title":"Hello","author":true}]
 OKM1101: find() needs a limit.
 ```

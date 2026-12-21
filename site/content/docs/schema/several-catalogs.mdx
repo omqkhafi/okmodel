@@ -43,7 +43,7 @@ With this config, `okm migrate plan` prints `create table "identity"."users"`, a
 
 ### A client works in its catalog's schema
 
-Every statement `connect()` sends is unqualified, so the schema it works in is the first one on the connection's `search_path`. `okm build` writes `.okm/namespace` when the namespace is not `public`. When that file exists and `connect()` opens the pool, it starts every connection with `search_path` set to that schema: the same path `okm migrate apply` sets for it. A `searchPath` you pass is used as you wrote it. A project with no `.okm/namespace`, or one that says `public`, sends no path and nothing changes.
+Every statement `connect()` sends names its schema, as `"identity"."notes"`, so the search path does not decide which table a client reads or writes. `okm build` writes `.okm/namespace` when the namespace is not `public`, and `.okm/externals` when an `external(...)` table lives in another schema. `connect()` reads both once and builds each table's qualified name then, so a call does no extra work. When `.okm/namespace` exists and `connect()` opens the pool, it also starts every connection with `search_path` set to that schema, the same path `okm migrate apply` sets for it, so raw SQL you write resolves there too. A `searchPath` you pass is used as you wrote it. A project with no `.okm/namespace`, or one that says `public`, sends no path and nothing changes.
 
 The program below runs two clients in one process, one per catalog, over a database that also has a `public.notes`. `okm migrate apply` created that one from this schema. Each client reads `.okm/namespace` from its own `catalogDir`. A real project does not write that file: `okm build` does, next to the catalog it builds. The program writes the same one line so that one file can hold both clients.
 
@@ -91,13 +91,9 @@ public: 0
 
 The two clients write to their own schemas and `public.notes` stays empty. The raw `sql` handle, a transaction, and a client from `db.with()` or `db.for()` all use the pool's connections, so they resolve a table name in the same schema.
 
-The startup check proves the path. After `connect()` it reads `current_setting('search_path')` on the connection it checked. When the first schema is not the namespace it refuses with OKM1804 before any query runs:
+The startup check does not compare the search path. A `searchPath` that starts at another schema, a pool you opened yourself, or a pooler that dropped the startup parameter no longer refuses the client: its statements name their schema. Only your own raw SQL still reads the session path.
 
-- A `searchPath` that starts at another schema, such as `searchPath: "public"`.
-- A pool you opened yourself and passed to `connect()`, without `searchPath` set to the namespace.
-- A pooler that dropped the startup parameter.
-
-A runtime with no file system, such as a Worker or another edge runtime, reads no `.okm/namespace`, so `connect()` takes the namespace as `public`, opens in `public`, and does not run this check. Pass the schema as the path yourself, in double quotes, as `searchPath: '"identity"'`. The value is the same string a client opens with when the file exists. Neon over HTTP has no session to hold it and refuses the option.
+A runtime with no file system, such as a Worker or another edge runtime, reads no `.okm/namespace` or `.okm/externals`, so `connect()` takes every table as `public`. Pass the schema as the path yourself, in double quotes, as `searchPath: '"identity"'`. The value is the same string a client opens with when the file exists. Neon over HTTP has no session to hold it and refuses the option.
 
 The check reads one connection. A schema `okm migrate apply` has not created yet still counts, because the path is the setting and not what exists. It does not prove the other connections of a pool. Postgres.js, node-postgres, Bun.sql, and Neon over WebSocket send the path with every connection they open, so each one starts where the checked one did. PGlite has one session and sets it once.
 
@@ -109,14 +105,14 @@ A transaction-mode pooler shares one server connection between clients that aske
 
 `tx()`, `batch()`, and `db.with()` reserve a connection and clear it with `RESET ALL` when they finish. A client that started with a path, a non-public namespace or a `searchPath`, sends that path back in the same message as the reset, so the pooler never keeps its default for that client. A client with no path sends only the reset.
 
-Nothing is claimed for two cases. PostgreSQL 18 or later without `track_extra_parameters` is not covered: this page claims neither that it works nor that it is refused. {/* proof: tests/pooler-search-path-pg.test.ts */} PostgreSQL 15 to 17 with both namespaces on one shared pooled database is not covered either: those servers do not report `search_path`, so no pooler can restore it, and a client can fail the startup check with OKM1804 or write to the other schema. Use the per-namespace layout there.
-</Callout>
-
-<Callout type="error" title="OKM1804">
-`The catalog namespace is "identity", but the first schema on this connection's search_path ("$user", public) is not "identity".` Leave `searchPath` out, or start it with the namespace.
+Nothing is claimed for two cases. PostgreSQL 18 or later without `track_extra_parameters` is not covered: this page claims neither that it works nor that it is refused. {/* proof: tests/pooler-search-path-pg.test.ts */} PostgreSQL 15 to 17 with both namespaces on one shared pooled database is not covered either: those servers do not report `search_path`, so no pooler can restore it, and your own raw SQL can read the other schema. Statements the client builds name their schema and are not affected. Use the per-namespace layout there.
 </Callout>
 
 Neon over HTTP sends each statement as its own request, so no setting outlives one. With a non-public namespace it is refused before it connects: `The catalog namespace is "identity", and Neon over HTTP cannot keep a search path: every statement is its own request.` Use `transport: Neon.ws`.
+
+### Replication
+
+`okm check` reads the replication state of the catalog schema and changes nothing. A publication that lists an `okm_*` table fails with [OKM1807](/docs/reference/errors#okm1807). A table a logical subscription feeds is a warning, [OKM1808](/docs/reference/errors#okm1808). An `okm_watch_*` trigger left disabled is listed under information. A logical subscriber applies rows without firing statement triggers, so `watch` there gets no push and falls back to polling, and the change feed gets no row. The check runs in `okm check` only, never at runtime.
 
 ### Export the owning catalog
 
@@ -186,7 +182,7 @@ Use [The schema](/docs/schema/the-schema) when every table belongs to the catalo
 
 ## Errors
 
-- [OKM1804](/docs/reference/errors#okm1804): The first schema on the connection's search path is not the namespace.
+- [OKM1804](/docs/reference/errors#okm1804): Neon over HTTP cannot keep the search path a namespace needs.
 - [OKM1842](/docs/reference/errors#okm1842): A foreign key that points at another database is OKM1842.
 - [OKM1841](/docs/reference/errors#okm1841): A stale or missing external snapshot is OKM1841.
 - [OKM1520](/docs/reference/errors#okm1520): An external catalog hash that does not match is OKM1520.

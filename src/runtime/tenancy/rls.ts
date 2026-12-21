@@ -28,7 +28,7 @@ import { markCallWhen } from "../../dialects/pg/fn/call-mark.js";
 import { setting, type Expr } from "../../dialects/pg/expr/index.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { Names } from "../../dialects/pg/casing.js";
-import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
+import { quoteLiteral } from "../../dialects/pg/quote.js";
 import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
 import type { SchemaHookCtx } from "../../dialects/pg/model.js";
 import { commitAndClear } from "../commit-clear.js";
@@ -91,6 +91,7 @@ type Model = Readonly<
     string,
     {
       readonly sql: string;
+      readonly ref: string;
       readonly primary: readonly unknown[];
       readonly columns: readonly {
         readonly field: string;
@@ -104,6 +105,8 @@ type Model = Readonly<
 /** One tenant table the policy check compares with the catalog. */
 type TenantGuard = {
   readonly name: string;
+  /** `"ns"."name"`, which `to_regclass` resolves without the search path. */
+  readonly ref: string;
   readonly column: string;
   readonly dataType: string;
   /** How the generated policies read the tenant. */
@@ -463,6 +466,7 @@ function tenantTables(model: Model, key: string, state: RlsState): readonly Tena
     if (column?.dataType === undefined) continue;
     tables.push({
       name: table.sql,
+      ref: table.ref,
       column: column.sql,
       dataType: column.dataType,
       mode: state.mode,
@@ -530,9 +534,7 @@ async function verifyEndpoint(
   role?: string,
 ): Promise<void> {
   const idents =
-    tables.length === 0
-      ? ""
-      : tables.map((table) => quoteLiteral(quoteIdent(table.name))).join(", ");
+    tables.length === 0 ? "" : tables.map((table) => quoteLiteral(table.ref)).join(", ");
   const names = idents.length === 0 ? "" : `array[${idents}]::text[]`;
   const owns =
     names.length === 0

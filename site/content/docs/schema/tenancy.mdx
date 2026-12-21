@@ -55,13 +55,13 @@ export async function isolate(url: string): Promise<void> {
 
 ```text title="tenancy-model.out"
 insert: {"id":"1","title":"Hello","tenantId":"018f3b2c-7a11-7c3a-8e2d-6b4a9c1d0e5f"}
-find sql: select t."id", t."title", t."tenantId" from "notes" t where t."tenantId" = $1 and t."id" = $2 limit $3
+find sql: select t."id", t."title", t."tenantId" from "public"."notes" t where t."tenantId" = $1 and t."id" = $2 limit $3
 find params: ["018f3b2c-7a11-7c3a-8e2d-6b4a9c1d0e5f","1","1"]
 find rule: {"rule":"tenancy","contribution":"scoped","provenance":"planner"}
 acme rows: 1
 globex rows: 0
-update sql: update "notes" as t set "title" = $1::text where t."tenantId" = $2 and t."id" = $3
-plans sql: select t."id", t."code" from "plans" t limit $1
+update sql: update "public"."notes" as t set "title" = $1::text where t."tenantId" = $2 and t."id" = $3
+plans sql: select t."id", t."code" from "public"."plans" t limit $1
 plans rule: {"rule":"tenancy","contribution":"global plans are shared","provenance":"catalog","source":"tenancy-model.ts:6"}
 ```
 

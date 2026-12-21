@@ -37,7 +37,7 @@ export async function pending(url: string): Promise<void> {
 
 ```text title="field.out"
 Draft the spec | Review the PR
-select t."id", t."title", t."status" from "notes" t where t."status" = $1 limit $2
+select t."id", t."title", t."status" from "public"."notes" t where t."status" = $1 limit $2
 {"rule":"preset","contribution":"pending filters status","provenance":"table notes","source":"field.ts:4"}
 ```
 
@@ -94,7 +94,7 @@ export async function archived(url: string): Promise<void> {
 
 ```text title="fixed-value.out"
 1
-select t."id", t."title", t."status" from "notes" t where t."title" = $1 and t."status" = $2 limit $3
+select t."id", t."title", t."status" from "public"."notes" t where t."title" = $1 and t."status" = $2 limit $3
 ```
 
 ### Argument
@@ -199,7 +199,7 @@ export async function urgent(url: string): Promise<void> {
 ```
 
 ```text title="bound.out"
-select t."id", t."title", t."priority" from "notes" t where t."priority" >= $1 limit $2
+select t."id", t."title", t."priority" from "public"."notes" t where t."priority" >= $1 limit $2
 ["3","20"]
 Fix outage
 ```
@@ -276,7 +276,7 @@ export async function stale(url: string): Promise<void> {
 ```
 
 ```text title="several.out"
-select t."id", t."title", t."status", t."priority" from "notes" t where t."status" = $1 and t."priority" >= $2 limit $3
+select t."id", t."title", t."status", t."priority" from "public"."notes" t where t."status" = $1 and t."priority" >= $2 limit $3
 Old and urgent
 ```
 
@@ -370,7 +370,7 @@ export async function review(url: string): Promise<void> {
 ```
 
 ```text title="complex.out"
-select t."id", t."title", t."status", t."ownerId", t."priority" from "notes" t where t."title" = $1 and t."status" = $2 and t."ownerId" = $3 and t."priority" >= $4 limit $5
+select t."id", t."title", t."status", t."ownerId", t."priority" from "public"."notes" t where t."title" = $1 and t."status" = $2 and t."ownerId" = $3 and t."priority" >= $4 limit $5
 1
 {"count":2}
 ```

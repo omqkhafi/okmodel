@@ -40,7 +40,6 @@ test("a placed namespace qualifies okm_meta and okm_history", () => {
   expect(version).toContain(`to_regclass('"billing".okm_meta')`);
   expect(version).toContain(`select catalog_hash from "billing".okm_meta where id = ''head''`);
   expect(version).not.toBe(versionQuery);
-  expect(version).toEndWith(", current_setting('search_path')");
   expect(startupSearchPath({ catalogDir: dir })).toBe('"billing"');
   expect(startupSearchPath({ catalogDir: dir, searchPath: "a, b" })).toBe("a, b");
   expect(historySql("billing")).toBe(

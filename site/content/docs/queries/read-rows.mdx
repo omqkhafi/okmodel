@@ -511,7 +511,7 @@ export async function inspectRead(url: string): Promise<void> {
 
 ```text title="inspect-read.out"
 intent, rules, plan, sql, routing
-select t."id", t."title" from "notes" t where t."id" = $1 limit $2
+select t."id", t."title" from "public"."notes" t where t."id" = $1 limit $2
 ["parameterised","allowlisted","identifier","filter","bounded"]
 ```
 
@@ -537,7 +537,7 @@ export async function plan(url: string): Promise<void> {
 ```
 
 ```text title="explain-notes.out"
-select t."id", t."title" from "notes" t limit $1
+select t."id", t."title" from "public"."notes" t limit $1
 ["1"]
 Limit  (cost=…)
   ->  Seq Scan on notes t  (cost=…)
@@ -569,7 +569,7 @@ export async function production(url: string): Promise<void> {
 ```
 
 ```text title="explain-production.out"
-{"text":"select t.\"id\", t.\"title\" from \"notes\" t limit $1","params":[],"plan":null}
+{"text":"select t.\"id\", t.\"title\" from \"public\".\"notes\" t limit $1","params":[],"plan":null}
 ```
 
 ## Read errors

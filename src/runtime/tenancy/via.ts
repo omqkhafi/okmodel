@@ -112,6 +112,7 @@ function install(api: ColumnTenancy, slot: Slot): void {
     return (
       slot.plan.writeExists({
         table: spec.table,
+        refs: spec.refs,
         alias: spec.alias,
         scope: spec.scope,
         sink: spec.sink,
@@ -134,6 +135,7 @@ function install(api: ColumnTenancy, slot: Slot): void {
     if (!slot.plan.isPath(spec.table)) return false;
     return slot.plan.writeExists({
       table: spec.table,
+      refs: spec.refs,
       alias: spec.alias,
       scope: spec.scope,
       sink: spec.sink,
@@ -143,7 +145,7 @@ function install(api: ColumnTenancy, slot: Slot): void {
       encodeKey: slot.encodeKey,
     });
   };
-  target.noteParent = (table, set, sink, scope) => {
+  target.noteParent = (table, set, sink, scope, _fieldSql, refs) => {
     const hop = slot.plan.hops(table)?.[0];
     if (hop === undefined) return;
     if (scope === undefined || "unscoped" in scope) return;
@@ -152,6 +154,7 @@ function install(api: ColumnTenancy, slot: Slot): void {
     if (typeof next === "string") assigned[hop.localField] = hop.encode(next);
     slot.plan.writeExists({
       table,
+      refs,
       alias: "t",
       scope,
       sink,
