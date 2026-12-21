@@ -35,6 +35,7 @@ shared/dialects/pg/filters
 shared/dialects/pg/floor
 shared/dialects/pg/fn/call-mark
 shared/dialects/pg/handles
+shared/dialects/pg/index-print
 shared/dialects/pg/integer
 shared/dialects/pg/json
 shared/dialects/pg/keys

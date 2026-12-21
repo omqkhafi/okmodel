@@ -83,6 +83,7 @@ import type {
 } from "./trait.js";
 import { type Casing, type Names, namesFor } from "./casing.js";
 import { type ColumnTenancy, type TenantFields, isLogicalUnique, readTenancy } from "./tenancy.js";
+import type { SchemaSession } from "./session-slot.js";
 import {
   type AnyTable,
   type ColumnHandle,
@@ -173,6 +174,15 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
    * Every table gains the key unless it passes `global("reason")`.
    */
   readonly tenancy?: ColumnTenancy;
+  /**
+   * The session context of `okmodel/session`.
+   *
+   * A signed context puts a verifier, one getter per setting, and a key table in the
+   * database, and `rlsTenancy` policies read the tenant through them. Pass the value
+   * `sessionSettings()` returns, the same one `connect({ session })` takes. An
+   * unsigned context adds nothing.
+   */
+  readonly session?: SchemaSession;
   /**
    * Extensions this schema installs.
    *
@@ -394,6 +404,8 @@ export type BuiltSchema<TTables extends readonly AnyTable[]> = {
    * Omitted otherwise, so a schema with no tenancy does not carry the key.
    */
   readonly tenancy?: ColumnTenancy;
+  /** The session context, when the call passed one. `okm migrate apply` reads its keys. */
+  readonly session?: SchemaSession;
   /** Query model. Built once, beside the catalog document. */
   readonly model: { readonly [T in TTables[number] as T["~name"]]: TableModel };
 };
@@ -727,6 +739,7 @@ export function schema<const TTables extends readonly AnyTable[]>(
     "requires",
     "sequences",
     "tables",
+    "session",
     "tenancy",
     "traits",
     "triggers",
@@ -744,7 +757,8 @@ export function schema<const TTables extends readonly AnyTable[]>(
   requireListed("sequences", config.sequences);
   const casing = readCasing(config.casing);
   const names = namesFor(casing);
-  const tables = rewritePass(config.tables, tenancy, schemaTraits, names);
+  const signed = config.session?.signed !== undefined;
+  const tables = rewritePass(config.tables, tenancy, schemaTraits, names, signed);
   const hooks = collectHooks(tenancy, schemaTraits, config.tables, config.views);
   const types = "emitted" as const;
   const idDefault = readIdDefault(config.defaults);
@@ -826,10 +840,12 @@ export function schema<const TTables extends readonly AnyTable[]>(
     schemaTraits,
     extra,
     foreignKeys,
+    ...(config.session !== undefined ? { session: config.session } : {}),
     ...(tenancy === undefined
       ? {}
       : {
           tenancyFields: tenancy.keys !== undefined ? tenancy.keys : [tenancy.key],
+          ...(tenancy.strategy === "rls" ? { tenancyKeyType: tenancy.type } : {}),
           ...(tenancy.isPath === undefined
             ? {}
             : { isPath: (table: string): boolean => tenancy.isPath?.(table) === true }),
@@ -849,6 +865,7 @@ export function schema<const TTables extends readonly AnyTable[]>(
     computed: config.computed,
     ...(schemaTraits !== undefined && schemaTraits.length > 0 ? { traits: schemaTraits } : {}),
     ...(tenancy !== undefined ? { tenancy } : {}),
+    ...(config.session !== undefined ? { session: config.session } : {}),
     ...(clientHooks !== undefined ? { hooks: clientHooks } : {}),
   } as unknown as BuiltSchema<TTables>;
   rememberSchemaFacts(built, compileInput);
@@ -957,8 +974,9 @@ function rewritePass(
   tenancy: ColumnTenancy | undefined,
   schemaTraits: readonly Trait[] | undefined,
   names: Names,
+  signed: boolean,
 ): readonly AnyTable[] {
-  let next = tenancy === undefined ? bareTables(tables) : tenancy.rewrite(tables, names);
+  let next = tenancy === undefined ? bareTables(tables) : tenancy.rewrite(tables, names, signed);
   for (const trait of carriers("rewrite", [], schemaTraits, tables)) {
     const rewrite = (
       trait as {
@@ -1097,13 +1115,20 @@ function archiveModel(item: AnyTable): { readonly archive: ArchiveModel } | unde
 function bareTables(tables: readonly AnyTable[]): readonly AnyTable[] {
   for (const item of tables) {
     const options = item.options as
-      | { readonly tenancy?: unknown; readonly tenantIndexes?: unknown }
+      | {
+          readonly tenancy?: unknown;
+          readonly tenantIndexes?: unknown;
+          readonly unscoped?: unknown;
+        }
       | undefined;
     if (options?.tenancy !== undefined) {
       definition(`Table ${item.name} sets tenancy, and the schema does not.`);
     }
     if (options?.tenantIndexes !== undefined) {
       definition(`Table ${item.name} sets tenantIndexes, and the schema has no tenancy.`);
+    }
+    if (options?.unscoped !== undefined) {
+      definition(`Table ${item.name} sets unscoped, and the schema has no tenancy.`);
     }
   }
   return tables;

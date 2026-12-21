@@ -8,6 +8,7 @@
 
 import { OkmError } from "../../contracts/error.js";
 import { commitAndClear } from "../commit-clear.js";
+import type { Signer } from "../session/signed.js";
 import type {
   DriverConnection,
   DriverPool,
@@ -185,7 +186,17 @@ export function preludeOf(
   tenant: Tenant | undefined,
   settings: readonly Setting[] | undefined,
   role?: string,
+  signer?: Signer,
 ): Statement {
+  if (signer !== undefined) {
+    // One signed context replaces the tenant and every setting. A unit with none sends '',
+    // so a session-level SET of `okm.ctx` cannot stand in for it.
+    const pairs: Setting[] = [];
+    if (role !== undefined) pairs.push(["role", role]);
+    pairs.push(["okm.ctx", signer.sign(tenant, settings)]);
+    const calls = pairs.map((_, at) => `set_config($${2 * at + 1}, $${2 * at + 2}, true)`);
+    return { text: `select ${calls.join(", ")}`, params: pairs.flat() };
+  }
   if (
     role === undefined &&
     tenant !== undefined &&
@@ -251,8 +262,11 @@ export function wrapPool(
   inside: boolean,
   ensure: () => Promise<void> = () => Promise.resolve(),
   role?: string,
+  signer?: Signer,
 ): DriverPool {
-  const setting = preludeOf(tenant, settings, role);
+  // A signed context carries its time, so each unit signs its own. A plain prelude never changes.
+  const fixed = signer === undefined ? preludeOf(tenant, settings, role) : undefined;
+  const setting = (): Statement => fixed ?? preludeOf(tenant, settings, role, signer);
   const key = scopeKeyOf(tenant, settings, role);
   const unscoped = tenant !== undefined && "unscoped" in tenant;
   const state = inside ? scopeState(rootPool(inner)) : undefined;
@@ -280,7 +294,7 @@ export function wrapPool(
       if (isReadSql(text)) {
         return runScopedRead(inner, text, params, setting, options, tenant === undefined);
       }
-      const results = await batchScoped(inner, [setting, statementOf(text, params)], options);
+      const results = await batchScoped(inner, [setting(), statementOf(text, params)], options);
       const result = results[1];
       if (result === undefined) {
         throw new OkmError("OKM1111", "The driver returned no result for the statement.", {
@@ -325,7 +339,10 @@ export function wrapPool(
       }
       const results = await batchScoped(
         inner,
-        [setting, ...statements.map((statement) => statementOf(statement.text, statement.params))],
+        [
+          setting(),
+          ...statements.map((statement) => statementOf(statement.text, statement.params)),
+        ],
         options,
       );
       return results.slice(1);
@@ -354,17 +371,17 @@ async function runScopedRead(
   inner: DriverPool,
   text: string,
   params: readonly WireValue[] | undefined,
-  setting: Statement,
+  setting: () => Statement,
   options: ExecuteOptions | undefined,
   batched: boolean,
 ): Promise<ExecuteResult> {
   const unit = (inner as RoutedPool).okmReadOnlyUnit;
-  if (unit !== undefined) return unit(text, params, setting, options);
+  if (unit !== undefined) return unit(text, params, setting(), options);
   if (inner.reserve === undefined) {
     // Neon over HTTP has no connection to hold. Settings alone run the read in
     // the one transaction([...]) the prelude opens.
     if (batched) {
-      const results = await batchScoped(inner, [setting, statementOf(text, params)], options);
+      const results = await batchScoped(inner, [setting(), statementOf(text, params)], options);
       const result = results[1];
       if (result !== undefined) return result;
     }
@@ -380,7 +397,7 @@ async function runScopedRead(
   }
   const conn = await inner.reserve();
   try {
-    return await runReadOnly(conn, text, params, setting, options);
+    return await runReadOnly(conn, text, params, setting(), options);
   } finally {
     await conn.release();
   }
@@ -390,7 +407,7 @@ function streamScoped(
   inner: DriverPool,
   text: string,
   params: readonly WireValue[] | undefined,
-  setting: Statement,
+  setting: () => Statement,
   key: string,
   inside: boolean,
   unscoped: boolean,
@@ -403,7 +420,7 @@ function streamScoped(
     if (unscoped && isWriteSql(text)) unscopedWrite();
     const routed = (inner as RoutedPool).okmReadOnlyStream;
     if (!inside && isReadSql(text) && routed !== undefined) {
-      yield* routed(text, params, setting, undefined);
+      yield* routed(text, params, setting(), undefined);
       return;
     }
     if (inside) {
@@ -441,7 +458,7 @@ function streamScoped(
     }
     const conn = await inner.reserve();
     try {
-      yield* streamHeld(conn, text, params, setting);
+      yield* streamHeld(conn, text, params, setting());
     } finally {
       await conn.release();
     }
@@ -546,10 +563,16 @@ function deniedSetRole(error: unknown): boolean {
  * That is after `BEGIN` and before the callback, so a later savepoint cannot
  * roll the setting back. A second scope waits until the first write finishes.
  */
-function queueScope(inner: DriverPool, setting: Statement, key: string, state: ScopeState): void {
+function queueScope(
+  inner: DriverPool,
+  prelude: () => Statement,
+  key: string,
+  state: ScopeState,
+): void {
   if (state.last === key || state.pending !== undefined) return;
   const epoch = state.epoch;
   state.sets += 1;
+  const setting = prelude();
   const run = inner.execute(setting.text, setting.params).then(
     () => {
       // Every statement waits for `pending` before it sets, so nothing ran
@@ -571,7 +594,7 @@ function queueScope(inner: DriverPool, setting: Statement, key: string, state: S
 /** Sets the scope when this statement's scope is not the one last applied. */
 async function ensureScope(
   inner: DriverPool,
-  setting: Statement,
+  prelude: () => Statement,
   key: string,
   state: ScopeState,
 ): Promise<void> {
@@ -580,6 +603,7 @@ async function ensureScope(
   if (state.last === key) return;
   const epoch = state.epoch;
   state.sets += 1;
+  const setting = prelude();
   try {
     await inner.execute(setting.text, setting.params);
   } catch (error) {

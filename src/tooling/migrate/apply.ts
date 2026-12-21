@@ -114,6 +114,7 @@ import type { DeclaredRename } from "../../dialects/pg/declarations.js";
 import postgres from "postgres";
 import { refuseGeneratedRows } from "./generated-probe.js";
 import { refuseBlocking, weightedSteps } from "./weight.js";
+import { syncSessionKeys, type SessionKeyRow } from "./session-keys.js";
 
 /** One step with its index in the migration file. */
 export type IndexedStep = {
@@ -147,6 +148,11 @@ export type ApplyRequest = {
   /** How long a blocked step keeps retrying, in milliseconds. 0 tries once. */
   readonly lockWaitMs?: number;
   readonly migrations: readonly StoredMigration[];
+  /**
+   * Keys of a signed session. Apply makes `okm_session_keys` hold exactly these rows.
+   * Unset for a schema that is not signed.
+   */
+  readonly sessionKeys?: readonly SessionKeyRow[];
   /**
    * `migrations` is every file in the directory.
    *
@@ -499,6 +505,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
             desiredHash,
             concreteSchema(request),
           );
+    await syncSessionKeys(connection, concreteSchema(request), request.sessionKeys);
     await grantMetaReaders(
       connection,
       request.appRole,
@@ -705,6 +712,7 @@ async function runResolved(
       reference: built === undefined ? [] : readReference(built.tables, built.casing, head.catalog),
     },
     ...(built !== undefined ? { headHash: startupHash(built.catalog) } : {}),
+    ...(built?.session?.keys !== undefined ? { sessionKeys: built.session.keys() } : {}),
     ...(externalConfigured ? { restampHead: true } : {}),
     ...(config.roles !== undefined
       ? {
@@ -1795,6 +1803,7 @@ async function provisionEmpty(
       session,
       request.migrationRole,
     );
+    await syncSessionKeys(connection, concreteSchema(request), request.sessionKeys);
     await grantMetaReaders(
       connection,
       request.appRole,

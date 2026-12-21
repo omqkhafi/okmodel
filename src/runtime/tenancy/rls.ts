@@ -8,18 +8,31 @@
 import { OkmError } from "../../contracts/error.js";
 import { closedKeys } from "../../contracts/option.js";
 import type { DriverPool } from "../../contracts/driver.js";
-import type { CatalogObject, ObjectRef, Provenance } from "../../contracts/catalog/types.js";
+import type {
+  CatalogObject,
+  ObjectRef,
+  Provenance,
+  TriggerCall,
+} from "../../contracts/catalog/types.js";
 import {
+  bareGetterCalls,
   policyObject,
+  TENANT_GETTER,
   tenantPolicyExpression,
+  UNSCOPED_GETTER,
   unscopedPolicyExpression,
+  type PolicyMode,
 } from "../../contracts/catalog/policy.js";
+import { staticNamespace } from "../../contracts/catalog/identity.js";
+import { markCallWhen } from "../../dialects/pg/fn/call-mark.js";
+import { setting, type Expr } from "../../dialects/pg/expr/index.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { Names } from "../../dialects/pg/casing.js";
 import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
 import type { SchemaHookCtx } from "../../dialects/pg/model.js";
 import { commitAndClear } from "../commit-clear.js";
+import type { Signer } from "../session/signed.js";
 import { columnTenancy } from "./index.js";
 import { assertTenantKeyType, type TenantKeyType } from "./key-type.js";
 import { readIndexPolicy } from "./index-shape.js";
@@ -93,6 +106,10 @@ type TenantGuard = {
   readonly name: string;
   readonly column: string;
   readonly dataType: string;
+  /** How the generated policies read the tenant. */
+  readonly mode: PolicyMode;
+  /** The table is `unscoped: false`: its `_unscoped_select` policy is absent. */
+  readonly closed: boolean;
 };
 
 /** One endpoint the router can hand a scoped statement. */
@@ -108,6 +125,7 @@ type HookSession = {
   readonly settings?: readonly Setting[];
   readonly role?: string;
   readonly tx?: unknown;
+  readonly signer?: Signer;
   readonly schema: { readonly model: Model };
 };
 
@@ -161,10 +179,7 @@ export function rlsTenancy<const Key, const Type extends TenantKeyType>(input: {
   readonly type: Type;
   /** Prefix indexes with the tenant key. Omitted is true. */
   readonly indexes?: boolean;
-}): ColumnTenancy & {
-  readonly key: Key extends string ? Key : string;
-  readonly type: Type;
-} {
+}): RlsTenancy<Key, Type> {
   if (input === undefined || typeof input !== "object") {
     throw new OkmError("OKM1060", "rlsTenancy() needs { key, type }.", {
       fix: { summary: 'Pass rlsTenancy({ key: "tenantId", type: "uuid" }).' },
@@ -192,30 +207,87 @@ export function rlsTenancy<const Key, const Type extends TenantKeyType>(input: {
   const prefixIndexes = readIndexPolicy(input.indexes, "rlsTenancy()");
   const base = openColumn(input.key as string, input.type, prefixIndexes);
   const key = base.key;
+  const state: RlsState = { mode: "plain", closed: new Set(), tenant: new Set() };
+  const tenant = tenantHandle(input.type, state);
 
-  const api: ColumnTenancy = {
+  const api: ColumnTenancy & { readonly tenant: Expr } = {
     ...base,
+    tenant,
     strategy: "rls",
-    rewrite(tables, names) {
+    rewrite(tables, names, signed) {
       refuseVia(tables);
+      state.mode = signed === true ? "signed" : "plain";
+      state.closed.clear();
+      state.tenant.clear();
       const next = base.rewrite(tables, names);
       for (const item of tables) {
-        if (isTenantTable(item)) attachTrait(item, key);
+        if (!isTenantTable(item)) continue;
+        state.tenant.add(item.name);
+        if ((item.options as { readonly unscoped?: unknown } | undefined)?.unscoped === false) {
+          state.closed.add(item.name);
+        }
+        attachTrait(item, key, state);
       }
       return next;
     },
     hook(target, ctx) {
       // A handle is built on first read, so the pool is armed by the client-level call.
       if (ctx.table !== undefined) return;
-      const checker = arm(ctx, key);
+      const checker = arm(ctx, key, state);
       base.hook(target, ctx);
       if (checker !== undefined) target["~rls"] = checker;
     },
   };
-  return api as ColumnTenancy & {
-    readonly key: Key extends string ? Key : string;
-    readonly type: Type;
-  };
+  return api as unknown as RlsTenancy<Key, Type>;
+}
+
+/** What `rlsTenancy()` returns: column tenancy plus `tenant`, the expression its policies read. */
+export type RlsTenancy<Key, Type extends TenantKeyType> = ColumnTenancy & {
+  readonly key: Key extends string ? Key : string;
+  readonly type: Type;
+  /**
+   * The tenant the generated policy compares the tenant key with.
+   *
+   * It prints the same getter the generated `{table}_tenant` policy uses: a call to
+   * `okm_ctx_tenant()` under a signed session, and the wrapped `current_setting` otherwise.
+   * Use it in a policy of a `global()` table that also holds a tenant's rows:
+   * `or([{ tenantId: tenancy.tenant }, { tenantId: null }])`.
+   */
+  readonly tenant: Expr<
+    Type extends "integer" ? number : Type extends "bigint" ? bigint : string,
+    true,
+    "stable"
+  >;
+};
+
+/** What the schema told this tenancy: how its policies read the tenant, and which tables close `unscoped`. */
+type RlsState = {
+  mode: PolicyMode;
+  readonly closed: Set<string>;
+  /** Tenant tables, by name. A `global()` table that holds the key column is not one. */
+  readonly tenant: Set<string>;
+};
+
+/**
+ * The expression `tenancy.tenant` is.
+ *
+ * A plain schema prints it as the setting read. A signed schema marks it as a typed call to the
+ * tenant getter, which the policy printer then prints as `(select "ns"."okm_ctx_tenant"())` and
+ * links to the function. The schema decides after this exists, so the mark reads the state.
+ */
+function tenantHandle(type: TenantKeyType, state: RlsState): Expr {
+  const handle = setting("app.tenant", type) as unknown as Expr;
+  return markCallWhen(handle, () =>
+    state.mode === "signed"
+      ? {
+          schema: "public",
+          name: TENANT_GETTER,
+          argTypes: [],
+          args: [],
+          select: true,
+        }
+      : undefined,
+  );
 }
 
 function refuseVia(tables: readonly AnyTable[]): void {
@@ -241,8 +313,8 @@ function isTenantTable(item: AnyTable): boolean {
   return mark === undefined;
 }
 
-function attachTrait(item: AnyTable, key: string): void {
-  const trait = policyTrait(item.name, key);
+function attachTrait(item: AnyTable, key: string, state: RlsState): void {
+  const trait = policyTrait(item.name, key, state);
   const record = item as { options?: { traits?: unknown[] } };
   if (record.options === undefined) {
     Object.assign(item, { options: { traits: [trait] } });
@@ -260,6 +332,7 @@ function attachTrait(item: AnyTable, key: string): void {
 function policyTrait(
   tsName: string,
   key: string,
+  state: RlsState,
 ): {
   readonly name: string;
   readonly fields: Readonly<Record<string, never>>;
@@ -304,8 +377,17 @@ function policyTrait(
         );
       }
       const provenance: Provenance = { origin: "trait", name: "rls" };
-      const expression = tenantPolicyExpression(column.identity.name, column.definition.dataType);
-      return [
+      const mode = state.mode;
+      const expression = tenantPolicyExpression(
+        column.identity.name,
+        column.definition.dataType,
+        mode,
+      );
+      const calling = (name: string): { readonly calls?: readonly TriggerCall[] } =>
+        mode === "signed"
+          ? { calls: [{ namespace: staticNamespace("public"), name, argTypes: [] }] }
+          : {};
+      const policies = [
         policyObject({
           parent: ref,
           name: `${ref.name}_tenant`,
@@ -313,25 +395,32 @@ function policyTrait(
           expression,
           force: true,
           provenance,
-        }),
-        policyObject({
-          parent: ref,
-          name: `${ref.name}_unscoped_select`,
-          command: "select",
-          expression: unscopedPolicyExpression(),
-          force: true,
-          provenance,
+          ...calling(TENANT_GETTER),
         }),
       ];
+      if (!state.closed.has(tsName)) {
+        policies.push(
+          policyObject({
+            parent: ref,
+            name: `${ref.name}_unscoped_select`,
+            command: "select",
+            expression: unscopedPolicyExpression(mode),
+            force: true,
+            provenance,
+            ...calling(UNSCOPED_GETTER),
+          }),
+        );
+      }
+      return policies;
     },
   };
 }
 
-function arm(ctx: SchemaHookCtx, key: string): (() => Promise<void>) | undefined {
+function arm(ctx: SchemaHookCtx, key: string, state: RlsState): (() => Promise<void>) | undefined {
   const session = ctx.session;
   if (!isSession(session)) return undefined;
   const raw = checkedPool(session.pool);
-  const tables = tenantTables(session.schema.model, key);
+  const tables = tenantTables(session.schema.model, key, state);
   const check = (): Promise<void> => checkEndpoint(raw, "primary", 0, tables, session.role);
   const verify = (pool: DriverPool): Promise<void> =>
     (raw as RoutedPool).okmGuardInstalled === true
@@ -355,6 +444,7 @@ function arm(ctx: SchemaHookCtx, key: string): (() => Promise<void>) | undefined
     session.tx !== undefined,
     () => verify(inner),
     session.role,
+    session.signer,
   );
   return check;
 }
@@ -365,16 +455,18 @@ function isSession(value: object | undefined): value is HookSession {
   return typeof pool === "object" && pool !== null && "execute" in pool;
 }
 
-function tenantTables(model: Model, key: string): readonly TenantGuard[] {
+function tenantTables(model: Model, key: string, state: RlsState): readonly TenantGuard[] {
   const tables: TenantGuard[] = [];
-  for (const table of Object.values(model)) {
-    if (table.primary.length === 0) continue;
+  for (const [tsName, table] of Object.entries(model)) {
+    if (table.primary.length === 0 || !state.tenant.has(tsName)) continue;
     const column = table.columns.find((item) => item.field === key);
     if (column?.dataType === undefined) continue;
     tables.push({
       name: table.sql,
       column: column.sql,
       dataType: column.dataType,
+      mode: state.mode,
+      closed: state.closed.has(tsName),
     });
   }
   return tables;
@@ -525,14 +617,17 @@ function assertPolicyRows(
     if (found.force !== "true") {
       policyError(table.name, "does not force row-level security.", endpoint);
     }
-    const tenant = tenantPolicyExpression(table.column, table.dataType);
-    const unscoped = unscopedPolicyExpression();
+    // A server prints a getter call with or without its schema, by the search path of the connection.
+    const tenant = bareGetterCalls(
+      tenantPolicyExpression(table.column, table.dataType, table.mode),
+    );
+    const unscoped = bareGetterCalls(unscopedPolicyExpression(table.mode));
     const tenantPolicy = found.policies.get(`${table.name}_tenant`);
     const unscopedPolicy = found.policies.get(`${table.name}_unscoped_select`);
     if (
       tenantPolicy === undefined ||
-      tenantPolicy.using !== tenant ||
-      tenantPolicy.check !== tenant
+      bareGetterCalls(tenantPolicy.using) !== tenant ||
+      bareGetterCalls(tenantPolicy.check) !== tenant
     ) {
       policyError(
         table.name,
@@ -540,9 +635,17 @@ function assertPolicyRows(
         endpoint,
       );
     }
-    if (
+    if (table.closed) {
+      if (unscopedPolicy !== undefined) {
+        policyError(
+          table.name,
+          `has policy ${table.name}_unscoped_select, and the table is declared unscoped: false.`,
+          endpoint,
+        );
+      }
+    } else if (
       unscopedPolicy === undefined ||
-      unscopedPolicy.using !== unscoped ||
+      bareGetterCalls(unscopedPolicy.using) !== unscoped ||
       unscopedPolicy.check !== ""
     ) {
       policyError(
@@ -551,7 +654,7 @@ function assertPolicyRows(
         endpoint,
       );
     }
-    if (found.policies.size !== 2) {
+    if (found.policies.size !== (table.closed ? 1 : 2)) {
       for (const [name, policy] of found.policies) {
         if (name === `${table.name}_tenant` || name === `${table.name}_unscoped_select`) continue;
         if (policy.permissive) {

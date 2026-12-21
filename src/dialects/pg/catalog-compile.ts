@@ -69,6 +69,10 @@ export function compileCatalog(input: CatalogCompileInput): Catalog {
   }
   contributeListed(input.extensions, objects, input.names);
   contributeListed(input.functions, objects, input.names, input.tables);
+  input.session?.contribute({
+    ...(input.tenancyKeyType !== undefined ? { tenant: input.tenancyKeyType } : {}),
+    objects,
+  });
   contributeListed(input.schemaTraits, objects, input.names);
   for (const item of input.tables) {
     contributeListed(

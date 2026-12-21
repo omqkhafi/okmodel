@@ -54,6 +54,8 @@ expectTypeOf(raised.toHttp(loose).status).toEqualTypeOf<number>();
 
 declare const refusal: OkmError;
 
-// A forbidden reason is one of three words. The base `fieldReason` stays a string.
-expectTypeOf<ForbiddenReason>().toEqualTypeOf<"privilege" | "policy" | "returning">();
+// A forbidden reason is one of six words. The base `fieldReason` stays a string.
+expectTypeOf<ForbiddenReason>().toEqualTypeOf<
+  "privilege" | "policy" | "returning" | "hatch" | "context" | "key"
+>();
 expectTypeOf(refusal.fieldReason).toEqualTypeOf<string>();

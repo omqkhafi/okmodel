@@ -354,6 +354,8 @@ A restrictive `SELECT` policy also filters `INSERT ... RETURNING` and `DELETE ..
 
 A caller can be allowed to insert a row and not to read it. `insert()` sends `RETURNING`, so a restrictive `SELECT` policy refuses the statement even though the insert check passed. The error is `forbidden` with reason `returning`, `fields()` holds the policy name, and the fix says to pass `{ returning: false }`. The insert then stores the row and answers `{ count }`. Make the id in the application with `uuidv7`, so the caller still knows the key of the row it wrote.
 
+The other reasons on a `forbidden` error: `hatch` is a refused `unscoped()` ([OKM1703](/docs/reference/errors#okm1703)), `context` is a signed session context the database refused as forged or stale, and `key` is a context signed with a key the database does not hold. The last two come from a [signed session](/docs/operate/session-settings#signed-context).
+
 ```ts no-check="a sketch of the call; restrictive.ts above declares the table and the policy"
 import { uuidv7 } from "okmodel/ids";
 

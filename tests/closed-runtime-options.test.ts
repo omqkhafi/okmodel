@@ -683,7 +683,7 @@ const BUILDERS: readonly Case[] = [
     () => sessionSettings({}, BAD),
     "OKM1120",
     "sessionSettings() does not accept the option `zzz`.",
-    "Accepted options: role, roles.",
+    "Accepted options: role, roles, signed, hatches.",
   ],
   [
     "sessionSettings: an unknown key in a setting",

@@ -68,8 +68,13 @@ export type ColumnTenancy = {
   readonly keys?: readonly string[];
   readonly type: "uuid" | "text" | "integer" | "bigint";
   readonly strategy: string;
-  /** Tables with the tenant column, widened uniques, and composite references. */
-  rewrite(tables: readonly AnyTable[], names: Names): readonly AnyTable[];
+  /**
+   * Tables with the tenant column, widened uniques, and composite references.
+   *
+   * `signed` is true when the schema has a signed session context, which a row-level security
+   * tenancy reads its policies from.
+   */
+  rewrite(tables: readonly AnyTable[], names: Names, signed?: boolean): readonly AnyTable[];
   /** Path table: isolation follows a relation instead of a tenant column. */
   isPath?(table: string): boolean;
   /**

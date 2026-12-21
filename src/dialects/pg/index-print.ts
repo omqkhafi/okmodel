@@ -65,7 +65,8 @@ function printCall(mark: CallMark, sqlName: NameOf, columnName: NameOf): string 
     met.push({ schema: mark.schema, name: mark.name, argTypes: mark.argTypes });
   }
   const args = mark.args.map((arg) => printCallArg(arg, mark.name, sqlName, columnName));
-  return `${quoteIdent(mark.schema)}.${quoteIdent(mark.name)}(${args.join(", ")})`;
+  const text = `${quoteIdent(mark.schema)}.${quoteIdent(mark.name)}(${args.join(", ")})`;
+  return mark.select === true ? `(select ${text})` : text;
 }
 
 function sameCall(left: PrintedCall, right: CallMark): boolean {

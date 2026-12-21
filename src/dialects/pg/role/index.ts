@@ -18,6 +18,7 @@ import type {
   Provenance,
 } from "../../../contracts/catalog/types.js";
 import { OkmError } from "../../../contracts/error.js";
+import { SESSION_PROVENANCE } from "../../../contracts/catalog/policy.js";
 import { quoteIdent } from "../quote.js";
 import { type RolesInput, normalizeRoles } from "./config.js";
 import { grantSlotKind, readGrants } from "./grant-slot.js";
@@ -389,6 +390,8 @@ function objectGrants(
   namespace: string,
   tableGrants: ReadonlyMap<string, unknown> | undefined,
 ): unknown {
+  // The key table of a signed session holds what signs a context. No role is granted it, whatever the baseline says.
+  if (object.kind === "table" && object.provenance.name === SESSION_PROVENANCE) return {};
   if (object.kind === "table") return tableGrants?.get(object.identity.name);
   if (object.kind === "type") return readTypeGrant(namespace, object.identity.name);
   const slot = grantSlotKind(object);

@@ -24,9 +24,10 @@ import { generateProject } from "../src/tooling/migrate/project.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { pathApp } from "./tenancy-strategies-schema.js";
 
-const SNAKE_RLS_HASH = "fae6647654ac1fe5c1bdcb5b2c113a9dedf1d8794a0400a892a004386e7a79a0";
+const SNAKE_RLS_HASH = "01923493485dde1bdfbc7c4d97e1aba3672123ebe6d1aac08279d0fb53ca6630";
 const PATH_HASH = "a79c2aafb5492c77f7be59b48483a90ba725542a229db07e5565d45c171308ef";
-const BARE = "(tenant_id = (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid)";
+const BARE =
+  "(tenant_id = ( SELECT (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid AS \"nullif\"))";
 
 test("tenant policy text matches pg_get_expr quoting", () => {
   expect(tenantPolicyExpression("tenant_id", "uuid")).toBe(BARE);
@@ -197,7 +198,7 @@ test("generate omits ignored and external tables", async () => {
 });
 
 function quoted(column: string): string {
-  return `("${column}" = (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid)`;
+  return `("${column}" = ( SELECT (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid AS "nullif"))`;
 }
 
 function pathNames(org: string, dept: string, team: string, casing?: "snake") {

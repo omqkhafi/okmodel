@@ -15,6 +15,7 @@ import { catalog } from "../../contracts/catalog/build.js";
 import { grantSlotKind, moveGrants } from "../../dialects/pg/role/grant-slot.js";
 import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
+import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import type {
   Catalog,
   CatalogObject,
@@ -188,6 +189,18 @@ function relocateObject(
       definition: { ...object.definition, calls },
       dependencies,
     } as CatalogObject;
+  }
+  if (object.kind === "function" && object.provenance.name === SESSION_PROVENANCE) {
+    // The body names the verifier and the key table as `"public".x`. They move with the namespace.
+    const body = object.definition.body.replaceAll('"public".', `${quoteIdent(namespace)}.`);
+    if (body !== object.definition.body) {
+      return {
+        ...object,
+        identity,
+        dependencies,
+        definition: { ...object.definition, body },
+      } as CatalogObject;
+    }
   }
   if (identity === object.identity && dependencies === object.dependencies) return object;
   return { ...object, identity, dependencies } as CatalogObject;

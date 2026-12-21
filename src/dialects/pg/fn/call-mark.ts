@@ -24,6 +24,8 @@ export type CallMark = {
   readonly name: string;
   readonly argTypes: readonly string[];
   readonly args: readonly CallArg[];
+  /** Print the call as `(select call)`, an InitPlan the planner evaluates once per statement. */
+  readonly select?: true;
 };
 
 /**
@@ -47,6 +49,21 @@ function put(target: object, key: symbol, value: unknown): void {
  */
 export function markCall<T extends object>(call: T, mark: CallMark): T {
   put(call, CALL, mark);
+  return call;
+}
+
+/**
+ * Records a call that exists only while `read` answers.
+ *
+ * `rlsTenancy().tenant` is the setting read on a plain schema and a call to the tenant getter on a
+ * signed one, and the schema says which after the value was made. The record is read each time.
+ *
+ * @param call - The value to mark
+ * @param read - The call, or `undefined` while the value is not a call
+ * @returns `call`
+ */
+export function markCallWhen<T extends object>(call: T, read: () => CallMark | undefined): T {
+  Object.defineProperty(call, CALL, { get: read, enumerable: false, configurable: true });
   return call;
 }
 

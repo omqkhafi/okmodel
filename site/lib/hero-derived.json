@@ -2599,14 +2599,14 @@
             "kind": "create-policy",
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
-            "sql": "create policy \"notes_tenant\" on \"public\".\"notes\" as permissive for all using (\"tenantId\" = (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid) with check (\"tenantId\" = (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid);"
+            "sql": "create policy \"notes_tenant\" on \"public\".\"notes\" as permissive for all using (\"tenantId\" = ( SELECT (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid AS \"nullif\")) with check (\"tenantId\" = ( SELECT (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid AS \"nullif\"));"
           },
           {
             "class": "expand",
             "kind": "create-policy",
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
-            "sql": "create policy \"notes_unscoped_select\" on \"public\".\"notes\" as permissive for select using (current_setting('app.unscoped'::text, true) = 'on'::text);"
+            "sql": "create policy \"notes_unscoped_select\" on \"public\".\"notes\" as permissive for select using (( SELECT current_setting('app.unscoped'::text, true) AS current_setting) = 'on'::text);"
           }
         ]
       },
