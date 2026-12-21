@@ -24,6 +24,9 @@ const items = table("items", {
   secret: t.numeric().sensitive().nullable(),
 });
 
+const keyed = table("keyed", { id: t.uuid().primaryKey(), note: t.text().nullable() });
+const keyedApp = schema({ tables: [keyed] });
+
 const people = table(
   "people",
   { id: t.integer().primaryKey(), email: t.text(), first: t.text().nullable() },
@@ -129,6 +132,57 @@ postgresTest(
           fields: { email: "people_expr_idx" },
         },
       });
+    });
+  },
+  60_000,
+);
+
+const LOOKALIKE = "SECRET-TOKEN-abc123";
+
+postgresTest(
+  gate,
+  "a text column declared t.uuid() that holds a non-uuid names the column and never shows the value",
+  async () => {
+    await withPostgresSchema(async (admin, name) => {
+      await admin.unsafe(`create table "${name}"."keyed" (id text primary key, note text)`);
+      await admin.unsafe(`insert into "${name}"."keyed" (id) values ('${LOOKALIKE}')`);
+      const db = connect(primaryUrl(), { schema: keyedApp, max: 1, searchPath: name });
+      try {
+        await db.connected;
+        const error = await refused(() => db.keyed.find({ limit: 10 }));
+        expect(error.code).toBe("OKM1210");
+        expect(error.message).toContain("Column keyed.id");
+        expect(error.message).not.toContain(LOOKALIKE);
+        expect(error.table).toBe("keyed");
+        expect(error.columns).toEqual(["id"]);
+      } finally {
+        await db.close();
+      }
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
+  "a number for a uuid column in where and in insert is OKM1210 naming the field",
+  async () => {
+    await withPostgresSchema(async (admin, name) => {
+      for (const statement of renderCatalog(keyedApp.catalog, name)) await admin.unsafe(statement);
+      const db = connect(primaryUrl(), { schema: keyedApp, max: 1, searchPath: name });
+      try {
+        await db.connected;
+        const inWhere = await refused(() => db.keyed.find({ where: { id: 1 as never }, limit: 1 }));
+        expect(inWhere.code).toBe("OKM1210");
+        expect(inWhere.message).toContain("Field keyed.id");
+        expect(inWhere.message).toContain("the number 1");
+        const inInsert = await refused(() => db.keyed.insert({ id: 7 as never }));
+        expect(inInsert.code).toBe("OKM1210");
+        expect(inInsert.message).toContain("Field keyed.id");
+        expect(inInsert.message).toContain("the number 7");
+      } finally {
+        await db.close();
+      }
     });
   },
   60_000,

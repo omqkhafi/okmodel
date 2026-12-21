@@ -114,6 +114,7 @@ const SPEC_CODES = [
   "OKM1708",
   "OKM1709",
   "OKM1924",
+  "OKM1938",
   "OKM1925",
   "OKM1927",
   "OKM1930",

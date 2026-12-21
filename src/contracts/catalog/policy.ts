@@ -22,6 +22,7 @@ import type {
   PolicyDefinition,
   PolicyObject,
   Provenance,
+  TriggerCall,
 } from "./types.js";
 
 /** Input for {@link policyObject}. */
@@ -46,6 +47,8 @@ type PolicyInput = {
   readonly comment?: string;
   readonly owner?: Owner;
   readonly provenance: Provenance;
+  /** Typed function calls in the text. Each one is a dependency edge. */
+  readonly calls?: readonly TriggerCall[];
   /** Extra edges. The parent table is always included. */
   readonly dependencies?: readonly ObjectIdentity[];
 };
@@ -140,6 +143,11 @@ export function policyObject(input: PolicyInput): PolicyObject {
   if (input.check !== undefined) assertStoredText(input.check, "policy check");
   if (input.comment !== undefined) assertStoredText(input.comment, "policy comment");
   assertProvenance(input.provenance);
+  const calls = input.calls ?? [];
+  for (const call of calls) {
+    assertIdentifier(call.name, "policy function");
+    assertNamespace(call.namespace);
+  }
   const parent: ObjectIdentity = {
     kind: "table",
     namespace: input.parent.namespace,
@@ -154,13 +162,28 @@ export function policyObject(input: PolicyInput): PolicyObject {
     ...(input.check !== undefined ? { check: input.check } : {}),
     ...(input.checkOnly === true ? { checkOnly: true as const } : {}),
     ...(input.disabled === true ? { disabled: true as const } : {}),
+    ...(calls.length > 0
+      ? {
+          calls: calls.map((call) => ({
+            namespace: call.namespace,
+            name: call.name,
+            argTypes: [...call.argTypes],
+          })),
+        }
+      : {}),
   };
+  const functions = calls.map((call): ObjectIdentity => ({
+    kind: "function",
+    namespace: call.namespace,
+    name: call.name,
+    argTypes: call.argTypes,
+  }));
   return {
     kind: "policy",
     identity: { kind: "policy", parent: input.parent, name: fitIdentifier(input.name) },
     owner: input.owner ?? "managed",
     definition,
-    dependencies: normaliseEdges([parent, ...(input.dependencies ?? [])]),
+    dependencies: normaliseEdges([parent, ...(input.dependencies ?? []), ...functions]),
     provenance: input.provenance,
     ...(input.comment !== undefined ? { comment: input.comment } : {}),
   };

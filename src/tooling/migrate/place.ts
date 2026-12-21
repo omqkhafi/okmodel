@@ -5,11 +5,16 @@
  * on one database do not share table identities. An `external` table keeps
  * the namespace from its snapshot. A catalog that is already `public` and
  * has no external namespace is returned as itself, so its hash does not change.
+ *
+ * Placement moves what the declaration left at the default. An object whose
+ * declaration named its namespace stays there: `fn({ namespace })`, and what
+ * `auditDdl({ into })` creates. Those are the `pinned` identities.
  */
 
 import { catalog } from "../../contracts/catalog/build.js";
 import { grantSlotKind, moveGrants } from "../../dialects/pg/role/grant-slot.js";
-import { staticNamespace } from "../../contracts/catalog/identity.js";
+import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import type {
   Catalog,
   CatalogObject,
@@ -26,24 +31,40 @@ import type {
  * @param source - Catalog from `schema()`, after ownership is stamped
  * @param namespace - Postgres schema this catalog owns. `public` is the default
  * @param externalNamespaces - SQL table name to the owning catalog's namespace
+ * @param named - Identities whose declaration named a namespace. They stay where it put them
  * @returns `source` when nothing moves, otherwise a new catalog
  */
 export function placeCatalog(
   source: Catalog,
   namespace: string,
   externalNamespaces: ReadonlyMap<string, string>,
+  named: readonly ObjectIdentity[] = [],
 ): Catalog {
   if (namespace === "public" && externalNamespaces.size === 0) return source;
-  const homes = tableHomes(source, namespace, externalNamespaces);
+  const pinned = pinnedKeys(source, named);
+  const homes = tableHomes(source, namespace, externalNamespaces, pinned);
   let changed = false;
   const objects = source.objects.map((object) => {
-    const next = relocateObject(object, homes, namespace);
+    const next = relocateObject(object, homes, namespace, pinned);
     if (next !== object) changed = true;
     return next;
   });
   if (!changed) return source;
   retargetGrants(source.objects, objects);
   return catalog(objects);
+}
+
+/**
+ * The identities placement leaves where they are.
+ *
+ * What the declaration named, and what `auditDdl` creates in its own schema.
+ */
+function pinnedKeys(source: Catalog, named: readonly ObjectIdentity[]): ReadonlySet<string> {
+  const keys = new Set(named.map((identity) => identityKey(identity)));
+  for (const object of source.objects) {
+    if (object.provenance.name === "auditDdl") keys.add(identityKey(object.identity));
+  }
+  return keys;
 }
 
 /**
@@ -82,13 +103,14 @@ function tableHomes(
   source: Catalog,
   namespace: string,
   externalNamespaces: ReadonlyMap<string, string>,
+  pinned: ReadonlySet<string>,
 ): ReadonlyMap<string, string> {
   const homes = new Map<string, string>();
   for (const object of source.objects) {
     if (object.kind !== "table" && object.kind !== "view" && object.kind !== "materializedView") {
       continue;
     }
-    if (object.provenance.name === "auditDdl" && object.identity.namespace.form === "static") {
+    if (pinned.has(identityKey(object.identity)) && object.identity.namespace.form === "static") {
       homes.set(object.identity.name, object.identity.namespace.name);
       continue;
     }
@@ -105,11 +127,11 @@ function relocateObject(
   object: CatalogObject,
   homes: ReadonlyMap<string, string>,
   namespace: string,
+  pinned: ReadonlySet<string>,
 ): CatalogObject {
-  if (object.provenance.name === "auditDdl") return object;
-  const dependencies = relocateEdges(object.dependencies, homes, namespace);
+  const dependencies = relocateEdges(object.dependencies, homes, namespace, pinned);
   if (object.kind === "eventTrigger") {
-    const calls = relocateCalls(object.definition.calls, namespace);
+    const calls = relocateCalls(object.definition.calls, namespace, pinned);
     if (dependencies === object.dependencies && calls === object.definition.calls) return object;
     return {
       ...object,
@@ -126,7 +148,9 @@ function relocateObject(
   if (object.kind === "role") {
     return dependencies === object.dependencies ? object : { ...object, dependencies };
   }
-  const identity = relocateIdentity(object.identity, homes, namespace);
+  const identity = relocateIdentity(object.identity, homes, namespace, pinned);
+  if (object.kind === "policy")
+    return relocatePolicy(object, identity, dependencies, namespace, pinned);
   if (object.kind === "constraint") {
     const references = relocateReferences(object, homes);
     if (
@@ -147,7 +171,7 @@ function relocateObject(
     } as CatalogObject;
   }
   if (object.kind === "trigger") {
-    const calls = relocateCalls(object.definition.calls, namespace);
+    const calls = relocateCalls(object.definition.calls, namespace, pinned);
     if (
       identity === object.identity &&
       dependencies === object.dependencies &&
@@ -174,10 +198,12 @@ function relocateObject(
  *
  * Dependency edges relocate separately. The call record must move too, or a
  * serialize/parse round trip rebuilds the edge from `calls.namespace` and
- * raises OKM1020 against the placed function (B-47).
+ * raises OKM1020 against the placed function (B-47). A function whose
+ * declaration named its namespace does not move.
  *
  * @param calls - Trigger call record from `schema()` (`public`)
  * @param namespace - Namespace from `defineConfig`
+ * @param pinned - Identities placement leaves where they are
  * @returns The same record, or one with a moved namespace
  */
 function relocateCalls(
@@ -187,14 +213,65 @@ function relocateCalls(
     readonly argTypes: readonly string[];
   },
   namespace: string,
+  pinned: ReadonlySet<string>,
 ): {
   readonly namespace: Namespace;
   readonly name: string;
   readonly argTypes: readonly string[];
 } {
+  if (pinned.has(identityKey({ kind: "function", ...calls }))) return calls;
   const moved = moveNamespace(calls.namespace, namespace);
   if (moved === calls.namespace) return calls;
   return { ...calls, namespace: moved };
+}
+
+/**
+ * Moves a policy with the functions it calls.
+ *
+ * The call text names the schema, so it moves with the function: `"public"."f"(` becomes
+ * `"oke"."f"(` when `f` is placed in `oke`. Without it the policy would call a function
+ * that is no longer there.
+ */
+function relocatePolicy(
+  object: CatalogObject & { readonly kind: "policy" },
+  identity: ObjectIdentity,
+  dependencies: readonly DependencyEdge[],
+  namespace: string,
+  pinned: ReadonlySet<string>,
+): CatalogObject {
+  const before = object.definition.calls;
+  const calls = before?.map((call) => relocateCalls(call, namespace, pinned));
+  const moved = before?.some((call, index) => call !== calls?.[index]) === true;
+  if (identity === object.identity && dependencies === object.dependencies && !moved) {
+    return object;
+  }
+  let expression = object.definition.expression;
+  let check = object.definition.check;
+  for (const [index, call] of (before ?? []).entries()) {
+    const to = calls?.[index];
+    if (to === undefined || to === call) continue;
+    const from = callText(call);
+    const next = callText(to);
+    expression = expression.replaceAll(from, next);
+    if (check !== undefined) check = check.replaceAll(from, next);
+  }
+  return {
+    ...object,
+    identity,
+    definition: {
+      ...object.definition,
+      expression,
+      ...(check !== undefined ? { check } : {}),
+      ...(calls !== undefined ? { calls } : {}),
+    },
+    dependencies,
+  } as CatalogObject;
+}
+
+/** The start of a typed call as `index-print` writes it. */
+function callText(call: { readonly namespace: Namespace; readonly name: string }): string {
+  const schema = call.namespace.form === "static" ? call.namespace.name : "";
+  return `${quoteIdent(schema)}.${quoteIdent(call.name)}(`;
 }
 
 function relocateReferences(
@@ -214,10 +291,11 @@ function relocateEdges(
   edges: readonly DependencyEdge[],
   homes: ReadonlyMap<string, string>,
   namespace: string,
+  pinned: ReadonlySet<string>,
 ): readonly DependencyEdge[] {
   let changed = false;
   const next = edges.map((edge) => {
-    const target = relocateIdentity(edge.target, homes, namespace);
+    const target = relocateIdentity(edge.target, homes, namespace, pinned);
     if (target === edge.target) return edge;
     changed = true;
     return { target };
@@ -229,7 +307,13 @@ function relocateIdentity(
   identity: ObjectIdentity,
   homes: ReadonlyMap<string, string>,
   namespace: string,
+  pinned: ReadonlySet<string>,
 ): ObjectIdentity {
+  if (pinned.has(identityKey(identity))) return identity;
+  if (identity.kind === "function") {
+    const moved = moveNamespace(identity.namespace, namespace);
+    return moved === identity.namespace ? identity : { ...identity, namespace: moved };
+  }
   if (
     identity.kind === "role" ||
     identity.kind === "extension" ||
@@ -265,8 +349,7 @@ function relocateIdentity(
     identity.kind === "view" ||
     identity.kind === "materializedView" ||
     identity.kind === "sequence" ||
-    identity.kind === "type" ||
-    identity.kind === "function"
+    identity.kind === "type"
   ) {
     const home = homes.get(identity.name) ?? namespace;
     const moved = moveNamespace(identity.namespace, home);

@@ -764,6 +764,13 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "Give each policy one command, keep tenant policies restrictive, and do not turn off row security on an rlsTenancy table.",
   },
   {
+    code: "OKM1938",
+    title: "Policy function call",
+    summary:
+      "A policy calls a function with a typed fn() call, and schema({ functions }) does not declare that function. The policy would have no link to the function, so a plan could create it first, drop the function from under it, or fail on a database where the function is missing. Nothing reached the database.",
+    fix: "Add the function to schema({ functions }), or write the call as sql text in the policy.",
+  },
+  {
     code: "OKM1925",
     title: "Policy cycle",
     summary:

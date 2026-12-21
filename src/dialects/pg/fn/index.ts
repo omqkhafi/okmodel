@@ -45,6 +45,10 @@ import { readEventCompiler, type EventTriggerOptions } from "../event/slot.js";
 import { closedKeys, refuseValue } from "../../../contracts/option.js";
 import { filled, isSqlText, sqlBody } from "../sql-text.js";
 import { compileBody, isStatements, statements, type CompiledBody } from "./body.js";
+import { callMark, markCall, pinNamespace, type CallArg } from "./call-mark.js";
+import { isExpr } from "../expr/brand.js";
+import type { Expr } from "../expr/index.js";
+import { printIndexText } from "../index-print.js";
 
 export { statements };
 
@@ -112,8 +116,8 @@ export type FnCall<V = unknown> = Eq<never> & {
   as<const A extends string>(name: A): Window<A, [V] extends [string | number] ? V : string>;
 };
 
-/** One argument value. `ident` names a field. Null is SQL null. */
-type CallValue<T> = Decoded<T> | FragmentIdent | null;
+/** One argument value. `ident` names a field. Null is SQL null. An `Expr` is a session handle. */
+type CallValue<T> = Decoded<T> | FragmentIdent | Expr | null;
 
 /** Argument list of a call, in declaration order. */
 type CallArgs<A extends readonly FunctionArgumentInput[]> = {
@@ -590,6 +594,7 @@ export function fn(
       run: (db: object, args?: object, runOptions?: ProcedureRunOptions) =>
         callProcedure(name, db, spec, args, runOptions) as Promise<never>,
     };
+    if (options.namespace !== undefined) pinNamespace(handle);
     return handle;
   }
   const call = (...args: readonly unknown[]): FnCall =>
@@ -601,6 +606,7 @@ export function fn(
     "argTypes",
     bound.map((item) => item.sql),
   );
+  if (options.namespace !== undefined) pinNamespace(call);
   define(call, "contribute", contribute);
   return call as Routine & FnCaller<readonly FunctionArgumentInput[], RoutineType>;
 }
@@ -875,7 +881,34 @@ function invoke(
   }
   parts.push({ k: "t", s: ")" });
   const textual = !(NUMERIC_RETURNS.has(returns) || returns.startsWith("numeric("));
-  return sqlExpression(parts, textual) as unknown as FnCall;
+  return markCall(sqlExpression(parts, textual), {
+    schema: schemaName,
+    name,
+    argTypes: declared.map((item) => item.sql),
+    args: args.map(markArg),
+  }) as unknown as FnCall;
+}
+
+/**
+ * Classifies one argument for the record a call carries.
+ *
+ * `appendArg` has already accepted it, so an unknown value is a fragment.
+ *
+ * @param value - An argument the caller passed
+ * @returns What the policy printer prints
+ */
+function markArg(value: unknown): CallArg {
+  if (value === null) return { k: "null" };
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return { k: "lit", v: value };
+  }
+  const nested = callMark(value);
+  if (nested !== undefined) return { k: "call", mark: nested };
+  if (isExpr(value)) return { k: "expr", e: value };
+  const field = identName(value);
+  if (field !== undefined) return { k: "col", n: field };
+  if (isHandle(value)) return { k: "col", n: value.name };
+  return { k: "sql" };
 }
 
 /**
@@ -908,6 +941,11 @@ function appendArg(parts: FragmentPart[], value: unknown, name: string): void {
     parts.push({ k: "i", n: field });
     return;
   }
+  if (isExpr(value)) {
+    // A session setting handle prints on its own. A column expression has no table here.
+    parts.push({ k: "t", s: printIndexText(value, refuseColumn(name), refuseColumn(name)) });
+    return;
+  }
   if (isOperator(value) && operatorName(value) === "sql") {
     const stored = operatorValue(value);
     if (isFragmentParts(stored)) {
@@ -923,6 +961,17 @@ function appendArg(parts: FragmentPart[], value: unknown, name: string): void {
   throw new OkmError("OKM1121", `Function ${name} received a value it cannot bind.`, {
     fix: { summary: "Pass a string, number, boolean, null, or ident(field)." },
   });
+}
+
+/** The column name a query call cannot resolve: an expression argument has no table in a query. */
+function refuseColumn(name: string): (field: string) => string {
+  return () => {
+    throw new OkmError(
+      "OKM1121",
+      `Function ${name} received an expression that reads a column. Only a policy can print that.`,
+      { fix: { summary: "Pass ident(field) for a column, or an expression without one." } },
+    );
+  };
 }
 
 /**

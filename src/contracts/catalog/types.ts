@@ -986,6 +986,13 @@ export type PolicyDefinition = {
   readonly checkOnly?: true;
   /** The policy is stored while row security on the table is off. */
   readonly disabled?: true;
+  /**
+   * Functions the text calls through a typed `fn()` call, in order.
+   *
+   * Absent when it calls none, so a policy without a call keeps its hash. Each one is a
+   * dependency edge, and a catalog moved to another namespace moves the call with its text.
+   */
+  readonly calls?: readonly TriggerCall[];
 };
 
 /** A policy. Identity is `(parent, name)`. */
