@@ -6,6 +6,14 @@ One `workflow_dispatch` of the Release workflow runs the whole release: the guar
 gh workflow run release.yml --ref main -f version=0.11.3
 ```
 
+Release prep also refreshes the stored performance baselines in the release pull request, on the pinned Bun, after `bun run build`:
+
+```sh
+bun ./scripts/entry-cost.ts update
+```
+
+It rewrites `entries.txt`, `featureless-node.txt`, `featureless-bun.txt`, and `dialect-free.txt` under `tests/fixtures/entry-cost/`. Read the diff: a gained file is a decision. A pull request only reports against these files, so a stale one never blocks a merge or a release (`PERF.md`). The size baselines are refreshed from the same build (`docs/size.md`).
+
 `/release 0.11.3` in Claude Code checks that `origin/main` has the version and the changelog section, runs that dispatch, and follows the run. The inputs are `version` (`X.Y.Z` or `X.Y.Z-pre.N`, required) and `dry_run` (default false). `package.json` on `main` already says the version, and a stable version already has its `## v` section in `changelog.md`: `bun run bump release` and its pull request come first. `github.sha` is the release commit for the whole run. Every job checks it out and nothing reads `main` again.
 
 ## Guard

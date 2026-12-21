@@ -23,6 +23,10 @@
  * `docsloop` is true when the diff touches what can change the output of a handbook program
  * and the Postgres 18 suite does not already run the loop. The pull request then runs the docs
  * loop on Postgres 18.
+ * `bench` is the comma-separated ids of the `packages/bench` suites whose hot path the diff touches
+ * (`scripts/perf-suites.ts`, `PERF.md`). Empty when it touches none. The `perf / bench` job runs
+ * those suites, base and pull request on one runner, and reports to the job summary. It never
+ * fails and is not part of the gate.
  */
 
 import { appendFileSync, readFileSync } from "node:fs";
@@ -30,6 +34,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { docsLoopInputs } from "./docs-loop-cache.js";
+import { suitesFor } from "./perf-suites.js";
 import { repoRoot } from "./root.js";
 
 /**
@@ -246,7 +251,8 @@ function writeOutputs(paths: readonly string[]): void {
     `site=${siteTestsRelevant(paths) ? "true" : "false"}\n` +
     `examples=${examplesRelevant(paths) ? "true" : "false"}\n` +
     `pack=${packContractRelevant(paths) ? "true" : "false"}\n` +
-    `docsloop=${docsLoopRelevant(paths) ? "true" : "false"}\n`;
+    `docsloop=${docsLoopRelevant(paths) ? "true" : "false"}\n` +
+    `bench=${suitesFor(paths).join(",")}\n`;
   const output = process.env.GITHUB_OUTPUT;
   if (output !== undefined && output.length > 0) appendFileSync(output, text);
   process.stdout.write(text);
