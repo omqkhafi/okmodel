@@ -1,0 +1,19 @@
+# bun-named-statements-probe-for-a-shared-server-connection — Bun named statements probe for a shared server connection
+
+- **Status:** accepted
+- **Area:** adapters
+- **Supersedes:** none
+
+---
+
+Amends `decision:named-statements-are-capped-and-fall-back-on-every-adapter`, which says Bun.sql carries a random part in its statement names. It does not. Bun names a prepared statement `P0`, `P1`, and so on, by a counter on each connection, and has no option to change it (Bun 1.5.0, read from `pg_prepared_statements`). Two clients behind a transaction-mode pooler that does not track statements (PgBouncer with `max_prepared_statements` 0) build the same first name for different text. A cached `Bind P0` that reaches the other client's server connection runs the other client's statement with its own key and gets no error. Raw Bun.sql with `prepare: true`, no okmodel, a reader of `k0` to `k7` and a deleter of `zz0` to `zz7` in one process through PgBouncer 1.22, left 0 of 8 rows in 3 of 3 runs. `tests/named-collision-pg.test.ts` failed on `suite / 18 / s4` with 7 of 8 rows for the same reason: the breaker only reacts to `42P05` and `26000`, and a `Bind` that lands on a foreign `P0` raises neither. It passed 30 of 30 on an idle machine and failed 3 of 30 with every core busy.
+
+**The check.** The first named call on a Bun.sql pool asks the endpoint before it sends anything named (`sharesServerConnections` in `src/adapters/pg/bunsql-named.ts`). A throwaway client reserves three connections. Two prepare different text at the same time, so Bun names both `P0`. The third opens a transaction, which pins one server connection behind a pooler. Each of the two runs its statement again, four times. Every answer carries its own marker. A direct connection, a session-mode pooler, and a pooler that tracks statements answer every call from its own statement. A pooler that does not track them refuses the name (`42P05`, `26000`), answers with the other statement's marker, or, with one server connection, makes the second wait: the probe gives each answer 2 seconds. Any of these is `gate.refuse(...)`: one warning, the breaker opens with the pause and latch of the other adapters, and the call runs unnamed. Any other error is no answer: the call runs unnamed and the next call asks again. A clean answer is kept for the life of the pool. After a pause the next call asks again.
+
+**Cost.** The first named call opens three connections for about a round trip each and closes them. A pool behind `max_connections` pressure sees three more for that moment. A pool with no `named()` never runs it, and the module still loads only on the first named call.
+
+**What it does not prove.** It is a probe, not a guarantee. It finds a pooler that hands the two probe connections different server connections, which a transaction-mode pooler with a pool of two or more does while one transaction is open. A pooler with many idle server connections can give the probe two connections that never meet. A direct connection or a session-mode pooler is the supported place for Bun.sql `named()`; the probe is the net under the others, and the handbook says so.
+
+**Proof (real server).** With every core busy, the Bun case of `tests/named-collision-pg.test.ts` on Postgres 18 behind PgBouncer 1.22 with `max_prepared_statements` 0 failed 3 of 30 before (`Expected: 8, Received: 7`) and passed 30 of 30 after. The probe, run 5 to 8 times per setup, answered "shared" every time on PgBouncer 1.22 and 1.26 with `max_prepared_statements` 0 and "dedicated" every time on both with 200 and on a direct connection. `tests/bunsql-named-pgbouncer-pg.test.ts` and `tests/bunsql-named-pg.test.ts` still pass.
+
+**Not run.** Postgres 15, 16, 17, and 19. PgBouncer with a pool larger than the harness's 2. Odyssey, pgcat, Supavisor, RDS Proxy, and Neon's pooler. node-postgres, postgres.js, and Neon are unchanged: their names carry a random part.

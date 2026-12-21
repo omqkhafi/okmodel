@@ -8,7 +8,9 @@
  * deleter's `DELETE` and run it with the reader's key: no error, and the rows are gone.
  *
  * The test spawns the two processes (`tests/named-collision.worker.ts`) per adapter. postgres.js
- * and Bun.sql carry a random part in their names and are the controls. After the run all eight
+ * carries a random part in its names and is the control. Bun.sql names statements `P0`, `P1`, ...
+ * per connection, so it relies on the endpoint check of its named client
+ * (`decision:bun-named-statements-probe-for-a-shared-server-connection`). After the run all eight
  * rows exist and the reader has no miss.
  *
  * Needs Docker for PgBouncer. `bun run db:up`, then

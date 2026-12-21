@@ -242,9 +242,11 @@ postgresTest(
         await tableOf(b.db, "kv")
           .find({ where: { note: "x" } })
           .all("one row");
-        expect(proxy.connections()).toBe(before + 1);
+        // The first named call checks the endpoint on three short-lived connections of its own
+        // (`sharesServerConnections`), then opens the named client's one connection.
+        expect(proxy.connections()).toBe(before + 3 + 1);
         await tableOf(b.db, "kv").one({ where: { id: "a" } });
-        expect(proxy.connections()).toBe(before + 1);
+        expect(proxy.connections()).toBe(before + 3 + 1);
       } finally {
         await b.close();
       }
