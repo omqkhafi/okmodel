@@ -102,7 +102,6 @@ test("every code is an offline pair or needs a database", async () => {
     "OKM2210",
     "OKM1934",
     "OKM1935",
-    "OKM1936",
     "OKM1937",
     "OKM1943",
     "OKM1945",

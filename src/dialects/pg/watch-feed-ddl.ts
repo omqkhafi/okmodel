@@ -2,7 +2,7 @@
  * Managed tables for the durable change feed.
  *
  * One schema that opts a table into `watch.feed` owns `okm_changes`,
- * `okm_cursors`, and `okm_feed_floor`. The column is `rel` because `table` is
+ * `okm_cursors`, `okm_feed_floor`, and `okm_feed_leases`. The column is `rel` because `table` is
  * reserved. `at` is what `keep` prunes by. `seq` is an identity so pull and
  * introspect share the owned-sequence path.
  */
@@ -16,8 +16,9 @@ import { WATCH_PAYLOAD_MAX } from "./watch-channel.js";
 const CHANGES = "okm_changes";
 const CURSORS = "okm_cursors";
 const FLOOR = "okm_feed_floor";
+const LEASES = "okm_feed_leases";
 
-const MANAGED = new Set([CHANGES, CURSORS, FLOOR]);
+const MANAGED = new Set([CHANGES, CURSORS, FLOOR, LEASES]);
 
 /**
  * The feed table as a function body names it: schema-qualified, so the body
@@ -41,7 +42,7 @@ export type FeedKey = {
  * Whether `name` is a table the feed compiler owns.
  *
  * @param name - SQL table name
- * @returns True for `okm_changes`, `okm_cursors`, and `okm_feed_floor`
+ * @returns True for `okm_changes`, `okm_cursors`, `okm_feed_floor`, and `okm_feed_leases`
  */
 export function isManagedFeedTable(name: string): boolean {
   return MANAGED.has(name);
@@ -80,6 +81,7 @@ export function managedFeedObjects(namespace: Namespace, provenance: Provenance)
   const changes = { namespace, name: CHANGES };
   const cursors = { namespace, name: CURSORS };
   const floor = { namespace, name: FLOOR };
+  const leases = { namespace, name: LEASES };
   const seqName = identitySequenceName(CHANGES, "seq");
   const seq = sequence({
     namespace,
@@ -92,6 +94,7 @@ export function managedFeedObjects(namespace: Namespace, provenance: Provenance)
     table({ namespace, name: CHANGES, provenance }),
     table({ namespace, name: CURSORS, provenance }),
     table({ namespace, name: FLOOR, provenance }),
+    table({ namespace, name: LEASES, provenance }),
     seq,
     column({
       parent: changes,
@@ -170,6 +173,25 @@ export function managedFeedObjects(namespace: Namespace, provenance: Provenance)
       parent: floor,
       constraintKind: "primaryKey",
       columns: ["rel"],
+      provenance,
+    }),
+    // One row per held name: decision:feed-lease-is-a-fenced-row.
+    column({ parent: leases, name: "rel", dataType: "text", nullable: false, provenance }),
+    column({ parent: leases, name: "name", dataType: "text", nullable: false, provenance }),
+    column({ parent: leases, name: "holder", dataType: "uuid", nullable: false, provenance }),
+    column({ parent: leases, name: "until", dataType: "timestamptz", nullable: false, provenance }),
+    column({
+      parent: leases,
+      name: "epoch",
+      dataType: "bigint",
+      nullable: false,
+      defaultExpression: "1",
+      provenance,
+    }),
+    constraint({
+      parent: leases,
+      constraintKind: "primaryKey",
+      columns: ["rel", "name"],
       provenance,
     }),
   ];

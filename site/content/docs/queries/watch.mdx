@@ -228,9 +228,17 @@ export async function noted(url: string): Promise<void> {
 1 row
 ```
 
-That transaction needs a direct connection or a session pooler, because the consumer holds a session advisory lock, and a pooler that resets the connection (`DISCARD ALL`) drops the lock and lets a second consumer in. A URL whose host, port, or `pgbouncer=true` parameter says it is a transaction pooler rejects `transaction: true` with [OKM1936](/docs/reference/errors#okm1936). So does a listen connection that opens and hears nothing in the delivery self-test, which is what a transaction pooler does with `LISTEN`. A standby that refuses `LISTEN` is not taken for a pooler, and a table with `notify: false` has no self-test to read. The feed itself still runs there: leave the option off and the handler uses the pool.
+The handler transaction works on every target, a transaction pooler included.
 
-Each named subscription holds one connection of the pool for its lease, so a pool needs one connection more than it has named subscriptions. A pool of one, including PGlite and `max: 1`, is refused at the start of a named watch.
+### One consumer per name
+
+The consumer that runs a name holds a row in `okm_feed_leases`, not a connection. A pass takes or renews it in the statement that reads the cursor, and renews it while the handler runs. The cursor moves only while that row still names the consumer, so a consumer that stalled and was replaced cannot move it. With `transaction: true` its handler writes roll back with it.
+
+A second consumer of the name is a standby. `stop()` deletes the row, so the standby takes over at its next wake. After a crash it takes over 15 seconds after the last renewal, at its next wake. A consumer whose `maxLag` is longer than 15 seconds lets the row lapse between passes, so the name can move to another process from one pass to the next. An idle consumer writes nothing.
+
+No connection is held, so a named watch needs nothing from the pool beyond its own statements: it runs on PGlite, on `max: 1`, on Neon over HTTP without `transaction: true`, and behind a transaction pooler. With one connection and `transaction: true`, a renewal waits for the handler transaction, so a handler longer than 15 seconds can lose the name to a second process, and its writes roll back.
+
+The lease table is part of the schema. An existing database gets it from the next migration, which is an expand step. Apply it before the new version of the application runs a named watch.
 
 ### Where a new consumer starts: `From`
 
@@ -256,11 +264,11 @@ Every write the trigger sees is stored, whatever statement made it. On PostgreSQ
 
 `keep` is how long the active consumer retains rows in `okm_changes`. It prunes on its own pass. A cursor older than the oldest retained change does not skip ahead. `onResync` runs so you can rebuild from the table. After it returns, the consumer continues from the newest change that was safe to read. `onResync: Resync.restart` does the same with no rebuild, for a consumer that can start over on its own. Without either, the subscription stops: `run()` rejects with [OKM1935](/docs/reference/errors#okm1935), `onError` receives it once, and `state` is `"stopped"`. A cursor behind retention cannot catch up by trying again.
 
-A change is safe to read when its transaction id is below `pg_snapshot_xmin(pg_current_snapshot())`. The cursor is the pair `(xid, seq)`. A row that becomes visible later has an xid at or above that horizon, which is above every xid already delivered, so ordering by the pair does not leave it behind a higher sequence. A transaction that is still open holds the horizon back. `okm doctor` names that transaction: its pid, its xid, its state, and its age. It also prints each consumer's cursor, the head, and the lag, and it says when a cursor is behind the retention floor. Close the transaction, or the feed waits.
+A change is safe to read when its transaction id is below `pg_snapshot_xmin(pg_current_snapshot())`. The cursor is the pair `(xid, seq)`. A row that becomes visible later has an xid at or above that horizon, which is above every xid already delivered, so ordering by the pair does not leave it behind a higher sequence. A transaction that is still open holds the horizon back. `okm doctor` names that transaction: its pid, its xid, its state, and its age. It also prints each consumer's cursor, the head, the lag, and the lease (the holder, when it expires, and the epoch, which counts takeovers), and it says when a cursor is behind the retention floor. Close the transaction, or the feed waits.
 
 The stored tenant is the tenant key of the statement. A scoped watcher reads its own key and the truncate row. That filter is not a security boundary. Policies on the table still decide which rows a later `find` returns, and a scoped `read()` leaves the tenant key out of the `where`, because the scope sets it.
 
-`{ notify: false, feed: { keep: "7d" } }` stores the feed and does not notify. `maxLag` still bounds the lag. `stop()`, `signal`, `await using`, `onError`, `state`, `stats`, and `run()` follow the same rules as a wake. `stop()` from inside the handler drops the lease and returns. `stop()` from outside waits for the handler, then drops the lease.
+`{ notify: false, feed: { keep: "7d" } }` stores the feed and does not notify. `maxLag` still bounds the lag. `stop()`, `signal`, `await using`, `onError`, `state`, `stats`, and `run()` follow the same rules as a wake. `stop()` from inside the handler returns at once, and the lease row is deleted after the batch. `stop()` from outside waits for the handler, then deletes the row.
 
 The old `watch({ feed: "name" }, handler)` is [OKM1120](/docs/reference/errors#okm1120): the name is the first argument, `watch("name", options, handler)`.
 

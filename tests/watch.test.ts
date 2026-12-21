@@ -119,7 +119,7 @@ test("feed installs okm_changes and one insert per event", () => {
     .filter((object) => object.kind === "table")
     .map((object) => object.identity.name)
     .sort();
-  expect(names).toEqual(["okm_changes", "okm_cursors", "okm_feed_floor", "products"]);
+  expect(names).toEqual(["okm_changes", "okm_cursors", "okm_feed_floor", "okm_feed_leases", "products"]);
   const body = fed.catalog.objects.find((object) => object.kind === "function");
   expect(body?.kind).toBe("function");
   if (body?.kind !== "function") return;

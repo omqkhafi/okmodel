@@ -126,7 +126,6 @@ const SPEC_CODES = [
   "OKM1933",
   "OKM1934",
   "OKM1935",
-  "OKM1936",
   "OKM1937",
   "OKM1943",
   "OKM1944",
@@ -638,8 +637,8 @@ test("OKM1060 names a bad column and a bad casing", () => {
   expect(doc.fix).toContain("snake or camel");
 });
 
-test("OKM1201, OKM1204, and OKM1030 are retired", () => {
-  for (const code of ["OKM1201", "OKM1204", "OKM1030"]) expect(errorDoc(code)).toBeUndefined();
+test("OKM1201, OKM1204, OKM1030, and OKM1936 are retired", () => {
+  for (const code of ["OKM1201", "OKM1204", "OKM1030", "OKM1936"]) expect(errorDoc(code)).toBeUndefined();
 });
 
 test("registered table columns narrow OkmError.is", () => {

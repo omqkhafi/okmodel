@@ -1,25 +1,17 @@
 /**
  * Durable change feed for a named `watch(name, ...)`.
  *
- * The active consumer holds a session advisory lock on a reserved connection.
- * A standby with the same name waits and takes the lock when the holder
- * leaves. The read is the truth: only rows with `xid` below the snapshot
- * horizon are delivered, in `(xid, seq)` order. The cursor is that pair, and the
- * first pass writes it even when it reads nothing. `transaction: true` runs the handler and the
- * cursor update in one transaction. A transaction-pooler URL, or a listen
- * connection that heard nothing, refuses that form: a session lock is lost
- * when the pooler resets the connection. The feed itself then uses a
- * transaction-scoped lock for the batch.
+ * The active consumer holds a row in `okm_feed_leases` (decision:feed-lease-is-a-fenced-row).
+ * A pass takes or renews it in one statement on the server clock, and reads the cursor with it.
+ * The cursor moves only while the row still names this holder and epoch. No connection is held,
+ * so one path serves every driver, pool size, and pooler. The read is the truth: only rows with
+ * `xid` below the snapshot horizon are delivered, in `(xid, seq)` order. The cursor is that pair,
+ * and the first pass writes it even when it reads nothing. `transaction: true` runs the handler
+ * and the fenced cursor update in one transaction.
  */
 
-import type {
-  DriverConnection,
-  DriverPool,
-  ExecuteResult,
-  WireValue,
-} from "../contracts/driver.js";
+import type { DriverPool, ExecuteResult, WireValue } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
-import { poolerUrlSignal } from "../dialects/pg/pooler-url.js";
 import { qualifiedIdent, quoteLiteral } from "../dialects/pg/quote.js";
 import { parseKeep } from "../dialects/pg/watch-keep.js";
 import type { Session } from "./client.js";
@@ -39,20 +31,36 @@ export type FeedDelivery = {
   readonly owner: object;
   readonly token: string | undefined;
   readonly stopped: () => boolean;
-  /** The push hub, for its self-test. Absent when the table does not push. */
-  readonly hub:
-    | {
-        readonly connecting?: Promise<{ readonly silent?: boolean }> | undefined;
-        readonly proof?: { readonly silent?: boolean } | undefined;
-      }
-    | undefined;
   /** Ends the subscription: `run()` rejects with `reason`. */
   readonly end: (reason: OkmError) => void;
 };
 
+/**
+ * How long a lease lasts without a renewal, in milliseconds. Not an option.
+ *
+ * A pass renews it at a third of this, so a crashed holder is replaced after 15 s and a live one
+ * keeps its name through a long handler. Mutable only so a test can lower it.
+ */
+export const feedLease = { ttlMs: 15_000 };
+
+/** The lease this process holds on one name of one pool. */
 type Lease = {
   readonly owner: object;
-  readonly conn: DriverConnection;
+  readonly holder: string;
+  /** A pass is running: a release waits for it to finish. */
+  running: boolean;
+  /** `stop()` came during the pass. The pass deletes the row when it ends. */
+  released: boolean;
+};
+
+/** What one pass holds: the lease row as this pass took it. */
+type Held = {
+  readonly rel: string;
+  readonly name: string;
+  readonly holder: string;
+  readonly epoch: string;
+  /** A renewal found the row taken. */
+  lost: boolean;
 };
 
 const leases = new Map<string, Lease>();
@@ -80,60 +88,41 @@ export async function deliverFeed(input: FeedDelivery): Promise<void> {
       { kind: "invalid" },
     );
   }
-  const keepMs = keep.ms;
   const rel = model?.sql ?? input.table;
-  const url = input.session.targetUrl ?? input.session.listenUrl;
-  const pooled = url !== undefined ? poolerUrlSignal(url) : undefined;
-  if (input.call.transactional) {
-    const proof = await (input.hub?.connecting ?? input.hub?.proof);
-    const why =
-      pooled?.detail ?? (proof?.silent === true ? "the push self-test heard nothing" : "");
-    if (why.length > 0) {
-      throw new OkmError(
-        "OKM1936",
-        `watch feed cannot run its handler transaction on a transaction pooler (${why}). Use a direct or session connection.`,
-        { kind: "unavailable" },
-      );
+  const name = input.call.name;
+  const feed = feedOf(model?.ns ?? "public");
+  const pool = input.session.pool;
+  const key = leaseKey(pool, rel, name);
+  // Two subscriptions of one name on one pool: the second is a standby with no statement.
+  const slot = leases.get(key);
+  if (slot !== undefined && slot.owner !== input.owner) return;
+  const holder = slot?.holder ?? crypto.randomUUID();
+  const lease = slot ?? { owner: input.owner, holder, running: false, released: false };
+  lease.running = true;
+  let held: Held | undefined;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  try {
+    const taken = await takeLease(pool, feed, rel, name, holder);
+    if (taken === undefined) return;
+    held = { rel, name, holder, epoch: taken.epoch, lost: false };
+    leases.set(key, lease);
+    timer = renewWhileRunning(pool, feed, held);
+    await pass(input, feed, held, taken.cursor, keep.ms);
+  } finally {
+    clearInterval(timer);
+    lease.running = false;
+    // Not held (a standby, a failed statement, a lost lease) or released: the pool lets go.
+    if (leases.get(key) === lease && (lease.released || held === undefined || held.lost)) {
+      leases.delete(key);
+      if (lease.released) await deleteLease(pool, feed, rel, name, holder);
     }
   }
-  if (pooled !== undefined) {
-    await pooledPass(input, rel, keepMs);
-    return;
-  }
-  // A lease plus the feed's own reads need two connections. PGlite and `max: 1`
-  // report size 1 (`stats().size` is the configured max on a pooled driver).
-  // decision:one-spelling-per-idea-and-no-silent-form
-  const room = input.session.pool.stats().size;
-  if (room < 2) {
-    const error = new OkmError(
-      "OKM1120",
-      `A named watch holds one connection for its lease and reads on another. This pool has ${String(room)}.`,
-      {
-        fix: {
-          summary:
-            "Use a pool whose max is at least 2. PGlite has one connection, so a named watch cannot run on it.",
-        },
-      },
-    );
-    input.end(error);
-    throw error;
-  }
-  const held = await holdLease(input, rel);
-  if (!held || input.stopped()) return;
-  if (input.call.transactional) {
-    const { tx } = await import("./transaction.js");
-    await tx(input.session, [
-      async (client: object) => {
-        await pass(connectionPool(client, input.table), input, rel, keepMs, client);
-      },
-    ]);
-    return;
-  }
-  await pass(input.session.pool, input, rel, keepMs, undefined);
 }
 
 /**
- * Drops the session lock when `owner` still holds it.
+ * Deletes the lease row when `owner` still holds it, so a standby takes over at its next wake.
+ *
+ * During a pass (`stop()` from inside the handler) the pass deletes it after its cursor moved.
  *
  * @param session - Client session
  * @param table - Table name
@@ -146,12 +135,17 @@ export async function releaseFeed(
   name: string,
   owner: object,
 ): Promise<void> {
-  const rel = session.schema.model[table]?.sql ?? table;
+  const model = session.schema.model[table];
+  const rel = model?.sql ?? table;
   const key = leaseKey(session.pool, rel, name);
   const slot = leases.get(key);
   if (slot === undefined || slot.owner !== owner) return;
+  if (slot.running) {
+    slot.released = true;
+    return;
+  }
   leases.delete(key);
-  await slot.conn.release().catch(() => undefined);
+  await deleteLease(session.pool, feedOf(model?.ns ?? "public"), rel, name, slot.holder);
 }
 
 /**
@@ -207,8 +201,9 @@ export async function feedDoctorText(pool: Pool, namespace = "public"): Promise<
      limit 1`,
     [],
   );
+  const leased = await leaseLines(pool, feed);
   const lines: string[] = [];
-  if (consumers.rows.length === 0) lines.push("feed: no consumers.");
+  if (consumers.rows.length === 0 && leased.size === 0) lines.push("feed: no consumers.");
   const late = new Set(behind.rows.map((row) => `${text(row[0])}/${text(row[1])}`));
   for (const row of consumers.rows) {
     const label = `${text(row[0])}/${text(row[1])}`;
@@ -217,6 +212,7 @@ export async function feedDoctorText(pool: Pool, namespace = "public"): Promise<
       `feed ${label}: cursor ${pair(row[2], row[3])}, head ${pair(row[4], row[5])}, lag ${seconds(row[6])}.`,
     );
   }
+  for (const [label, line] of leased) lines.push(`feed ${label}: ${line}.`);
   for (const row of behind.rows) {
     lines.push(
       `feed ${text(row[0])}/${text(row[1])}: cursor ${pair(row[2], row[3])} is behind the retention floor ${pair(row[4], row[5])}.`,
@@ -231,77 +227,114 @@ export async function feedDoctorText(pool: Pool, namespace = "public"): Promise<
   return `${lines.join("\n")}\n`;
 }
 
-async function pooledPass(input: FeedDelivery, rel: string, keepMs: number): Promise<void> {
-  const conn = await checkout(input.session.pool);
-  let open = false;
-  try {
-    await conn.execute("begin", []);
-    open = true;
-    const got = await conn.execute("select pg_try_advisory_xact_lock(hashtextextended($1, 0))", [
-      lockToken(rel, input.call.name),
-    ]);
-    if (!locked(cell(got, 0))) {
-      await conn.execute("rollback", []);
-      open = false;
-      return;
-    }
-    await pass(conn, input, rel, keepMs, undefined);
-    await conn.execute("commit", []);
-    open = false;
-  } catch (error) {
-    if (open) await conn.execute("rollback", []).catch(() => undefined);
-    throw error;
-  } finally {
-    await releaseQuiet(conn);
+/**
+ * Takes or renews the lease and reads the cursor, in one statement on the server clock.
+ *
+ * @returns `undefined` when another live holder has the name
+ */
+/** `rel/name` to its holder, expiry, and epoch. Empty before the lease table is migrated. */
+async function leaseLines(pool: Pool, feed: Feed): Promise<Map<string, string>> {
+  const lines = new Map<string, string>();
+  const exists = await pool.execute(`select to_regclass(${quoteLiteral(feed.leases)})::text`, [], {
+    replay: true,
+  });
+  if ((cell(exists, 0) ?? "").length === 0) return lines;
+  const result = await pool.execute(
+    `select rel, name, holder::text, epoch::text,
+       extract(epoch from (until - clock_timestamp()))::text
+     from ${feed.leases} order by rel, name`,
+    [],
+  );
+  for (const row of result.rows) {
+    const left = Number(text(row[4]));
+    const expiry = left > 0 ? `expires in ${seconds(left)}` : `expired ${seconds(-left)} ago`;
+    lines.set(
+      `${text(row[0])}/${text(row[1])}`,
+      `lease holder ${text(row[2]).slice(0, 8)}, ${expiry}, epoch ${text(row[3])}`,
+    );
   }
+  return lines;
 }
 
-async function holdLease(input: FeedDelivery, rel: string): Promise<boolean> {
-  const key = leaseKey(input.session.pool, rel, input.call.name);
-  const existing = leases.get(key);
-  if (existing !== undefined) {
-    if (existing.owner !== input.owner) return false;
-    try {
-      await existing.conn.execute("select 1", []);
-      return true;
-    } catch {
-      leases.delete(key);
-      await releaseQuiet(existing.conn);
-    }
-  }
-  const conn = await checkout(input.session.pool);
-  try {
-    const got = await conn.execute("select pg_try_advisory_lock(hashtextextended($1, 0))", [
-      lockToken(rel, input.call.name),
-    ]);
-    if (!locked(cell(got, 0))) {
-      await releaseQuiet(conn);
-      return false;
-    }
-    leases.set(key, { owner: input.owner, conn });
-    return true;
-  } catch (error) {
-    await releaseQuiet(conn);
-    throw error;
-  }
+async function takeLease(
+  pool: Pool,
+  feed: Feed,
+  rel: string,
+  name: string,
+  holder: string,
+): Promise<{ readonly epoch: string; readonly cursor: Mark | undefined } | undefined> {
+  const result = await pool.execute(
+    `with lease as (
+       insert into ${feed.leases} as l (rel, name, holder, until)
+       values ($1, $2, $3::uuid, clock_timestamp() + ($4::double precision * interval '1 millisecond'))
+       on conflict (rel, name) do update
+       set holder = excluded.holder, until = excluded.until,
+         epoch = l.epoch + (l.holder <> excluded.holder)::int
+       where l.holder = excluded.holder or l.until < clock_timestamp()
+       returning epoch
+     )
+     select lease.epoch::text, c.xid::text, c.seq::text
+     from lease left join ${feed.cursors} c on c.rel = $1 and c.name = $2`,
+    [rel, name, holder, String(feedLease.ttlMs)],
+  );
+  const row = result.rows[0];
+  if (row === undefined) return undefined;
+  const xid = text(row[1]);
+  const seq = text(row[2]);
+  return {
+    epoch: text(row[0]),
+    cursor: xid.length === 0 || seq.length === 0 ? undefined : { xid, seq },
+  };
 }
 
-async function checkout(pool: DriverPool): Promise<DriverConnection> {
-  const conn = await pool.reserve?.();
-  if (conn === undefined) {
-    throw new OkmError("OKM1111", "watch feed needs a pool that can reserve a connection.", {
-      kind: "unavailable",
-    });
-  }
-  return conn;
+/**
+ * Extends the lease while a pass runs. An idle feed writes nothing.
+ *
+ * A renewal that cannot run (one connection, held by the handler's transaction) waits or fails.
+ * The fenced cursor update is what decides, so a late renewal is never wrong.
+ */
+function renewWhileRunning(
+  pool: Pool,
+  feed: Feed,
+  held: Held,
+): ReturnType<typeof setInterval> {
+  let pending = false;
+  return setInterval(() => {
+    if (pending) return;
+    pending = true;
+    pool
+      .execute(
+        `update ${feed.leases}
+         set until = clock_timestamp() + ($5::double precision * interval '1 millisecond')
+         where rel = $1 and name = $2 and holder = $3::uuid and epoch = $4::bigint
+         returning 1`,
+        [held.rel, held.name, held.holder, held.epoch, String(feedLease.ttlMs)],
+      )
+      .then((result) => {
+        if (result.rows.length === 0) held.lost = true;
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        pending = false;
+      });
+  }, feedLease.ttlMs / 3);
 }
 
-async function releaseQuiet(conn: DriverConnection): Promise<void> {
-  try {
-    await conn.release();
-  } catch {
-    // The connection is already finished. The lock leaves with it.
-  }
+/** Best effort: a row that stays expires by itself. */
+async function deleteLease(
+  pool: Pool,
+  feed: Feed,
+  rel: string,
+  name: string,
+  holder: string,
+): Promise<void> {
+  await pool
+    .execute(`delete from ${feed.leases} where rel = $1 and name = $2 and holder = $3::uuid`, [
+      rel,
+      name,
+      holder,
+    ])
+    .catch(() => undefined);
 }
 
 type Mark = { readonly xid: string; readonly seq: string };
@@ -309,7 +342,12 @@ type Mark = { readonly xid: string; readonly seq: string };
 const ZERO: Mark = { xid: "0", seq: "0" };
 
 /** The feed tables, schema-qualified, so a read never depends on the session `search_path`. */
-type Feed = { readonly changes: string; readonly cursors: string; readonly floor: string };
+type Feed = {
+  readonly changes: string;
+  readonly cursors: string;
+  readonly floor: string;
+  readonly leases: string;
+};
 
 const feeds = new Map<string, Feed>();
 
@@ -326,6 +364,7 @@ function feedOf(namespace: string): Feed {
       changes: qualifiedIdent(namespace, "okm_changes"),
       cursors: qualifiedIdent(namespace, "okm_cursors"),
       floor: qualifiedIdent(namespace, "okm_feed_floor"),
+      leases: qualifiedIdent(namespace, "okm_feed_leases"),
     };
     feeds.set(namespace, feed);
   }
@@ -334,31 +373,30 @@ function feedOf(namespace: string): Feed {
 
 type Stored = FeedChange & Mark;
 
+/** One delivery under a held lease. A refused cursor update ends it: the name moved on. */
 async function pass(
-  pool: Pool,
   input: FeedDelivery,
-  rel: string,
+  feed: Feed,
+  held: Held,
+  stored: Mark | undefined,
   keepMs: number,
-  txClient: object | undefined,
 ): Promise<void> {
   if (input.stopped()) return;
-  const env: Env = {
-    session: input.session,
-    table: input.table,
-    client: txClient,
-    end: input.end,
-  };
-  const name = input.call.name;
-  const feed = feedOf(input.session.schema.model[input.table]?.ns ?? "public");
-  let cursor = await readCursor(pool, feed, rel, name);
+  const pool = input.session.pool;
+  const { rel, name } = held;
+  const env: Env = { session: input.session, table: input.table, client: undefined, end: input.end };
+  let cursor = stored;
   if (cursor === undefined) {
     // The first pass writes the cursor even when there is nothing to read, so a change committed
     // between this pass and the next is delivered and not lost to a later "now".
     const start = await firstMark(pool, feed, rel, input.call.from);
-    if (input.call.from === "snapshot" && !(await scanSnapshot(input.call, env, input.stopped))) {
-      return;
-    }
-    await advance(pool, feed, rel, name, start);
+    if (input.call.from === "snapshot") {
+      const stop = (): boolean => input.stopped() || held.lost;
+      const scanned = await deliver(input, feed, held, undefined, start, (scan) =>
+        scanSnapshot(input.call, scan, stop),
+      );
+      if (!scanned) return;
+    } else if (!(await advance(pool, feed, held, undefined, start))) return;
     cursor = start;
   }
   const floor = await readFloor(pool, feed, rel);
@@ -384,12 +422,12 @@ async function pass(
         },
       );
       // A cursor behind retention cannot recover by trying again: the subscription ends here.
-      input.end(error);
+      env.end(error);
       throw error;
     }
     const again = input.call.onResync;
     if (typeof again === "function") await Promise.resolve(again(info));
-    await advance(pool, feed, rel, name, head);
+    if (!(await advance(pool, feed, held, cursor, head))) return;
     cursor = head;
   }
   const changes = await readAll(
@@ -401,12 +439,53 @@ async function pass(
     input.stopped,
     exactColumns(input.session, input.table),
   );
-  if (changes.length > 0) {
-    await deliverBatch(input.call, env, changes.map(publish));
-    const last = changes[changes.length - 1];
-    if (last !== undefined) await advance(pool, feed, rel, name, last);
+  const last = changes[changes.length - 1];
+  if (last !== undefined) {
+    const moved = await deliver(input, feed, held, cursor, last, async (batch) => {
+      await deliverBatch(input.call, batch, changes.map(publish));
+      return true;
+    });
+    if (!moved) return;
   }
   if (!input.stopped()) await prune(pool, feed, rel, keepMs);
+}
+
+/**
+ * Runs `run`, then moves the cursor from `from` to `to` under the lease.
+ *
+ * With `transaction: true` both are one transaction, and a refused update rolls the handler's
+ * writes back. The lease row is locked only from that update to the commit.
+ *
+ * @returns False when the cursor did not move: `run` ended early, or the lease is lost
+ */
+async function deliver(
+  input: FeedDelivery,
+  feed: Feed,
+  held: Held,
+  from: Mark | undefined,
+  to: Mark,
+  run: (env: Env) => Promise<boolean>,
+): Promise<boolean> {
+  const env = { session: input.session, table: input.table, end: input.end };
+  if (!input.call.transactional) {
+    if (!(await run({ ...env, client: undefined }))) return false;
+    return advance(input.session.pool, feed, held, from, to);
+  }
+  const { tx } = await import("./transaction.js");
+  const refused = new Error("The feed lease is lost.");
+  try {
+    return (await tx(input.session, [
+      async (client: object) => {
+        if (!(await run({ ...env, client }))) return false;
+        const pool = connectionPool(client, input.table);
+        if (!(await advance(pool, feed, held, from, to))) throw refused;
+        return true;
+      },
+    ])) as boolean;
+  } catch (error) {
+    if (error === refused) return false;
+    throw error;
+  }
 }
 
 /**
@@ -428,23 +507,6 @@ async function firstMark(
   const result = await pool.execute("select pg_snapshot_xmin(pg_current_snapshot())::text", []);
   const mark: Mark = { xid: text(result.rows[0]?.[0]), seq: "0" };
   return floor !== undefined && later(floor, mark) ? floor : mark;
-}
-
-async function readCursor(
-  pool: Pool,
-  feed: Feed,
-  rel: string,
-  name: string,
-): Promise<Mark | undefined> {
-  const result = await pool.execute(
-    `select xid::text, seq::text from ${feed.cursors} where rel = $1 and name = $2`,
-    [rel, name],
-  );
-  const row = result.rows[0];
-  const xid = text(row?.[0]);
-  const seq = text(row?.[1]);
-  if (xid.length === 0 || seq.length === 0) return undefined;
-  return { xid, seq };
 }
 
 /**
@@ -549,21 +611,47 @@ async function readAll(
   return rows;
 }
 
+/**
+ * The fenced cursor update.
+ *
+ * It writes only while the lease row names this holder and epoch, extends the lease, and moves
+ * only from the position this pass read, so a pass that read an older cursor cannot pass.
+ */
 async function advance(
   pool: Pool,
   feed: Feed,
-  rel: string,
-  name: string,
-  mark: Mark,
-): Promise<void> {
-  await pool.execute(
-    `insert into ${feed.cursors} (rel, name, xid, seq)
-     values ($1, $2, $3::xid8, $4::bigint)
+  held: Held,
+  from: Mark | undefined,
+  to: Mark,
+): Promise<boolean> {
+  const result = await pool.execute(
+    `with held as (
+       update ${feed.leases}
+       set until = clock_timestamp() + ($9::double precision * interval '1 millisecond')
+       where rel = $1 and name = $2 and holder = $3::uuid and epoch = $4::bigint
+       returning 1
+     )
+     insert into ${feed.cursors} (rel, name, xid, seq)
+     select $1, $2, $5::xid8, $6::bigint from held
      on conflict (rel, name) do update
      set xid = excluded.xid, seq = excluded.seq
-     where (okm_cursors.xid, okm_cursors.seq) < (excluded.xid, excluded.seq)`,
-    [rel, name, mark.xid, mark.seq],
+     where (okm_cursors.xid, okm_cursors.seq) = ($7::xid8, $8::bigint)
+     returning 1`,
+    [
+      held.rel,
+      held.name,
+      held.holder,
+      held.epoch,
+      to.xid,
+      to.seq,
+      from?.xid ?? null,
+      from?.seq ?? null,
+      String(feedLease.ttlMs),
+    ],
   );
+  if (result.rows.length > 0) return true;
+  held.lost = true;
+  return false;
 }
 
 async function prune(pool: Pool, feed: Feed, rel: string, keepMs: number): Promise<void> {
@@ -625,11 +713,6 @@ function leaseKey(pool: object, rel: string, name: string): string {
   return `${String(id)}\u0000${rel}\u0000${name}`;
 }
 
-function lockToken(rel: string, name: string): string {
-  // Postgres text rejects a NUL byte. Unit separator stays out of an identifier.
-  return `okm-feed\u001f${rel}\u001f${name}`;
-}
-
 function cell(result: ExecuteResult, index: number): string | undefined {
   const value = result.rows[0]?.[index];
   if (value === null || value === undefined) return undefined;
@@ -639,10 +722,6 @@ function cell(result: ExecuteResult, index: number): string | undefined {
 function text(value: WireValue | undefined): string {
   if (value === null || value === undefined) return "";
   return String(value);
-}
-
-function locked(value: string | undefined): boolean {
-  return value === "true" || value === "t" || value === "1";
 }
 
 function readOp(value: WireValue | undefined): FeedChange["op"] | undefined {

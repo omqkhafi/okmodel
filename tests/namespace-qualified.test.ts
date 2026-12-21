@@ -84,9 +84,9 @@ test("a malformed externals file is OKM1122", () => {
   }
 });
 
-const QUALIFIED_FEED = /okm_(changes|cursors|feed_floor)/g;
+const QUALIFIED_FEED = /okm_(changes|cursors|feed_floor|feed_leases)/g;
 
-/** Every `okm_changes`, `okm_cursors`, and `okm_feed_floor` in `text` is `"schema"."name"`. */
+/** Every `okm_changes`, `okm_cursors`, `okm_feed_floor`, and `okm_feed_leases` in `text` is `"schema"."name"`. */
 function unqualified(text: string): string[] {
   const found: string[] = [];
   for (const match of text.matchAll(QUALIFIED_FEED)) {

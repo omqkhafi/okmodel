@@ -10,6 +10,7 @@ import { appendFileSync } from "node:fs";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { From, watch } from "../src/runtime/pg/watch.js";
+import { feedLease } from "../src/runtime/watch-feed.js";
 
 const url = process.argv[2];
 const log = process.argv[3];
@@ -23,6 +24,8 @@ const products = table(
 );
 const app = schema({ casing: "snake", tables: [products] });
 
+// A short lease, so the takeover after the kill is seconds and not 15.
+feedLease.ttlMs = 3_000;
 const db = connect(url, { schema: app, max: 4 });
 const sub = db.products.watch("search", { from: From.start, maxLag: "1s" }, (changes) => {
   const lines = changes.map(

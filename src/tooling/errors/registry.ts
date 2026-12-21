@@ -851,14 +851,6 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.11",
   },
   {
-    code: "OKM1936",
-    title: "Watch feed pooler",
-    summary:
-      "A watch feed handler asked for its transaction (transaction: true) on a target taken for a transaction pooler: a URL the pooler signal calls pooled, or a listen connection that opened and heard nothing in the delivery self-test. The cursor was not moved. A feed without that transaction still delivers changes.",
-    fix: "Use a direct or session connection for the handler transaction, or omit transaction: true.",
-    since: "0.11",
-  },
-  {
     code: "OKM1937",
     title: "Fill expression timeout",
     summary:
@@ -1029,7 +1021,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1807",
     title: "Publication includes OKM table",
     summary:
-      "A publication lists an okm_* table of the catalog schema. okm_changes, okm_cursors, okm_feed_floor, and okm_meta belong to this database. A subscriber that receives them replays the wrong feed and the wrong catalog hash. okm check fails and does not change the publication.",
+      "A publication lists an okm_* table of the catalog schema. okm_changes, okm_cursors, okm_feed_floor, okm_feed_leases, and okm_meta belong to this database. A subscriber that receives them replays the wrong feed and the wrong catalog hash. okm check fails and does not change the publication.",
     fix: "Remove the okm_* tables from the publication: alter publication <name> drop table <schema>.<table>. List the application tables instead of FOR ALL TABLES.",
     since: "0.12",
   },
