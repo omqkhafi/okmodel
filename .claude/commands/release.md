@@ -12,4 +12,6 @@ Release `$ARGUMENTS`. This command dispatches the Release workflow and nothing e
 4. Find the run: `gh run list --workflow release.yml --limit 1 --json databaseId,status,url`. Follow it with `gh run watch <id> --exit-status`.
 5. Report the result and the run URL. On a failure, name the failed job and tell Ali: open the Actions tab and choose Re-run failed jobs. The run is the resume path. Do not dispatch again: the guard refuses a version whose tag or npm version already exists.
 
+Release prep, before this command: the stored baselines are refreshed in the release pull request, never in a feature pull request. On the pinned Bun, after `bun run build`, run `bun ./scripts/entry-cost.ts update` (`tests/fixtures/entry-cost/`), read the diff, and commit it with the version bump. The entry-cost comparison only reports on a pull request (`PERF.md`, `decision:baselines-report-and-only-absolute-and-purity-gates-block`), so a stale baseline does not stop the release, but the next pull request's report starts from these files. This command does not run the update and does not edit them. The size baselines (`docs/size.md`) are refreshed the same way.
+
 A failed `promote / latest` leaves the version on the npm `next` tag and `latest` unchanged. The job summary says which.

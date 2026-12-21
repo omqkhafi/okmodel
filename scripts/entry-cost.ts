@@ -5,26 +5,29 @@
  * They do not see what an unbundled app loads, or what a bundler without
  * splitting inlines. These gates do:
  *
- * 1. File set. The static closure of every `package.json` export, against
- *    `tests/fixtures/entry-cost/entries.txt`. A gained file fails, and so does a lost
- *    one: the baseline is always what `dist/` holds. Bytes are reported.
- * 2. Forbidden modules. A runtime entry never reaches the DDL renderer, the
- *    plan order, the catalog document, or `tooling`. Today's violations are
- *    in `known-violations.txt`. A new one fails, and so does a listed one that is gone.
- * 3. Featureless load list. The files a PGlite CRUD app loads on Node and on Bun,
- *    against `featureless-node.txt` and `featureless-bun.txt`. A new file fails, and so
- *    does a file that no longer loads.
- * 4. Dialect-free runtime files. A file in `dialect-free.txt` that gains a static
- *    path to `src/dialects/` fails. So does a runtime file that became dialect-free and is
- *    not listed, and a listed file that is gone: the list is what the source holds.
+ * Two kinds of finding (`decision:baselines-report-and-only-absolute-and-purity-gates-block`):
  *
- *   bun ./scripts/entry-cost.ts            run the gates
+ * - Blocking. A purity rule or an absolute fact. The exit code is non-zero.
+ *   1. A runtime entry reaches a forbidden module that `known-violations.txt` does not list
+ *      (the DDL renderer, the plan order, the catalog document, `tooling`).
+ *   2. A file in `dialect-free.txt` gains a static path to `src/dialects/`.
+ * - Drift. A comparison against a stored baseline in `tests/fixtures/entry-cost/`. It is printed
+ *   as a table and never changes the exit code. `update` refreshes the files at release prep.
+ *   1. File set. The static closure of every `package.json` export against `entries.txt`:
+ *      a gained or lost file, an entry the file does not know. Bytes are reported.
+ *   2. A listed known violation that no longer occurs.
+ *   3. Featureless load list. The files a PGlite CRUD app loads on Node and on Bun, against
+ *      `featureless-node.txt` and `featureless-bun.txt`. A runtime that cannot trace is a note.
+ *   4. A runtime file that became dialect-free and is not listed, and a listed file that is gone.
+ *
+ *   bun ./scripts/entry-cost.ts            run the gates, print the drift table
+ *   bun ./scripts/entry-cost.ts summary    the same, plus the report, to GITHUB_STEP_SUMMARY; exits 0
  *   bun ./scripts/entry-cost.ts update     rewrite the baselines and load lists
  *   bun ./scripts/entry-cost.ts report     per-entry table, load lists, single-file bundle
  *   bun ./scripts/entry-cost.ts worklist   import edges that bring 40 KB or more
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import {
@@ -75,9 +78,12 @@ export type EntryMeasure = {
   readonly modules: ReadonlySet<string>;
 };
 
-/** Gate results: lines that fail, and lines that only inform. */
+/** Gate results: lines that fail, lines that report drift from a stored baseline, and notes. */
 export type Findings = {
+  /** A purity rule or an absolute fact is broken. Fails the check. */
   readonly problems: readonly string[];
+  /** A stored baseline differs from `dist/` or the source. Reported, never fails. */
+  readonly drift: readonly string[];
   readonly notes: readonly string[];
 };
 
@@ -119,7 +125,7 @@ function measureEntry(graph: DistGraph, entry: ExportEntry): EntryMeasure {
 export function renderEntries(measures: readonly EntryMeasure[]): string {
   const lines = [
     "# Static closure of every public entry, from dist. Bytes are the size of the files in dist.",
-    "# The gate fails when an entry gains or loses a file. Bytes are reported, not gated.",
+    "# A gained or lost file is reported as drift, and so are bytes. Nothing here fails a check.",
     `# Rewrite with: ${UPDATE_COMMAND}`,
   ];
   for (const measure of measures) {
@@ -161,34 +167,33 @@ export function parseEntries(text: string): ReadonlyMap<string, BaselineEntry> {
 }
 
 /**
- * Gate 1. An entry whose file set gains a file fails, and so does one that loses a file:
- * a baseline that lists a file the entry no longer loads is stale and would let it come back
- * unseen. So does an entry the baseline does not know.
+ * Drift 1. An entry whose file set gains or loses a file, an entry the baseline does not know,
+ * and a baseline entry the package no longer exports. All of it is drift: `entries.txt` is a
+ * stored baseline, refreshed at release prep.
  *
  * @param measures - The measured entries
  * @param baseline - Text of `entries.txt`
- * @returns Problems and notes
+ * @returns Drift lines
  */
 export function fileSetFindings(measures: readonly EntryMeasure[], baseline: string): Findings {
   const known = parseEntries(baseline);
-  const problems: string[] = [];
-  const notes: string[] = [];
+  const drift: string[] = [];
   const refresh = `review it, then run: ${UPDATE_COMMAND}`;
   for (const measure of measures) {
     const before = known.get(measure.name);
     if (before === undefined) {
-      problems.push(`${measure.name} is a public entry the baseline does not know; ${refresh}`);
+      drift.push(`${measure.name} is a public entry the baseline does not know; ${refresh}`);
       continue;
     }
     const gained = measure.ids.filter((id) => !before.bytes.has(id));
     const lost = [...before.bytes.keys()].filter((id) => !measure.bytes.has(id));
     if (gained.length > 0) {
-      problems.push(
+      drift.push(
         `${measure.name} gains ${String(gained.length)} file${gained.length === 1 ? "" : "s"}: ${gained.join(", ")}; ${refresh}`,
       );
     }
     if (lost.length > 0) {
-      problems.push(
+      drift.push(
         `${measure.name} loses ${String(lost.length)} file${lost.length === 1 ? "" : "s"}: ${lost.join(", ")}; baseline is stale, run ${UPDATE_COMMAND}`,
       );
     }
@@ -196,9 +201,9 @@ export function fileSetFindings(measures: readonly EntryMeasure[], baseline: str
   const names = new Set(measures.map((measure) => measure.name));
   for (const name of known.keys()) {
     if (!names.has(name))
-      problems.push(`the baseline lists ${name}, which package.json no longer exports; ${refresh}`);
+      drift.push(`the baseline lists ${name}, which package.json no longer exports; ${refresh}`);
   }
-  return { problems, notes };
+  return { problems: [], drift, notes: [] };
 }
 
 /** One forbidden-module rule. */
@@ -276,11 +281,12 @@ export function violations(
 }
 
 /**
- * Gate 2. A violation that is not listed fails. A listed violation that no longer occurs fails.
+ * Gate 2, blocking. A forbidden module that `known-violations.txt` does not list fails: a runtime
+ * entry must not reach it. A listed violation that no longer occurs is drift.
  *
  * @param found - Output of {@link violations}
  * @param knownText - Text of `known-violations.txt`: `<entry>\t<pattern>\t<reason>`
- * @returns Problems and notes
+ * @returns Problems, drift, and notes
  */
 export function forbiddenFindings(found: readonly Violation[], knownText: string): Findings {
   const listed = new Map<string, string>();
@@ -289,6 +295,7 @@ export function forbiddenFindings(found: readonly Violation[], knownText: string
     listed.set(`${entry}\t${pattern}`, reason);
   }
   const problems: string[] = [];
+  const drift: string[] = [];
   const seen = new Set<string>();
   for (const item of found) {
     const key = `${item.entry}\t${item.pattern}`;
@@ -301,39 +308,37 @@ export function forbiddenFindings(found: readonly Violation[], knownText: string
   for (const [key, reason] of listed) {
     if (seen.has(key)) continue;
     const [entry = "", pattern = ""] = key.split("\t");
-    problems.push(
+    drift.push(
       `known violation is gone: ${entry} no longer reaches ${pattern} (${reason}); delete the line from ${ENTRY_COST_FILES.known}`,
     );
   }
   return {
     problems,
+    drift,
     notes: [`${String(found.length)} known violations (${String(listed.size)} listed)`],
   };
 }
 
 /**
- * Gate 3. A traced file that is not in the committed list fails, and so does a listed file
- * that the app no longer loads.
+ * Drift 3. A traced file that is not in the committed list, and a listed file that the app no
+ * longer loads. A runtime that cannot trace is a note: nothing was compared.
  *
  * @param graph - The dist graph
  * @param trace - Output of {@link traceLoads}
  * @param listText - Text of the committed list for that runtime
- * @param skippedIsProblem - Whether a runtime that could not trace fails the gate
- * @returns Problems and notes
+ * @returns Drift lines and notes
  */
-export function loadListFindings(
-  graph: DistGraph,
-  trace: Trace,
-  listText: string,
-  skippedIsProblem: boolean,
-): Findings {
+export function loadListFindings(graph: DistGraph, trace: Trace, listText: string): Findings {
   if ("skipped" in trace) {
-    const line = `featureless load on ${trace.runtime}: not traced, ${trace.skipped}`;
-    return skippedIsProblem ? { problems: [line], notes: [] } : { problems: [], notes: [line] };
+    return {
+      problems: [],
+      drift: [],
+      notes: [`featureless load on ${trace.runtime}: not traced, ${trace.skipped}`],
+    };
   }
   const listed = new Set(dataLines(listText));
   const loaded = new Set(trace.files.map((path) => graph.files.get(path)?.id ?? path));
-  const problems = [...loaded]
+  const drift = [...loaded]
     .filter((id) => !listed.has(id))
     .sort()
     .map(
@@ -342,30 +347,31 @@ export function loadListFindings(
     );
   const gone = [...listed].filter((id) => !loaded.has(id)).sort();
   if (gone.length > 0) {
-    problems.push(
+    drift.push(
       `a featureless app on ${trace.runtime} no longer loads ${gone.join(", ")}; baseline is stale, run ${UPDATE_COMMAND}`,
     );
   }
-  return { problems, notes: [] };
+  return { problems: [], drift, notes: [] };
 }
 
 /**
- * Gate 4. A listed runtime file that now reaches a dialect fails. So does a runtime file that
- * became dialect-free and is not listed, and a listed file that is gone.
+ * Gate 4, blocking. A listed runtime file that now reaches a dialect fails: a dialect leak into a
+ * dialect-free file. A runtime file that became dialect-free and is not listed, and a listed file
+ * that is gone, are drift.
  *
  * @param root - Repository root
  * @param listText - Text of `dialect-free.txt`
- * @returns Problems and notes
+ * @returns Problems, drift, and notes
  */
 export function dialectFreeFindings(root: string, listText: string): Findings {
   const listed = new Set(dataLines(listText));
   const problems: string[] = [];
-  const notes: string[] = [];
+  const drift: string[] = [];
   const reach = new Map(runtimeDialectReach(root).map((item) => [item.file, item]));
   for (const file of [...listed].sort()) {
     const item = reach.get(file);
     if (item === undefined) {
-      problems.push(
+      drift.push(
         `${file} is listed in ${ENTRY_COST_FILES.dialectFree} and no longer exists; baseline is stale, run ${UPDATE_COMMAND}`,
       );
     } else if (item.dialect !== undefined) {
@@ -378,47 +384,89 @@ export function dialectFreeFindings(root: string, listText: string): Findings {
     (item) => item.dialect === undefined && !listed.has(item.file),
   );
   if (added.length > 0) {
-    problems.push(
+    drift.push(
       `${String(added.length)} runtime file(s) are dialect-free and not listed: ${added.map((i) => i.file).join(", ")}; baseline is stale, run ${UPDATE_COMMAND}`,
     );
   }
-  return { problems, notes };
+  return { problems, drift, notes: [] };
 }
 
 /** Options of {@link checkEntryCost}. */
 export type CheckOptions = {
   /** Runtimes to trace. Default: node and bun. */
   readonly runtimes?: readonly TraceRuntime[];
-  /** Whether a runtime that cannot trace fails the gate. Default: when `CI` is set. */
-  readonly requireRuntimes?: boolean;
 };
 
 /**
- * Runs the four gates against `root`.
+ * Runs the gates against `root`.
  *
  * @param root - A directory with `package.json`, `dist/`, `src/`, and {@link ENTRY_COST_DIR}
  * @param options - Runtimes to trace
- * @returns Problems fail the check. Notes are printed
+ * @returns Problems fail the check. Drift and notes are printed
  */
 export function checkEntryCost(root: string, options: CheckOptions = {}): Findings {
   const graph = readDistOf(root);
   const measures = measureEntries(root, graph);
   const rules = parseForbidden(readData(root, "forbidden"));
-  const required = options.requireRuntimes ?? isCi();
   const parts: Findings[] = [
     fileSetFindings(measures, readData(root, "entries")),
     forbiddenFindings(violations(graph, measures, rules), readData(root, "known")),
     dialectFreeFindings(root, readData(root, "dialectFree")),
   ];
   for (const runtime of options.runtimes ?? (["node", "bun"] as const)) {
-    parts.push(
-      loadListFindings(graph, traceLoads(graph.dir, runtime), readData(root, runtime), required),
-    );
+    parts.push(loadListFindings(graph, traceLoads(graph.dir, runtime), readData(root, runtime)));
   }
   return {
     problems: parts.flatMap((part) => part.problems),
+    drift: parts.flatMap((part) => part.drift),
     notes: parts.flatMap((part) => part.notes),
   };
+}
+
+/**
+ * The drift lines as a markdown table, for the terminal and the job summary.
+ *
+ * @param drift - `Findings.drift`
+ * @returns Report lines
+ */
+export function driftTable(drift: readonly string[]): readonly string[] {
+  if (drift.length === 0) return ["No drift: every stored baseline matches `dist/`.", ""];
+  return [
+    `${String(drift.length)} stored baseline(s) differ from \`dist/\`. Report only: nothing here fails a check. Refresh at release prep with \`${UPDATE_COMMAND}\`.`,
+    "",
+    "| # | drift |",
+    "| ---: | --- |",
+    ...drift.map((line, index) => `| ${String(index + 1)} | ${line.replaceAll("|", "\\|")} |`),
+    "",
+  ];
+}
+
+/**
+ * The job-summary text of `package / size`: blocking findings, the drift table, and the report.
+ * It never throws: a failure to measure is a line in the summary, because the summary only reports.
+ *
+ * @param root - Repository root
+ * @returns Markdown lines
+ */
+export function entryCostSummary(root: string): readonly string[] {
+  const lines = ["## Entry cost (report only)", ""];
+  try {
+    const found = checkEntryCost(root);
+    if (found.problems.length > 0) {
+      lines.push(
+        "Blocking findings. `test / changed` fails on these (`tests/package.entry-cost.test.ts`):",
+        "",
+        ...found.problems.map((problem) => `- ${problem}`),
+        "",
+      );
+    }
+    lines.push(...driftTable(found.drift));
+    for (const note of found.notes) lines.push(`- note: ${note}`);
+    lines.push("", ...entryCostReport(root, false));
+  } catch (error: unknown) {
+    lines.push(`Not measured: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return lines;
 }
 
 /**
@@ -459,13 +507,13 @@ export function updateEntryCost(root: string): readonly string[] {
 
 const DIALECT_FREE_HEADER = [
   "# Files under src/runtime with no static value-import path to src/dialects.",
-  `# The gate fails when a listed file gains one. Rewrite with: ${UPDATE_COMMAND}`,
+  `# A listed file that gains one fails the check. The rest is drift. Rewrite with: ${UPDATE_COMMAND}`,
 ];
 
 function loadHeader(runtime: TraceRuntime): readonly string[] {
   return [
     `# dist files a featureless app loads on ${runtime}: PGlite in memory, connect, insert, one, update, delete.`,
-    `# The gate fails when a file joins or leaves this list. Rewrite with: ${UPDATE_COMMAND}`,
+    `# A file that joins or leaves this list is reported as drift. Rewrite with: ${UPDATE_COMMAND}`,
   ];
 }
 
@@ -477,9 +525,10 @@ function renderList(header: readonly string[], items: readonly string[]): string
  * The report: per-entry cost against the baseline, violations, load lists, the single-file bundle.
  *
  * @param root - Repository root
+ * @param singleFile - Whether to bundle and list the single-file connect bundle (`size-report.ts` has it too)
  * @returns Report lines
  */
-export function entryCostReport(root: string): readonly string[] {
+export function entryCostReport(root: string, singleFile = true): readonly string[] {
   const graph = readDistOf(root);
   const measures = measureEntries(root, graph);
   const base = parseEntries(readData(root, "entries"));
@@ -540,7 +589,7 @@ export function entryCostReport(root: string): readonly string[] {
     if (SINGLE_FILE_ENTRIES.includes(measure.name))
       for (const module of measure.modules) exercised.add(module);
   }
-  lines.push("", ...singleFileReport(root, exercised));
+  if (singleFile) lines.push("", ...singleFileReport(root, exercised));
   return lines;
 }
 
@@ -667,10 +716,6 @@ function fileAt(graph: DistGraph, path: string): DistFile {
   return file;
 }
 
-function isCi(): boolean {
-  return process.env.CI === "true" || process.env.CI === "1";
-}
-
 function kib(bytes: number): string {
   return (bytes / 1024).toFixed(1);
 }
@@ -701,14 +746,21 @@ if (import.meta.main) {
   } else if (command === "check") {
     const found = checkEntryCost(root);
     for (const note of found.notes) console.log(`note: ${note}`);
+    for (const line of driftTable(found.drift)) console.log(line);
     for (const problem of found.problems) console.error(`entry-cost: ${problem}`);
     console.log(
-      `entry-cost: ${found.problems.length === 0 ? "ok" : `${String(found.problems.length)} problem(s)`} in ${String(Math.round(performance.now() - started))} ms`,
+      `entry-cost: ${found.problems.length === 0 ? "ok" : `${String(found.problems.length)} problem(s)`}, ${String(found.drift.length)} drift, in ${String(Math.round(performance.now() - started))} ms`,
     );
     if (found.problems.length > 0) process.exit(1);
+  } else if (command === "summary") {
+    const lines = entryCostSummary(root);
+    for (const line of lines) console.log(line);
+    const summary = process.env.GITHUB_STEP_SUMMARY;
+    if (summary !== undefined && summary.length > 0)
+      appendFileSync(summary, `${lines.join("\n")}\n`);
   } else {
     console.error(
-      "usage: bun ./scripts/entry-cost.ts [check|update|report|worklist [--top N] [--min-kb N]]",
+      "usage: bun ./scripts/entry-cost.ts [check|summary|update|report|worklist [--top N] [--min-kb N]]",
     );
     process.exit(2);
   }

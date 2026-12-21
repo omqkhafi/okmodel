@@ -2,7 +2,8 @@
  * Negative proofs for the per-entry cost gates.
  *
  * Each proof runs the gate on a temporary copy, plants one change, and expects
- * the gate to name it. A control pair shows that a dynamic `import()` is not an
+ * the gate to name it: as a problem when it breaks a purity rule (a forbidden module, a dialect
+ * leak into a dialect-free file), as drift when it only differs from a stored baseline. A control pair shows that a dynamic `import()` is not an
  * edge and that the same statement written as a static import is. No tracked
  * file is edited.
  */
@@ -111,10 +112,10 @@ function baselineOf(dir: string): string {
 test("control: the unplanted fixture passes every gate", () => {
   const dir = makeRoot(SMALL_DIST);
   const { graph, measures } = gates(dir);
-  expect(fileSetFindings(measures, baselineOf(dir)).problems).toEqual([]);
+  expect(fileSetFindings(measures, baselineOf(dir))).toMatchObject({ problems: [], drift: [] });
   const found = violations(graph, measures, parseForbidden(RULES));
   expect(found).toEqual([]);
-  expect(dialectFreeFindings(dir, dialectList(dir)).problems).toEqual([]);
+  expect(dialectFreeFindings(dir, dialectList(dir))).toMatchObject({ problems: [], drift: [] });
 });
 
 test("a static import from a runtime entry to the DDL renderer turns the forbidden-module gate red", () => {
@@ -161,16 +162,18 @@ test("the real runtime entry that plants a DDL import turns the gate red", () =>
     after.measures,
     readFileSync(join(dir, ENTRY_COST_DIR, ENTRY_COST_FILES.entries), "utf8"),
   );
-  expect(sets.problems.some((line) => line.startsWith("okmodel/pg/pglite gains"))).toBe(true);
+  expect(sets.problems).toEqual([]);
+  expect(sets.drift.some((line) => line.startsWith("okmodel/pg/pglite gains"))).toBe(true);
 });
 
-test("a listed violation that no longer occurs fails, and an unlisted one fails", () => {
+test("an unlisted violation fails, and a listed violation that no longer occurs is drift", () => {
   const dir = makeRoot(SMALL_DIST);
   const { graph, measures } = gates(dir);
   const none = violations(graph, measures, parseForbidden(RULES));
   const stale = forbiddenFindings(none, "okmodel/pg\tsrc/dialects/pg/ddl.ts\tremoved by S1\n");
-  expect(stale.problems).toHaveLength(1);
-  expect(stale.problems[0]).toContain(
+  expect(stale.problems).toEqual([]);
+  expect(stale.drift).toHaveLength(1);
+  expect(stale.drift[0]).toContain(
     "known violation is gone: okmodel/pg no longer reaches src/dialects/pg/ddl.ts",
   );
 
@@ -187,21 +190,22 @@ test("a listed violation that no longer occurs fails, and an unlisted one fails"
   ).toHaveLength(1);
 });
 
-test("a new file in an entry's closure turns the file-set gate red, and bytes alone do not", () => {
+test("a new file in an entry's closure is drift, and bytes alone are not", () => {
   const dir = makeRoot(SMALL_DIST);
   const baseline = baselineOf(dir);
 
   appendTo(dir, "dist/shared/bbbbbbbb.js", "export const heavier = 'x'.repeat(100);\n");
   const bigger = fileSetFindings(gates(dir).measures, baseline);
-  expect(bigger.problems).toEqual([]);
+  expect(bigger).toMatchObject({ problems: [], drift: [] });
 
   appendTo(dir, "dist/index.js", 'import "./shared/dddddddd.js";\n');
   const gained = fileSetFindings(gates(dir).measures, baseline);
-  expect(gained.problems).toHaveLength(1);
-  expect(gained.problems[0]).toContain("okmodel gains 1 file: shared/dialects/pg/extra");
+  expect(gained.problems).toEqual([]);
+  expect(gained.drift).toHaveLength(1);
+  expect(gained.drift[0]).toContain("okmodel gains 1 file: shared/dialects/pg/extra");
 });
 
-test("a file that leaves an entry's closure turns the file-set gate red, with the stale-baseline message", () => {
+test("a file that leaves an entry's closure is drift, with the stale-baseline message", () => {
   const dir = makeRoot(SMALL_DIST);
   const baseline = baselineOf(dir);
 
@@ -212,7 +216,8 @@ test("a file that leaves an entry's closure turns the file-set gate red, with th
     '// src/dialects/pg/index.ts\nimport "../../shared/aaaaaaaa.js";\nexport const quote = 1;\n',
   );
   const lost = fileSetFindings(gates(dir).measures, baseline);
-  expect(lost.problems).toEqual([
+  expect(lost.problems).toEqual([]);
+  expect(lost.drift).toEqual([
     `okmodel/pg loses 1 file: shared/dialects/pg/quote; baseline is stale, run ${UPDATE_COMMAND}`,
   ]);
 
@@ -223,15 +228,15 @@ test("a file that leaves an entry's closure turns the file-set gate red, with th
   );
   expect(extra).not.toBe(baseline);
   const stale = fileSetFindings(gates(makeRoot(SMALL_DIST)).measures, extra);
-  expect(stale.problems).toEqual([
+  expect(stale.drift).toEqual([
     `okmodel loses 1 file: shared/dialects/pg/extra; baseline is stale, run ${UPDATE_COMMAND}`,
   ]);
 
   // Refreshing the baseline from what is on disk clears it.
-  expect(fileSetFindings(gates(dir).measures, baselineOf(dir)).problems).toEqual([]);
+  expect(fileSetFindings(gates(dir).measures, baselineOf(dir)).drift).toEqual([]);
 });
 
-test("a public entry the baseline does not know turns the file-set gate red", () => {
+test("a public entry the baseline does not know is drift", () => {
   const dir = makeRoot(SMALL_DIST);
   const baseline = baselineOf(dir);
   write(dir, "dist/extra.js", "// src/contracts/extra.ts\nexport const more = 1;\n");
@@ -248,8 +253,9 @@ test("a public entry the baseline does not know turns the file-set gate red", ()
     }),
   );
   const found = fileSetFindings(gates(dir).measures, baseline);
-  expect(found.problems).toHaveLength(1);
-  expect(found.problems[0]).toContain("okmodel/extra is a public entry the baseline does not know");
+  expect(found.problems).toEqual([]);
+  expect(found.drift).toHaveLength(1);
+  expect(found.drift[0]).toContain("okmodel/extra is a public entry the baseline does not know");
 });
 
 test("a dynamic import() is not an edge, and the same statement as a static import is", () => {
@@ -262,7 +268,7 @@ test("a dynamic import() is not an edge, and the same statement as a static impo
     'export const lazy = () => import("../../shared/dddddddd.js");\n',
   );
   const lazy = gates(dir);
-  expect(fileSetFindings(lazy.measures, baseline).problems).toEqual([]);
+  expect(fileSetFindings(lazy.measures, baseline).drift).toEqual([]);
   const entry = lazy.measures.find((measure) => measure.name === "okmodel/pg");
   expect(entry?.ids).not.toContain("shared/dialects/pg/extra");
 
@@ -272,7 +278,7 @@ test("a dynamic import() is not an edge, and the same statement as a static impo
     "dist/dialects/pg/index.js",
     '// src/dialects/pg/index.ts\nimport "../../shared/aaaaaaaa.js";\nexport const quote = () => import("../../shared/bbbbbbbb.js");\n',
   );
-  expect(fileSetFindings(gates(dir).measures, baseline).problems).toEqual([
+  expect(fileSetFindings(gates(dir).measures, baseline).drift).toEqual([
     `okmodel/pg loses 1 file: shared/dialects/pg/quote; baseline is stale, run ${UPDATE_COMMAND}`,
   ]);
 
@@ -282,7 +288,7 @@ test("a dynamic import() is not an edge, and the same statement as a static impo
     `${SMALL_DIST["dist/dialects/pg/index.js"] ?? ""}import "../../shared/dddddddd.js";\n`,
   );
   const eager = gates(dir);
-  expect(fileSetFindings(eager.measures, baseline).problems).toHaveLength(1);
+  expect(fileSetFindings(eager.measures, baseline).drift).toHaveLength(1);
   expect(eager.measures.find((measure) => measure.name === "okmodel/pg")?.ids).toContain(
     "shared/dialects/pg/extra",
   );
@@ -313,23 +319,25 @@ test("a dialect-free runtime file that gains a dialect import turns that gate re
   ]);
 });
 
-test("a runtime file that becomes dialect-free and is not listed turns that gate red, and so does a gone one", () => {
+test("a runtime file that becomes dialect-free and is not listed is drift, and so is a gone one", () => {
   const dir = makeRoot(SMALL_DIST);
   const listed = dialectList(dir);
   writeFileSync(join(dir, "src/runtime/newcomer.ts"), "export const newcomer = 1;\n");
   const added = dialectFreeFindings(dir, listed);
-  expect(added.problems).toHaveLength(1);
-  expect(added.problems[0]).toContain("src/runtime/newcomer.ts");
-  expect(added.problems[0]).toContain("baseline is stale, run bun ./scripts/entry-cost.ts update");
+  expect(added.problems).toEqual([]);
+  expect(added.drift).toHaveLength(1);
+  expect(added.drift[0]).toContain("src/runtime/newcomer.ts");
+  expect(added.drift[0]).toContain("baseline is stale, run bun ./scripts/entry-cost.ts update");
   const gone = dialectFreeFindings(dir, `${listed}\nsrc/runtime/gone.ts\n`);
-  expect(gone.problems.some((line) => line.startsWith("src/runtime/gone.ts"))).toBe(true);
-  expect(gone.problems.join("\n")).toContain("baseline is stale, run");
+  expect(gone.problems).toEqual([]);
+  expect(gone.drift.some((line) => line.startsWith("src/runtime/gone.ts"))).toBe(true);
+  expect(gone.drift.join("\n")).toContain("baseline is stale, run");
 });
 
 const RUNTIMES: readonly TraceRuntime[] = ["node", "bun"];
 
 for (const runtime of RUNTIMES) {
-  test(`a new file in the featureless load list turns the ${runtime} load-list gate red`, () => {
+  test(`a new file in the featureless load list is ${runtime} drift`, () => {
     const dir = makeRoot(SMALL_DIST);
     const dist = join(dir, "dist");
     const graph = readDist(dist);
@@ -349,7 +357,7 @@ for (const runtime of RUNTIMES) {
       "shared/bbbbbbbb.js",
     ]);
     const listText = first.files.map((path) => graph.files.get(path)?.id ?? path).join("\n");
-    expect(loadListFindings(graph, first, listText, true).problems).toEqual([]);
+    expect(loadListFindings(graph, first, listText)).toMatchObject({ problems: [], drift: [] });
 
     // A static import added to what the app already loads.
     const staticPlant = traceLoads(
@@ -358,9 +366,10 @@ for (const runtime of RUNTIMES) {
       `${app.replace("process.exit(0);", "")}import ${url("shared/dddddddd.js")};\nprocess.exit(0);\n`,
     );
     if ("skipped" in staticPlant) throw new Error(staticPlant.skipped);
-    const staticFound = loadListFindings(graph, staticPlant, listText, true);
-    expect(staticFound.problems).toHaveLength(1);
-    expect(staticFound.problems[0]).toContain(
+    const staticFound = loadListFindings(graph, staticPlant, listText);
+    expect(staticFound.problems).toEqual([]);
+    expect(staticFound.drift).toHaveLength(1);
+    expect(staticFound.drift[0]).toContain(
       `now loads shared/dialects/pg/extra, which is not in featureless-${runtime}.txt: a decision is needed`,
     );
 
@@ -371,30 +380,29 @@ for (const runtime of RUNTIMES) {
       `${app.replace("process.exit(0);", "")}await import(${url("shared/dddddddd.js")});\nprocess.exit(0);\n`,
     );
     if ("skipped" in lazyPlant) throw new Error(lazyPlant.skipped);
-    expect(loadListFindings(graph, lazyPlant, listText, true).problems).toHaveLength(1);
+    expect(loadListFindings(graph, lazyPlant, listText).drift).toHaveLength(1);
 
-    // A file that stops loading leaves a stale list: that fails too, and names the update command.
+    // A file that stops loading leaves a stale list: drift too, and it names the update command.
     const fewer = traceLoads(dist, runtime, `import ${url("index.js")};\nprocess.exit(0);\n`);
     if ("skipped" in fewer) throw new Error(fewer.skipped);
-    const gone = loadListFindings(graph, fewer, listText, true);
-    expect(gone.problems).toEqual([
+    const gone = loadListFindings(graph, fewer, listText);
+    expect(gone.problems).toEqual([]);
+    expect(gone.drift).toEqual([
       `a featureless app on ${runtime} no longer loads dialects/pg/index.js, shared/dialects/pg/quote; baseline is stale, run ${UPDATE_COMMAND}`,
     ]);
     // Each trace spawns the runtime. The default 5 s kills it on a slow runner.
   }, 60_000);
 }
 
-test("a runtime that cannot trace is a note locally and a problem when it is required", () => {
+test("a runtime that cannot trace is a note, never a problem", () => {
   const dir = makeRoot(SMALL_DIST);
   const graph = readDist(join(dir, "dist"));
   const trace = { runtime: "node", skipped: "node is not on PATH" } as const;
-  expect(loadListFindings(graph, trace, "", false)).toEqual({
+  expect(loadListFindings(graph, trace, "")).toEqual({
     problems: [],
+    drift: [],
     notes: ["featureless load on node: not traced, node is not on PATH"],
   });
-  expect(loadListFindings(graph, trace, "", true).problems).toEqual([
-    "featureless load on node: not traced, node is not on PATH",
-  ]);
 });
 
 /** The dialect-free list a fixture would commit. */

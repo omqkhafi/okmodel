@@ -4,7 +4,8 @@
  * Runs the gates that need no database, no network, and no changed-test
  * sharding, in the order CI reaches them, and stops at the first failure.
  * When the failing gate has a committed baseline, the command that updates it
- * is printed. Nothing is updated here: a gained file or a moved budget is a
+ * is printed. A gate that only reports against a baseline (entry-cost) prints
+ * what a failure means instead. Nothing is updated here: a gained file or a moved budget is a
  * decision for the pull request body. Each step's wall time is printed last.
  *
  * It refuses to start on a Bun that differs from `.bun-version`: a baseline
@@ -20,11 +21,15 @@ import { join } from "node:path";
 import { repoRoot } from "./root.js";
 import { bunPinRefusal } from "./verify-fast.js";
 
-/** One gate: its label, argv, and what to run when a stale baseline is the cause. */
+/**
+ * One gate: its label, argv, and what to run when a stale baseline is the cause.
+ * `hint` is advice for a gate whose failure is never a stale baseline.
+ */
 export interface PrCheckStep {
   readonly name: string;
   readonly argv: readonly string[];
   readonly update?: string;
+  readonly hint?: string;
 }
 
 const PACKAGE_GROUP = "bun test $(bun ./scripts/ci-test-groups.ts package)";
@@ -46,12 +51,15 @@ export const PR_CHECK_STEPS: readonly PrCheckStep[] = [
     name: "cross-cutting tests",
     argv: ["bash", "-c", PACKAGE_GROUP],
     update:
-      "a stale entry-cost baseline: bun ./scripts/entry-cost.ts update. A stale API snapshot: edit tests/fixtures/api-surface.json by hand and classify the new name",
+      "a stale API snapshot: edit tests/fixtures/api-surface.json by hand and classify the new name. A stale entry-cost baseline does not fail a test: it is report-only",
   },
   {
     name: "entry-cost",
     argv: ["bun", "./scripts/entry-cost.ts"],
-    update: "bun ./scripts/entry-cost.ts update",
+    hint:
+      "A baseline that differs from dist is drift: it is printed as a table and never fails this gate. " +
+      "A failure here is a runtime entry that reaches a forbidden module, or a dialect-free file that reaches a dialect. " +
+      "Fix the import. The baselines are refreshed at release prep with bun ./scripts/entry-cost.ts update",
   },
   { name: "pack-tracked", argv: ["bun", "run", "pack-tracked"] },
   {
@@ -100,6 +108,22 @@ export function pinnedBunRefusal(local: string, root: string): string | undefine
 }
 
 /**
+ * What to tell the person when a gate fails.
+ *
+ * @param step - The failed gate
+ * @returns The advice lines, empty when the gate has none
+ */
+export function failureAdvice(step: PrCheckStep): readonly string[] {
+  if (step.update !== undefined) {
+    return [
+      `If the cause is a stale committed baseline, update it with: ${step.update}`,
+      "Do not update blindly: read the diff and explain it in the PR body.",
+    ];
+  }
+  return step.hint === undefined ? [] : [step.hint];
+}
+
+/**
  * Runs the gates and exits non-zero at the first failure.
  *
  * @param steps - The gates to run
@@ -137,12 +161,8 @@ export function runPrCheck(
     return 0;
   }
   console.error(`\npr:check: ${failed.name} failed. Later gates did not run.`);
-  if (failed.update !== undefined) {
-    console.error(
-      `If the cause is a stale committed baseline, update it with: ${failed.update}\n` +
-        "Do not update blindly: read the diff and explain it in the PR body.",
-    );
-  }
+  const advice = failureAdvice(failed);
+  if (advice.length > 0) console.error(advice.join("\n"));
   return 1;
 }
 
