@@ -113,6 +113,15 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
           ACCESS,
         ),
       ];
+    case "set-table-schema":
+      return [
+        ddlStep(
+          `alter table ${qualify(change.from, change.name)} set schema ${quoteIdent(change.schema)}`,
+          "set-table-schema",
+          "ddl",
+          ACCESS,
+        ),
+      ];
     case "rename-column":
       return [
         ddlStep(

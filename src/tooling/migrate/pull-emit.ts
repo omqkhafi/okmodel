@@ -631,6 +631,10 @@ function planTable(
     if (casing !== undefined) renames.push(table.identity.name);
     options.push(`    sqlName: ${JSON.stringify(table.identity.name)},`);
   }
+  if (table.identity.namespace.form === "static" && table.identity.namespace.name !== "public") {
+    // Pull folds the catalog schema into `public`, so a table left in another schema was kept there.
+    options.push(`    namespace: ${JSON.stringify(table.identity.namespace.name)},`);
+  }
   if (table.comment !== undefined) {
     options.push(`    comment: ${JSON.stringify(table.comment)},`);
   }

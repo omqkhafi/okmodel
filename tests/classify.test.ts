@@ -105,6 +105,7 @@ const EXPECTED = [
   ["grant-default", "expand"],
   ["revoke-default", "contract"],
   ["rename-table", "contract"],
+  ["set-table-schema", "contract"],
   ["rename-column", "contract"],
   ["rename-sequence", "contract"],
   ["backfill-expand", "expand"],

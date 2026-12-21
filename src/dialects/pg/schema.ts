@@ -819,6 +819,7 @@ export function schema<const TTables extends readonly AnyTable[]>(
       accepted,
       scopeFields,
       isExternalTable(declaredTables.get(item.tsName)),
+      declaredTableNamespace(declaredTables.get(item.tsName)),
     );
     const declared = validateOf(declaredTables.get(item.tsName), item.byField);
     model[item.tsName] = declared === undefined ? one : { ...one, validate: declared };
@@ -2098,6 +2099,13 @@ function readDefaultsObject(defaults: unknown): SchemaDefaults | undefined {
   return defaults as SchemaDefaults;
 }
 
+/** The schema a table's `namespace` option names, or `undefined` when it sets none. */
+function declaredTableNamespace(table: object | undefined): string | undefined {
+  const value = (table as { readonly options?: { readonly namespace?: unknown } } | undefined)
+    ?.options?.namespace;
+  return typeof value === "string" ? value : undefined;
+}
+
 /**
  * Whether the declared table carries the `external(...)` mark.
  *
@@ -2118,6 +2126,7 @@ function tableModel(
   accepted: readonly string[],
   scopeFields: readonly string[] | undefined,
   external: boolean,
+  declaredNamespace: string | undefined,
 ): TableModel {
   const primary: string[] = [];
   for (const sqlName of item.primary) {
@@ -2169,8 +2178,9 @@ function tableModel(
   return {
     name: item.tsName,
     sql: item.sqlName,
-    ns: "public",
-    ref: qualifiedIdent("public", item.sqlName),
+    ns: declaredNamespace ?? "public",
+    ref: qualifiedIdent(declaredNamespace ?? "public", item.sqlName),
+    ...(declaredNamespace !== undefined ? { namespace: declaredNamespace } : {}),
     ...(external ? { external: true as const } : {}),
     primary,
     uniques: item.uniques,

@@ -29,7 +29,7 @@ import { ledgerTables } from "./ledger.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import type { CatalogObject } from "../../contracts/catalog/types.js";
 import {
-  introspectSchema,
+  introspectNamespaces,
   invalidIndexNames,
   reprintCheck,
   reprintDomainCheck,
@@ -53,6 +53,7 @@ import { omitRetired, readRetired } from "./retired.js";
 import { withoutUnpulled } from "./unpulled.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { driverUrl } from "./driver-url.js";
+import { outsideSchemas } from "./namespaces.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 
@@ -76,6 +77,7 @@ export type AuthorDrift = {
  * @param unpulled - Identity keys pull listed and did not write
  * @param commentAuthority - Catalog whose comments are authoritative
  * @param connectTimeoutSeconds - Seconds to wait for the first connection. Default 5
+ * @param namespace - The catalog schema, `defineConfig({ namespace })`. Omitted reads it off the first managed table
  * @returns The comments left alone, and whether the database was compared
  */
 export async function assertAuthorDrift(
@@ -86,10 +88,12 @@ export async function assertAuthorDrift(
   unpulled: ReadonlySet<string> | undefined = NO_UNPULLED,
   commentAuthority?: Catalog,
   connectTimeoutSeconds = 5,
+  namespace?: string,
 ): Promise<AuthorDrift> {
   const skipped = unpulled ?? NO_UNPULLED;
   refusePooler(await resolvePooler(url, allowPooler), allowPooler);
-  const schema = authorSchema(author);
+  const schema = namespace ?? authorSchema(author);
+  const outside = outsideSchemas(author, schema);
   // pg_get_viewdef qualifies a table that is not on the search path, so a
   // namespace's views would read back as `appns.tasks` and never match.
   // An extension schema is on the path too, so a scratch column sees citext.
@@ -113,14 +117,14 @@ export async function assertAuthorDrift(
       select to_regclass(${metaReg(schema)})::text as reg
     `;
     if (present[0]?.reg == null) {
-      await introspectSchema(runner, schema, schema, introspectOptions);
+      await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
       return { information: [], compared: false };
     }
     const retired = await readRetired((text) => sql.unsafe(text), schema);
     const omitted = omitRetired(
       await sealStoredChecks(
         runner,
-        await introspectSchema(runner, schema, schema, introspectOptions),
+        await introspectNamespaces(runner, schema, schema, introspectOptions, outside),
       ),
       await sealAuthored(runner, author),
       retired,
@@ -136,7 +140,7 @@ export async function assertAuthorDrift(
     const compared = {
       before: withoutUnpulled(
         withoutUnmanagedPolicies(
-          withoutRolesApplySchemaGrants(comments.catalog, authorOnServer, roles, schema),
+          withoutRolesApplySchemaGrants(comments.catalog, authorOnServer, roles, schema, outside),
           authorOnServer,
         ),
         skipped,
@@ -144,6 +148,7 @@ export async function assertAuthorDrift(
       after: authorOnServer,
       name: "check",
       schema,
+      ...(outside.size > 0 ? { placed: true as const } : {}),
     };
     let plan = planMigration(compared);
     if (plan.steps.length > 0) {
@@ -1135,6 +1140,8 @@ export function routineSchemas(author: Catalog): readonly string[] {
  * @param author - Schema catalog
  * @param roles - `defineConfig({ roles })`, when set
  * @param schema - Catalog schema
+ * @param outside - Schemas tables declare with `namespace`. `roles apply` gives the migration role
+ *   access to each and gives the app role nothing there
  * @returns `live` when nothing is dropped
  */
 function withoutRolesApplySchemaGrants(
@@ -1142,6 +1149,7 @@ function withoutRolesApplySchemaGrants(
   author: Catalog,
   roles: RolesInput | undefined,
   schema: string,
+  outside: ReadonlyMap<string, string> = new Map(),
 ): Catalog {
   if (roles === undefined) return live;
   const named = normalizeRoles(roles);
@@ -1153,7 +1161,12 @@ function withoutRolesApplySchemaGrants(
   }
   let dropped = false;
   const objects = live.objects.filter((object) => {
-    if (!rolesApplySchemaGrant(object, schema, migration, app)) return true;
+    if (
+      !rolesApplySchemaGrant(object, schema, migration, app) &&
+      ![...outside.keys()].some((name) => rolesApplySchemaGrant(object, name, migration, undefined))
+    ) {
+      return true;
+    }
     if (declared.has(identityKey(object.identity))) return true;
     dropped = true;
     return false;

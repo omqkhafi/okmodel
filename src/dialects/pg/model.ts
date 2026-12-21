@@ -267,6 +267,12 @@ export type TableModel = {
    */
   readonly ns: string;
   /**
+   * Schema the table's `namespace` option names. Absent when the option is not set.
+   *
+   * `connect` places a managed table here instead of the catalog namespace.
+   */
+  readonly namespace?: string;
+  /**
    * `"ns"."table"`, quoted once when the model is made or placed.
    *
    * Every statement prints this string and never the bare `sql` name, so a

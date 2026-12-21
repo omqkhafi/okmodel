@@ -237,7 +237,7 @@ export function recomputedMigrationClass(
 ): MigrationClass {
   if (plan.steps.length === 0) return "expand";
   if (plan.steps.some((step) => step.kind === undefined)) {
-    return planMigration({ before, after, name: plan.name }).class;
+    return planMigration({ before, after, name: plan.name, placed: true }).class;
   }
   return strictestClass(plan.steps.map((step) => classOf(step.kind ?? "raw-sql")));
 }
@@ -358,7 +358,8 @@ function staleFailure(history: readonly HistoryEntry[], head: Catalog): readonly
   if (catalogsEqual(last, head)) return [];
   // Align with generate: an empty plan (external-only drift after a re-stamp)
   // is not a stale head (B-45).
-  if (planMigration({ before: last, after: head, name: "stale" }).steps.length === 0) return [];
+  if (planMigration({ before: last, after: head, name: "stale", placed: true }).steps.length === 0)
+    return [];
   return [
     {
       code: STALE_CODE,
@@ -538,7 +539,7 @@ function forkMessage(history: readonly HistoryEntry[], index: number): string | 
 
 function samePlan(before: Catalog, after: Catalog, file: MigrationPlan): boolean {
   try {
-    return sameSql(planMigration({ before, after, name: "parent" }), file);
+    return sameSql(planMigration({ before, after, name: "parent", placed: true }), file);
   } catch (error) {
     if (error instanceof OkmError && error.code === "OKM1530") return false;
     throw error;

@@ -164,6 +164,7 @@ The table is generated from `STEP_KINDS`, `postgresHasProbe`, and `unitMode`. Do
 | `grant-default` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `revoke-default` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `rename-table` | yes | no | rolls back with the history row; the next apply runs the step again | — |
+| `set-table-schema` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `rename-column` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `rename-sequence` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `backfill-expand` | no | no | continues from the last key in okm_backfill; no okm_steps row | — |

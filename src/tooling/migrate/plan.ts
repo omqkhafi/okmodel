@@ -23,7 +23,7 @@ import { isComposite } from "../../contracts/catalog/composite.js";
 import { isDomain, sameEnumLabels } from "../../contracts/catalog/enum.js";
 import { isRange } from "../../contracts/catalog/range.js";
 import { fitIdentifier, identitySequenceName } from "../../contracts/catalog/identifier.js";
-import { identityKey, identityLabel, staticNamespace } from "../../contracts/catalog/identity.js";
+import { identityKey, identityLabel } from "../../contracts/catalog/identity.js";
 import { compareText } from "../../contracts/catalog/object.js";
 import { isGeneratedPolicy } from "../../contracts/catalog/policy.js";
 import { ddlStep } from "../../dialects/ddl-step.js";
@@ -36,6 +36,7 @@ import {
   type SeriesWarning,
 } from "./series-plan.js";
 import { rlsToggleSteps } from "./policy-plan.js";
+import { outsideHomes, placedDialect, planMoves, schemasToCreate } from "./namespaces.js";
 import { assertForeignKeyTargets } from "./foreign-target.js";
 import { assertIndexRules } from "./index-rules.js";
 import {
@@ -53,6 +54,7 @@ import type {
   FunctionObject,
   IndexObject,
   MaterializedViewObject,
+  Namespace,
   PartitionChild,
   PolicyObject,
   TableObject,
@@ -213,6 +215,21 @@ export type PlanRequest = {
   readonly renames?: readonly DeclaredRename[];
   readonly replacements?: readonly Replacement[];
   readonly schema?: string;
+  /**
+   * Write each table, and what hangs on it, in the schema its identity names.
+   *
+   * Set when `placeCatalog` made both catalogs, so a table that declares a `namespace` is in its
+   * own schema. A table that changed schema is moved, not dropped. Omitted keeps one `schema` for
+   * every change.
+   */
+  readonly placed?: true;
+  /**
+   * The namespace the catalog schema lives in, when `schema` is a scratch name.
+   *
+   * A replay writes into a scratch schema and aims the text back at the namespace afterwards. A
+   * table in this namespace needs no `create schema`. Omitted means `schema`.
+   */
+  readonly catalogNamespace?: string;
   /** Concrete schema written into the SQL. Identities stay logical. */
   readonly name?: string;
   /**
@@ -351,14 +368,22 @@ export function planMigration(
   assertIndexRules(input.after);
   settleChecks(input.before);
   settleChecks(input.after);
+  const beforeFolded = foldSeries(omitManagedObjects(input.before));
+  const afterFolded = foldSeries(omitManagedObjects(input.after));
+  const moved =
+    input.placed === true ? planMoves(beforeFolded, afterFolded, input.renames ?? []) : undefined;
   const request: PlanRequest = {
     ...input,
-    before: foldSeries(omitManagedObjects(input.before)),
-    after: foldSeries(omitManagedObjects(input.after)),
+    before: moved?.before ?? beforeFolded,
+    after: afterFolded,
   };
   assertSeries(request.after);
   const emulation = askDialect(dialect, [request.before, request.after]);
   const schema = request.schema ?? "public";
+  if (input.placed === true) {
+    // Each table's statements name the table's own schema.
+    dialect = placedDialect(dialect, [request.before, request.after]);
+  }
   const batchSize = resolveBatchSize(request.batchSize);
   const renames = request.renames ?? [];
   const replacements = request.replacements ?? [];
@@ -599,6 +624,24 @@ export function planMigration(
   const recreatedIds = [...recreated];
   const eventRenames = pairEventRenames(beforeBy, afterBy, dropKeys, createKeys);
   const steps: PlanStep[] = [];
+  if (moved !== undefined) {
+    const created = [...createKeys].flatMap((key) => afterBy.get(key) ?? []);
+    for (const name of schemasToCreate(created, moved.moves, request.catalogNamespace ?? schema)) {
+      steps.push(...take(dialect.lower({ op: "create-schema", name, schema })));
+    }
+    for (const move of moved.moves) {
+      steps.push(
+        ...take(
+          dialect.lower({
+            op: "set-table-schema",
+            from: move.from,
+            name: move.name,
+            schema: move.to,
+          }),
+        ),
+      );
+    }
+  }
   steps.push(...renameSteps(request.before, renames, schema, dialect));
   for (const rename of eventRenames) {
     steps.push(
@@ -960,6 +1003,9 @@ export function planMigration(
       createKeys,
       dropKeys,
       schema,
+      moved === undefined
+        ? undefined
+        : outsideHomes(renamed, request.after, request.catalogNamespace ?? schema),
     ),
   );
   for (const object of policyAlters) {
@@ -1450,10 +1496,10 @@ export function staleRenames(
 
 function applyRenames(source: Catalog, renames: readonly DeclaredRename[]): Catalog {
   let current = source;
-  const namespace = staticNamespace("public");
   for (const rename of renames) {
     if (rename.kind !== "table") continue;
-    if (!hasTable(current, rename.from)) continue;
+    const namespace = tableNamespace(current, rename.from);
+    if (namespace === undefined) continue;
     current = renameTable(current, { namespace, from: rename.from, to: rename.to });
   }
   for (const rename of renames) {
@@ -1466,6 +1512,8 @@ function applyRenames(source: Catalog, renames: readonly DeclaredRename[]): Cata
       continue;
     }
     if (rename.kind !== "column") continue;
+    const namespace = tableNamespace(current, rename.table);
+    if (namespace === undefined) continue;
     const parent = { namespace, name: rename.table };
     if (!hasColumn(current, rename.table, rename.from)) continue;
     current = renameColumn(current, { parent, from: rename.from, to: rename.to });
@@ -3550,6 +3598,14 @@ function readsDroppedColumn(
     if (object.definition.columns.includes(dropped.identity.name)) return true;
   }
   return false;
+}
+
+/** The namespace the table `name` is declared in, or `undefined` when the catalog has no such table. */
+function tableNamespace(source: Catalog, name: string): Namespace | undefined {
+  for (const object of source.objects) {
+    if (object.kind === "table" && object.identity.name === name) return object.identity.namespace;
+  }
+  return undefined;
 }
 
 function hasTable(source: Catalog, name: string): boolean {

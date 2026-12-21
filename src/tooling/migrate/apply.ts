@@ -25,7 +25,8 @@ import {
 } from "../../dialects/pg/role/check.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { changesRole } from "../../dialects/pg/role/sql.js";
-import { introspectSchema } from "../../dialects/pg/introspect.js";
+import { introspectNamespaces } from "../../dialects/pg/introspect.js";
+import { outsideSchemas } from "./namespaces.js";
 import { batchSizeField } from "./backfill.js";
 import {
   assumeRole,
@@ -448,6 +449,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     await assertTemporalKeysAvailable(connection, request.migrations);
     await enterCatalogSchema(connection, request.schema ?? "public");
     await assertLedgerTables(connection, concreteSchema(request));
+    await assertNoForeignLedger(connection, request);
     const state =
       request.snapshot === undefined
         ? undefined
@@ -946,11 +948,17 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       const { live, author } = omitRetired(
         await sealStoredChecks(
           runner,
-          await introspectSchema(runner, schema, schema, {
-            ...liveIntrospectOptions(request.roles, sealed),
-            ...(unpulled.size > 0 ? { omit: unpulled } : {}),
-            refuseReserved: true,
-          }),
+          await introspectNamespaces(
+            runner,
+            schema,
+            schema,
+            {
+              ...liveIntrospectOptions(request.roles, sealed),
+              ...(unpulled.size > 0 ? { omit: unpulled } : {}),
+              refuseReserved: true,
+            },
+            outsideSchemas(sealed, schema),
+          ),
         ),
         sealed,
         await readRetired((text) => sql.unsafe(text), schema),
@@ -969,6 +977,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         renames: request.renames,
         name: pushId,
         schema: concreteSchema(request),
+        placed: true as const,
         ...(request.batchSize !== undefined ? { batchSize: request.batchSize } : {}),
       };
       let plan = planStatements(input);
@@ -1762,6 +1771,38 @@ async function readHistory(
     ids.push(id);
   }
   return { done, ids };
+}
+
+/**
+ * Refuses a schema a table declares when another catalog keeps its ledger there (OKM1826).
+ *
+ * One database keeps one ledger for each catalog. A schema that already holds `okm_meta` was
+ * built by another config, and writing this catalog's tables into it would record them twice.
+ *
+ * @param connection - Locked connection
+ * @param request - The run. Only the head snapshot names the schemas the catalog declares
+ */
+async function assertNoForeignLedger(
+  connection: DriverConnection,
+  request: ApplyRequest,
+): Promise<void> {
+  const catalog = request.snapshot?.catalog;
+  if (catalog === undefined) return;
+  for (const name of outsideSchemas(catalog, request.schema ?? "public").keys()) {
+    const found = await connection.execute(`select to_regclass($1) is not null`, [
+      `${quoteIdent(name)}.okm_meta`,
+    ]);
+    if (!wireTrue(found.rows[0]?.[0])) continue;
+    throw new OkmError(
+      "OKM1826",
+      `Schema ${name} already holds okm_meta, the ledger of another catalog, and a table here declares namespace ${name}.`,
+      {
+        fix: {
+          summary: `Run okm migrate baseline, then drop the old ledger tables in ${name}. Or give the table a namespace no other catalog owns.`,
+        },
+      },
+    );
+  }
 }
 
 async function provisionEmpty(

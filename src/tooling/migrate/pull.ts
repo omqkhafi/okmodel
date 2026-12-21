@@ -314,6 +314,10 @@ function mergePulledSchemas(
   readonly outside: readonly PullSkip[];
 } {
   const selected = new Set(parts.map((part) => part.schema));
+  // The catalog schema is `public` when it is selected, and else the first schema chosen. A table
+  // in any other selected schema keeps that schema as its `namespace` option.
+  const base = selected.has("public") ? "public" : (parts[0]?.schema ?? "public");
+  const kept = new Set([...selected].filter((name) => name !== base));
   const tables = new Map<string, string[]>();
   for (const part of parts) {
     for (const object of part.objects) {
@@ -362,8 +366,8 @@ function mergePulledSchemas(
         continue;
       }
       // A routine from a later schema keeps it: that is `fn({ schema })` on the way back.
-      const keepHome = object.kind === "function" && part.schema !== parts[0]?.schema;
-      objects.push(keepHome ? object : rewriteSchema(object, selected));
+      const keepHome = object.kind === "function" && part.schema !== base;
+      objects.push(keepHome ? object : rewriteSchema(object, selected, kept));
     }
   }
   return { catalog: adoptCatalog(objects), outside };
@@ -399,14 +403,18 @@ function adoptCatalog(objects: readonly CatalogObject[]): Catalog {
   }
 }
 
-function rewriteSchema(object: CatalogObject, selected: ReadonlySet<string>): CatalogObject {
-  const identity = rewriteIdentity(object.identity, selected);
+function rewriteSchema(
+  object: CatalogObject,
+  selected: ReadonlySet<string>,
+  kept: ReadonlySet<string>,
+): CatalogObject {
+  const identity = rewriteIdentity(object.identity, selected, kept);
   const dependencies = object.dependencies
     .filter((edge) => {
       const home = schemaOf(edge.target);
       return home === undefined || selected.has(home);
     })
-    .map((edge) => ({ target: rewriteIdentity(edge.target, selected) }));
+    .map((edge) => ({ target: rewriteIdentity(edge.target, selected, kept) }));
   if (object.kind === "constraint" && object.definition.references !== undefined) {
     const references = object.definition.references;
     return {
@@ -419,7 +427,7 @@ function rewriteSchema(object: CatalogObject, selected: ReadonlySet<string>): Ca
           ...references,
           parent: {
             name: references.parent.name,
-            namespace: mapNamespace(references.parent.namespace, selected),
+            namespace: mapNamespace(references.parent.namespace, selected, kept),
           },
         },
       },
@@ -428,12 +436,17 @@ function rewriteSchema(object: CatalogObject, selected: ReadonlySet<string>): Ca
   return { ...object, identity, dependencies } as CatalogObject;
 }
 
-function rewriteIdentity(identity: ObjectIdentity, selected: ReadonlySet<string>): ObjectIdentity {
+function rewriteIdentity(
+  identity: ObjectIdentity,
+  selected: ReadonlySet<string>,
+  kept: ReadonlySet<string>,
+): ObjectIdentity {
   switch (identity.kind) {
     case "table":
+    case "sequence":
+      return { ...identity, namespace: mapNamespace(identity.namespace, selected, kept) };
     case "view":
     case "materializedView":
-    case "sequence":
     case "type":
     case "function":
     case "defaultPrivilege":
@@ -447,7 +460,7 @@ function rewriteIdentity(identity: ObjectIdentity, selected: ReadonlySet<string>
         ...identity,
         parent: {
           name: identity.parent.name,
-          namespace: mapNamespace(identity.parent.namespace, selected),
+          namespace: mapNamespace(identity.parent.namespace, selected, kept),
         },
       };
     case "grant":
@@ -455,7 +468,13 @@ function rewriteIdentity(identity: ObjectIdentity, selected: ReadonlySet<string>
         ...identity,
         object: {
           ...identity.object,
-          namespace: mapNamespace(identity.object.namespace, selected),
+          namespace: mapNamespace(
+            identity.object.namespace,
+            selected,
+            identity.object.kind === "table" || identity.object.kind === "sequence"
+              ? kept
+              : undefined,
+          ),
         },
       };
     case "role":
@@ -465,10 +484,22 @@ function rewriteIdentity(identity: ObjectIdentity, selected: ReadonlySet<string>
   }
 }
 
-function mapNamespace(namespace: Namespace, selected: ReadonlySet<string>): Namespace {
+/**
+ * `public` for a selected schema, unless `kept` names it: a table keeps the schema it is in.
+ *
+ * @param namespace - Schema an identity names
+ * @param selected - Every schema pulled
+ * @param kept - Schemas a table of which keeps its place, as its `namespace` option
+ */
+function mapNamespace(
+  namespace: Namespace,
+  selected: ReadonlySet<string>,
+  kept?: ReadonlySet<string>,
+): Namespace {
   if (namespace.form !== "static" || namespace.name === "public" || !selected.has(namespace.name)) {
     return namespace;
   }
+  if (kept?.has(namespace.name) === true) return namespace;
   return staticNamespace("public");
 }
 

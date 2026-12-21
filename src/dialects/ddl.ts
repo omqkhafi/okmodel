@@ -315,6 +315,7 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
   "grant-default": /^alter default privileges\b/,
   "revoke-default": /^alter default privileges\b.*\brevoke\b/,
   "rename-table": /^alter table\b.*\brename to\b/,
+  "set-table-schema": /^alter table\b.*\bset schema\b/,
   "rename-column": /^alter table\b.*\brename column\b/,
   "rename-sequence": /^alter sequence\b.*\brename to\b/,
   "backfill-expand": /^update\b/,
@@ -473,6 +474,13 @@ export type LogicalChange =
       readonly schema: string;
       readonly from: string;
       readonly to: string;
+    }
+  | {
+      /** `alter table from.name set schema schema`. The indexes, constraints, owned sequences, and policies move with it. */
+      readonly op: "set-table-schema";
+      readonly from: string;
+      readonly name: string;
+      readonly schema: string;
     }
   | {
       readonly op: "rename-column";

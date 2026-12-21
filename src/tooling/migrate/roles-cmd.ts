@@ -71,6 +71,12 @@ export type RoleStatus = {
     readonly owner: string;
     readonly privileges: readonly string[];
   };
+  /** The same for each schema a table declares with `namespace`. Absent when no table does. */
+  readonly namespaces?: readonly {
+    readonly name: string;
+    readonly owner: string;
+    readonly privileges: readonly string[];
+  }[];
 };
 
 const LOCAL = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -105,6 +111,8 @@ export function classifyLogin(error: unknown, pooled: boolean): LoginOutcome {
  * @param flags - Password flags and `transferSchemaOwnership`
  * @param terminal - Whether stdin is a terminal
  * @param prompt - Asks one question. Tests pass a stub
+ * @param namespaces - Schemas besides the configured one that tables declare with `namespace`.
+ *   The migration role gets `USAGE` and `CREATE` on each. The app role's `USAGE` follows its grants
  * @returns Human text with no secret
  */
 export async function applyRoles(
@@ -113,6 +121,7 @@ export async function applyRoles(
   flags: ApplyFlags,
   terminal: boolean,
   prompt?: (question: string) => Promise<string>,
+  namespaces: readonly string[] = [],
 ): Promise<string> {
   const roles = requireRoles(config);
   const pool = open({ url: driverUrl(adminUrl(adminEnv), LOCK_COMMAND.roles), max: 2 });
@@ -131,6 +140,7 @@ export async function applyRoles(
     assertMembershipVersion(roles, version);
     const request = schemaRequest(config, roles, adminEnv, flags, terminal, prompt);
     await checkSchemaRequest(pool, request);
+    for (const name of namespaces) await checkSchemaRequest(pool, outsideRequest(request, name));
     const lines: string[] = [];
     for (const role of roles) {
       const exists = await roleExists(pool, role.name);
@@ -143,12 +153,21 @@ export async function applyRoles(
       await alignLimits(pool, role);
       lines.push(`exists ${role.name}`, ...(await grantMemberships(pool, role, version)));
     }
-    return `${lines.join("\n")}\n${await grantSchemaAccess(pool, request)}`;
+    let access = await grantSchemaAccess(pool, request);
+    for (const name of namespaces) {
+      access += await grantSchemaAccess(pool, outsideRequest(request, name));
+    }
+    return `${lines.join("\n")}\n${access}`;
   } finally {
     if (locked) await finishQuiet(() => unlockDatabase(driverLock(guard)));
     await finishQuiet(() => guard.release());
     await pool.close();
   }
+}
+
+/** The request for a schema a table declares. The app role's `USAGE` comes from its grants on the tables. */
+function outsideRequest(request: SchemaRequest, schema: string): SchemaRequest {
+  return { ...request, schema, app: "" };
 }
 
 function schemaRequest(
@@ -226,11 +245,13 @@ export async function setRolePassword(
  *
  * @param config - Project config
  * @param url - Migration URL. Not printed
+ * @param namespaces - Schemas besides the configured one that tables declare with `namespace`
  * @returns Status rows. `failed` is true when a managed role has an excess attribute
  */
 export async function roleStatus(
   config: MigrateConfig,
   url: string,
+  namespaces: readonly string[] = [],
 ): Promise<{ readonly rows: readonly RoleStatus[]; readonly failed: boolean }> {
   const roles = requireRoles(config);
   const pool = open({ url, max: 1 });
@@ -240,7 +261,7 @@ export async function roleStatus(
     let failed = false;
     const schema = config.namespace ?? "public";
     for (const role of roles) {
-      const row = await oneStatus(pool, role, true, schema);
+      const row = await oneStatus(pool, role, true, schema, namespaces);
       if ((row.strict?.length ?? 0) > 0) failed = true;
       rows.push(row);
     }
@@ -250,7 +271,7 @@ export async function roleStatus(
     for (const line of extra.rows) {
       const name = String(line[0] ?? "");
       if (declared.has(name) || name.length === 0) continue;
-      rows.push(await oneStatus(pool, { key: name, name }, false, schema));
+      rows.push(await oneStatus(pool, { key: name, name }, false, schema, namespaces));
     }
     return { rows, failed };
   } finally {
@@ -406,6 +427,7 @@ async function oneStatus(
   },
   managed: boolean,
   schema: string,
+  namespaces: readonly string[],
 ): Promise<RoleStatus> {
   const found = await pool.execute(
     `select rolcanlogin, rolsuper, rolcreaterole, rolbypassrls, rolconnlimit, rolvaliduntil::text
@@ -457,6 +479,17 @@ async function oneStatus(
     managed && exists && (role.key === "migration" || role.key === "app")
       ? await schemaFacts(pool, schema, role.name)
       : undefined;
+  const outside: {
+    readonly name: string;
+    readonly owner: string;
+    readonly privileges: readonly string[];
+  }[] = [];
+  if (managed && exists && (role.key === "migration" || role.key === "app")) {
+    for (const name of namespaces) {
+      const held = await schemaFacts(pool, name, role.name);
+      if (held.exists) outside.push({ name, owner: held.owner, privileges: held.privileges });
+    }
+  }
   return {
     key: role.key,
     name: role.name,
@@ -480,6 +513,7 @@ async function oneStatus(
     ...(access?.exists === true
       ? { schema: { name: schema, owner: access.owner, privileges: access.privileges } }
       : {}),
+    ...(outside.length > 0 ? { namespaces: outside } : {}),
   };
 }
 

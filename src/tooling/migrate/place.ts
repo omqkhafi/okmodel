@@ -34,6 +34,8 @@ import type {
  * @param namespace - Postgres schema this catalog owns. `public` is the default
  * @param externalNamespaces - SQL table name to the owning catalog's namespace
  * @param named - Identities whose declaration named a namespace. They stay where it put them
+ * @param declared - SQL table name to the schema its `namespace` option names. The table, and
+ *   what hangs on it (columns, indexes, constraints, policies, triggers, owned sequences), live there
  * @returns `source` when nothing moves, otherwise a new catalog
  */
 export function placeCatalog(
@@ -41,10 +43,13 @@ export function placeCatalog(
   namespace: string,
   externalNamespaces: ReadonlyMap<string, string>,
   named: readonly ObjectIdentity[] = [],
+  declared: ReadonlyMap<string, string> = new Map(),
 ): Catalog {
-  if (namespace === "public" && externalNamespaces.size === 0) return source;
+  if (namespace === "public" && externalNamespaces.size === 0 && declared.size === 0) {
+    return source;
+  }
   const pinned = pinnedKeys(source, named);
-  const homes = tableHomes(source, namespace, externalNamespaces, pinned);
+  const homes = tableHomes(source, namespace, externalNamespaces, pinned, declared);
   const outside = outsideHomes(homes, namespace);
   let changed = false;
   const objects = source.objects.map((object) => {
@@ -55,6 +60,114 @@ export function placeCatalog(
   if (!changed) return source;
   retargetGrants(source.objects, objects);
   return catalog(objects);
+}
+
+/**
+ * Moves tables to other schemas in a catalog, with what hangs on them.
+ *
+ * The planner reads the catalog the last apply stored. When a table's `namespace` option changed,
+ * that catalog still names the old schema, so a diff would drop the table and create it again.
+ * This copy puts the table where the new declaration says, so the diff sees one table and the
+ * planner writes `alter table ... set schema`. Columns, constraints, indexes, policies, triggers,
+ * owned sequences, grants, and the edges other objects hold to them follow the table. Nothing else
+ * moves, and no grant slot changes.
+ *
+ * @param source - Catalog before the change
+ * @param targets - SQL table name to the schema it moves to
+ * @returns `source` when nothing moves, otherwise a new catalog
+ */
+export function relocateTables(source: Catalog, targets: ReadonlyMap<string, string>): Catalog {
+  if (targets.size === 0) return source;
+  const homes = tableNamespaces(source);
+  for (const [name, home] of targets) if (homes.has(name)) homes.set(name, home);
+  const moved = new Set(targets.keys());
+  // Functions and everything not owned by a table keep their schema.
+  const pinned = new Set(
+    source.objects
+      .filter((object) => ownerTable(object, homes) === undefined)
+      .map((object) => identityKey(object.identity)),
+  );
+  let changed = false;
+  const objects = source.objects.map((object) => {
+    const owner = ownerTable(object, homes);
+    const next =
+      owner !== undefined && moved.has(owner)
+        ? relocateObject(object, homes, "public", pinned)
+        : relocateEdgesTo(object, homes, moved, pinned);
+    if (next !== object) changed = true;
+    return next;
+  });
+  return changed ? catalog(objects) : source;
+}
+
+/** SQL name to schema for every table, and for each sequence a table owns. */
+export function tableNamespaces(source: Catalog): Map<string, string> {
+  const homes = new Map<string, string>();
+  for (const object of source.objects) {
+    if (object.kind === "table" && object.identity.namespace.form === "static") {
+      homes.set(object.identity.name, object.identity.namespace.name);
+    }
+  }
+  for (const object of source.objects) {
+    if (object.kind !== "sequence") continue;
+    for (const edge of object.dependencies) {
+      const home = edge.target.kind === "table" ? homes.get(edge.target.name) : undefined;
+      if (home !== undefined) homes.set(object.identity.name, home);
+    }
+  }
+  return homes;
+}
+
+/** The table an object belongs to, or `undefined` for one that no table owns. */
+function ownerTable(object: CatalogObject, homes: ReadonlyMap<string, string>): string | undefined {
+  const identity = object.identity;
+  switch (identity.kind) {
+    case "table":
+      return identity.name;
+    case "column":
+    case "index":
+    case "constraint":
+    case "trigger":
+    case "policy":
+      return identity.parent.name;
+    case "sequence":
+      return homes.has(identity.name) ? identity.name : undefined;
+    case "grant":
+      return homes.has(identity.object.name) ? identity.object.name : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** An object no moved table owns, with its edges to a moved table's objects pointed at the new schema. */
+function relocateEdgesTo(
+  object: CatalogObject,
+  homes: ReadonlyMap<string, string>,
+  moved: ReadonlySet<string>,
+  pinned: ReadonlySet<string>,
+): CatalogObject {
+  let changed = false;
+  const dependencies = object.dependencies.map((edge) => {
+    const owner = ownerTable({ identity: edge.target } as CatalogObject, homes);
+    if (owner === undefined || !moved.has(owner)) return edge;
+    const target = relocateIdentity(edge.target, homes, "public", pinned);
+    if (target === edge.target) return edge;
+    changed = true;
+    return { target };
+  });
+  const references = object.kind === "constraint" ? relocateReferences(object, homes) : undefined;
+  if (
+    object.kind === "constraint" &&
+    references !== undefined &&
+    references !== object.definition.references
+  ) {
+    return {
+      ...object,
+      definition: { ...object.definition, references },
+      dependencies: changed ? dependencies : object.dependencies,
+    } as CatalogObject;
+  }
+  return changed ? ({ ...object, dependencies } as CatalogObject) : object;
 }
 
 /**
@@ -162,6 +275,7 @@ function tableHomes(
   namespace: string,
   externalNamespaces: ReadonlyMap<string, string>,
   pinned: ReadonlySet<string>,
+  declared: ReadonlyMap<string, string>,
 ): ReadonlyMap<string, string> {
   const homes = new Map<string, string>();
   for (const object of source.objects) {
@@ -175,8 +289,19 @@ function tableHomes(
     const home =
       object.owner === "external"
         ? (externalNamespaces.get(object.identity.name) ?? namespace)
-        : namespace;
+        : object.kind === "table"
+          ? (declared.get(object.identity.name) ?? namespace)
+          : namespace;
     homes.set(object.identity.name, home);
+  }
+  // A sequence an owned column made lives where its table does.
+  for (const object of source.objects) {
+    if (object.kind !== "sequence" || pinned.has(identityKey(object.identity))) continue;
+    for (const edge of object.dependencies) {
+      if (edge.target.kind !== "table") continue;
+      const home = homes.get(edge.target.name);
+      if (home !== undefined && home !== namespace) homes.set(object.identity.name, home);
+    }
   }
   return homes;
 }
