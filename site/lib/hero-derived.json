@@ -146,7 +146,7 @@
         }
       ],
       "sql": {
-        "text": "update \"notes\" as t set \"title\" = $1::text\nwhere t.\"id\" = $2",
+        "text": "update \"public\".\"notes\" as t set \"title\" = $1::text\nwhere t.\"id\" = $2",
         "params": [
           "edited",
           "1"
@@ -199,7 +199,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"authorId\"\nfrom \"notes\" t\nlimit $1",
+        "text": "select t.\"id\", t.\"title\", t.\"authorId\"\nfrom \"public\".\"notes\" t\nlimit $1",
         "params": [
           "100"
         ]
@@ -273,7 +273,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"id\", t.\"email\"\nfrom \"users\" t\nlimit $1",
+        "text": "select t.\"id\", t.\"email\"\nfrom \"public\".\"users\" t\nlimit $1",
         "params": [
           "5"
         ]
@@ -397,7 +397,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"authorId\", i0.c0, i0.c1\nfrom \"notes\" t\nleft join lateral (select r0_author.\"id\" as c0, r0_author.\"name\" as c1 from \"authors\" r0_author where r0_author.\"id\" = t.\"authorId\" limit 1) i0 on true\nwhere t.\"authorId\" = $1\norder by t.\"title\" asc nulls last\nlimit $2",
+        "text": "select t.\"id\", t.\"title\", t.\"authorId\", i0.c0, i0.c1\nfrom \"public\".\"notes\" t\nleft join lateral (select r0_author.\"id\" as c0, r0_author.\"name\" as c1 from \"public\".\"authors\" r0_author where r0_author.\"id\" = t.\"authorId\" limit 1) i0 on true\nwhere t.\"authorId\" = $1\norder by t.\"title\" asc nulls last\nlimit $2",
         "params": [
           "1",
           "5"
@@ -497,7 +497,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"authorId\"\nfrom \"notes\" t\norder by t.\"title\" asc nulls last, t.\"id\" asc nulls last\nlimit $1",
+        "text": "select t.\"id\", t.\"title\", t.\"authorId\"\nfrom \"public\".\"notes\" t\norder by t.\"title\" asc nulls last, t.\"id\" asc nulls last\nlimit $1",
         "params": [
           "3"
         ]
@@ -591,7 +591,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"authorId\", count(*)::text\nfrom \"notes\" t\ngroup by t.\"authorId\"\norder by t.\"authorId\" asc nulls last\nlimit $1",
+        "text": "select t.\"authorId\", count(*)::text\nfrom \"public\".\"notes\" t\ngroup by t.\"authorId\"\norder by t.\"authorId\" asc nulls last\nlimit $1",
         "params": [
           "10"
         ]
@@ -660,7 +660,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"body\"\nfrom \"pages\" t\nwhere t.\"body\" @@ websearch_to_tsquery($1)\norder by ts_rank(t.\"body\", websearch_to_tsquery($2)) desc, t.\"id\" asc nulls last\nlimit $3",
+        "text": "select t.\"id\", t.\"title\", t.\"body\"\nfrom \"public\".\"pages\" t\nwhere t.\"body\" @@ websearch_to_tsquery($1)\norder by ts_rank(t.\"body\", websearch_to_tsquery($2)) desc, t.\"id\" asc nulls last\nlimit $3",
         "params": [
           "deploy rollback",
           "deploy rollback",
@@ -761,7 +761,7 @@
         }
       ],
       "sql": {
-        "text": "with recursive walk as (select s.\"id\" as k0, s.\"parentId\" as f0, 0 as depth, array[s.\"id\"] as seen from \"nodes\" s where s.\"id\" = $1 union all select c.\"id\", c.\"parentId\", w.depth + 1, w.seen || c.\"id\" from \"nodes\" c join walk w on c.\"parentId\" = w.k0 where c.\"id\" <> all(w.seen)) select t.\"id\", t.\"parentId\", t.\"name\"\nfrom \"nodes\" t\njoin walk w on t.\"id\" = w.k0\nwhere w.depth > 0\norder by w.depth asc, t.\"id\" asc\nlimit $2",
+        "text": "with recursive walk as (select s.\"id\" as k0, s.\"parentId\" as f0, 0 as depth, array[s.\"id\"] as seen from \"public\".\"nodes\" s where s.\"id\" = $1 union all select c.\"id\", c.\"parentId\", w.depth + 1, w.seen || c.\"id\" from \"public\".\"nodes\" c join walk w on c.\"parentId\" = w.k0 where c.\"id\" <> all(w.seen)) select t.\"id\", t.\"parentId\", t.\"name\"\nfrom \"public\".\"nodes\" t\njoin walk w on t.\"id\" = w.k0\nwhere w.depth > 0\norder by w.depth asc, t.\"id\" asc\nlimit $2",
         "params": [
           "1",
           "10"
@@ -861,7 +861,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"id\", t.\"meta\"\nfrom \"events\" t\nwhere (t.\"meta\" #>> $1::text[])::text = $2\nlimit $3",
+        "text": "select t.\"id\", t.\"meta\"\nfrom \"public\".\"events\" t\nwhere (t.\"meta\" #>> $1::text[])::text = $2\nlimit $3",
         "params": [
           "{\"author\",\"name\"}",
           "ada",
@@ -1960,7 +1960,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"id\", t.\"title\", coalesce(to_char(t.\"archivedAt\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), t.\"archivedAt\"::text), t.\"archiveId\"\nfrom \"notes\" t\nwhere t.\"archivedAt\" is null\nlimit $1",
+        "text": "select t.\"id\", t.\"title\", coalesce(to_char(t.\"archivedAt\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), t.\"archivedAt\"::text), t.\"archiveId\"\nfrom \"public\".\"notes\" t\nwhere t.\"archivedAt\" is null\nlimit $1",
         "params": [
           "5"
         ]
@@ -2470,7 +2470,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"tenantId\"\nfrom \"notes\" t\nwhere t.\"tenantId\" = $1\nlimit $2",
+        "text": "select t.\"id\", t.\"title\", t.\"tenantId\"\nfrom \"public\".\"notes\" t\nwhere t.\"tenantId\" = $1\nlimit $2",
         "params": [
           "0190c5a2-8f0e-7c3a-9b2d-6e4f1a0b9c11",
           "5"
