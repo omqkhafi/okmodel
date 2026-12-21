@@ -1,0 +1,41 @@
+---
+title: "Columns made with raw DDL"
+description: "A database that already has a library's columns and indexes passes check once the matching trait is declared."
+summary: "Declare the trait that matches columns made with raw DDL, and okm check passes."
+since: "0.12"
+status: stable
+---
+
+A library can add columns and indexes to your tables with raw DDL. On an OKModel app that is drift: `okm check` fails with OKM1520, and `okm push` plans to drop the columns, with the data in them. Declare the same objects as a [trait](/docs/schema/traits#a-search-trait), and the database and the schema agree.
+
+The trait in the traits guide matches a table made with this DDL:
+
+```sql
+alter table posts add column __oke_tsv tsvector generated always as (
+  setweight(to_tsvector('simple', coalesce(title, '')), 'A') ||
+  setweight(to_tsvector('simple', coalesce(body, '')), 'B')) stored;
+alter table posts add column __oke_emb_body real[];
+alter table posts add column __oke_lsh_body bigint;
+create index posts___oke_tsv_gin on posts using gin (__oke_tsv);
+create index posts___oke_lsh_body_btree on posts (__oke_lsh_body);
+```
+
+Put the trait in `traits` on the table. `okm check` then reads no difference, and an undeclared `__oke_tsv` stays OKM1520.
+
+## A database with no OKModel history
+
+Record the first migration as applied instead of running it, as in [an existing database](/docs/migrations/adopt-existing-database):
+
+```sh
+bunx okm generate init
+bunx okm migrate baseline
+bunx okm check
+```
+
+Baseline reads the database first. A column or index the trait does not declare is OKM1858 and prints the plan that would remove it, so the trait has to match the raw DDL, including the expression of a generated column.
+
+## An app that already has history
+
+`okm check` passes as soon as the trait is declared. `okm generate` then writes a migration that adds the columns and the indexes, and `okm migrate apply` stops at the first column with `column ... already exists`. A column step shares the migration's transaction, so it rolls back and records nothing, and [`okm migrate resolve`](/docs/migrations/failures) takes only a step that has an `okm_steps` row. The index steps run outside the transaction, so they can have one. Until that step is recorded, `migrate apply` repeats it.
+
+Today no single command records that one migration as applied when earlier history exists. Write the add step by hand so it skips what exists, and run `okm migrate verify` on it. An index step that runs outside the transaction also needs a probe (OKM1557).

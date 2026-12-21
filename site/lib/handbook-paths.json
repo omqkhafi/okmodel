@@ -23,6 +23,7 @@
   "/docs/guides/soft-delete",
   "/docs/migrations",
   "/docs/migrations/adopt-existing-database",
+  "/docs/migrations/adopt-raw-ddl-columns",
   "/docs/migrations/backfill",
   "/docs/migrations/checks-and-lint",
   "/docs/migrations/database-per-tenant",

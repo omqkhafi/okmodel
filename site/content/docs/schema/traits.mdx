@@ -35,7 +35,9 @@ A trait adds columns you would otherwise repeat on every table. On one table you
 | --- | --- | --- | --- |
 | `fields` | object of column builders | required | The columns the trait adds. An empty object is allowed. |
 | `touch` | list of field names | none | Fields set to `now()` on update. Each one is sealed. |
-| `sealed` | list of field names | none | Fields input cannot set. |
+| `sealed` | list of field names | none | Fields input cannot set. Insert and update types leave them out. |
+| `indexes` | function of the column handles | none | Indexes added to every table the trait applies to. |
+| `meta` | JSON value | none | Library data read through `schemaTables(app)`. Not in the catalog. |
 | `presets` | object of functions | none | Named `where` presets on every table that uses the trait. |
 
 A missing `fields` object is OKM1060: `Trait labeled needs a fields object.` An empty name is OKM1060: `trait() trait needs a name.`
@@ -140,7 +142,7 @@ true
 
 #### Seal fields from input
 
-`sealed` lists field names that input cannot set, including with `{ allow }`. A touched field is sealed even when this list omits it. A name outside `fields` uses the same OKM1060 as `touch`. The program tries to set the sealed `label` and prints the refusal.
+`sealed` lists field names that input cannot set, including with `{ allow }`. The insert and update types leave a sealed field out, the same as a `guarded()` or generated one, so the call does not type-check before the runtime refuses it. A touched field is sealed even when this list omits it. A name outside `fields` uses the same OKM1060 as `touch`. The program tries to set the sealed `label` and prints the refusal.
 
 ```ts title="trait-sealed.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -210,7 +212,160 @@ export async function run(url: string) {
 Launch plan
 ```
 
-A trait option that does not exist, such as `methods` or `requires`, is OKM1120: ``trait() does not accept the option `methods`.`` The fix lists the accepted options: `fields`, `presets`, `sealed`, and `touch`.
+#### Trait indexes
+
+`indexes` takes the column handles of the table and returns `index()` calls, the same as the table option `indexes`. They compile through the same code, with the trait as provenance, so they show in `plan`, `check`, and `pull` like any index. A handle the table does not have is OKM1060 and names the handle and the table. A result that is not an array is OKM1060: `Trait labeled indexes on notes must return an array.` An index name that two indexes share is refused the same way as on a table.
+
+```ts title="trait-indexes.ts"
+import { index, schema, table, t } from "okmodel/pg";
+import { trait } from "okmodel/traits";
+
+const labeled = trait("labeled", {
+  fields: { label: t.text().default("x") },
+  indexes: (c) => [index(c.label).name("notes_label_idx")], // [!code focus]
+});
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { traits: [labeled] },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="trait-indexes.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "label" text not null default 'x',
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_label_idx" on "public"."notes" ("label");
+```
+
+#### Trait meta
+
+`meta` is library data that travels with the trait: weights, dimensions, anything a tool reads about a table. It has to survive `JSON.parse(JSON.stringify(meta))`. A function, `undefined`, a date, a `bigint`, a non-finite number, or a cycle is OKM1060. `schemaTables(app).<table>.traits[name]` returns a frozen copy, and `null` for a trait that has no `meta`. It is not in the catalog and does not change its hash.
+
+```ts title="trait-meta.ts"
+import { schema, table, t } from "okmodel/pg";
+import { trait } from "okmodel/traits";
+import { schemaTables } from "okmodel/validate";
+
+const ranked = trait("ranked", {
+  fields: { rank: t.integer().default(0) },
+  meta: { weights: { title: 2, body: 1 } }, // [!code focus]
+});
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { traits: [ranked] },
+);
+
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
+  void url;
+  const facts = schemaTables(app).notes; // [!code focus]
+  console.log(JSON.stringify(facts.traits.ranked));
+  console.log(facts.fields.rank?.trait, facts.fields.rank?.insertable);
+}
+```
+
+```text title="trait-meta.out"
+{"weights":{"title":2,"body":1}}
+ranked true
+```
+
+#### A search trait
+
+A library that keeps search columns on your tables can ship them as a trait. This one adds a generated, weighted `tsvector`, two hidden columns that only the library writes, and the indexes on them. The callback of `.generated()` reads the table's columns by field name, so a field that is not a column fails with OKM1060 instead of printing `null` into the expression. The `meta` keeps the spec where a tool can read it.
+
+```ts title="trait-search.ts"
+import { index, schema, sql, table, t } from "okmodel/pg";
+import { trait } from "okmodel/traits";
+
+const search = (spec: { fields: Record<string, number> }) =>
+  trait("okeSearch", {
+    fields: {
+      __oke_tsv: t
+        .tsvector()
+        .nullable()
+        .generated((c) => {
+          const letter = [sql`'D'`, sql`'B'`, sql`'A'`];
+          const parts = Object.entries(spec.fields).map(
+            ([field, weight]) =>
+              sql`setweight(to_tsvector('simple', coalesce(${c[field]!}, '')), ${letter[weight]!})`,
+          );
+          return parts.reduce((left, right) => sql`${left} || ${right}`);
+        }),
+      __oke_emb_body: t.real().array().nullable().hidden().guarded(),
+      __oke_lsh_body: t.bigint().nullable().hidden().guarded(),
+    },
+    indexes: (c) => [
+      index(c.__oke_tsv).using("gin").name("posts___oke_tsv_gin"), // [!code focus]
+      index(c.__oke_lsh_body).name("posts___oke_lsh_body_btree"), // [!code focus]
+    ],
+    meta: spec, // [!code focus]
+  });
+
+const posts = table(
+  "posts",
+  { id: t.identity(), title: t.text(), body: t.text() },
+  { traits: [search({ fields: { title: 2, body: 1 } })] },
+);
+
+export const app = schema({ tables: [posts] });
+```
+
+```text title="trait-search.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on posts, new table
+create table "public"."posts" (
+  "__oke_emb_body" real[],
+  "__oke_lsh_body" bigint,
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "__oke_tsv" tsvector generated always as (setweight(to_tsvector('simple', coalesce(title, '')), 'A') || setweight(to_tsvector('simple', coalesce(body, '')), 'B')) stored,
+  constraint "posts_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on posts, new table
+create index "posts___oke_lsh_body_btree" on "public"."posts" ("__oke_lsh_body");
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on posts, new table
+create index "posts___oke_tsv_gin" on "public"."posts" using gin ("__oke_tsv");
+```
+
+A database that already has these columns from raw DDL adopts them with no change: see [Adopt columns made with raw DDL](/docs/migrations/adopt-raw-ddl-columns).
+
+A trait option that does not exist, such as `methods` or `requires`, is OKM1120: ``trait() does not accept the option `methods`.`` The fix lists the accepted options: `fields`, `indexes`, `meta`, `presets`, `sealed`, and `touch`.
 
 ### Use traits on a table
 

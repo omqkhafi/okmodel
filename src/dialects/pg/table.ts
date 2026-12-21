@@ -35,6 +35,7 @@ import {
   type HasArchive,
   type HasVersioned,
   type PresetsOfList,
+  type SealedOfList,
   type Trait,
 } from "./trait.js";
 
@@ -456,7 +457,7 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
  *
  * @typeParam TColumns - Columns of this table
  */
-type Handles<TColumns> = {
+export type Handles<TColumns> = {
   readonly [K in keyof TColumns]: ColumnHandle;
 };
 
@@ -877,9 +878,10 @@ type TraitShapes<TColumns, TOptions> = TOptions extends { readonly traits: infer
         ? unknown
         : {
             readonly "~row": RowFrom<TColumns> & RowFrom<FieldsOfList<TTraits>>;
-            readonly "~insert": InsertFrom<TColumns> & InsertFrom<FieldsOfList<TTraits>>;
+            readonly "~insert": InsertFrom<TColumns> &
+              InsertFrom<Omit<FieldsOfList<TTraits>, SealedOfList<TTraits>>>;
             readonly "~update": UpdateFrom<TColumns, PinnedOf<TOptions>> &
-              UpdateFrom<FieldsOfList<TTraits>>;
+              UpdateFrom<Omit<FieldsOfList<TTraits>, SealedOfList<TTraits>>>;
           }
       : unknown) &
       HasVersioned<TTraits>

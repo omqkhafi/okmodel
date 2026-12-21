@@ -181,14 +181,14 @@ const rows: readonly Row[] = [
     () => trait("x", any({ fields: {}, nope: 1 })),
     "OKM1120",
     "trait() does not accept the option `nope`.",
-    "Accepted options: fields, presets, sealed, touch.",
+    "Accepted options: fields, indexes, meta, presets, sealed, touch.",
   ],
   [
     "trait(): methods is not an option",
     () => trait("x", any({ fields: {}, methods: {} })),
     "OKM1120",
     "trait() does not accept the option `methods`.",
-    "Accepted options: fields, presets, sealed, touch.",
+    "Accepted options: fields, indexes, meta, presets, sealed, touch.",
   ],
   [
     "timestamps(): an unknown key",

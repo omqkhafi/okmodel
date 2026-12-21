@@ -275,6 +275,8 @@ export type TableModel = {
     readonly name: string;
     readonly touch?: readonly string[];
     readonly sealed?: readonly string[];
+    /** Library data from `trait({ meta })`. Not in the catalog. */
+    readonly meta?: unknown;
   }[];
   /**
    * A column is hidden or sensitive.
