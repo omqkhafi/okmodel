@@ -35,10 +35,16 @@ export function decideDocker(input: {
 /**
  * Probes Docker and the primary, then applies {@link decideDocker}.
  *
+ * `OKM_SKIP_POSTGRES=1` skips without probing. `pr:check` sets it for the runs CI makes with
+ * no database, so a topology left up does not turn them into a Postgres run.
+ *
  * @param url - Primary URL to probe. Defaults to the topology primary
  * @returns The decision for this process
  */
 export async function postgresDecision(url: string = primaryUrl()): Promise<DockerDecision> {
+  if (process.env.OKM_SKIP_POSTGRES === "1" && process.env.REQUIRE_DOCKER !== "1") {
+    return { run: false, fail: false, message: "Skipping Postgres tests: OKM_SKIP_POSTGRES=1." };
+  }
   const reachable = await postgresReachable(url);
   const daemon = reachable ? true : await dockerDaemonRunning();
   return decideDocker({

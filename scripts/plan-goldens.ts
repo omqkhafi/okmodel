@@ -3,7 +3,7 @@
  *
  *   bun ./scripts/plan-goldens.ts --write
  * `--write` replans every stored request and writes the coverage requests for
- * step kinds no captured pair produces. A `source: "parse"` file is raw SQL:
+ * step kinds no stored golden produces. A `source: "parse"` file is raw SQL:
  * the planner never emits that kind, so the golden is `parsePlan` output.
  */
 
@@ -64,12 +64,14 @@ const names = readdirSync(directory)
   .filter((name) => name.endsWith(".json"))
   .sort();
 let changed = 0;
+const covered = new Set<string>();
 
 for (const name of names) {
   const path = join(directory, name);
   const raw = readFileSync(path, "utf8");
   const golden = JSON.parse(raw) as Golden;
   const next = render(golden);
+  cover(next);
   if (next !== raw) {
     changed += 1;
     if (write) writeFileSync(path, next);
@@ -83,6 +85,8 @@ for (const request of coverageRequests()) {
   const golden: Golden = { request, text: "", json: "", steps: [] };
   const next = render(golden);
   const previous = names.includes(name) ? readFileSync(path, "utf8") : undefined;
+  // A request whose hash moved adds nothing while every kind it plans has a golden.
+  if (previous === undefined && !cover(next)) continue;
   if (previous !== next) {
     changed += 1;
     if (write) writeFileSync(path, next);
@@ -105,6 +109,15 @@ if (!write && changed > 0) {
   process.exit(1);
 }
 console.log(`plan-goldens: ${write ? "wrote" : "checked"} ${String(changed)} change(s)`);
+
+/** Records the step kinds of a rendered golden. True when one of them was new. */
+function cover(rendered: string): boolean {
+  const before = covered.size;
+  for (const step of (JSON.parse(rendered) as Golden).steps) {
+    if (step.kind !== undefined) covered.add(step.kind);
+  }
+  return covered.size > before;
+}
 
 function coverageRequests(): readonly PlanRequest[] {
   const bare = catalog([

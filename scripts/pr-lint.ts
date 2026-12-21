@@ -6,6 +6,7 @@
  *
  * Usage:
  *   bun ./scripts/pr-lint.ts --pr <number>
+ *   bun ./scripts/pr-lint.ts --title "<title>"   (offline, no GitHub API)
  */
 
 import { parseArgs } from "node:util";
@@ -72,7 +73,17 @@ export type PullRequestMeta = {
  * @returns Actionable problem lines
  */
 export function lintPullRequest(pr: PullRequestMeta): readonly string[] {
-  if (TITLE.test(pr.title)) return [];
+  return titleProblems(pr.title);
+}
+
+/**
+ * Problems for one title. CI and `pr:check --title` share this rule.
+ *
+ * @param title - Pull request title
+ * @returns Empty when the title matches
+ */
+export function titleProblems(title: string): readonly string[] {
+  if (TITLE.test(title)) return [];
   return [`title must match type(scope): summary, where type is ${TITLE_TYPES.join(", ")}`];
 }
 
@@ -152,13 +163,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 if (import.meta.main) {
   try {
     const { values } = parseArgs({
-      options: { pr: { type: "string" } },
+      options: { pr: { type: "string" }, title: { type: "string" } },
       args: process.argv.slice(2),
     });
+    if (values.title !== undefined) {
+      exitOnProblems(titleProblems(values.title));
+      process.exit(0);
+    }
     const raw = values.pr;
     const number = raw === undefined ? Number.NaN : Number(raw);
     if (!Number.isInteger(number) || number < 1) {
-      console.error("[pr-lint] Usage: bun ./scripts/pr-lint.ts --pr <number>");
+      console.error("[pr-lint] Usage: bun ./scripts/pr-lint.ts --pr <number> | --title <title>");
       process.exit(2);
     }
     const token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
