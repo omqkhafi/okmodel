@@ -16,13 +16,16 @@ import {
 } from "./connect-failure.js";
 import { closedClient } from "../../contracts/closed-client.js";
 import type { Catalog, ConstraintObject, IndexObject } from "../../contracts/catalog/types.js";
+import { parseForbidden } from "./forbidden.js";
 import { constraintRows, dataCatalog, type ConstraintRow } from "./constraint-index.js";
 import {
   OkmError,
   matchingParen,
   stripRowValues,
+  type ErrorFields,
   type ErrorKind,
   type ErrorStatuses,
+  type ForbiddenReason,
 } from "../../contracts/error.js";
 
 /**
@@ -91,6 +94,18 @@ export type MapPostgresErrorOptions = {
    * is a closed client, not an outage: OKM1805, `unavailable`, and never retryable.
    */
   readonly closed?: true;
+  /**
+   * The write that failed, so a 42501 can say the caller may write but not read.
+   *
+   * `returning` is whether the statement sent RETURNING. `policyCommand` is what
+   * the runtime read from `pg_policy` for the policy the message names. Without
+   * it a refusal stays `policy`.
+   */
+  readonly write?: {
+    readonly op: "insert" | "update" | "delete";
+    readonly returning: boolean;
+    readonly policyCommand?: "select" | "other" | undefined;
+  };
 };
 
 /**
@@ -136,12 +151,13 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
     : seen;
   const noPartition =
     error.sqlstate === "23514" && (error.constraint === undefined || error.constraint.length === 0);
+  const forbidden = kind === "forbidden" ? forbiddenOf(error, options) : undefined;
   const hint = noPartition
     ? {
         reason: "no_partition",
         fix: { summary: "Run okm partitions maintain." },
       }
-    : hintOf(error, kind);
+    : (forbidden ?? hintOf(error, kind));
   const fieldReason =
     hint?.reason ??
     (kind === "not_null"
@@ -161,7 +177,8 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
     columns.length > 0 ? columns : declared,
   );
   // A domain check reports no table either, and the call that failed is the only place to read it.
-  const table = error.table ?? (kind === "check" ? domainTable(error, options) : undefined);
+  const table =
+    error.table ?? forbidden?.table ?? (kind === "check" ? domainTable(error, options) : undefined);
   const sensitive = needsSafeCause(
     options?.schema,
     table,
@@ -183,6 +200,7 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
       ...(hint !== undefined ? { fix: hint.fix } : {}),
       ...(table !== undefined ? { table } : {}),
       ...(named.length > 0 ? { columns: named } : {}),
+      ...(forbidden?.fields !== undefined ? { fields: forbidden.fields } : {}),
       ...(error.constraint !== undefined ? { constraint: error.constraint } : {}),
       ...(error.sqlstate !== undefined ? { sqlstate: error.sqlstate } : {}),
       ...(error.detail !== undefined && !sensitive ? { detail: error.detail } : {}),
@@ -537,7 +555,7 @@ function kindOf(error: DriverShape): ErrorKind {
     return error.kind;
   }
   const sqlstate = error.sqlstate;
-  if (sqlstate !== undefined) {
+  if (sqlstate !== undefined && !(sqlstate === "42501" && isNotForbidden(error))) {
     const mapped = kindFromSqlstate(sqlstate);
     if (mapped !== undefined) return mapped;
   }
@@ -545,6 +563,68 @@ function kindOf(error: DriverShape): ErrorKind {
     return "unavailable";
   }
   return "driver";
+}
+
+/** A refresh by a non-owner is a 42501 that stays `driver` with reason `not_owner`. */
+function isNotForbidden(error: DriverShape): boolean {
+  return error.message.includes("materialized view");
+}
+
+type ForbiddenHint = {
+  readonly reason: ForbiddenReason;
+  readonly fix: { readonly summary: string };
+  readonly table?: string;
+  readonly fields?: ErrorFields;
+};
+
+/**
+ * The reason, fix, and fields of a 42501 refusal.
+ *
+ * The reason comes from the message. A named policy that the runtime found to
+ * be a SELECT policy, on a write that sent RETURNING, is `returning`. The fix
+ * names the table and the policy or grant, never a row value.
+ *
+ * @param error - The driver error
+ * @param options - The failed write and the policy command the runtime read
+ * @returns The hint for the mapped error
+ */
+function forbiddenOf(error: DriverShape, options?: MapPostgresErrorOptions): ForbiddenHint {
+  const parsed = parseForbidden(error.message);
+  const table = error.table ?? parsed?.table;
+  const on = table === undefined ? "this table" : `"${table}"`;
+  const named = table === undefined ? {} : { table };
+  if (parsed?.reason !== "policy") {
+    const object = parsed?.object === undefined ? on : `"${parsed.object}"`;
+    return {
+      reason: "privilege",
+      fix: {
+        summary: `The connected role lacks a grant on ${object}. Check its GRANT.`,
+      },
+      ...named,
+    };
+  }
+  const { policy } = parsed;
+  const fields = policy === undefined ? {} : { fields: { policy } };
+  const write = options?.write;
+  if (write?.returning === true && policy !== undefined && write.policyCommand === "select") {
+    return {
+      reason: "returning",
+      fix: {
+        summary: `This caller may ${write.op} but not read the row. Pass { returning: false }.`,
+      },
+      ...named,
+      ...fields,
+    };
+  }
+  const label = policy === undefined ? "" : ` "${policy}"`;
+  return {
+    reason: "policy",
+    fix: {
+      summary: `A row-level security policy${label} on ${on} rejected the row. Check that policy's USING and WITH CHECK for this role.`,
+    },
+    ...named,
+    ...fields,
+  };
 }
 
 /** Fix text for a reason the database or the TLS layer names (QA-L8, QA-L9). */
@@ -654,6 +734,8 @@ function kindFromSqlstate(sqlstate: string): ErrorKind | undefined {
       return "outcome_unknown";
     case "25006":
       return "read_only";
+    case "42501":
+      return "forbidden";
     default:
       if (isConnectionSqlstate(sqlstate)) return "unavailable";
       if (sqlstate.startsWith("22")) return "invalid";

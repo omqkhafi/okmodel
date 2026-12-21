@@ -769,8 +769,18 @@ async function runWrite(
   try {
     return await mod.executeWrite(session, op, table, rows, options, mods, session.scope, plan);
   } catch (error) {
-    throw logged(session, await mapError(session, error, table));
+    const write = { op, returning: sendsReturning(op, options) };
+    throw logged(session, await mapError(session, error, table, write));
   }
+}
+
+/**
+ * Whether a write sends RETURNING. An insert does unless `returning: false`.
+ * An update or delete does only when `returning` names columns or is `true`.
+ */
+function sendsReturning(op: WriteOp, options: object): boolean {
+  const value = (options as { readonly returning?: unknown }).returning;
+  return op === "insert" ? value !== false : value !== undefined && value !== false;
 }
 
 function rejectedRead(error: unknown): Promise<unknown> & Record<string, unknown> {
@@ -1329,18 +1339,49 @@ export async function failRead(
   throw logged(session, scrubCall(mapped, session.schema, call));
 }
 
-async function mapError(session: Session, error: unknown, target?: string): Promise<OkmError> {
+async function mapError(
+  session: Session,
+  error: unknown,
+  target?: string,
+  write?: { readonly op: WriteOp; readonly returning: boolean },
+): Promise<OkmError> {
   if (error instanceof OkmError) {
     return session.http === undefined
       ? error
       : new OkmError(error.code, error.message, { ...errorFields(error), http: session.http });
   }
   const { mapPostgresError } = await import("../dialects/pg/errors.js");
+  const refused = write === undefined ? undefined : await refusedWrite(session, error, write);
   return mapPostgresError(error, {
     ...mapOptions(session.http, session.includeValues, session.schema),
     ...(target === undefined ? {} : { target }),
+    ...(refused === undefined ? {} : { write: refused }),
     ...(session.closing.current === undefined ? {} : { closed: true }),
   });
+}
+
+/**
+ * A write refused with 42501 by a named policy: what it was, and the policy's command.
+ *
+ * Reads the catalog once per policy and pool, and only for a write that sent
+ * RETURNING, the one case where the answer changes the error.
+ *
+ * @param session - Pool the lookup runs on
+ * @param error - What the write threw
+ * @param write - The operation and whether it sent RETURNING
+ * @returns The write for `mapPostgresError`, or `undefined` for any other failure
+ */
+async function refusedWrite(
+  session: Session,
+  error: unknown,
+  write: { readonly op: WriteOp; readonly returning: boolean },
+): Promise<MapPostgresErrorOptions["write"]> {
+  if (!write.returning || Reflect.get(Object(error), "sqlstate") !== "42501") return undefined;
+  const { parseForbidden, policyCommand } = await import("../dialects/pg/forbidden.js");
+  const parsed = parseForbidden(String(Reflect.get(Object(error), "message")));
+  if (parsed?.policy === undefined || parsed.table === undefined) return write;
+  const policyCmd = await policyCommand(session.pool, parsed.policy, parsed.table);
+  return { ...write, ...(policyCmd === undefined ? {} : { policyCommand: policyCmd }) };
 }
 
 function errorFields(error: OkmError): {
