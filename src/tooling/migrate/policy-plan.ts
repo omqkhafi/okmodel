@@ -22,6 +22,7 @@ import type { PlanStep } from "./plan.js";
  * @param createKeys - Objects this plan creates
  * @param dropKeys - Objects this plan drops
  * @param schema - Schema name
+ * @param homes - Schema of each table that lives outside `schema`, by table name
  * @returns The toggle steps
  */
 export function rlsToggleSteps(
@@ -32,6 +33,7 @@ export function rlsToggleSteps(
   createKeys: ReadonlySet<string>,
   dropKeys: ReadonlySet<string>,
   schema: string,
+  homes: ReadonlyMap<string, string> = new Map(),
 ): readonly PlanStep[] {
   const tables = new Set([...rlsTables(before), ...rlsTables(after.objects)]);
   const covered = legacyRlsTables(beforeBy, afterBy, createKeys, dropKeys);
@@ -40,7 +42,7 @@ export function rlsToggleSteps(
     if (covered.has(table)) continue;
     const planned = rlsTogglePlan(
       table,
-      schema,
+      homes.get(table) ?? schema,
       rlsStateOf(before, table),
       rlsStateOf(after.objects, table),
     );

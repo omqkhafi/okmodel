@@ -862,6 +862,147 @@ export async function introspectSchema(
   return foldSeries(catalog(objects));
 }
 
+/**
+ * Introspects the catalog schema and the schemas that tables declare with `namespace`.
+ *
+ * Each extra schema is read the way the catalog schema is. Only what belongs to a table stays:
+ * the tables, their columns, constraints, indexes, policies, triggers, owned sequences, and the
+ * grants on them and on the schema. A routine, a view, and a type there are read through their
+ * own declarations, and a role is read once. A table the catalog schema read only as a foreign-key
+ * target is replaced by the table that was read in full.
+ *
+ * @param runner - Database connection
+ * @param concrete - Catalog schema to read
+ * @param logical - Namespace stored on the catalog identities
+ * @param options - The options {@link introspectSchema} takes
+ * @param tables - Extra schemas to read, from the namespace stored on the identities to the schema
+ * @returns A checked catalog, the same as {@link introspectSchema} when `tables` is empty
+ */
+export async function introspectNamespaces(
+  runner: CatalogQuery,
+  concrete: string,
+  logical: string,
+  options: IntrospectOptions | undefined,
+  tables: ReadonlyMap<string, string>,
+): Promise<Catalog> {
+  const base = await introspectSchema(runner, concrete, logical, options);
+  if (tables.size === 0) return base;
+  const names = new Set(tables.keys());
+  const kept = base.objects.filter(
+    (object) =>
+      !(
+        (object.kind === "table" || object.kind === "column") &&
+        names.has(tableNamespaceName(object) ?? "")
+      ),
+  );
+  const seen = new Set(kept.map((object) => identityKey(object.identity)));
+  const { routineSchemas: _routines, ...rest } = options ?? {};
+  const objects: CatalogObject[] = [...kept];
+  const aliases = new Map<string, string>();
+  if (concrete !== logical) aliases.set(concrete, logical);
+  for (const [name, schema] of tables) {
+    if (schema !== name) aliases.set(schema, name);
+    const part = await introspectSchema(runner, schema, name, rest);
+    for (const object of part.objects) {
+      if (!belongsToTable(object, name)) continue;
+      const key = identityKey(object.identity);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      objects.push(object);
+    }
+  }
+  // A replay reads each namespace from a scratch schema. A reference that names the scratch
+  // schema is the namespace the catalog stores.
+  const named =
+    aliases.size === 0 ? objects : objects.map((object) => renamedRefs(object, aliases));
+  return foldSeries(catalog(named));
+}
+
+function renamedRef(ref: ObjectRef, aliases: ReadonlyMap<string, string>): ObjectRef {
+  if (ref.namespace.form !== "static") return ref;
+  const logical = aliases.get(ref.namespace.name);
+  return logical === undefined ? ref : { ...ref, namespace: staticNamespace(logical) };
+}
+
+/** `object` with its foreign-key target and dependency edges moved from scratch schemas to their namespaces. */
+function renamedRefs(object: CatalogObject, aliases: ReadonlyMap<string, string>): CatalogObject {
+  let changed = false;
+  const dependencies = object.dependencies.map((edge) => {
+    const target = edge.target;
+    let next: ObjectIdentity = target;
+    if (target.kind === "table" || target.kind === "sequence" || target.kind === "type") {
+      const moved = renamedRef(target, aliases);
+      if (moved !== (target as ObjectRef)) next = { ...target, namespace: moved.namespace };
+    } else if (
+      target.kind === "column" ||
+      target.kind === "index" ||
+      target.kind === "constraint" ||
+      target.kind === "trigger" ||
+      target.kind === "policy"
+    ) {
+      const parent = renamedRef(target.parent, aliases);
+      if (parent !== target.parent) next = { ...target, parent };
+    }
+    if (next === target) return edge;
+    changed = true;
+    return { target: next };
+  });
+  const references = object.kind === "constraint" ? object.definition.references : undefined;
+  const parent = references === undefined ? undefined : renamedRef(references.parent, aliases);
+  if (
+    object.kind === "constraint" &&
+    references !== undefined &&
+    parent !== undefined &&
+    parent !== references.parent
+  ) {
+    return {
+      ...object,
+      definition: { ...object.definition, references: { ...references, parent } },
+      dependencies: changed ? dependencies : object.dependencies,
+    } as CatalogObject;
+  }
+  return changed ? ({ ...object, dependencies } as CatalogObject) : object;
+}
+
+/** The namespace of a table or of a column's table, when it is static. */
+function tableNamespaceName(object: CatalogObject): string | undefined {
+  const namespace =
+    object.kind === "table"
+      ? object.identity.namespace
+      : object.kind === "column"
+        ? object.identity.parent.namespace
+        : undefined;
+  return namespace?.form === "static" ? namespace.name : undefined;
+}
+
+/** Whether `object` is a table of `schema`, or hangs on one, or is a grant on one or on the schema. */
+function belongsToTable(object: CatalogObject, schema: string): boolean {
+  const identity = object.identity;
+  switch (identity.kind) {
+    case "table":
+    case "sequence":
+      return identity.namespace.form === "static" && identity.namespace.name === schema;
+    case "column":
+    case "index":
+    case "constraint":
+    case "trigger":
+    case "policy":
+      return (
+        identity.parent.namespace.form === "static" && identity.parent.namespace.name === schema
+      );
+    case "grant":
+      return (
+        identity.object.namespace.form === "static" &&
+        identity.object.namespace.name === schema &&
+        (identity.object.kind === "table" ||
+          identity.object.kind === "sequence" ||
+          identity.object.kind === "namespace")
+      );
+    default:
+      return false;
+  }
+}
+
 function alignCompositeNulls(objects: CatalogObject[]): void {
   const types = new Map<
     string,

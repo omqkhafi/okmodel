@@ -190,7 +190,13 @@ export async function installSnapshot(
   session: { setRole?: string },
   migrationRole?: string,
 ): Promise<void> {
-  const plan = planMigration({ before: catalog([]), after: head, schema, name: "provision" });
+  const plan = planMigration({
+    before: catalog([]),
+    after: head,
+    schema,
+    name: "provision",
+    placed: true,
+  });
   let began = false;
   const batch: string[] = [];
   const extensionSchemas = new Set<string>();
@@ -310,7 +316,9 @@ export function snapshotDifference(left: Catalog, right: Catalog): string | unde
 
 function diffSteps(before: Catalog, after: Catalog): readonly string[] {
   try {
-    return planMigration({ before, after, name: "snapshot" }).steps.map((step) => step.sql);
+    return planMigration({ before, after, name: "snapshot", placed: true }).steps.map(
+      (step) => step.sql,
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return [message];

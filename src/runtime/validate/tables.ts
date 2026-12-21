@@ -64,6 +64,8 @@ export type FieldFacts = {
 export type TableData<Field extends string = string> = {
   /** SQL table name, after casing and `.sqlName()`. */
   readonly sqlName: string;
+  /** Schema the table sets with its `namespace` option. Absent on a table that does not set one. */
+  readonly namespace?: string;
   /** Primary key field names, in key order. */
   readonly primaryKey: readonly string[];
   readonly fields: Readonly<Record<Field, FieldFacts>> &
@@ -130,6 +132,7 @@ type BuiltModel = {
       string,
       {
         readonly sql: string;
+        readonly namespace?: string;
         readonly primary: readonly string[];
         readonly columns: readonly {
           readonly field: string;
@@ -257,6 +260,7 @@ function make(app: object): object {
     tables[name] = Object.freeze({
       __proto__: TABLE,
       sqlName: one.sql,
+      ...(one.namespace !== undefined ? { namespace: one.namespace } : {}),
       primaryKey: Object.freeze([...one.primary]),
       fields: Object.freeze(fields),
       relations: Object.freeze(relations),

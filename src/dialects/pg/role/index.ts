@@ -132,10 +132,17 @@ function contributeRoles(
   const exposed = indexExposure(exposure);
   const columnGrants = new Map<string, PendingColumnGrant>();
   const declared = new Set<string>();
+  const withoutApp = sequencesWithoutApp(built, roles, app.name, home, tableGrants);
   for (const object of built) {
     if (object.owner === "ignored" || object.owner === "external") continue;
     const ref = grantRef(object);
     if (ref === undefined) continue;
+    if (object.kind === "sequence" && withoutApp.has(object.identity.name)) {
+      // The app role has no grant on the table this sequence belongs to, so it reaches nothing there.
+      namespaces.add(ref.namespace.form === "static" ? ref.namespace.name : "public");
+      declared.add(objectKey(object));
+      continue;
+    }
     const namespace = ref.namespace.form === "static" ? ref.namespace.name : "public";
     namespaces.add(namespace);
     const option = objectGrants(object, namespace, tableGrants);
@@ -503,6 +510,42 @@ function objectGrants(
   if (object.kind === "type") return readTypeGrant(namespace, object.identity.name);
   const slot = grantSlotKind(object);
   return slot === undefined ? undefined : readGrants(slot, namespace, named(object));
+}
+
+/**
+ * Names of the sequences that belong to a table outside `home` where the app role holds no grant.
+ *
+ * The baseline gives the app role every sequence. A sequence in a namespace the app has no grants in
+ * would still give it USAGE on that namespace, so it follows its table's declaration.
+ */
+function sequencesWithoutApp(
+  built: readonly CatalogObject[],
+  roles: readonly NormalizedRole[],
+  app: string,
+  home: string,
+  tableGrants: ReadonlyMap<string, unknown> | undefined,
+): ReadonlySet<string> {
+  const closed = new Set<string>();
+  for (const object of built) {
+    if (object.kind !== "table" || object.owner === "ignored" || object.owner === "external")
+      continue;
+    if (object.identity.namespace.form !== "static" || object.identity.namespace.name === home)
+      continue;
+    const option = tableGrants?.get(object.identity.name);
+    if (option === undefined) continue;
+    const { grants } = expandGrants(option, "table", roles, `table ${object.identity.name}`);
+    if (grants.some((grant) => grant.role === app || grant.role === "public")) continue;
+    closed.add(object.identity.name);
+  }
+  const names = new Set<string>();
+  for (const object of built) {
+    if (object.kind !== "sequence") continue;
+    for (const edge of object.dependencies) {
+      if (edge.target.kind === "table" && closed.has(edge.target.name))
+        names.add(object.identity.name);
+    }
+  }
+  return names;
 }
 
 function objectKey(object: CatalogObject): string {

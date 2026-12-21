@@ -80,7 +80,7 @@ export function placeSchema<S extends QuerySchema>(
   let moved = false;
   for (const name of names) {
     const table = schema.model[name] as TableModel;
-    let home = namespace;
+    let home = table.namespace ?? namespace;
     if (table.external === true) {
       externals ??= recordedExternals(catalogDir);
       home = externals[table.sql] ?? namespace;

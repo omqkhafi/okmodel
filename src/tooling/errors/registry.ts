@@ -1113,6 +1113,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "Grant the privilege, or change the role. okm doctor reports the object and the privilege.",
   },
   {
+    code: "OKM1826",
+    title: "Namespace holds another ledger",
+    summary:
+      "A table's namespace option names a schema that already holds an okm_meta table. That ledger belongs to another catalog, and one database keeps one ledger per catalog. A second ledger in a schema this catalog writes to would record the same tables twice and its hash would never match.",
+    fix: "Baseline this config over the old one: okm migrate baseline, then drop the old ledger tables (okm_meta, okm_history, okm_steps, okm_backfill) in that schema. Or point the table's namespace at a schema no other catalog owns.",
+    since: "0.12",
+  },
+  {
     code: "OKM1830",
     title: "Lock outside transaction",
     summary: "find was called with a row lock outside tx().",

@@ -15,7 +15,8 @@ import { isConnectionLost } from "../../contracts/connection.js";
 import type { DriverConnection, ExecuteResult, WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
-import { introspectSchema } from "../../dialects/pg/introspect.js";
+import { introspectNamespaces } from "../../dialects/pg/introspect.js";
+import { outsideSchemas } from "./namespaces.js";
 import { roleExists } from "../../dialects/pg/role/check.js";
 import { changesRole, createdRoleName, createRoleOnce } from "../../dialects/pg/role/sql.js";
 import { migrationJournalGrants } from "./managed.js";
@@ -140,6 +141,7 @@ export async function replayCheckHistory(
   const reprints: Finding[] = [];
   let stop: ReplayStop | undefined;
   const logical = config.namespace ?? "public";
+  const historyOutside = historyNamespaces(history, logical);
   await inCheckTransaction(url, scratch, config, allowPooler, async (sql) => {
     const connection = driverOf(sql);
     await assertUuidV7Available(connection, history);
@@ -150,7 +152,16 @@ export async function replayCheckHistory(
     for (let index = 0; index < history.length; index += 1) {
       const migration = history[index];
       if (migration === undefined) continue;
-      await replayMigration(sql, connection, scratch, config, migration, session, skips);
+      await replayMigration(
+        sql,
+        connection,
+        scratch,
+        config,
+        migration,
+        session,
+        skips,
+        historyOutside,
+      );
       await restoreSession(sql, session);
       const runner = catalogQuery(sql);
       const live = await introspectReplay(
@@ -181,6 +192,8 @@ export async function replayCheckHistory(
         after: sealed,
         name: migration.id,
         postgres,
+        placed: true,
+        catalogNamespace: logical,
       });
       if (back.steps.length === 0) continue;
       const extensions = extensionVersionDrift(live, sealed, back);
@@ -253,6 +266,8 @@ export async function proveCheckSnapshot(
       after: head.catalog,
       schema: provided,
       name: "provision",
+      placed: true,
+      catalogNamespace: logical,
     });
     await assertUuidV7Available(connection, [{ id: head.id, steps: planned.steps }]);
     await assertTemporalKeysAvailable(connection, [{ id: head.id, steps: planned.steps }]);
@@ -268,7 +283,7 @@ export async function proveCheckSnapshot(
           planned.steps,
           provided,
           logical,
-          scratchRoutineSchemas(head.catalog, provided),
+          scratchRoutineSchemas(head.catalog, provided, logical),
         ),
       },
       session,
@@ -277,13 +292,23 @@ export async function proveCheckSnapshot(
     await restoreSession(sql, session);
     return introspectReplay(sql, provided, logical, config, session, head.catalog);
   });
+  const historyOutside = historyNamespaces(history, logical);
   const again = await inCheckTransaction(url, replayed, config, allowPooler, async (sql) => {
     const connection = driverOf(sql);
     await assertUuidV7Available(connection, history);
     await assertTemporalKeysAvailable(connection, history);
     const session = await openSession(connection);
     for (const migration of history) {
-      await replayMigration(sql, connection, replayed, config, migration, session, []);
+      await replayMigration(
+        sql,
+        connection,
+        replayed,
+        config,
+        migration,
+        session,
+        [],
+        historyOutside,
+      );
     }
     await restoreSession(sql, session);
     return introspectReplay(sql, replayed, logical, config, session, head.catalog);
@@ -359,7 +384,7 @@ function retargetText(
  * @returns `source` when no policy names a schema
  */
 function retargetPolicies(source: Catalog, scratch: string, logical: string): Catalog {
-  const routines = scratchRoutineSchemas(source, scratch);
+  const routines = scratchRoutineSchemas(source, scratch, logical);
   let changed = false;
   const objects = source.objects.map((object) => {
     if (object.kind === "function" && object.provenance.name === SESSION_PROVENANCE) {
@@ -403,8 +428,26 @@ function retargetPolicies(source: Catalog, scratch: string, logical: string): Ca
  * @param scratch - Scratch schema of the replay
  * @returns Declared schema to scratch schema
  */
-function scratchRoutineSchemas(source: Catalog, scratch: string): ReadonlyMap<string, string> {
-  return new Map(routineSchemas(source).map((name) => [name, `${scratch}_${name}`]));
+/** Every namespace outside `logical` that a table of any migration in the history lived in. */
+function historyNamespaces(
+  history: readonly CheckMigration[],
+  logical: string,
+): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const migration of history) {
+    for (const name of outsideSchemas(migration.catalog, logical).keys()) names.add(name);
+  }
+  return names;
+}
+
+function scratchRoutineSchemas(
+  source: Catalog,
+  scratch: string,
+  logical: string,
+): ReadonlyMap<string, string> {
+  const schemas = new Set(routineSchemas(source));
+  for (const name of outsideSchemas(source, logical).keys()) schemas.add(name);
+  return new Map([...schemas].map((name) => [name, `${scratch}_${name}`]));
 }
 
 /**
@@ -642,7 +685,13 @@ async function replayMigration(
   migration: CheckMigration,
   session: Session,
   skips: string[],
+  historyOutside: ReadonlySet<string>,
 ): Promise<void> {
+  const logical = config.namespace ?? "public";
+  const routines = new Map(scratchRoutineSchemas(migration.catalog, scratch, logical));
+  // A table moved out of a namespace names it in the move, though the migration's catalog no longer does.
+  for (const name of historyOutside)
+    if (!routines.has(name)) routines.set(name, `${scratch}_${name}`);
   await runSteps(
     sql,
     connection,
@@ -650,12 +699,7 @@ async function replayMigration(
     config.roles === undefined ? undefined : config.roles.migration.name,
     {
       ...migration,
-      steps: retargetSteps(
-        migration.steps,
-        scratch,
-        config.namespace ?? "public",
-        scratchRoutineSchemas(migration.catalog, scratch),
-      ),
+      steps: retargetSteps(migration.steps, scratch, logical, routines),
     },
     session,
     skips,
@@ -982,11 +1026,20 @@ async function introspectReplay(
   for (const [name, host] of session.hosted) {
     if (host !== null && host.present) hosted.set(name, host);
   }
-  const source = await introspectSchema(catalogQuery(sql), concrete, logical, {
+  const options = {
     ...managedRoleOptions(config.roles),
     hostedExtensions: [...hosted.keys()],
-    routineSchemas: scratchRoutineSchemas(stored, concrete),
-  });
+    routineSchemas: scratchRoutineSchemas(stored, concrete, logical),
+  };
+  const source = await introspectNamespaces(
+    catalogQuery(sql),
+    concrete,
+    logical,
+    options,
+    new Map(
+      [...outsideSchemas(stored, logical).keys()].map((name) => [name, `${concrete}_${name}`]),
+    ),
+  );
   let changed = false;
   const feed = `${quoteIdent(concrete)}.${quoteIdent("okm_changes")}`;
   const feedHome = `${quoteIdent(logical)}.${quoteIdent("okm_changes")}`;

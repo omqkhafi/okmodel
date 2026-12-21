@@ -31,6 +31,10 @@ export type SchemaFacts = {
 export type SchemaRequest = {
   readonly schema: string;
   readonly migrate: string;
+  /**
+   * The app role, which gets `USAGE`. Empty for a schema a table's `namespace` option names:
+   * there the app role's `USAGE` follows the grants it holds on the tables.
+   */
   readonly app: string;
   /** `--transfer-schema-ownership`. */
   readonly transfer: boolean;
@@ -133,27 +137,30 @@ export async function grantSchemaAccess(pool: DriverPool, request: SchemaRequest
   const admin = await adminRole(pool, owner);
   const kind = ownerKind(owner, admin.name, request.migrate);
   const names = { schema: quoteIdent(request.schema), migrate: quoteIdent(request.migrate) };
-  const app = quoteIdent(request.app);
-  const grantApp = `GRANT USAGE ON SCHEMA ${names.schema} TO ${app}`;
+  const grantApp =
+    request.app === ""
+      ? undefined
+      : `GRANT USAGE ON SCHEMA ${names.schema} TO ${quoteIdent(request.app)}`;
   if (kind === "other") {
     return lines([
       `schema ${request.schema}: owned by ${owner}, not by ${admin.name} or pg_database_owner. Left unchanged.`,
       ...runAs(`${owner} or a superuser`, [
         `GRANT USAGE, CREATE ON SCHEMA ${names.schema} TO ${names.migrate}`,
-        grantApp,
+        ...(grantApp === undefined ? [] : [grantApp]),
       ]),
     ]);
   }
-  const appFacts = await schemaFacts(pool, request.schema, request.app);
+  const appFacts =
+    request.app === "" ? undefined : await schemaFacts(pool, request.schema, request.app);
   const missing = (["USAGE", "CREATE"] as const).filter(
     (item) => !migrate.privileges.includes(item),
   );
-  const appMissing = !appFacts.privileges.includes("USAGE");
+  const appMissing = appFacts !== undefined && !appFacts.privileges.includes("USAGE");
   const needed: string[] = [];
   if (missing.length > 0) {
     needed.push(`GRANT ${missing.join(", ")} ON SCHEMA ${names.schema} TO ${names.migrate}`);
   }
-  if (appMissing) needed.push(grantApp);
+  if (appMissing && grantApp !== undefined) needed.push(grantApp);
   const acts = admin.acts;
   const ownerOpen = kind !== "migrate";
   const move = ownerOpen && acts && (await wantsTransfer(request, owner));
@@ -194,7 +201,9 @@ export async function grantSchemaAccess(pool: DriverPool, request: SchemaRequest
   }
   if (out.length === 0 && left.length === 0) {
     out.push(
-      `schema ${request.schema}: ${request.migrate} has USAGE, CREATE and ${request.app} has USAGE`,
+      request.app === ""
+        ? `schema ${request.schema}: ${request.migrate} has USAGE and CREATE`
+        : `schema ${request.schema}: ${request.migrate} has USAGE, CREATE and ${request.app} has USAGE`,
     );
   }
   if (ownerOpen && acts && !move && left.length === 0) left.push(...ownershipLeft(request, owner));
@@ -218,12 +227,14 @@ export async function verify(
   },
 ): Promise<void> {
   const migrate = await schemaFacts(run, request.schema, request.migrate);
-  const app = await schemaFacts(run, request.schema, request.app);
+  const app = request.app === "" ? undefined : await schemaFacts(run, request.schema, request.app);
   const absent: string[] = [];
   for (const item of changed.migrate) {
     if (!migrate.privileges.includes(item)) absent.push(`${request.migrate} ${item}`);
   }
-  if (changed.app && !app.privileges.includes("USAGE")) absent.push(`${request.app} USAGE`);
+  if (changed.app && app !== undefined && !app.privileges.includes("USAGE")) {
+    absent.push(`${request.app} USAGE`);
+  }
   if (changed.owner && migrate.owner !== request.migrate) {
     absent.push(`${request.migrate} ownership (owner is ${migrate.owner})`);
   }
@@ -245,7 +256,9 @@ async function createSchema(pool: DriverPool, request: SchemaRequest): Promise<s
   const schema = quoteIdent(request.schema);
   const statements = [
     `CREATE SCHEMA ${schema} AUTHORIZATION ${quoteIdent(request.migrate)}`,
-    `GRANT USAGE ON SCHEMA ${schema} TO ${quoteIdent(request.app)}`,
+    ...(request.app === ""
+      ? []
+      : [`GRANT USAGE ON SCHEMA ${schema} TO ${quoteIdent(request.app)}`]),
   ];
   const canCreate =
     admin.superuser ||
@@ -267,7 +280,7 @@ async function createSchema(pool: DriverPool, request: SchemaRequest): Promise<s
       await ensureSetOption(run, request.migrate);
       await run.execute(statements[0] ?? "");
       if (!admin.superuser) await run.execute(`set local role ${quoteIdent(request.migrate)}`);
-      await run.execute(statements[1] ?? "");
+      if (statements[1] !== undefined) await run.execute(statements[1]);
     });
   } catch (error) {
     if (readCode(error) !== "42501") throw error;
@@ -275,9 +288,15 @@ async function createSchema(pool: DriverPool, request: SchemaRequest): Promise<s
       `PostgreSQL refused: ${error instanceof Error ? error.message : "permission denied"}`,
     );
   }
-  await verify(pool, request, { migrate: ["USAGE", "CREATE"], app: true, owner: true });
+  await verify(pool, request, {
+    migrate: ["USAGE", "CREATE"],
+    app: request.app !== "",
+    owner: true,
+  });
   return lines([
-    `schema ${request.schema}: created, owned by ${request.migrate}; granted ${request.app} USAGE`,
+    request.app === ""
+      ? `schema ${request.schema}: created, owned by ${request.migrate}`
+      : `schema ${request.schema}: created, owned by ${request.migrate}; granted ${request.app} USAGE`,
   ]);
 }
 

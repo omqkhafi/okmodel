@@ -161,6 +161,7 @@ export const NEEDS_DATABASE = [
   "OKM1806",
   "OKM1807",
   "OKM1808",
+  "OKM1826",
   "OKM1811",
   "OKM1814",
   "OKM1821",

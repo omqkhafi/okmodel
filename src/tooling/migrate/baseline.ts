@@ -19,7 +19,8 @@ import { OkmError } from "../../contracts/error.js";
 import { attachCliDetail } from "../errors/shape.js";
 import { untrustedText } from "../untrusted.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
-import { introspectSchema } from "../../dialects/pg/introspect.js";
+import { introspectNamespaces } from "../../dialects/pg/introspect.js";
+import { outsideSchemas } from "./namespaces.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { createSchemaIfMissing, ensureMigrationTables, enterCatalogSchema } from "./apply.js";
@@ -287,7 +288,13 @@ async function compareLive(
       await sealStoredChecks(runner, await sealViews(runner, model)),
     );
     const live = omitManagedObjects(
-      await introspectSchema(runner, namespace, namespace, liveIntrospectOptions(roles, model)),
+      await introspectNamespaces(
+        runner,
+        namespace,
+        namespace,
+        liveIntrospectOptions(roles, model),
+        outsideSchemas(model, namespace),
+      ),
     );
     const modelKeys = new Set(authorOnServer.objects.map((object) => identityKey(object.identity)));
     const unmanagedObjects = live.objects.filter(
@@ -310,6 +317,7 @@ async function compareLive(
       after: authorOnServer,
       name: "baseline",
       schema: namespace,
+      placed: true,
     });
     const unmanaged = unmanagedObjects
       .map((object) => ({

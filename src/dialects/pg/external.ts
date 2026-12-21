@@ -6,6 +6,7 @@
  * names a snapshot, keeps this table's namespace and name from that file.
  */
 
+import { invalidOption } from "../../contracts/option.js";
 import type { AnyTable } from "./table.js";
 import { withOwner } from "./owner.js";
 
@@ -22,5 +23,13 @@ import { withOwner } from "./owner.js";
  * @returns A new table, marked external
  */
 export function external<T extends AnyTable>(table: T): T {
+  const namespace = (table as { readonly options?: { readonly namespace?: unknown } }).options
+    ?.namespace;
+  if (namespace !== undefined) {
+    invalidOption(
+      `external(${String((table as { name?: unknown }).name)}) cannot keep the option \`namespace\`. The snapshot names the schema of an external table.`,
+      "Pass the table without `namespace`, or declare it in the owning catalog and name that catalog's snapshot in defineConfig({ external }).",
+    );
+  }
   return withOwner({ ...table }, "external");
 }

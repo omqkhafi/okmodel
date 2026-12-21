@@ -1584,6 +1584,15 @@
     "docs": "docs/errors/OKM1825.md"
   },
   {
+    "code": "OKM1826",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A table's namespace option names a schema that already holds an okm_meta table. That ledger belongs to another catalog, and one database keeps one ledger per catalog. A second ledger in a schema this catalog writes to would record the same tables twice and its hash would never match.",
+    "fix": "Baseline this config over the old one: okm migrate baseline, then drop the old ledger tables (okm_meta, okm_history, okm_steps, okm_backfill) in that schema. Or point the table's namespace at a schema no other catalog owns.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1826.md"
+  },
+  {
     "code": "OKM1830",
     "kind": "invalid",
     "category": "input",

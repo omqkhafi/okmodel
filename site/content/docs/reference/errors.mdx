@@ -445,6 +445,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1823" />[`OKM1823`](#okm1823) | `invalid` | A SECURITY DEFINER function has no search_path. | `docs/errors/OKM1823.md` |
 | <a id="okm1824" />[`OKM1824`](#okm1824) | `invalid` | A plpgsql function has no dependsOn. Postgres does not record dependencies inside the body. | `docs/errors/OKM1824.md` |
 | <a id="okm1825" />[`OKM1825`](#okm1825) | `forbidden` | A role lacks a privilege on a managed object. | `docs/errors/OKM1825.md` |
+| <a id="okm1826" />[`OKM1826`](#okm1826) | `invalid` | A table's namespace option names a schema that already holds an okm_meta table. That ledger belongs to another catalog, and one database keeps one ledger per catalog. A second ledger in a schema this catalog writes to would record the same tables twice and its hash would never match. | `docs/errors/OKM1826.md` |
 | <a id="okm1830" />[`OKM1830`](#okm1830) | `invalid` | find was called with a row lock outside tx(). | `docs/errors/OKM1830.md` |
 | <a id="okm1840" />[`OKM1840`](#okm1840) | `invalid` | A replica route was used on an operation that requires the primary, or inside tx(). | `docs/errors/OKM1840.md` |
 | <a id="okm1841" />[`OKM1841`](#okm1841) | `invalid` | An external object does not match the owner's exported catalog. | `docs/errors/OKM1841.md` |

@@ -1,0 +1,249 @@
+/**
+ * Tables in more than one schema, for the planner.
+ *
+ * A catalog that `placeCatalog` made names each table's schema in its identity. A plan for it
+ * writes every statement of a table, and of what hangs on the table, in that schema. A table
+ * whose `namespace` option changed is moved with `alter table ... set schema`, not dropped.
+ */
+
+import type { DeclaredRename } from "../../contracts/catalog/rename.js";
+import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
+import type { DdlDialect, DdlStep, LogicalChange } from "../../dialects/ddl.js";
+import { relocateTables, tableNamespaces } from "./place.js";
+
+/** One table that changes schema in a plan. */
+export type TableMove = {
+  /** SQL name in the stored catalog. A declared rename happens after the move. */
+  readonly name: string;
+  readonly from: string;
+  readonly to: string;
+};
+
+/** The catalog with its moved tables put in their new schema, and the moves. */
+export type Moved = {
+  readonly before: Catalog;
+  readonly moves: readonly TableMove[];
+};
+
+/**
+ * Finds the tables whose schema differs between the stored and the declared catalog.
+ *
+ * A table that is renamed in the same plan is matched through the rename, so one step moves it
+ * and another renames it.
+ *
+ * @param before - Catalog the last apply stored
+ * @param after - Catalog the schema declares now
+ * @param renames - Declared renames
+ * @returns The stored catalog with those tables in their new schema, and the moves in name order
+ */
+export function planMoves(
+  before: Catalog,
+  after: Catalog,
+  renames: readonly DeclaredRename[],
+): Moved {
+  const then = tableNamespaces(before);
+  const now = tableNamespaces(after);
+  const renamedTo = new Map<string, string>();
+  for (const rename of renames) if (rename.kind === "table") renamedTo.set(rename.from, rename.to);
+  const moves: TableMove[] = [];
+  const targets = new Map<string, string>();
+  for (const object of before.objects) {
+    if (object.kind !== "table" || object.identity.namespace.form !== "static") continue;
+    const name = object.identity.name;
+    const from = object.identity.namespace.name;
+    const to = now.get(renamedTo.get(name) ?? name);
+    if (to === undefined || to === from || then.get(name) !== from) continue;
+    moves.push({ name, from, to });
+    targets.set(name, to);
+  }
+  moves.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+  return { before: relocateTables(before, targets), moves };
+}
+
+/**
+ * The schemas, besides the catalog schema, that managed tables declare.
+ *
+ * An external table is the owner's, so its schema is not read here.
+ *
+ * @param source - The catalog the schema declares, placed
+ * @param base - The catalog schema
+ * @returns Each schema mapped to itself, the form introspection takes
+ */
+export function outsideSchemas(source: Catalog, base: string): ReadonlyMap<string, string> {
+  const found = new Map<string, string>();
+  for (const object of source.objects) {
+    if (object.kind !== "table" || object.owner !== "managed") continue;
+    const namespace = object.identity.namespace;
+    if (namespace.form === "static" && namespace.name !== base) {
+      found.set(namespace.name, namespace.name);
+    }
+  }
+  return found;
+}
+
+/** Schemas the plan has to create: where a table is made or moved to, other than `schema`. */
+export function schemasToCreate(
+  created: readonly CatalogObject[],
+  moves: readonly TableMove[],
+  schema: string,
+): readonly string[] {
+  const found = new Set<string>();
+  for (const object of created) {
+    if (object.kind === "table" && object.identity.namespace.form === "static") {
+      found.add(object.identity.namespace.name);
+    }
+  }
+  for (const move of moves) found.add(move.to);
+  found.delete(schema);
+  return [...found].sort();
+}
+
+/**
+ * A dialect that writes each change in the schema of the table it belongs to.
+ *
+ * The planner passes one `schema` to every change. A table, a column, an index, a constraint, a
+ * policy, a trigger, and an owned sequence belong to a table, so their change takes that table's
+ * schema, read from the catalogs. Every other change keeps the plan's schema.
+ *
+ * @param dialect - The dialect that lowers
+ * @param catalogs - The catalogs the plan reads, the stored one moved
+ * @returns The same dialect with `lower` rewriting `schema`
+ */
+export function placedDialect(dialect: DdlDialect, catalogs: readonly Catalog[]): DdlDialect {
+  const homes = new Map<string, string>();
+  const indexes = new Map<string, string>();
+  for (const one of catalogs) {
+    for (const [name, home] of tableNamespaces(one)) homes.set(name, home);
+    for (const object of one.objects) {
+      if (object.kind !== "index" || object.identity.parent.namespace.form !== "static") continue;
+      indexes.set(object.identity.name, object.identity.parent.namespace.name);
+    }
+  }
+  const lower = (change: LogicalChange): readonly DdlStep[] => {
+    if (change.op === "privileges") return lowerPrivileges(dialect, change);
+    const home = homeOfChange(change, homes, indexes);
+    return dialect.lower(
+      home === undefined ? change : ({ ...change, schema: home } as LogicalChange),
+    );
+  };
+  return Object.create(dialect, { lower: { value: lower } }) as DdlDialect;
+}
+
+/**
+ * One privileges change spans every namespace, and its SQL qualifies table and sequence grants with
+ * the change's one schema. Grants on a table that lives elsewhere are lowered on their own, with
+ * that schema, and roles, defaults, and the rest stay with the first group.
+ */
+function lowerPrivileges(
+  dialect: DdlDialect,
+  change: Extract<LogicalChange, { op: "privileges" }>,
+): readonly DdlStep[] {
+  const elsewhere = (object: CatalogObject): string | undefined => {
+    if (object.identity.kind !== "grant") return undefined;
+    const home = homeOfObject(object);
+    return home === undefined || home === change.schema ? undefined : home;
+  };
+  const homes = new Set<string>();
+  for (const object of [...change.before, ...change.after]) {
+    const home = elsewhere(object);
+    if (home !== undefined) homes.add(home);
+  }
+  if (homes.size === 0) return dialect.lower(change);
+  const steps = [
+    ...dialect.lower({
+      ...change,
+      before: change.before.filter((object) => elsewhere(object) === undefined),
+      after: change.after.filter((object) => elsewhere(object) === undefined),
+    }),
+  ];
+  for (const home of [...homes].sort()) {
+    steps.push(
+      ...dialect.lower({
+        ...change,
+        schema: home,
+        before: change.before.filter((object) => elsewhere(object) === home),
+        after: change.after.filter((object) => elsewhere(object) === home),
+      }),
+    );
+  }
+  return steps;
+}
+
+function homeOfChange(
+  change: LogicalChange,
+  homes: ReadonlyMap<string, string>,
+  indexes: ReadonlyMap<string, string>,
+): string | undefined {
+  const fields = change as unknown as Readonly<Record<string, unknown>>;
+  switch (change.op) {
+    case "rename-table":
+      return homes.get(change.from) ?? homes.get(change.to);
+    case "rename-column":
+    case "rename-constraint":
+      return homes.get(change.table);
+    case "rename-index":
+      return indexes.get(change.from) ?? indexes.get(change.to);
+    case "rename-sequence":
+      return homes.get(change.from) ?? homes.get(change.to);
+    case "set-table-schema":
+      return undefined;
+    default:
+      break;
+  }
+  for (const key of [
+    "object",
+    "table",
+    "column",
+    "constraint",
+    "index",
+    "policy",
+    "after",
+    "before",
+  ]) {
+    const value = fields[key];
+    if (typeof value !== "object" || value === null || !("identity" in value)) continue;
+    const home = homeOfObject(value as CatalogObject);
+    if (home !== undefined) return home;
+  }
+  return undefined;
+}
+
+function homeOfObject(object: CatalogObject): string | undefined {
+  const identity = object.identity;
+  switch (identity.kind) {
+    case "table":
+    case "sequence":
+      return identity.namespace.form === "static" ? identity.namespace.name : undefined;
+    case "column":
+    case "index":
+    case "constraint":
+    case "trigger":
+    case "policy":
+      return identity.parent.namespace.form === "static"
+        ? identity.parent.namespace.name
+        : undefined;
+    case "grant": {
+      const target = identity.object;
+      if (target.kind !== "table" && target.kind !== "sequence") return undefined;
+      return target.namespace.form === "static" ? target.namespace.name : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** Tables of either catalog that live outside `base`, by name. The next catalog wins. */
+export function outsideHomes(
+  before: Catalog,
+  after: Catalog,
+  base: string,
+): ReadonlyMap<string, string> {
+  const homes = new Map<string, string>();
+  for (const one of [before, after]) {
+    for (const [name, home] of tableNamespaces(one)) {
+      if (home !== base) homes.set(name, home);
+      else homes.delete(name);
+    }
+  }
+  return homes;
+}

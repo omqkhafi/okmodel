@@ -14,7 +14,8 @@ import type {
   ValidateFeature,
   WatchFeature,
 } from "../../contracts/feature.js";
-import { closedKeys, refuseValue } from "../../contracts/option.js";
+import { closedKeys, invalidOption, refuseValue } from "../../contracts/option.js";
+import { utf8ByteLength } from "../../contracts/utf8.js";
 import { indexBrandValue, isColumnHandle, type ColumnBrand, type IndexBrand } from "./handles.js";
 import { printIndexText } from "./index-print.js";
 import { isSqlText, sqlText, type SqlText } from "./sql-text.js";
@@ -314,6 +315,16 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
         readonly withoutOverlaps: true;
       };
   readonly sqlName?: string;
+  /**
+   * Schema the table lives in.
+   *
+   * Absent puts the table in the catalog schema, which is `public` or the
+   * `namespace` of `defineConfig`. A name here puts the table, its indexes,
+   * constraints, owned sequences, and policies in that schema, and
+   * `okm migrate` creates the schema. Changing it later is
+   * `alter table ... set schema`. A template such as `tenant_{id}` is OKM1120.
+   */
+  readonly namespace?: string;
   readonly renamedFrom?: string;
   readonly comment?: string;
   /**
@@ -621,6 +632,35 @@ export type ReferenceOption = {
 
 export type { TableAutovacuumOptions, TableStorageOptions } from "./storage.js";
 
+/**
+ * OKM1120 unless `namespace` is a plain schema name.
+ *
+ * A template (`tenant_{id}`), an empty name, a control character, a name past the
+ * Postgres limit, and the reserved `pg_` prefix are refused.
+ */
+function readTableNamespace(name: string, value: unknown): void {
+  if (value === undefined) return;
+  const where = `Table ${name}`;
+  if (typeof value !== "string") {
+    refuseValue(where, "the option `namespace`", value, "Pass a schema name as a string.");
+  }
+  const text = value as string;
+  if (text.includes("{") || text.includes("}")) {
+    invalidOption(
+      `${where} sets namespace to the template ${JSON.stringify(text)}. A table namespace is one schema, not a pattern.`,
+      "Name one schema, such as `oke_console`. A per-tenant schema comes from the tenancy strategy.",
+    );
+  }
+  // eslint-disable-next-line no-control-regex
+  const bad = text.length === 0 || /[\u0000-\u001f\u007f]/.test(text);
+  if (bad || utf8ByteLength(text) > 63 || text.startsWith("pg_")) {
+    invalidOption(
+      `${where} sets namespace to ${JSON.stringify(text)}, which is not a usable schema name.`,
+      "Use 1 to 63 bytes, no control characters, and no `pg_` prefix.",
+    );
+  }
+}
+
 /** OKM1120 unless `omitDefaults` is `{ reason }`. A string is the removed form. */
 function readOmitDefaults(name: string, value: unknown): void {
   if (value === undefined) return;
@@ -733,6 +773,7 @@ export function table<
       "foreignKeys",
       "grants",
       "indexes",
+      "namespace",
       "omitDefaults",
       "partition",
       "partitions",
@@ -759,6 +800,7 @@ export function table<
     { reference: "requiredRows" },
   );
   readOmitDefaults(name, options?.omitDefaults);
+  readTableNamespace(name, options?.namespace);
   readTableTenancy(name, options?.tenancy);
   if (options?.unscoped !== undefined && options.unscoped !== false) {
     refuseValue(

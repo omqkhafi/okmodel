@@ -110,6 +110,36 @@ Nothing is claimed for two cases. PostgreSQL 18 or later without `track_extra_pa
 
 Neon over HTTP sends each statement as its own request, so no setting outlives one. With a non-public namespace it is refused before it connects: `The catalog namespace is "identity", and Neon over HTTP cannot keep a search path: every statement is its own request.` Use `transport: Neon.ws`.
 
+### Tables in another namespace
+
+One catalog can place a table in its own schema. Set `namespace` on the table. The catalog keeps one config, one `okm_meta`, one hash, and one `roles` block, and a foreign key across schemas needs no `external()`.
+
+Before 0.12.3 the table option was refused with OKM1120, so Console tables in `oke_console` beside app tables in `public` took two configs, two ledgers, two roles blocks, and `external()` for every foreign key. Now:
+
+```ts title="schema.ts" roles
+import { schema, table, t } from "okmodel/pg";
+
+const accounts = table("accounts", { id: t.identity(), name: t.text() });
+const events = table(
+  "engine_events",
+  { id: t.identity(), account_id: t.bigint().references("accounts"), kind: t.text() },
+  { namespace: "oke_console", grants: { app: [], reader: "read" } }, // [!code focus]
+);
+
+export default schema({ tables: [accounts, events] });
+```
+
+- **Runtime.** A statement prints `table.namespace ?? catalog namespace`. Nothing is added to `search_path`, and the call costs nothing more.
+- **Migration.** `okm generate` writes `create schema if not exists "oke_console"` first, as the migration role. That role needs CREATE on the database, or the schema must already exist and be owned by it. A schema is never dropped.
+- **Moving a table.** Change the option and `okm generate` writes `alter table ... set schema ...`. Rows, indexes, constraints, owned sequences, and policies move with the table. Table names stay unique per catalog (OKM1023), so a move never renames.
+- **Grants.** USAGE on a schema follows the grants on its tables. A role with no grants there gets none, including through identity sequences. `okm roles apply` and `okm roles status` cover every declared namespace.
+- **Checks.** `okm check`, `okm migrate verify`, and `okm pull --namespace` read every declared namespace. A table in one of them that the schema does not declare is drift. `okm pull` writes `namespace` back.
+- **Refused.** An invalid name, a template, or `namespace` on `external()` is OKM1120. A declared namespace that already holds another catalog's `okm_meta` is [OKM1826](/docs/reference/errors#okm1826) at apply.
+
+Views, enums, and functions stay in the catalog namespace. A schema with no table option hashes as before.
+
+**Adopting two configs.** Declare both sets of tables in one schema with the option on the second set, run `okm generate init` and `okm migrate baseline`. Then drop the old ledger tables (`okm_meta`, `okm_history`, `okm_steps`, `okm_backfill`) from the extra schema, or OKM1826 refuses the next apply. Baseline plans no create statement.
+
 ### Replication
 
 `okm check` reads the replication state of the catalog schema and changes nothing. A publication that lists an `okm_*` table fails with [OKM1807](/docs/reference/errors#okm1807). A table a logical subscription feeds is a warning, [OKM1808](/docs/reference/errors#okm1808). An `okm_watch_*` trigger left disabled is listed under information. A logical subscriber applies rows without firing statement triggers, so `watch` there gets no push and falls back to polling, and the change feed gets no row. The check runs in `okm check` only, never at runtime.
@@ -183,6 +213,7 @@ Use [The schema](/docs/schema/the-schema) when every table belongs to the catalo
 ## Errors
 
 - [OKM1804](/docs/reference/errors#okm1804): Neon over HTTP cannot keep the search path a namespace needs.
+- [OKM1826](/docs/reference/errors#okm1826): A namespace that holds another catalog's ledger is OKM1826.
 - [OKM1842](/docs/reference/errors#okm1842): A foreign key that points at another database is OKM1842.
 - [OKM1841](/docs/reference/errors#okm1841): A stale or missing external snapshot is OKM1841.
 - [OKM1520](/docs/reference/errors#okm1520): An external catalog hash that does not match is OKM1520.

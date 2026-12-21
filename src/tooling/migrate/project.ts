@@ -953,6 +953,8 @@ async function checkOpenedProject(
     allowPooler,
     unpulledKeys(readUnpulled(cwd)),
     opened.previous,
+    undefined,
+    catalogNamespace(opened.config),
   );
   await assertSchemaExtensions(
     target.url,
@@ -1251,6 +1253,7 @@ async function comparedPlan(
       ? { columnFills: choice.columnFills }
       : {}),
     name,
+    placed: true as const,
     ...placedSchema(opened.config),
     ...batchSizeField(opened.config.backfill?.batchSize),
   };
@@ -1447,6 +1450,7 @@ function withRoles(built: Built, config: MigrateConfig, cwd: string): Built {
     catalogNamespace(config),
     externalNamespaceMap(loadSnapshots(cwd, config)),
     namedFunctions(built),
+    declaredNamespaces(built),
   );
   const roles = config.roles;
   const grants = tableGrantMap(built);
@@ -1472,6 +1476,18 @@ function withRoles(built: Built, config: MigrateConfig, cwd: string): Built {
         );
   if (catalog === built.catalog) return built;
   return { ...built, catalog };
+}
+
+/** SQL table name to the schema its `namespace` option names. Tables that set none are absent. */
+function declaredNamespaces(built: Built): ReadonlyMap<string, string> {
+  const map = new Map<string, string>();
+  const models = built.model as Readonly<
+    Record<string, { readonly sql: string; readonly namespace?: string }>
+  >;
+  for (const model of Object.values(models)) {
+    if (model.namespace !== undefined) map.set(model.sql, model.namespace);
+  }
+  return map;
 }
 
 function placedSchema(config: MigrateConfig): { readonly schema: string } | undefined {
