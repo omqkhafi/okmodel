@@ -119,7 +119,7 @@ create table "public"."notes" (
 | `t.uuid()` | `uuid` | `string` | 16 | yes |
 | `t.id()` | `uuid` | `string` | 16 | yes |
 
-`t.uuid()` has no default, so insert requires the value. The text is 8-4-4-4-12 hexadecimal digits, 128 bits, and a string in any other shape is OKM1210 before any SQL runs. `t.id()` is a primary key. A bare `t.id()` is `uuid`, 16 bytes. The default is covered in [keys](/docs/schema/keys-and-identity#primary-and-unique-keys). An [OKID](#okid) default is `text`, not this row.
+`t.uuid()` has no default, so insert requires the value. The text is 8-4-4-4-12 hexadecimal digits, 128 bits, and a string in any other shape, or a value that is not a string, is OKM1210 before any SQL runs. The message names the field, such as `Field items.id`, and the kind of value passed, such as the number 1. A stored value that is not a uuid is OKM1210 on read: the message names the column and never shows the value. `t.id()` is a primary key. A bare `t.id()` is `uuid`, 16 bytes. The default is covered in [keys](/docs/schema/keys-and-identity#primary-and-unique-keys). An [OKID](#okid) default is `text`, not this row.
 
 ```ts title="uuid.ts"
 import { schema, table, t } from "okmodel/pg";

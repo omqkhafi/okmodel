@@ -7,7 +7,7 @@
  */
 
 import { catalogError } from "../error.js";
-import type { TableStorage } from "./types.js";
+import type { TableStorage, TriggerCall } from "./types.js";
 import { heldIndex } from "./held.js";
 import { assertCommentText, identitySequenceName } from "./identifier.js";
 import { sha256 } from "../sha256.js";
@@ -735,6 +735,7 @@ function rewritePolicyColumn(
     command: object.definition.command,
     expression: rewriteExpr(object.definition.expression, change, local),
     force: object.definition.force,
+    ...(object.definition.calls !== undefined ? { calls: object.definition.calls } : {}),
     owner: object.owner,
     provenance: object.provenance,
     dependencies,
@@ -958,6 +959,7 @@ function rewriteTableName(
         : {}),
       ...(object.definition.checkOnly === true ? { checkOnly: true as const } : {}),
       ...(object.definition.disabled === true ? { disabled: true as const } : {}),
+      ...(object.definition.calls !== undefined ? { calls: object.definition.calls } : {}),
       ...(object.comment !== undefined ? { comment: object.comment } : {}),
       owner: object.owner,
       provenance: object.provenance,
@@ -1359,6 +1361,15 @@ function definitionToJson(object: CatalogObject): Json {
         ...(object.definition.check !== undefined ? { check: object.definition.check } : {}),
         ...(object.definition.checkOnly === true ? { checkOnly: true } : {}),
         ...(object.definition.disabled === true ? { disabled: true } : {}),
+        ...(object.definition.calls !== undefined
+          ? {
+              calls: object.definition.calls.map((call) => ({
+                argTypes: [...call.argTypes],
+                name: call.name,
+                namespace: namespaceToJson(call.namespace),
+              })),
+            }
+          : {}),
       };
     case "materializedView":
       return {
@@ -2270,7 +2281,17 @@ function parsePolicy(record: Record<string, unknown>): CatalogObject {
   const definition = requireRecord(record.definition, "definition");
   rejectUnknown(
     definition,
-    ["check", "checkOnly", "command", "disabled", "expression", "force", "restrictive", "roles"],
+    [
+      "calls",
+      "check",
+      "checkOnly",
+      "command",
+      "disabled",
+      "expression",
+      "force",
+      "restrictive",
+      "roles",
+    ],
     "policy definition",
   );
   const command = requireString(definition.command, "policy command");
@@ -2284,6 +2305,7 @@ function parsePolicy(record: Record<string, unknown>): CatalogObject {
     catalogError("OKM1020", `Policy ${identity.name} command is not supported.`);
   }
   const roles = definition.roles;
+  const calls = parsePolicyCalls(definition.calls);
   return withParsedComment(
     policyObject({
       parent: identity.parent,
@@ -2298,12 +2320,27 @@ function parsePolicy(record: Record<string, unknown>): CatalogObject {
         : { check: requireString(definition.check, "policy check") }),
       ...(definition.checkOnly === true ? { checkOnly: true as const } : {}),
       ...(definition.disabled === true ? { disabled: true as const } : {}),
+      ...(calls === undefined ? {} : { calls }),
       owner,
       provenance,
       dependencies,
     }),
     record.comment,
   );
+}
+
+function parsePolicyCalls(value: unknown): readonly TriggerCall[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) catalogError("OKM1020", "Policy calls must be a list.");
+  return value.map((item) => {
+    const call = requireRecord(item, "policy call");
+    rejectUnknown(call, ["argTypes", "name", "namespace"], "policy call");
+    return {
+      namespace: parseNamespace(call.namespace),
+      name: requireString(call.name, "policy function"),
+      argTypes: requireStrings(call.argTypes, "policy argument types"),
+    };
+  });
 }
 
 function parseRowSecurity(value: unknown): { readonly enable: boolean; readonly force: boolean } {
