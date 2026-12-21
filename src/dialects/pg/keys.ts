@@ -12,7 +12,7 @@ import {
   required,
 } from "./column.js";
 import { closedKeys } from "../../contracts/option.js";
-import { definition, rejected } from "./misuse.js";
+import { definition, rejected, shown, unreadable } from "./misuse.js";
 import { decodeText, encodeText } from "./text.js";
 
 /**
@@ -59,8 +59,9 @@ export function id(options?: {
       omitUpdate: true,
       idSource: "column",
       primaryKey: true,
-      encode: encodeUuid,
+      encode: (value: string) => encodeUuid(value),
       decode: decodeUuid,
+      named: namedUuid,
       sqlForm: "quote",
     });
   }
@@ -88,8 +89,9 @@ export function id(options?: {
     idSource: chosen === undefined ? "implicit" : "column",
     ...(client === undefined ? { defaultSql: "gen_random_uuid()" } : {}),
     primaryKey: true,
-    encode: okid ? encodeText : encodeUuid,
+    encode: okid ? encodeText : (value: string) => encodeUuid(value),
     decode: okid ? decodeText : decodeUuid,
+    ...(okid ? {} : { named: namedUuid }),
     sqlForm: "quote",
   });
 }
@@ -102,8 +104,9 @@ export function id(options?: {
 export function uuid(): ColumnBuilder<string, PlainFlags> {
   return required({
     baseType: "uuid",
-    encode: encodeUuid,
+    encode: (value: string) => encodeUuid(value),
     decode: decodeUuid,
+    named: namedUuid,
     sqlForm: "quote",
   });
 }
@@ -112,26 +115,46 @@ export function uuid(): ColumnBuilder<string, PlainFlags> {
  * Encodes a UUID as lowercase hex with hyphens.
  *
  * @param value - UUID text
+ * @param label - `table.field`, for the message
  * @returns Canonical UUID
  */
-export function encodeUuid(value: string): string {
+export function encodeUuid(value: string, label?: string): string {
+  if (typeof value !== "string") {
+    rejected(
+      `${label === undefined ? "uuid" : `Field ${label}`} takes uuid text such as 01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d, not ${shown(value)}.`,
+    );
+  }
   const text = value.toLowerCase();
   if (!uuidText().test(text)) {
     rejected(
-      `uuid ${value} must be 8-4-4-4-12 hexadecimal digits, for example 01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d.`,
+      label === undefined
+        ? `uuid ${value} must be 8-4-4-4-12 hexadecimal digits, for example 01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d.`
+        : `Field ${label} takes uuid text of 8-4-4-4-12 hexadecimal digits, such as 01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d, not ${shown(value)}.`,
     );
   }
   return text;
 }
 
 /**
- * Decodes UUID text.
+ * Decodes UUID text from the server.
+ *
+ * The text is stored data, so a miss never repeats it. The column's name comes from
+ * `labelDecode`. Text that is already lowercase skips `toLowerCase`.
  *
  * @param wire - UUID text
  * @returns Canonical UUID
  */
 export function decodeUuid(wire: string): string {
-  return encodeUuid(wire);
+  if (uuidText().test(wire)) return wire;
+  const text = wire.toLowerCase();
+  if (text === wire || !uuidText().test(text)) {
+    unreadable("uuid", "must be 8-4-4-4-12 hexadecimal digits");
+  }
+  return text;
+}
+
+function namedUuid(label: string): (value: string) => string {
+  return (value) => encodeUuid(value, label);
 }
 
 function uuidText(): RegExp {
