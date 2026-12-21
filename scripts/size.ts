@@ -1259,7 +1259,7 @@ function stubbedImport(dir: string, file: string, specifier: string): number {
   const stub = join(dir, "okm-driver-stub.mjs");
   writeFileSync(
     stub,
-    "export default function driver() { return {}; }\nexport function neon() { return {}; }\nexport const neonConfig = {};\nexport class NeonDbError extends Error {}\nexport class PostgresError extends Error {}\nexport class PGlite {}\nexport class Pool {}\nexport class SQL {}\n",
+    "export default function driver() { return {}; }\nexport function neon() { return {}; }\nexport const neonConfig = {};\nexport class NeonDbError extends Error {}\nexport class PostgresError extends Error {}\nexport class PGlite {}\nexport class Pool {}\nexport class Client {}\nexport class SQL {}\n",
   );
   const href = JSON.stringify(pathToFileURL(stub).href);
   rewriteSpecifier(dir, specifier, href);

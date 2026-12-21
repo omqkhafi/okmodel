@@ -42,7 +42,9 @@ export async function openPgListen(
       ssl?: unknown;
     }) => PgClient;
   };
-  const client = new pg.Client({
+  const { startupClient } = await import("../adapters/pg/startup-client.js");
+  const Client = startupClient(pg.Client as never) as typeof pg.Client;
+  const client = new Client({
     connectionString: url,
     application_name: "okm-listen",
     ...(tls?.ssl !== undefined ? { ssl: tls.ssl } : {}),

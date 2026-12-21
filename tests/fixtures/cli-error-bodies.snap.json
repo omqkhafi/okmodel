@@ -1422,6 +1422,15 @@
     "docs": "docs/errors/OKM1805.md"
   },
   {
+    "code": "OKM1806",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A session setting changes how Postgres prints a type this schema has, so a read would return wrong or refused values. DateStyle must be ISO when the schema has date or time columns, IntervalStyle must be postgres when it has interval columns, and extra_float_digits must be 1 or more when it has real or double precision columns. OKM pins DateStyle=ISO as a startup key and checks the three; it never sends SET.",
+    "fix": "Reset the setting where it is set: alter database <name> reset <setting>, or alter role <login> reset <setting>. Remove it from the connection URL, from options, and from a pooler connect query.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1806.md"
+  },
+  {
     "code": "OKM1810",
     "kind": "invalid",
     "category": "input",

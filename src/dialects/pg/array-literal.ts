@@ -5,7 +5,7 @@
  * created per call.
  */
 
-import { rejected } from "./misuse.js";
+import { rejected, unreadable } from "./misuse.js";
 import { arrayElement } from "./quote.js";
 
 /** One cell of a parsed array literal. Nested arrays are subarrays. */
@@ -42,10 +42,10 @@ export function readArray(wire: string, dims: number, decode: (wire: string) => 
   const parsed = parseValue(cursor);
   skipSpace(cursor);
   if (cursor.index !== cursor.text.length) {
-    rejected("Array literal has trailing text.");
+    unreadable("array", "has text after the closing brace");
   }
   if (!Array.isArray(parsed)) {
-    rejected("Array literal must start with `{`.");
+    unreadable("array", "must start with `{`");
   }
   return interpret(parsed, dims, decode);
 }
@@ -82,15 +82,17 @@ function interpret(
 ): unknown {
   if (dims === 1) {
     return nodes.map((cell) => {
+      // A NULL element is null: Postgres arrays may hold one whatever the element type.
+      if (cell === null) return null;
       if (typeof cell !== "string") {
-        rejected("Array rank does not match dims.");
+        unreadable("array", "has a different number of dimensions than the column");
       }
       return decode(cell);
     });
   }
   return nodes.map((cell) => {
     if (!Array.isArray(cell)) {
-      rejected("Array rank does not match dims.");
+      unreadable("array", "has a different number of dimensions than the column");
     }
     return interpret(cell, dims - 1, decode);
   });
@@ -141,7 +143,7 @@ function parseElement(cursor: Cursor): string | null {
   }
   const token = cursor.text.slice(start, cursor.index);
   if (token.length === 0) {
-    rejected("Array literal is missing an element.");
+    unreadable("array", "has an empty element");
   }
   if (token === "NULL") {
     return null;
@@ -155,7 +157,7 @@ function parseQuoted(cursor: Cursor): string {
   for (;;) {
     const char = next(cursor);
     if (char === undefined) {
-      rejected("Array literal ended inside a quote.");
+      unreadable("array", "ends inside a quoted element");
     }
     if (char === '"') {
       if (peek(cursor) === '"') {
@@ -168,7 +170,7 @@ function parseQuoted(cursor: Cursor): string {
     if (char === "\\") {
       const escaped = next(cursor);
       if (escaped === undefined) {
-        rejected("Array literal ended inside an escape.");
+        unreadable("array", "ends inside an escape");
       }
       out += escaped;
       continue;
@@ -179,7 +181,7 @@ function parseQuoted(cursor: Cursor): string {
 
 function expectChar(cursor: Cursor, expected: string): void {
   if (peek(cursor) !== expected) {
-    rejected(`Array literal expected ${expected}.`);
+    unreadable("array", `is missing ${expected}`);
   }
   cursor.index += 1;
 }

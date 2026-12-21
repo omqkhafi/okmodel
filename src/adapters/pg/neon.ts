@@ -14,7 +14,7 @@
  * a custom `SET`, `LISTEN`, or a prepared statement may still be visible.
  */
 
-import { Pool, neonConfig, type PoolClient } from "@neondatabase/serverless";
+import { Client, Pool, neonConfig, type PoolClient } from "@neondatabase/serverless";
 
 import type {
   DriverConnection,
@@ -33,7 +33,7 @@ import { lazyNames, reportNames, runCall, viaNames, type Names } from "./call.js
 import { idleMs, readIdleTimeout } from "./idle-ms.js";
 import { noTimeout } from "./no-inflight-timeout.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
-import { searchPathOptions } from "./search-path.js";
+import { startupClient } from "./startup-client.js";
 
 export {
   NEON_WEBSOCKET_CAPABILITIES as capabilities,
@@ -314,7 +314,7 @@ async function openWebSocket(
     connectionTimeoutMillis: CONNECT_MS,
     application_name: "okmodel",
     types: WIRE,
-    ...(config.searchPath !== undefined ? { options: searchPathOptions(config.searchPath) } : {}),
+    Client: startupClient(Client, config.searchPath),
     ...(config.driver as object | undefined),
   });
   pool.on("error", () => undefined);

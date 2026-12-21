@@ -16,6 +16,8 @@ declare module "pg" {
     ssl?: boolean | "require" | "allow" | "prefer" | "verify-full" | object;
     options?: string;
     types?: TypeParsers;
+    /** Client class the pool constructs. */
+    Client?: unknown;
   }
 
   /** Options of one stand-alone client. */

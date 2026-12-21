@@ -94,8 +94,8 @@ export function localText(wire: string): string {
 /**
  * ISO text of an instant in UTC: `2026-11-03T09:00:53.582634Z`.
  *
- * Postgres sends `2026-11-03 09:00:53.582634+00`. Another offset is moved to
- * UTC and the microseconds are kept. `infinity` and BC dates come back as sent.
+ * Postgres sends `2026-11-03 09:00:53.582634+00`. Another offset, seconds
+ * included, is moved to UTC and the microseconds are kept. `infinity` and BC dates come back as sent.
  *
  * @param wire - Text from Postgres or from `to_char`
  * @returns ISO-8601 instant text
@@ -106,6 +106,13 @@ export function instantText(wire: string): string {
   const local = localText(match[1] ?? "");
   const zone = match[2] ?? "";
   if (/^(Z|[+-]00(:00)*)$/.test(zone)) return `${local}Z`;
-  const at = Date.parse(`${local.slice(0, 19)}${zone.length === 3 ? `${zone}:00` : zone}`);
+  // `+HH`, `+HH:MM`, or `+HH:MM:SS`. A zone with a seconds part is a local mean time
+  // before standardisation: `Asia/Riyadh` printed a 1900 instant as `+03:06:52`.
+  const parts = /^([+-])(\d\d)(?::(\d\d))?(?::(\d\d))?$/.exec(zone);
+  if (parts === null) return wire;
+  const offset =
+    (Number(parts[2]) * 3600 + Number(parts[3] ?? 0) * 60 + Number(parts[4] ?? 0)) *
+    (parts[1] === "-" ? -1 : 1);
+  const at = Date.parse(`${local.slice(0, 19)}Z`) - offset * 1000;
   return Number.isNaN(at) ? wire : `${new Date(at).toISOString().slice(0, 19)}${local.slice(19)}Z`;
 }

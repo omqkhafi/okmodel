@@ -20,13 +20,23 @@ import type { EmitCarrier } from "./observe-types.js";
 import type { CatalogArtifact } from "./types.js";
 
 /**
- * Version, dialect, and the `okm_meta` hash in one round trip.
+ * The three settings that change how a read decodes: `DateStyle`,
+ * `IntervalStyle`, and `extra_float_digits`.
+ *
+ * They are columns 3 to 5 of the startup row. OKM pins `DateStyle` as a
+ * startup key and checks all three, and it never sends `SET`
+ * (decision:pin-datestyle-iso-and-check-the-other-decode-settings).
+ */
+const decodeSettings =
+  "current_setting('DateStyle'), current_setting('IntervalStyle'), current_setting('extra_float_digits')";
+
+/**
+ * Version, dialect, the `okm_meta` hash, and the decode settings in one round trip.
  *
  * The hash subquery is a string so a database with no `okm_meta` still plans.
  * A null hash skips the compatibility check.
  */
-export const versionQuery =
-  "select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from \"public\".okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('\"public\".okm_meta') is not null)";
+export const versionQuery = `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from "public".okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('"public".okm_meta') is not null), ${decodeSettings}`;
 
 const historyQuery = `select migration_id, class, catalog_hash from "public".okm_history ${historyOrder}`;
 
@@ -46,7 +56,7 @@ export function versionSql(namespace: string): string {
   if (namespace === "public") return versionQuery;
   const relation = qualified("okm_meta", namespace);
   const inner = quoteLiteral(`select catalog_hash from ${relation} where id = 'head'`);
-  return `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml(${inner}, true, false, '')))[1]::text where to_regclass(${quoteLiteral(relation)}) is not null), current_setting('search_path')`;
+  return `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml(${inner}, true, false, '')))[1]::text where to_regclass(${quoteLiteral(relation)}) is not null), ${decodeSettings}, current_setting('search_path')`;
 }
 
 /**
@@ -60,6 +70,69 @@ export function versionSql(namespace: string): string {
 export function historySql(namespace: string): string {
   if (namespace === "public") return historyQuery;
   return `select migration_id, class, catalog_hash from ${qualified("okm_history", namespace)} ${historyOrder}`;
+}
+
+/** Column types a `DateStyle` other than ISO changes the text of. */
+const DATE_TYPE = /^(date|time|timestamp|timetz|timestamptz|interval)\b/;
+const INTERVAL_TYPE = /^interval\b/;
+const FLOAT_TYPE = /^(real|double precision|float4|float8)\b/;
+
+/**
+ * Refuses a connection whose session setting would make a read wrong.
+ *
+ * OKM pins `DateStyle=ISO` in the startup message, but a URL parameter, a
+ * login role, or a pooler can still replace it. `IntervalStyle` and
+ * `extra_float_digits` are only checked, because PgBouncer refuses them as
+ * startup keys and `SET` leaks to other clients behind a transaction pooler.
+ * A setting counts only when the schema has a column it decodes.
+ *
+ * @param schema - Schema whose columns are scanned
+ * @param dateStyle - `current_setting('DateStyle')`
+ * @param intervalStyle - `current_setting('IntervalStyle')`
+ * @param floatDigits - `current_setting('extra_float_digits')`
+ * @param http - Status overrides from `connect`
+ * @throws OkmError OKM1806 naming the setting and the fix
+ */
+function assertDecodeSettings(
+  schema: QuerySchema,
+  dateStyle: string | null | undefined,
+  intervalStyle: string | null | undefined,
+  floatDigits: string | null | undefined,
+  http: ErrorStatuses | undefined,
+): void {
+  const types = new Set<"date" | "interval" | "float">();
+  for (const name in schema.model) {
+    for (const column of schema.model[name]?.columns ?? []) {
+      const type = column.dataType;
+      if (DATE_TYPE.test(type)) types.add("date");
+      if (INTERVAL_TYPE.test(type)) types.add("interval");
+      if (FLOAT_TYPE.test(type)) types.add("float");
+    }
+  }
+  const refuse = (setting: string, value: string, wants: string, columns: string): never => {
+    throw new OkmError(
+      "OKM1806",
+      `The connection reports ${setting} = '${value}', but ${wants}. A read of a ${columns} column would return wrong or refused values.`,
+      withHttp(http, {
+        fix: {
+          summary: `Reset it where it is set: alter database <name> reset ${setting}; or alter role <login> reset ${setting}; Remove ${setting} from the connection URL, its options parameter, and the pooler's connect_query.`,
+        },
+      }),
+    );
+  };
+  if (types.has("date") && dateStyle !== null && dateStyle !== undefined) {
+    if (!/^ISO\b/i.test(dateStyle)) refuse("DateStyle", dateStyle, "OKM needs ISO", "date or time");
+  }
+  if (types.has("interval") && intervalStyle !== null && intervalStyle !== undefined) {
+    if (intervalStyle !== "postgres") {
+      refuse("IntervalStyle", intervalStyle, "OKM needs postgres", "interval");
+    }
+  }
+  if (types.has("float") && floatDigits !== null && floatDigits !== undefined) {
+    if (Number(floatDigits) < 1) {
+      refuse("extra_float_digits", floatDigits, "OKM needs 1 or more", "real or double precision");
+    }
+  }
 }
 
 /**
@@ -124,7 +197,7 @@ function firstSchema(path: string): string | undefined {
 }
 
 /**
- * Accepts the server row, or throws OKM1801, OKM1804, OKM1520, OKM1802, or OKM1803.
+ * Accepts the server row, or throws OKM1801, OKM1806, OKM1804, OKM1520, OKM1802, or OKM1803.
  *
  * The first statement reads `okm_meta` in the catalog namespace. A declared
  * floor is the minimum. With no floor, the minimum is 15. A major below 15
@@ -191,7 +264,8 @@ export async function acceptServer(
       }),
     );
   }
-  if (namespace !== "public") assertNamespaceFirst(namespace, rows[0]?.[3], http);
+  if (namespace !== "public") assertNamespaceFirst(namespace, rows[0]?.[6], http);
+  assertDecodeSettings(schema, rows[0]?.[3], rows[0]?.[4], rows[0]?.[5], http);
   const recorded = rows[0]?.[2];
   if (recorded === null || recorded === undefined || recorded.length === 0) {
     if (requireMeta) {
