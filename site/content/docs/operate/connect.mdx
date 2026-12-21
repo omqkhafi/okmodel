@@ -67,7 +67,7 @@ Three session settings change how Postgres prints a value, so they change what a
 | --- | --- | --- |
 | `DateStyle` | Pins `ISO` as a startup key on postgres.js, node-postgres, and Neon WebSocket. Bun.sql already sends `ISO, MDY`. | `'SQL, DMY'` and `'German'` print `04.03.2026` and swap day and month in `date` mode. |
 | `IntervalStyle` | Checks that it is `postgres` when the schema has an `interval` column. | `sql_standard` and `postgres_verbose` print text no decoder reads. `iso_8601` is read, but only `postgres` is accepted. |
-| `extra_float_digits` | Checks that it is 1 or more when the schema has a `real` or `double precision` column. | At 0 the largest double is refused and `0.1 + 0.2` reads as `0.3`. At -3 precision is lost without an error. 1, 2, and 3 print the same on PostgreSQL 15 and later. |
+| `extra_float_digits` | Checks that it is 1 or more when the schema has a `real` or `double precision` column. | At 0 the largest double is refused and `0.1 + 0.2` reads as `0.3`. At -3 precision is lost without an error. 1, 2, and 3 print the same on every tested major. |
 
 The check rides in the startup query, so it adds no round trip. {/* proof: tests/decode-frames-pg.test.ts */} A database or role whose `DateStyle` is `'SQL, DMY'` or `'German'` reads as a default database does. {/* proof: tests/decode-settings-pg.test.ts */} Neon over HTTP takes no startup settings, so only the check covers it.
 

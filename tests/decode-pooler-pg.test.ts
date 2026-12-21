@@ -40,7 +40,13 @@ const app = schema({
   ],
 });
 
-let port = 56_400;
+/** A port the OS hands out now. A fixed one can sit in the ephemeral range and be held by another socket. */
+function freePort(): number {
+  const probe = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  const { port } = probe;
+  probe.stop(true);
+  return port;
+}
 
 for (const version of Object.keys(PGBOUNCER_IMAGES) as (keyof typeof PGBOUNCER_IMAGES)[]) {
   for (const driver of ["postgresjs", "pg", "bun"] as const) {
@@ -49,8 +55,7 @@ for (const version of Object.keys(PGBOUNCER_IMAGES) as (keyof typeof PGBOUNCER_I
       `${driver} connects and reads dates correctly through a stock PgBouncer ${version} with DateStyle German on the database`,
       async () => {
         const isolated = await createIsolatedDatabase();
-        port += 1;
-        const pooler = await startPgbouncer(version, 0, port, isolated.url, true);
+        const pooler = await startPgbouncer(version, 0, freePort(), isolated.url, true);
         try {
           const admin = openAdmin(isolated.url);
           try {
