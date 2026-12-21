@@ -349,3 +349,26 @@ test("reference-app migrations keep their step counts", () => {
     "0005_drop_tenant_unique.sql": 4,
   });
 });
+
+test("replaceSchemaName renames a bare schema.name( call only when asked", () => {
+  const policy = `create policy "p" on "okm_x"."t" using (oke.can_see("ownerId", 1) and "level" = 2)`;
+  // Postgres reprints a call to a function in another schema without quotes.
+  expect(replaceSchemaName(policy, "oke", "okm_x_oke", true)).toBe(
+    `create policy "p" on "okm_x"."t" using ("okm_x_oke".can_see("ownerId", 1) and "level" = 2)`,
+  );
+  expect(replaceSchemaName(policy, "oke", "okm_x_oke")).toBe(policy);
+  // A schema name that is not the qualifier of a call is left alone: a column, a table alias, a
+  // name that follows a dot, a longer word, and a string.
+  const kept = [
+    `using (oke = 1)`,
+    `using (oke.can_see = 1)`,
+    `using (other.oke.can_see(1))`,
+    `using (xoke.can_see(1))`,
+    `using (f('oke.can_see(1)'))`,
+  ];
+  for (const text of kept) expect(replaceSchemaName(text, "oke", "okm_x_oke", true)).toBe(text);
+  // A quoted name after the dot is a call too.
+  expect(replaceSchemaName(`using (oke."can_see"(1))`, "oke", "s", true)).toBe(
+    `using ("s"."can_see"(1))`,
+  );
+});

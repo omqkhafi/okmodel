@@ -584,7 +584,7 @@ export function planMigration(
   const enums = foldEnumRenames(enumPlans, replacements);
   recreateDependents(beforeList, afterList, alters, dropKeys, createKeys, picklists, dialect);
   recreateRoutineDependents(afterList, dropKeys, createKeys);
-  recreatePolicyDependents(afterList, dropKeys, createKeys, replaces);
+  recreatePolicyDependents(afterList, dropKeys, createKeys);
   recreateViewDependents(afterList, dropKeys, createKeys);
   refuseRoutineDrops(beforeBy, afterBy, dropKeys);
   omitOwnedSequences(createKeys, afterBy, request.after);
@@ -2068,16 +2068,19 @@ function policyBodySame(before: PolicyObject, after: PolicyObject): boolean {
   );
 }
 
+/**
+ * Recreates the policies that read an object this plan drops and creates.
+ *
+ * A body-only function change is `create or replace function`. That keeps the
+ * OID, so a policy that calls the function stays as it is. Only a function that
+ * is dropped and created again, or a column that is, takes its policies with it.
+ */
 function recreatePolicyDependents(
   afterList: readonly Indexed[],
   dropKeys: Set<string>,
   createKeys: Set<string>,
-  replaces: readonly { readonly kind: string; readonly after: FunctionObject | ViewObject }[],
 ): void {
   const changed = new Set<string>();
-  for (const item of replaces) {
-    if (item.kind === "function") changed.add(identityKey(item.after.identity));
-  }
   for (const item of afterList) {
     if (!dropKeys.has(item.key) || !createKeys.has(item.key)) continue;
     if (item.object.kind === "function" || item.object.kind === "column") changed.add(item.key);
