@@ -113,6 +113,8 @@ export type LoopOptions = {
    * steps are left out: the grants are proved by the apply and by `check` on the project itself.
    */
   readonly roles?: boolean;
+  /** Extra files written into the project beside `schema.ts`, by path. */
+  readonly files?: Readonly<Record<string, string>>;
   /** A module `bun --preload` loads before every command. */
   readonly preload?: string;
   /** A Bun script run in the project after `migrate verify`. It has to exit 0. Its output is `outputs.script`. */
@@ -202,6 +204,9 @@ export async function closedLoop(
     writeFileSync(join(pulled, "okmodel.config.ts"), config);
     const program = onTopologyPorts(source);
     writeFileSync(join(project, "schema.ts"), program.endsWith("\n") ? program : `${program}\n`);
+    for (const [path, text] of Object.entries(options.files ?? {})) {
+      writeFileSync(join(project, path), text);
+    }
     const outputs: Record<string, string> = {};
     const evolve = options.evolve;
     if (options.script !== undefined) writeFileSync(join(project, "script.ts"), options.script);

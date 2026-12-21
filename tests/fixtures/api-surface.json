@@ -623,6 +623,10 @@
       "kind": "stable"
     },
     {
+      "name": "JsonValue",
+      "kind": "stable"
+    },
+    {
       "name": "TimestampsOptions",
       "kind": "stable"
     },

@@ -129,6 +129,7 @@ const PATH_ICONS: Readonly<Record<string, LucideIcon>> = {
   "/docs/migrations": ScrollText,
   "/docs/migrations/from-drizzle": FileInput,
   "/docs/migrations/adopt-existing-database": FolderInput,
+  "/docs/migrations/adopt-raw-ddl-columns": FolderInput,
   "/docs/reference/config": Settings,
   "/docs/reference/config-database": Database,
   "/docs/reference/config-roles": Users,

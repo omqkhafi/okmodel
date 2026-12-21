@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "adopt-existing-database",
+    "adopt-raw-ddl-columns",
     "from-drizzle",
     "checks-and-lint",
     "backfill",

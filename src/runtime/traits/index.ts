@@ -17,7 +17,7 @@ import { timestamptz } from "../../dialects/pg/time.js";
 import { integer } from "../../dialects/pg/integer.js";
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema, SchemaHookCtx } from "../../dialects/pg/model.js";
-import type { AnyTable, RowFrom } from "../../dialects/pg/table.js";
+import type { AnyTable, Handles, IndexCall, RowFrom } from "../../dialects/pg/table.js";
 import { installArchiveContributions } from "../archive-rules.js";
 import { attachArchive } from "../archive-handle.js";
 import { indexes, isRecord, type ArchiveView, type CallScope } from "../plan.js";
@@ -32,6 +32,15 @@ import {
 
 export type { Trait };
 
+/** A value that survives `JSON.parse(JSON.stringify(value))`. */
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly JsonValue[]
+  | { readonly [key: string]: JsonValue };
+
 /**
  * Options `trait()` accepts.
  *
@@ -41,12 +50,30 @@ export type { Trait };
 export type TraitDefinition<
   TFields extends Readonly<Record<string, object>>,
   TPresets extends PresetMap<RowFrom<TFields>> = PresetMap<RowFrom<TFields>>,
+  TSealed extends readonly (keyof TFields & string)[] = readonly (keyof TFields & string)[],
 > = {
   readonly fields: TFields;
   /** Columns set to `now()` on update. Each one is sealed. */
   readonly touch?: readonly (keyof TFields & string)[];
-  /** Columns input cannot set, including `{ allow }`. */
-  readonly sealed?: readonly (keyof TFields & string)[];
+  /**
+   * Columns input cannot set, including `{ allow }`.
+   *
+   * Insert and update types leave them out.
+   */
+  readonly sealed?: TSealed;
+  /**
+   * Indexes added to every table the trait applies to.
+   *
+   * Compiled like a table's `indexes`, with the trait as provenance, so they show in plan, check,
+   * and pull. A result that is not an array, or a handle the table does not have, is OKM1060.
+   */
+  readonly indexes?: (columns: Handles<TFields>) => readonly IndexCall[];
+  /**
+   * Library data for `schemaTables(app).<table>.traits[name]`.
+   *
+   * It must survive a JSON round trip (OKM1060 otherwise). It is not in the catalog or its hash.
+   */
+  readonly meta?: JsonValue;
   /**
    * Named query refinements added to every table the trait applies to.
    *
@@ -70,25 +97,30 @@ export type TraitDefinition<
 export function trait<
   const TFields extends Readonly<Record<string, object>>,
   const TPresets extends PresetMap<RowFrom<TFields>> = Record<never, never>,
+  const TSealed extends readonly (keyof TFields & string)[] = readonly [],
 >(
   name: string,
-  input: TraitDefinition<TFields, TPresets>,
+  input: TraitDefinition<TFields, TPresets, TSealed>,
 ): {
   readonly name: string;
   readonly fields: TFields;
   readonly touch?: readonly (keyof TFields & string)[];
-  readonly sealed?: readonly (keyof TFields & string)[];
+  readonly sealed?: TSealed;
+  readonly indexes?: (columns: Handles<TFields>) => readonly IndexCall[];
+  readonly meta?: JsonValue;
   apply(model: TraitModel, ctx: TraitContext): void;
   contribute(peers: unknown, built: unknown): readonly unknown[];
 } & ([keyof TPresets] extends [never] ? unknown : { readonly presets: TPresets }) {
   if (input.presets !== undefined) checkPresetNames(Object.keys(input.presets), `trait ${name}`);
-  closedKeys("trait()", input, ["fields", "presets", "sealed", "touch"]);
+  closedKeys("trait()", input, ["fields", "indexes", "meta", "presets", "sealed", "touch"]);
   const checked = checkTrait(
     {
       name,
       fields: input.fields,
       ...(input.touch !== undefined ? { touch: input.touch } : {}),
       ...(input.sealed !== undefined ? { sealed: input.sealed } : {}),
+      ...(input.indexes !== undefined ? { indexes: input.indexes } : {}),
+      ...(input.meta !== undefined ? { meta: input.meta } : {}),
     },
     `trait(${name})`,
   );
@@ -100,7 +132,12 @@ export function trait<
     ...(checked.touch !== undefined
       ? { touch: checked.touch as readonly (keyof TFields & string)[] }
       : {}),
-    ...(sealed !== undefined ? { sealed: sealed as readonly (keyof TFields & string)[] } : {}),
+    ...(sealed !== undefined ? { sealed: sealed as TSealed } : {}),
+    ...(input.indexes !== undefined ? { indexes: input.indexes } : {}),
+    // A copy, so a later change to the caller's object cannot move what a table reads.
+    ...(input.meta !== undefined
+      ? { meta: JSON.parse(JSON.stringify(input.meta)) as JsonValue }
+      : {}),
     ...(input.presets !== undefined ? { presets: input.presets } : {}),
     apply(model, ctx) {
       addFields(name, checked.fields, model, ctx);
@@ -109,7 +146,7 @@ export function trait<
     contribute() {
       return [];
     },
-  } as ReturnType<typeof trait<TFields, TPresets>>;
+  } as ReturnType<typeof trait<TFields, TPresets, TSealed>>;
 }
 
 function addPresets(

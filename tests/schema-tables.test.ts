@@ -186,6 +186,7 @@ test("purity: no catalog read, a frozen result, and no field member in the JSON"
     "relations",
     "search",
     "sqlName",
+    "traits",
   ]);
   expect(JSON.parse(JSON.stringify(schemaTables(main)))).toEqual(
     JSON.parse(JSON.stringify(schemaTables(main))),

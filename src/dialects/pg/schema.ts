@@ -34,6 +34,7 @@ import {
 } from "../../contracts/generator.js";
 import { loadCatalogCompiler, loadCompileExclusion } from "./catalog-load.js";
 import { columnHandle, isIndexCall } from "./handles.js";
+import { strictHandles } from "./strict-handles.js";
 import { isSqlText } from "./sql-text.js";
 import { rememberSchemaFacts } from "./constraint-index.js";
 import type { HeldCheck } from "./catalog-draft.js";
@@ -76,6 +77,7 @@ import type {
   HasArchive,
   HasVersioned,
   PresetsOfList,
+  SealedOfList,
   Trait,
   TraitModel,
 } from "./trait.js";
@@ -457,8 +459,8 @@ type ApplySchemaTraits<TTable, TFields, TTraits> = TTable extends {
   ? TTable
   : TTable & {
       readonly "~row": RowFrom<TFields>;
-      readonly "~insert": InsertFrom<TFields>;
-      readonly "~update": UpdateFrom<TFields>;
+      readonly "~insert": InsertFrom<Omit<TFields, SealedOfList<TTraits>>>;
+      readonly "~update": UpdateFrom<Omit<TFields, SealedOfList<TTraits>>>;
     } & HasArchive<TTraits> &
       HasVersioned<TTraits> &
       PresetsOfList<TTraits>;
@@ -1171,6 +1173,9 @@ function openTableTraits(
   return { ...model, traits };
 }
 
+/** Shared by tables without traits, so that path allocates nothing. */
+const NO_TRAITS: readonly Trait[] = Object.freeze([]);
+
 function compileTable(
   item: AnyTable,
   namespace: ReturnType<typeof staticNamespace>,
@@ -1213,7 +1218,7 @@ function compileTable(
   const identityKeys = new Map<string, string>();
   const byField = new Map<string, PreparedColumn>();
   const bySql = new Map<string, PreparedColumn>();
-  const handles: Record<string, ColumnHandle> = {};
+  const built: Record<string, ColumnHandle> = {};
   const sourceColumns: Readonly<Record<string, object>> =
     applied === undefined ? item.columns : applied.columns;
   for (const [field, builder] of Object.entries(sourceColumns)) {
@@ -1259,7 +1264,7 @@ function compileTable(
     columns.push(prepared);
     byField.set(field, prepared);
     bySql.set(prepared.sqlName, prepared);
-    handles[field] = columnHandle(prepared.sqlName, { dataType: prepared.dataType });
+    built[field] = columnHandle(prepared.sqlName, { dataType: prepared.dataType });
     if (column.state.primaryKey) {
       if (column.state.nullable) {
         catalogError("OKM1020", `Primary key ${item.name}.${field} is nullable.`);
@@ -1290,6 +1295,9 @@ function compileTable(
     }
   }
 
+  // Every callback below reads this view, so a handle the table lacks fails with its name
+  // instead of printing as `null` in the SQL.
+  const handles = strictHandles(item.name, built);
   const optionPrimary = readPrimaryKey(item.name, options, byField);
   if (optionPrimary.withoutOverlaps === true) refuseTemporal(requires);
   // An identity column is its own primary key only when no `primaryKey` list holds it. A list that
@@ -1338,18 +1346,39 @@ function compileTable(
     options?.unique === undefined
       ? []
       : compileUniques(item.name, options, parent, provenance, byField);
+  const sqlNameOf = (field: string): string => byField.get(field)?.sqlName ?? field;
   const indexes =
     options?.indexes === undefined
       ? []
       : compileIndexes(
           item.name,
-          options,
+          `Table ${item.name} indexes`,
+          options.indexes,
           handles,
           parent,
           provenance,
           bare,
-          (field) => byField.get(field)?.sqlName ?? field,
+          sqlNameOf,
         );
+  for (const held of applied === undefined ? NO_TRAITS : applied.traits) {
+    if (held.indexes === undefined) continue;
+    indexes.push(
+      ...compileIndexes(
+        item.name,
+        `Trait ${held.name} indexes on ${item.name}`,
+        held.indexes as (columns: Readonly<Record<string, ColumnHandle>>) => readonly IndexCall[],
+        handles,
+        parent,
+        {
+          origin: "trait",
+          name: held.name,
+          ...(provenance.source !== undefined ? { source: provenance.source } : {}),
+        },
+        bare,
+        sqlNameOf,
+      ),
+    );
+  }
   const checks =
     options?.checks === undefined
       ? []
@@ -1487,15 +1516,14 @@ function compileUniques(
 
 function compileIndexes(
   tableName: string,
-  options: StoredOptions | undefined,
+  where: string,
+  build: (columns: Readonly<Record<string, ColumnHandle>>) => readonly IndexCall[],
   handles: Readonly<Record<string, ColumnHandle>>,
   parent: ObjectRef,
   provenance: Provenance,
   bare: boolean,
   sqlNameOf: (field: string) => string,
 ): IndexInput[] {
-  const build = options?.indexes;
-  if (build === undefined) return [];
   bindIndexNames(sqlNameOf);
   let calls: readonly IndexCall[];
   try {
@@ -1504,7 +1532,7 @@ function compileIndexes(
     clearIndexNames();
   }
   if (!Array.isArray(calls)) {
-    definition(`Table ${tableName} indexes must return an array.`);
+    definition(`${where} must return an array.`);
   }
   const held: IndexInput[] = [];
   for (const call of calls) {
@@ -2608,7 +2636,7 @@ function track(
         used.push(key);
         return target[key];
       }
-      return undefined;
+      return Reflect.get(target, key);
     },
   });
 }

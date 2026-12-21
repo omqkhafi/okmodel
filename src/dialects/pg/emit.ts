@@ -9,7 +9,7 @@ import { ColumnBuilder, type ColumnState } from "./column.js";
 import { type BuiltSchema } from "./schema.js";
 import type { TimeMode } from "./time.js";
 import { type AnyTable, emittedTypeName } from "./table.js";
-import { contributedFields, type Trait } from "./trait.js";
+import { contributedFields, sealedFields, type Trait } from "./trait.js";
 
 /**
  * Type arguments read from `t.json<T>()` and `t.jsonb<T>()` in schema source.
@@ -169,6 +169,7 @@ function fields(
       }
     | undefined;
   const entries = Object.entries(item.columns);
+  const sealed = kind === "row" ? undefined : sealedFields(source.traits, options);
   for (const pair of contributedFields(source.traits, options)) {
     if (!Object.hasOwn(item.columns, pair[0])) entries.push([pair[0], pair[1]]);
   }
@@ -193,7 +194,7 @@ function fields(
       continue;
     }
     const written = kind === "update" ? updateMode(state) : insertMode(state);
-    if (written === "omit") {
+    if (written === "omit" || sealed?.has(field) === true) {
       continue;
     }
     const mode = kind === "update" ? "optional" : written;

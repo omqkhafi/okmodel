@@ -38,6 +38,12 @@ export type FieldFacts = {
   readonly sensitive: boolean;
   /** A `json` or `jsonb` column. */
   readonly json: boolean;
+  /** Input may set the column on insert: it is not generated, hidden from writes, guarded, or sealed. */
+  readonly insertable: boolean;
+  /** Name of the trait that added the column. Absent on the table's own columns. */
+  readonly trait?: string;
+  /** `true` when the database computes the column. Absent otherwise. It is not `hasDefault`. */
+  readonly generated?: true;
   /** Mode of a date or time column. Absent on other columns. */
   readonly time?: TimeMode;
   /** How a `bigint` or `numeric` column reads when it is not the default text. Absent otherwise. */
@@ -66,6 +72,12 @@ export type TableData<Field extends string = string> = {
   readonly relations: Readonly<Record<string, string>>;
   /** The fields `search:` accepts: `tsvector` columns that are not closed by `.hidden()`. */
   readonly search: readonly string[];
+  /**
+   * Traits that apply to the table, by name, with the `meta` each one declared.
+   *
+   * A trait without `meta` is `null`. Not in the catalog or its hash.
+   */
+  readonly traits: Readonly<Record<string, unknown>>;
 };
 
 /**
@@ -130,6 +142,11 @@ type BuiltModel = {
           readonly fill?: unknown;
         }[];
         readonly relations: readonly { readonly name: string; readonly table: string }[];
+        readonly traits?: readonly {
+          readonly name: string;
+          readonly sealed?: readonly string[];
+          readonly meta?: unknown;
+        }[];
       }
     >
   >;
@@ -192,6 +209,12 @@ function make(app: object): object {
     if (one === undefined || held === undefined) return refuse();
     const fields: Record<string, FieldFacts> = Object.create(null) as Record<string, FieldFacts>;
     const search: string[] = [];
+    const sealed = new Set<string>();
+    const traits: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (const applied of one.traits ?? []) {
+      for (const field of applied.sealed ?? []) sealed.add(field);
+      traits[applied.name] = deepFreeze(applied.meta === undefined ? null : applied.meta);
+    }
     for (const column of one.columns) {
       const state = held.byField.get(column.field)?.state;
       const type = column.dataType;
@@ -212,7 +235,16 @@ function make(app: object): object {
         hidden: column.hidden,
         sensitive: column.sensitive,
         json: type === "json" || type === "jsonb",
+        insertable:
+          state !== undefined &&
+          state.generated === undefined &&
+          !state.guarded &&
+          !state.omitWrite &&
+          !sealed.has(column.field),
       };
+      const from = held.columns.find((one) => one.field === column.field)?.provenance;
+      if (from?.origin === "trait") facts.trait = from.name;
+      if (state?.generated !== undefined) facts.generated = true;
       // The rare members are added after the literal, so the common column keeps one shape.
       if (column.time !== undefined) facts.time = column.time;
       if (as !== undefined) facts.as = as;
@@ -229,7 +261,17 @@ function make(app: object): object {
       fields: Object.freeze(fields),
       relations: Object.freeze(relations),
       search: Object.freeze(search),
+      traits: Object.freeze(traits),
     });
   }
   return Object.freeze(tables);
+}
+
+/** Freezes a JSON value and everything under it. */
+function deepFreeze<TValue>(value: TValue): TValue {
+  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+    for (const item of Object.values(value)) deepFreeze(item);
+    Object.freeze(value);
+  }
+  return value;
 }

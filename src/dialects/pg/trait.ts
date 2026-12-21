@@ -62,6 +62,14 @@ export type Trait = {
   readonly fields: Readonly<Record<string, object>>;
   readonly touch?: readonly string[];
   readonly sealed?: readonly string[];
+  /**
+   * Builds the trait's indexes from the table's column handles.
+   *
+   * Compiled with the same code as the table's `indexes`, with this trait as provenance.
+   */
+  readonly indexes?: (columns: never) => unknown;
+  /** Library data read through `schemaTables(app).<table>.traits[name]`. Never in the catalog. */
+  readonly meta?: unknown;
   /** Presets the trait adds to every table it applies to. */
   readonly presets?: Readonly<Record<string, unknown>>;
   /**
@@ -141,6 +149,20 @@ export type PresetsOfList<TTraits> = [TraitPresetUnion<TTraits>] extends [never]
   ? unknown
   : { readonly "~presets": UnionToIntersection<TraitPresetUnion<TTraits>> };
 
+/**
+ * Field names the traits of a list seal, as a union. Empty when none does.
+ *
+ * Insert and update types omit them. A `sealed` list typed as plain `string[]` seals no
+ * name at the type level, and the write path still refuses it.
+ *
+ * @typeParam TTraits - Trait list
+ */
+export type SealedOfList<TTraits> = TTraits extends readonly (infer TItem)[]
+  ? TItem extends { readonly sealed?: readonly (infer TName)[] }
+    ? TName & string
+    : never
+  : never;
+
 type UnionToIntersection<TUnion> = (
   TUnion extends unknown ? (argument: TUnion) => void : never
 ) extends (argument: infer TIntersection) => void
@@ -153,6 +175,8 @@ type CheckedTrait = {
   readonly fields: Readonly<Record<string, object>>;
   readonly touch?: readonly string[];
   readonly sealed?: readonly string[];
+  readonly indexes?: (columns: never) => unknown;
+  readonly meta?: unknown;
 };
 
 /**
@@ -171,7 +195,59 @@ export function checkTrait(value: unknown, where: string): CheckedTrait {
   const known = Object.keys(fields);
   readNames(value.touch, name, "touch", known);
   readNames(value.sealed, name, "sealed", known);
+  if (value.indexes !== undefined && typeof value.indexes !== "function") {
+    definition(`Trait ${name} indexes must be a function that returns index() calls.`);
+  }
+  if (value.meta !== undefined && !isJson(value.meta, new Set())) {
+    definition(
+      `Trait ${name} meta must survive a JSON round trip: strings, finite numbers, booleans, null, arrays, and plain objects.`,
+      "Remove undefined, functions, dates, bigint, and non-finite numbers from meta.",
+    );
+  }
   return value as CheckedTrait;
+}
+
+/**
+ * Whether `value` is the same after `JSON.stringify` and `JSON.parse`.
+ *
+ * @param value - Any value
+ * @param path - Objects on the way down, to refuse a cycle
+ * @returns `true` for JSON data
+ */
+function isJson(value: unknown, path: Set<object>): boolean {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || path.has(value)) return false;
+  const proto = Object.getPrototypeOf(value) as unknown;
+  if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return false;
+  path.add(value);
+  const items = Array.isArray(value) ? value : Object.values(value);
+  if (!Array.isArray(value) && Object.getOwnPropertySymbols(value).length > 0) return false;
+  const ok = items.every((item) => isJson(item, path));
+  path.delete(value);
+  return ok;
+}
+
+/**
+ * Fields the traits that apply to a table seal.
+ *
+ * Insert and update types leave these out, as the write path already refuses them.
+ *
+ * @param schemaTraits - Traits stored on the built schema
+ * @param options - This table's `traits` and `omitDefaults`
+ * @returns Field names
+ */
+export function sealedFields(
+  schemaTraits: readonly Trait[] | undefined,
+  options: Parameters<typeof contributedFields>[1],
+): ReadonlySet<string> {
+  const chosen = choose(
+    options?.omitDefaults === undefined ? schemaTraits : undefined,
+    options?.traits,
+  );
+  const names = new Set<string>();
+  for (const trait of chosen ?? []) for (const field of trait.sealed ?? []) names.add(field);
+  return names;
 }
 
 /**
