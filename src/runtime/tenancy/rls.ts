@@ -33,6 +33,12 @@ import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
 import type { SchemaHookCtx } from "../../dialects/pg/model.js";
 import { commitAndClear } from "../commit-clear.js";
 import type { Signer } from "../session/signed.js";
+import {
+  assertSessionKeys,
+  SESSION_KEY_COLUMNS,
+  SESSION_KEY_JOIN,
+  sessionKeyFacts,
+} from "../session/key-guard.js";
 import { columnTenancy } from "./index.js";
 import { assertTenantKeyType, type TenantKeyType } from "./key-type.js";
 import { readIndexPolicy } from "./index-shape.js";
@@ -424,11 +430,12 @@ function arm(ctx: SchemaHookCtx, key: string, state: RlsState): (() => Promise<v
   if (!isSession(session)) return undefined;
   const raw = checkedPool(session.pool);
   const tables = tenantTables(session.schema.model, key, state);
-  const check = (): Promise<void> => checkEndpoint(raw, "primary", 0, tables, session.role);
+  const signed = state.mode === "signed";
+  const check = (): Promise<void> => checkEndpoint(raw, "primary", 0, tables, session.role, signed);
   const verify = (pool: DriverPool): Promise<void> =>
     (raw as RoutedPool).okmGuardInstalled === true
       ? Promise.resolve()
-      : checkEndpoint(pool, "primary", 0, tables, session.role);
+      : checkEndpoint(pool, "primary", 0, tables, session.role, signed);
   // `tx()` calls this before it reserves a connection. A role makes the check open a transaction of its
   // own, so it must not first run on the connection `tx()` holds, where one connection may be all there is.
   if (session.role !== undefined) {
@@ -439,7 +446,7 @@ function arm(ctx: SchemaHookCtx, key: string, state: RlsState): (() => Promise<v
   }
   if (session.scope === undefined || isWrapped(session.pool)) return check;
   const inner = session.pool;
-  installGuard(raw, tables, session.role);
+  installGuard(raw, tables, session.role, signed);
   session.pool = wrapPool(
     inner,
     session.scope,
@@ -483,11 +490,16 @@ function tenantTables(model: Model, key: string, state: RlsState): readonly Tena
  * pool. The router calls the guard before the statement, on the endpoint it
  * chose, so a replica is not cleared by a check that ran on the primary.
  */
-function installGuard(inner: DriverPool, tables: readonly TenantGuard[], role?: string): void {
+function installGuard(
+  inner: DriverPool,
+  tables: readonly TenantGuard[],
+  role?: string,
+  signed = false,
+): void {
   const routed = inner as RoutedPool;
   if (routed.okmEndpoints === undefined || routed.okmGuardInstalled === true) return;
   const guard = (endpoint: GuardEndpoint): Promise<void> =>
-    checkEndpoint(endpoint.pool, endpoint.name, endpoint.generation, tables, role);
+    checkEndpoint(endpoint.pool, endpoint.name, endpoint.generation, tables, role, signed);
   for (const endpoint of routed.okmEndpoints()) {
     (endpoint.pool as { okmGuard?: (endpoint: GuardEndpoint) => Promise<void> }).okmGuard = guard;
   }
@@ -510,6 +522,7 @@ function checkEndpoint(
   generation: number,
   tables: readonly TenantGuard[],
   role?: string,
+  signed = false,
 ): Promise<void> {
   const owner = checkedPool(pool);
   let generations = guardChecks.get(owner);
@@ -519,7 +532,7 @@ function checkEndpoint(
   }
   const existing = generations.get(generation);
   if (existing !== undefined) return existing;
-  const pending = verifyEndpoint(role === undefined ? pool : owner, endpoint, tables, role);
+  const pending = verifyEndpoint(role === undefined ? pool : owner, endpoint, tables, role, signed);
   generations.set(generation, pending);
   void pending.catch(() => {
     if (generations.get(generation) === pending) generations.delete(generation);
@@ -532,6 +545,7 @@ async function verifyEndpoint(
   endpoint: string,
   tables: readonly TenantGuard[],
   role?: string,
+  signed = false,
 ): Promise<void> {
   const idents =
     tables.length === 0 ? "" : tables.map((table) => quoteLiteral(table.ref)).join(", ");
@@ -554,7 +568,10 @@ async function verifyEndpoint(
     names.length === 0
       ? ""
       : ` left join unnest(${names}) as listed(relname) on true left join pg_class c on c.oid = to_regclass(listed.relname) and c.relkind in ('r', 'p') left join pg_policy p on p.polrelid = c.oid`;
-  const sql = `select r.rolsuper::text, r.rolbypassrls::text, (${owns})::text${policies} from pg_roles r${join} where r.rolname = current_user`;
+  // A signed schema also reads the key table facts, in the same statement. An unsigned one sends the same text as before.
+  const keys = signed ? SESSION_KEY_COLUMNS : "";
+  const keyJoin = signed ? SESSION_KEY_JOIN : "";
+  const sql = `select r.rolsuper::text, r.rolbypassrls::text, (${owns})::text${policies}${keys} from pg_roles r${join}${keyJoin} where r.rolname = current_user`;
   const result = await executeAsRole(pool, sql, role);
   const row = result.rows[0];
   if (row === undefined) {
@@ -572,6 +589,7 @@ async function verifyEndpoint(
   if (row[0] === "true") throw new RlsRoleError("superuser", endpoint);
   if (row[1] === "true") throw new RlsRoleError("bypassrls", endpoint);
   if (row[2] === "true") throw new RlsRoleError("owner", endpoint);
+  if (signed) assertSessionKeys(sessionKeyFacts(row, names.length === 0 ? 3 : 10), endpoint);
   if (tables.length === 0) return;
   assertPolicyRows(result.rows, tables, endpoint);
 }

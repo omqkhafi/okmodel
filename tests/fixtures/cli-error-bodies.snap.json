@@ -1152,6 +1152,15 @@
     "docs": "docs/errors/OKM1709.md"
   },
   {
+    "code": "OKM1710",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A signed session found the table of signing keys unsafe or absent. The reason field says which: readable (the session role can SELECT okm_session_keys, by a grant to it, to PUBLIC, or inherited), writable (it can INSERT, UPDATE, DELETE, or TRUNCATE it), owner (it owns the table), member (it is a member of the owner), or missing (the table does not exist because okm migrate apply never ran). A role that reads or writes the keys can sign a context for any tenant. The check happens once per pool at startup. okm doctor --production and okm check make it before deploy. The message names the role and the table.",
+    "fix": "Revoke the grant or the membership the message names, so only the migration role reaches okm_session_keys. If the table is missing, apply the schema with okm migrate apply.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1710.md"
+  },
+  {
     "code": "OKM1924",
     "kind": "invalid",
     "category": "input",

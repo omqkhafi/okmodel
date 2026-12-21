@@ -24,7 +24,14 @@ import { readRoleResolver } from "./role-slot.js";
 import { INNER, isWrapped, wrapPool, type Setting } from "../tenancy/scope-pool.js";
 import { refuseHatch } from "../tenancy/refuse.js";
 import { contributeSigned, type GetterSpec } from "./signed-catalog.js";
-import { createSigner, keyRows, type KeyRow, type Signer, type SignedConfig } from "./signed.js";
+import {
+  createSigner,
+  keyBytes,
+  keyRows,
+  type KeyRow,
+  type Signer,
+  type SignedConfig,
+} from "./signed.js";
 
 /** Column types a setting can declare. The value is text on the wire. */
 export type SettingType = "text" | "uuid" | "int" | "bool" | "text[]";
@@ -386,6 +393,8 @@ function readSigned(value: SignedOptions | undefined): SignedConfig | undefined 
       'Pass a duration such as "30s".',
     );
   }
+  // Refused here, at schema build, so a missing environment variable never reaches apply.
+  keyBytes(value.keys);
   return { keys: value.keys, maxAge };
 }
 

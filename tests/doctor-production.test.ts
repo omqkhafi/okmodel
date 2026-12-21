@@ -26,6 +26,7 @@ import {
   serverFinding,
   timeoutFindings,
   type ProductionFacts,
+  sessionKeysFinding,
 } from "../src/tooling/migrate/doctor-production.js";
 import { poolerSignal } from "../src/tooling/migrate/policy.js";
 import { detectPooler } from "../src/tooling/migrate/pooler.js";
@@ -305,4 +306,32 @@ test("each new code has a registry entry", () => {
   for (const code of ["OKM2201", "OKM2202", "OKM2203", "OKM2204"]) {
     expect(errorDoc(code)?.fix.length).toBeGreaterThan(0);
   }
+});
+
+test("session-keys: ok when the role cannot reach the keys, a fail for a grant or a membership, a warning for the owner", () => {
+  const facts = {
+    role: "app",
+    missing: false,
+    canSelect: false,
+    writes: "",
+    owns: false,
+    member: false,
+    ownerName: "migrator",
+  };
+  expect(sessionKeysFinding(facts).severity).toBe("ok");
+  const readable = sessionKeysFinding({ ...facts, canSelect: true });
+  expect([readable.severity, readable.code]).toEqual(["fail", "OKM1710"]);
+  expect(readable.fix).toContain("revoke select");
+  const writable = sessionKeysFinding({ ...facts, writes: "insert, update" });
+  expect([writable.severity, writable.code]).toEqual(["fail", "OKM1710"]);
+  expect(writable.fix).toContain("revoke insert, update on");
+  const member = sessionKeysFinding({ ...facts, canSelect: true, member: true });
+  expect(member.severity).toBe("fail");
+  expect(member.fix).toContain('revoke "migrator" from "app"');
+  expect(sessionKeysFinding({ ...facts, canSelect: true, owns: true }).severity).toBe("warn");
+  const missing = sessionKeysFinding({ ...facts, missing: true });
+  expect([missing.severity, missing.fix]).toEqual([
+    "fail",
+    expect.stringContaining("okm migrate apply"),
+  ]);
 });
