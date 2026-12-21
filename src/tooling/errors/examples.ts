@@ -56,6 +56,7 @@ import {
   sql as sqlText,
   table,
   t,
+  trusted,
 } from "../../dialects/pg/index.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import { materializedView, view } from "../../dialects/pg/view/index.js";
@@ -139,7 +140,10 @@ import { partition } from "../../dialects/pg/partition.js";
 type Shapes = Record<
   "notes" | "tasks",
   {
-    insert: { validate(body: unknown): Promise<unknown>; jsonSchema(target: string): unknown };
+    insert: {
+      validate(body: unknown): Promise<unknown>;
+      jsonSchema(target: string): unknown;
+    };
   }
 >;
 /** Codes whose producer reads a live server. */
@@ -244,7 +248,12 @@ const pool = {
     listen: false,
     cancel: false,
   },
-  execute: () => Promise.resolve({ rows: [["170000", "PostgreSQL 17"]], count: 1, notices: [] }),
+  execute: () =>
+    Promise.resolve({
+      rows: [["170000", "PostgreSQL 17"]],
+      count: 1,
+      notices: [],
+    }),
   batch: () => Promise.resolve([]),
   stats: () => ({ size: 1, idle: 1, inflight: 0, waiting: 0 }),
   close: () => Promise.resolve(),
@@ -261,7 +270,9 @@ function lostCommit(ask: () => Promise<TransactionOutcome>): DriverPool {
         execute: (text: string) =>
           text === "COMMIT"
             ? Promise.reject(
-                new DriverError("Connection terminated unexpectedly", { sqlstate: "08006" }),
+                new DriverError("Connection terminated unexpectedly", {
+                  sqlstate: "08006",
+                }),
               )
             : Promise.resolve(done),
         batch: () => Promise.resolve([]),
@@ -390,7 +401,11 @@ function hand(sql: string, before: Catalog = empty): readonly string[] {
 function diffCodes(before: AnyTable, after: AnyTable): readonly string[] {
   const left = schema({ tables: [before] });
   const right = schema({ tables: [after] });
-  const plan = planMigration({ before: left.catalog, after: right.catalog, name: "example" });
+  const plan = planMigration({
+    before: left.catalog,
+    after: right.catalog,
+    name: "example",
+  });
   return lintPlan(plan, left.catalog, right.catalog).map((item: Finding) => item.code);
 }
 
@@ -398,7 +413,11 @@ function schemaCodes(
   before: ReturnType<typeof schema>,
   after: ReturnType<typeof schema>,
 ): readonly string[] {
-  const plan = planMigration({ before: before.catalog, after: after.catalog, name: "example" });
+  const plan = planMigration({
+    before: before.catalog,
+    after: after.catalog,
+    name: "example",
+  });
   return lintPlan(plan, before.catalog, after.catalog).map((item) => item.code);
 }
 
@@ -479,7 +498,10 @@ thrown(
 thrown(
   "OKM1040",
   () => {
-    trait("bad", { fields: {}, presets: { lock: (query: never) => query } as never });
+    trait("bad", {
+      fields: {},
+      presets: { lock: (query: never) => query } as never,
+    });
   },
   () => {
     trait("labeled", { fields: { label: t.text() } });
@@ -541,13 +563,23 @@ thrown(
   () => {
     schema({
       requires: { postgres: ">=17" },
-      tables: [table("users", { id: t.id().default(sqlText`uuidv7()`), name: t.text() })],
+      tables: [
+        table("users", {
+          id: t.id().default(sqlText`uuidv7()`),
+          name: t.text(),
+        }),
+      ],
     });
   },
   () => {
     schema({
       requires: { postgres: ">=18" },
-      tables: [table("users", { id: t.id().default(sqlText`uuidv7()`), name: t.text() })],
+      tables: [
+        table("users", {
+          id: t.id().default(sqlText`uuidv7()`),
+          name: t.text(),
+        }),
+      ],
     });
   },
 );
@@ -604,7 +636,10 @@ thrown(
       tables: [],
       views: [
         view("cycle_left", { tables: [] }, (q) =>
-          q.sql({ columns: [{ name: "id", type: t.text() }], query: sqlText`select 1 as id` }),
+          q.sql({
+            columns: [{ name: "id", type: t.text() }],
+            query: sqlText`select 1 as id`,
+          }),
         ),
       ],
     }).catalog,
@@ -730,13 +765,17 @@ thrown(
 thrown(
   "OKM1402",
   () => {
-    const lost = new DriverError("Connection terminated unexpectedly", { sqlstate: "08006" });
+    const lost = new DriverError("Connection terminated unexpectedly", {
+      sqlstate: "08006",
+    });
     markSent(lost);
     throw mapPostgresError(lost);
   },
   () => {
     throw mapPostgresError(
-      new DriverError("Connection terminated unexpectedly", { sqlstate: "08006" }),
+      new DriverError("Connection terminated unexpectedly", {
+        sqlstate: "08006",
+      }),
     );
   },
 );
@@ -744,10 +783,16 @@ thrown(
 thrown(
   "OKM1131",
   () => {
-    connect(pool, { schema: notesSchema(), tx: { onLostCommit: LostCommit.resolve } });
+    connect(pool, {
+      schema: notesSchema(),
+      tx: { onLostCommit: LostCommit.resolve },
+    });
   },
   () => {
-    connect(pool, { schema: notesSchema(), tx: { onLostCommit: LostCommit.unknown } });
+    connect(pool, {
+      schema: notesSchema(),
+      tx: { onLostCommit: LostCommit.unknown },
+    });
   },
 );
 
@@ -900,13 +945,19 @@ reported(
   "OKM1513",
   () =>
     diffCodes(
-      table("tasks", { id: t.identity(), status: enumColumn("color", ["red", "blue"]) }),
+      table("tasks", {
+        id: t.identity(),
+        status: enumColumn("color", ["red", "blue"]),
+      }),
       table("tasks", { id: t.identity() }),
     ),
   () =>
     diffCodes(
       table("tasks", { id: t.identity() }),
-      table("tasks", { id: t.identity(), status: enumColumn("color", ["red", "blue"]) }),
+      table("tasks", {
+        id: t.identity(),
+        status: enumColumn("color", ["red", "blue"]),
+      }),
     ),
 );
 
@@ -933,14 +984,22 @@ reported(
 reported(
   "OKM1515",
   () => {
-    const answer = fn("answer", { returns: t.integer(), language: "sql", body: sqlText`select 1` });
+    const answer = fn("answer", {
+      returns: t.integer(),
+      language: "sql",
+      body: sqlText`select 1`,
+    });
     return schemaCodes(
       schema({ tables: [tasks()], functions: [answer] }),
       schema({ tables: [tasks()] }),
     );
   },
   () => {
-    const answer = fn("answer", { returns: t.integer(), language: "sql", body: sqlText`select 1` });
+    const answer = fn("answer", {
+      returns: t.integer(),
+      language: "sql",
+      body: sqlText`select 1`,
+    });
     return schemaCodes(schema({ tables: [] }), schema({ tables: [tasks()], functions: [answer] }));
   },
 );
@@ -1050,7 +1109,11 @@ const quiet = {
   serverMajor: 17,
   minimum: undefined,
   roleConfig: "not-set",
-  extensions: { required: [], versions: new Map<string, string>(), refusal: undefined },
+  extensions: {
+    required: [],
+    versions: new Map<string, string>(),
+    refusal: undefined,
+  },
   invokerGaps: [],
   sequences: [],
   pooler: { pooled: false, provenDirect: true },
@@ -1058,7 +1121,11 @@ const quiet = {
 
 function productionCodes(protection: "open" | "project", config: MigrateConfig): readonly string[] {
   const report = buildReport(
-    { target: { name: "production", protection, url: directUrl }, config, allowPooler: false },
+    {
+      target: { name: "production", protection, url: directUrl },
+      config,
+      allowPooler: false,
+    },
     quiet,
   );
   const codes = report.findings.flatMap((item) => (item.code === undefined ? [] : [item.code]));
@@ -1103,7 +1170,9 @@ reported(
   "OKM2203",
   () => [
     poolerFinding(
-      detectPooler({ url: "postgres://app:secret@db-pooler.example.com:5432/app" }),
+      detectPooler({
+        url: "postgres://app:secret@db-pooler.example.com:5432/app",
+      }),
       false,
     ).code ?? "",
   ],
@@ -1162,7 +1231,9 @@ reported(
           "years",
           {
             issued: t.date(),
-            number: sequence("year_no", { reset: "year" }).column({ resetBy: "issued" }),
+            number: sequence("year_no", { reset: "year" }).column({
+              resetBy: "issued",
+            }),
           },
           { indexes: (columns) => [index(columns.number).unique()] },
         ),
@@ -1177,7 +1248,9 @@ reported(
       tables: [
         table("years", {
           issued: t.date(),
-          number: sequence("year_no", { reset: "year" }).column({ resetBy: "issued" }),
+          number: sequence("year_no", { reset: "year" }).column({
+            resetBy: "issued",
+          }),
         }),
       ],
     });
@@ -1190,14 +1263,20 @@ reported(
 reported(
   "OKM2120",
   () => {
-    const before = schema({ tables: [table("ids", { id: t.identity({ start: 1 }) })] }).catalog;
-    const after = schema({ tables: [table("ids", { id: t.identity({ start: 4 }) })] }).catalog;
+    const before = schema({
+      tables: [table("ids", { id: t.identity({ start: 1 }) })],
+    }).catalog;
+    const after = schema({
+      tables: [table("ids", { id: t.identity({ start: 4 }) })],
+    }).catalog;
     return (planMigration({ before, after, name: "start" }).warnings ?? []).map(
       (item) => item.code,
     );
   },
   () => {
-    const after = schema({ tables: [table("ids", { id: t.identity({ start: 4 }) })] }).catalog;
+    const after = schema({
+      tables: [table("ids", { id: t.identity({ start: 4 }) })],
+    }).catalog;
     return (planMigration({ before: after, after, name: "start" }).warnings ?? []).map(
       (item) => item.code,
     );
@@ -1225,7 +1304,9 @@ thrown(
   () => {
     const after = schema({
       tables: [
-        table("docs", { number: t.bigint().default(sqlText`nextval('missing'::regclass)`) }),
+        table("docs", {
+          number: t.bigint().default(sqlText`nextval('missing'::regclass)`),
+        }),
       ],
     }).catalog;
     assertSeries(after);
@@ -1242,15 +1323,47 @@ thrown(
   "OKM2124",
   () => {
     alterSequence(
-      { name: "n", definition: { dataType: "bigint", start: "1", increment: "1", cycle: false } },
-      { name: "n", definition: { dataType: "integer", start: "1", increment: "1", cycle: false } },
+      {
+        name: "n",
+        definition: {
+          dataType: "bigint",
+          start: "1",
+          increment: "1",
+          cycle: false,
+        },
+      },
+      {
+        name: "n",
+        definition: {
+          dataType: "integer",
+          start: "1",
+          increment: "1",
+          cycle: false,
+        },
+      },
       "public",
     );
   },
   () => {
     alterSequence(
-      { name: "n", definition: { dataType: "bigint", start: "1", increment: "1", cycle: false } },
-      { name: "n", definition: { dataType: "bigint", start: "1", increment: "1", cycle: false } },
+      {
+        name: "n",
+        definition: {
+          dataType: "bigint",
+          start: "1",
+          increment: "1",
+          cycle: false,
+        },
+      },
+      {
+        name: "n",
+        definition: {
+          dataType: "bigint",
+          start: "1",
+          increment: "1",
+          cycle: false,
+        },
+      },
       "public",
     );
   },
@@ -1263,7 +1376,10 @@ reported(
       tables: [
         table("years", {
           issued: t.timestamptz(),
-          number: sequence("year_no", { reset: "year", timeZone: "Asia/Riyadh" }).column({
+          number: sequence("year_no", {
+            reset: "year",
+            timeZone: "Asia/Riyadh",
+          }).column({
             resetBy: "issued",
           }),
           reference: t.text().generated((columns) => {
@@ -1283,7 +1399,10 @@ reported(
       tables: [
         table("years", {
           issued: t.timestamptz(),
-          number: sequence("year_no", { reset: "year", timeZone: "Asia/Riyadh" }).column({
+          number: sequence("year_no", {
+            reset: "year",
+            timeZone: "Asia/Riyadh",
+          }).column({
             resetBy: "issued",
           }),
           reference: t.text().generated((columns) => {
@@ -1314,7 +1433,9 @@ reported(
           },
           {
             exclusions: (columns) => ({
-              one: { on: [[range(columns.startsAt, columns.endsAt), "overlaps"]] },
+              one: {
+                on: [[range(columns.startsAt, columns.endsAt), "overlaps"]],
+              },
             }),
           },
         ),
@@ -1339,7 +1460,9 @@ reported(
               ordered: (columns) => sqlText`${columns.startsAt} < ${columns.endsAt}`,
             },
             exclusions: (columns) => ({
-              one: { on: [[range(columns.startsAt, columns.endsAt), "overlaps"]] },
+              one: {
+                on: [[range(columns.startsAt, columns.endsAt), "overlaps"]],
+              },
             }),
           },
         ),
@@ -1421,7 +1544,11 @@ thrown(
       language: "plpgsql",
       body: sqlText`begin end`,
     });
-    trigger("log_ddl", { kind: "event", event: "login" as "ddl_command_end", calls: log });
+    trigger("log_ddl", {
+      kind: "event",
+      event: "login" as "ddl_command_end",
+      calls: log,
+    });
   },
   () => {
     const log = fn("log_ddl", {
@@ -1432,7 +1559,13 @@ thrown(
     schema({
       tables: [],
       functions: [log],
-      triggers: [trigger("log_ddl", { kind: "event", event: "ddl_command_end", calls: log })],
+      triggers: [
+        trigger("log_ddl", {
+          kind: "event",
+          event: "ddl_command_end",
+          calls: log,
+        }),
+      ],
     });
   },
 );
@@ -1471,7 +1604,12 @@ reported(
       tables: [],
       functions: [log],
       triggers: [
-        trigger("log_ddl", { kind: "event", event: "sql_drop", tags: ["DROP TABLE"], calls: log }),
+        trigger("log_ddl", {
+          kind: "event",
+          event: "sql_drop",
+          tags: ["DROP TABLE"],
+          calls: log,
+        }),
       ],
     });
     return schemaAdvice({ catalog: built.catalog, model: built.model }, [], {}).advice.map(
@@ -1589,7 +1727,11 @@ function doctorRows(kind: "behind" | "clear" | "range" | "counter"): {
           };
         }
         if (kind === "range") {
-          return { rows: [["n_seq", "1", "100", "1", "", "", "true"]], count: 1, notices: [] };
+          return {
+            rows: [["n_seq", "1", "100", "1", "", "", "true"]],
+            count: 1,
+            notices: [],
+          };
         }
         if (kind === "clear") {
           return {
@@ -1747,11 +1889,15 @@ reported(
   "OKM1539",
   () =>
     lintCatalog(
-      schema({ tables: [table("tasks", { id: t.identity(), at: t.timestamp() })] }).catalog,
+      schema({
+        tables: [table("tasks", { id: t.identity(), at: t.timestamp() })],
+      }).catalog,
     ).map((item) => item.code),
   () =>
     lintCatalog(
-      schema({ tables: [table("tasks", { id: t.identity(), at: t.timestamptz() })] }).catalog,
+      schema({
+        tables: [table("tasks", { id: t.identity(), at: t.timestamptz() })],
+      }).catalog,
     ).map((item) => item.code),
 );
 
@@ -1759,7 +1905,9 @@ reported(
   "OKM1540",
   () =>
     lintCatalog(
-      schema({ tables: [table("tasks", { id: t.identity(), name: t.varchar(20) })] }).catalog,
+      schema({
+        tables: [table("tasks", { id: t.identity(), name: t.varchar(20) })],
+      }).catalog,
     ).map((item) => item.code),
   () =>
     lintCatalog(
@@ -1775,7 +1923,9 @@ reported(
     ).map((item) => item.code),
   () =>
     lintCatalog(
-      schema({ tables: [table("tasks", { id: t.identity(), body: t.jsonb() })] }).catalog,
+      schema({
+        tables: [table("tasks", { id: t.identity(), body: t.jsonb() })],
+      }).catalog,
     ).map((item) => item.code),
 );
 
@@ -1795,7 +1945,9 @@ reported(
   "OKM1545",
   () =>
     lintCatalog(
-      withColumn(schema({ tables: [tasks()] }).catalog, "id", { identity: { always: false } }),
+      withColumn(schema({ tables: [tasks()] }).catalog, "id", {
+        identity: { always: false },
+      }),
     ).map((item) => item.code),
   () => lintCatalog(schema({ tables: [tasks()] }).catalog).map((item) => item.code),
 );
@@ -1814,19 +1966,30 @@ reported(
           object.identity.name === "pos" &&
           "check" in object.definition
         ) {
-          return { ...object, definition: { ...object.definition, check: "((VALUE > 0))" } };
+          return {
+            ...object,
+            definition: { ...object.definition, check: "((VALUE > 0))" },
+          };
         }
         return object;
       }),
     };
-    const steps = planMigration({ before: empty, after: declared, name: "reprint" }).steps;
+    const steps = planMigration({
+      before: empty,
+      after: declared,
+      name: "reprint",
+    }).steps;
     return reprintHits(declared, stored, steps).map((item) => item.code);
   },
   () => {
     const declared = schema({
       tables: [table("tasks", { n: t.domain("pos", t.integer(), sqlText`VALUE > 0`) })],
     }).catalog;
-    const steps = planMigration({ before: empty, after: declared, name: "reprint" }).steps;
+    const steps = planMigration({
+      before: empty,
+      after: declared,
+      name: "reprint",
+    }).steps;
     return reprintHits(declared, declared, steps).map((item) => item.code);
   },
 );
@@ -1835,7 +1998,9 @@ const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const TENANT = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d";
 
 function notesSchema() {
-  return schema({ tables: [table("notes", { id: t.identity(), title: t.text() })] });
+  return schema({
+    tables: [table("notes", { id: t.identity(), title: t.text() })],
+  });
 }
 
 function notesClient() {
@@ -1922,7 +2087,13 @@ thrown(
     const parent = { namespace: ns, name: "tasks" };
     buildCatalog([
       catalogTable({ namespace: ns, name: "tasks", provenance }),
-      catalogColumn({ parent, name: "id", dataType: "text", nullable: false, provenance }),
+      catalogColumn({
+        parent,
+        name: "id",
+        dataType: "text",
+        nullable: false,
+        provenance,
+      }),
     ]);
   },
 );
@@ -1938,7 +2109,9 @@ thrown(
         ],
       }),
     });
-    const handle = db.notes as unknown as { archive(input: unknown): Promise<unknown> };
+    const handle = db.notes as unknown as {
+      archive(input: unknown): Promise<unknown>;
+    };
     await handle.archive({ where: { id: "1" } });
   },
   async () => {
@@ -1947,7 +2120,9 @@ thrown(
         tables: [table("files", { id: t.identity() }, { traits: [archivable()] })],
       }),
     });
-    const handle = db.files as unknown as { archive(input: unknown): Promise<unknown> };
+    const handle = db.files as unknown as {
+      archive(input: unknown): Promise<unknown>;
+    };
     await handle.archive({ where: { id: "1" } });
   },
 );
@@ -2037,7 +2212,10 @@ thrown(
 thrown(
   "OKM1120",
   async () => {
-    await notesClient().notes.find({ limit: 1, where: { missing: "x" } as never });
+    await notesClient().notes.find({
+      limit: 1,
+      where: { missing: "x" } as never,
+    });
   },
   async () => {
     await notesClient().notes.find({ limit: 1, where: { title: "x" } });
@@ -2050,7 +2228,10 @@ thrown(
     await notesClient().notes.find({ limit: 1, where: or([{}]) });
   },
   async () => {
-    await notesClient().notes.find({ limit: 1, where: or([{ title: "a" }, { title: "b" }]) });
+    await notesClient().notes.find({
+      limit: 1,
+      where: or([{ title: "a" }, { title: "b" }]),
+    });
   },
 );
 
@@ -2072,7 +2253,11 @@ thrown(
     });
   },
   () => {
-    table("notes", { id: t.identity(), title: t.text(), secret: t.text().hidden() }).filters({
+    table("notes", {
+      id: t.identity(),
+      title: t.text(),
+      secret: t.text().hidden(),
+    }).filters({
       allow: { title: ["eq"] },
     });
   },
@@ -2081,7 +2266,9 @@ thrown(
 thrown(
   "OKM1124",
   async () => {
-    await notesClient().notes.aggregate({ select: { total: { sum: "title" } } });
+    await notesClient().notes.aggregate({
+      select: { total: { sum: "title" } },
+    });
   },
   async () => {
     await notesClient().notes.aggregate({ count: true });
@@ -2105,7 +2292,10 @@ thrown(
 );
 
 function relationClient() {
-  const projects = table("projects", { id: t.text().primaryKey(), name: t.text() });
+  const projects = table("projects", {
+    id: t.text().primaryKey(),
+    name: t.text(),
+  });
   const tasks = table(
     "tasks",
     {
@@ -2145,7 +2335,10 @@ thrown(
     });
   },
   async () => {
-    await relationClient().tasks.aggregate({ count: true, orderBy: { count: "desc" } });
+    await relationClient().tasks.aggregate({
+      count: true,
+      orderBy: { count: "desc" },
+    });
   },
 );
 
@@ -2194,12 +2387,16 @@ thrown(
 thrown(
   "OKM1200",
   async () => {
-    const tasks = table("tasks", { title: t.text().validate([v.min(1, "short")]) });
+    const tasks = table("tasks", {
+      title: t.text().validate([v.min(1, "short")]),
+    });
     const shapes = validators(schema({ tables: [tasks] })) as unknown as Shapes;
     await shapes.tasks.insert.validate({ title: "" });
   },
   async () => {
-    const tasks = table("tasks", { title: t.text().validate([v.min(1, "short")]) });
+    const tasks = table("tasks", {
+      title: t.text().validate([v.min(1, "short")]),
+    });
     const shapes = validators(schema({ tables: [tasks] })) as unknown as Shapes;
     await shapes.tasks.insert.validate({ title: "ok" });
   },
@@ -2208,12 +2405,16 @@ thrown(
 thrown(
   "OKM1203",
   () => {
-    const notes = table("notes", { title: t.text().validate([v.min(1, "short")]) });
+    const notes = table("notes", {
+      title: t.text().validate([v.min(1, "short")]),
+    });
     const shapes = validators(schema({ tables: [notes] })) as unknown as Shapes;
     return shapes.notes.insert.jsonSchema("draft-04");
   },
   () => {
-    const notes = table("notes", { title: t.text().validate([v.min(1, "short")]) });
+    const notes = table("notes", {
+      title: t.text().validate([v.min(1, "short")]),
+    });
     const shapes = validators(schema({ tables: [notes] })) as unknown as Shapes;
     return shapes.notes.insert.jsonSchema("draft-2020-12");
   },
@@ -2271,17 +2472,28 @@ thrown(
   "OKM1530",
   () => {
     planMigration({
-      before: schema({ tables: [table("tasks", { id: t.identity(), title: t.text() })] }).catalog,
-      after: schema({ tables: [table("tasks", { id: t.identity(), name: t.text() })] }).catalog,
+      before: schema({
+        tables: [table("tasks", { id: t.identity(), title: t.text() })],
+      }).catalog,
+      after: schema({
+        tables: [table("tasks", { id: t.identity(), name: t.text() })],
+      }).catalog,
       name: "example",
     });
   },
   () => {
     const after = schema({
-      tables: [table("tasks", { id: t.identity(), name: t.text().renamedFrom("title") })],
+      tables: [
+        table("tasks", {
+          id: t.identity(),
+          name: t.text().renamedFrom("title"),
+        }),
+      ],
     });
     planMigration({
-      before: schema({ tables: [table("tasks", { id: t.identity(), title: t.text() })] }).catalog,
+      before: schema({
+        tables: [table("tasks", { id: t.identity(), title: t.text() })],
+      }).catalog,
       after: after.catalog,
       renames: schemaDeclarations(after).renames,
       name: "example",
@@ -2396,12 +2608,18 @@ thrown(
   "OKM1603",
   () => {
     discoverRawCalls([
-      { path: "src/app.ts", text: 'import { raw } from "okmodel/pg";\nraw(db, sql, []);\n' },
+      {
+        path: "src/app.ts",
+        text: 'import { raw } from "okmodel/pg";\nraw(db, sql, []);\n',
+      },
     ]);
   },
   () => {
     discoverRawCalls([
-      { path: "src/app.ts", text: 'import { raw } from "okmodel/pg";\nraw(db, "select 1", []);\n' },
+      {
+        path: "src/app.ts",
+        text: 'import { raw } from "okmodel/pg";\nraw(db, "select 1", []);\n',
+      },
     ]);
   },
 );
@@ -2485,7 +2703,7 @@ thrown(
       }),
     });
     const scoped = db.for({ tenantId: TENANT });
-    await raw(scoped.notes, Row, "read", fragment`select ${ident("id")} from notes`);
+    await raw(trusted(scoped, "report"), Row, "read", fragment`select ${ident("id")} from notes`);
   },
 );
 
@@ -2592,7 +2810,11 @@ thrown(
         table(
           "notes",
           { id: t.integer().primaryKey() },
-          { policies: () => ({ read: { for: "select", using: true, check: true } }) },
+          {
+            policies: () => ({
+              read: { for: "select", using: true, check: true },
+            }),
+          },
         ),
       ],
     }).catalog,
@@ -2649,7 +2871,11 @@ thrown(
         table(
           "notes",
           { id: t.integer().primaryKey() },
-          { policies: () => ({ loop: { using: sqlText`exists (select 1 from "notes")` } }) },
+          {
+            policies: () => ({
+              loop: { using: sqlText`exists (select 1 from "notes")` },
+            }),
+          },
         ),
       ],
     }).catalog,
@@ -2763,7 +2989,11 @@ thrown(
 thrown(
   "OKM1840",
   async () => {
-    await notesClient().notes.find({ limit: 1, lock: Lock.update, route: "replica" } as never);
+    await notesClient().notes.find({
+      limit: 1,
+      lock: Lock.update,
+      route: "replica",
+    } as never);
   },
   async () => {
     await notesClient().notes.find({ limit: 1 });
@@ -2874,8 +3104,13 @@ function warnDb(rule: string, indexed = false) {
 /** One row comes back, and `limits.find` is 1: the read reached its default. */
 function limitedDb() {
   return connect(pool, {
-    schema: schema({ tables: [table("notes", { id: t.text().primaryKey(), title: t.text() })] }),
-    warnings: warnings({ env: "development", levels: { "default-limit-reached": "error" } }),
+    schema: schema({
+      tables: [table("notes", { id: t.text().primaryKey(), title: t.text() })],
+    }),
+    warnings: warnings({
+      env: "development",
+      levels: { "default-limit-reached": "error" },
+    }),
     limits: { find: 1 },
   });
 }
@@ -3059,7 +3294,11 @@ thrown(
 thrown(
   "OKM2004",
   async () => {
-    await warnDb("deep-offset").notes.find({ limit: 1, offset: 1001, orderBy: { id: "asc" } });
+    await warnDb("deep-offset").notes.find({
+      limit: 1,
+      offset: 1001,
+      orderBy: { id: "asc" },
+    });
   },
   async () => {
     await warnDb("deep-offset").notes.page({ limit: 1 });
@@ -3072,7 +3311,10 @@ thrown(
     await warnDb("unordered-limit").notes.find({ limit: 1 });
   },
   async () => {
-    await warnDb("unordered-limit").notes.find({ limit: 1, orderBy: { id: "asc" } });
+    await warnDb("unordered-limit").notes.find({
+      limit: 1,
+      orderBy: { id: "asc" },
+    });
   },
 );
 
@@ -3149,7 +3391,9 @@ thrown(
         table(
           "notes",
           { id: t.integer().primaryKey(), title: t.text() },
-          { indexes: (columns) => [index(columns.title).unique().using("gin")] },
+          {
+            indexes: (columns) => [index(columns.title).unique().using("gin")],
+          },
         ),
       ],
     });
@@ -3182,7 +3426,10 @@ reported(
       schema({
         tables: [
           table("users", { id: t.identity() }),
-          table("posts", { id: t.identity(), authorId: t.bigint().references("users") }),
+          table("posts", {
+            id: t.identity(),
+            authorId: t.bigint().references("users"),
+          }),
         ],
       }),
     ),
@@ -3204,7 +3451,12 @@ reported(
 reported(
   "OKM2102",
   () => adviceCodes(schema({ tables: [table("events", { name: t.text() })] })),
-  () => adviceCodes(schema({ tables: [table("events", { id: t.identity(), name: t.text() })] })),
+  () =>
+    adviceCodes(
+      schema({
+        tables: [table("events", { id: t.identity(), name: t.text() })],
+      }),
+    ),
 );
 
 reported(
@@ -3248,14 +3500,20 @@ thrown(
   "OKM1912",
   () =>
     generateRoles(
-      { schema: "schema.ts", roles: { migration: { name: "m" }, app: { name: "a" } } },
+      {
+        schema: "schema.ts",
+        roles: { migration: { name: "m" }, app: { name: "a" } },
+      },
       { json: true },
       true,
       ".",
     ),
   () =>
     generateRoles(
-      { schema: "schema.ts", roles: { migration: { name: "m" }, app: { name: "a" } } },
+      {
+        schema: "schema.ts",
+        roles: { migration: { name: "m" }, app: { name: "a" } },
+      },
       {},
       true,
       ".",
@@ -3352,7 +3610,9 @@ reported(
           table(
             "tasks",
             { id: t.identity(), status: t.text() },
-            { indexes: (columns) => [index(columns.status).where({ status: "pending" })] },
+            {
+              indexes: (columns) => [index(columns.status).where({ status: "pending" })],
+            },
           ),
         ],
       }),
@@ -3401,7 +3661,9 @@ thrown(
     });
   },
   () => {
-    schema({ tables: [table("stats", { total: t.integer().generated(() => sqlText`1`) })] });
+    schema({
+      tables: [table("stats", { total: t.integer().generated(() => sqlText`1`) })],
+    });
   },
 );
 
@@ -3417,13 +3679,20 @@ thrown(
         }),
       ],
     });
-    planMigration({ before: schema({ tables: [] }).catalog, after: built.catalog, name: "target" });
+    planMigration({
+      before: schema({ tables: [] }).catalog,
+      after: built.catalog,
+      name: "target",
+    });
   },
   () => {
     schema({
       tables: [
         table("users", { id: t.integer().primaryKey() }),
-        table("posts", { id: t.integer().primaryKey(), authorId: t.integer().references("users") }),
+        table("posts", {
+          id: t.integer().primaryKey(),
+          authorId: t.integer().references("users"),
+        }),
       ],
     });
   },
@@ -3436,7 +3705,10 @@ thrown(
       tables: [
         table(
           "stats",
-          { n: t.integer(), total: t.integer().generated(() => sqlText`n + 1`) },
+          {
+            n: t.integer(),
+            total: t.integer().generated(() => sqlText`n + 1`),
+          },
           { indexes: (columns) => [index(columns.total)] },
         ),
       ],
@@ -3453,12 +3725,19 @@ thrown(
         ),
       ],
     });
-    planMigration({ before: before.catalog, after: after.catalog, name: "swap" });
+    planMigration({
+      before: before.catalog,
+      after: after.catalog,
+      name: "swap",
+    });
   },
   () => {
     const before = schema({
       tables: [
-        table("stats", { n: t.integer(), total: t.integer().generated(() => sqlText`n + 1`) }),
+        table("stats", {
+          n: t.integer(),
+          total: t.integer().generated(() => sqlText`n + 1`),
+        }),
       ],
     });
     const after = schema({
@@ -3492,7 +3771,11 @@ thrown(
     const after = schema({
       tables: [table("stats", { n: t.integer(), total: t.integer() })],
     });
-    planMigration({ before: before.catalog, after: after.catalog, name: "plain" });
+    planMigration({
+      before: before.catalog,
+      after: after.catalog,
+      name: "plain",
+    });
   },
   () => {
     const before = schema({
@@ -3566,7 +3849,10 @@ reported(
     ),
 );
 
-const roles = { migration: { name: "okm_migration" }, app: { name: "okm_app" } };
+const roles = {
+  migration: { name: "okm_migration" },
+  app: { name: "okm_app" },
+};
 
 reported(
   "OKM2110",
@@ -3579,7 +3865,9 @@ reported(
             { id: t.integer().primaryKey(), ownerId: t.uuid() },
             {
               policies: () => ({
-                own: { using: { ownerId: "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d" } },
+                own: {
+                  using: { ownerId: "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d" },
+                },
               }),
             },
           ),
@@ -3596,7 +3884,9 @@ reported(
             {
               indexes: (columns) => [index(columns.ownerId)],
               policies: () => ({
-                own: { using: { ownerId: "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d" } },
+                own: {
+                  using: { ownerId: "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d" },
+                },
               }),
             },
           ),
@@ -3614,7 +3904,11 @@ reported(
           table(
             "notes",
             { id: t.integer().primaryKey() },
-            { policies: () => ({ own: { using: sqlText`current_setting('app.user_id', true)` } }) },
+            {
+              policies: () => ({
+                own: { using: sqlText`current_setting('app.user_id', true)` },
+              }),
+            },
           ),
         ],
       }),
@@ -3628,7 +3922,9 @@ reported(
             { id: t.integer().primaryKey() },
             {
               policies: () => ({
-                own: { using: sqlText`(select current_setting('app.user_id', true))` },
+                own: {
+                  using: sqlText`(select current_setting('app.user_id', true))`,
+                },
               }),
             },
           ),
@@ -3686,7 +3982,10 @@ reported(
           ),
         ],
       }),
-      { ...roles, app: { name: "okm_app", bypassRls: "the owner reads every row" } },
+      {
+        ...roles,
+        app: { name: "okm_app", bypassRls: "the owner reads every row" },
+      },
     ),
   () =>
     adviceCodes(
@@ -3770,7 +4069,11 @@ reported(
           table(
             "notes",
             { id: t.integer().primaryKey() },
-            { policies: () => ({ edit: { for: "update", using: true, check: true } }) },
+            {
+              policies: () => ({
+                edit: { for: "update", using: true, check: true },
+              }),
+            },
           ),
         ],
       }),

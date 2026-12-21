@@ -712,8 +712,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1702",
     title: "Unverifiable tenant SQL",
     summary:
-      "Raw SQL on a tenant table cannot prove the tenant predicate. A raw write is this. A raw read that does not select the primary key with ident is this. Every raw form on a client of a schema with tenancy is this when it did not go through trusted() or unscoped(): a typed raw call, raw(db, sql, params), class raw, and countOnly.",
-    fix: 'Use update or delete, or select the primary key with ident(name). For a raw call on a tenant schema, use the table API, or pass trusted(client, "reason") or call unscoped(reason) to send the SQL without a tenant predicate on purpose.',
+      "Raw SQL on a tenant table cannot prove the tenant predicate. A raw write is this. A raw read that does not select the primary key with ident is this. Every raw form on a client of a schema with tenancy is this when it did not go through trusted() or an explicit escape hatch: a typed raw call, raw(db, sql, params), class raw, and countOnly.",
+    fix: 'Use update or delete, or select the primary key with ident(name). For a raw call on a tenant schema, use the table API, or pass trusted(client, "reason") to send the SQL without a tenant predicate on purpose.',
     escapeHatches: [hatch("OKM1702", "unscoped()"), hatch("OKM1702", "trusted()")],
   },
   {
