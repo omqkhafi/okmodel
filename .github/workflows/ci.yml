@@ -7,7 +7,12 @@ name: CI
 #
 # The gate is format, lint, typecheck, the build, tests for files changed
 # since the merge base, the cross-cutting tests, the size report, and the
-# title lint. The size report does not fail. The cross-cutting tests are the
+# title lint. The size report does not fail, and neither does the entry-cost
+# report beside it (`package / size`, job summary only). A comparison against a
+# stored baseline reports; a purity rule or an absolute fact blocks (PERF.md).
+# `perf / bench` runs the packages/bench suites whose hot path the diff touches,
+# base and pull request on one runner, and reports to the job summary. It is
+# not in the gate and never fails. The cross-cutting tests are the
 # `package` group of scripts/ci-test-groups.ts (API surface, export shake,
 # package, quickstart, release gate, provenance, specifiers, testing). They
 # run on every pull request, because `--changed` skips them when a change
@@ -59,6 +64,7 @@ jobs:
       examples: ${{ steps.plan.outputs.examples }}
       pack: ${{ steps.plan.outputs.pack }}
       docsloop: ${{ steps.plan.outputs.docsloop }}
+      bench: ${{ steps.plan.outputs.bench }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -245,6 +251,38 @@ jobs:
 
       - name: Size report
         run: bun ./scripts/size-report.ts
+
+      # Reads the dist artifact above. Appends to the job summary only and exits 0.
+      - name: Entry cost report
+        if: always()
+        run: bun ./scripts/entry-cost.ts summary
+
+  bench:
+    name: perf / bench
+    needs: changes
+    if: needs.changes.outputs.bench != '' && (github.event.action != 'edited' || github.event.changes.title)
+    runs-on: ubuntu-24.04
+    # Report only: a bench problem never reds the run, and the gate does not wait for it.
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup
+        uses: ./.github/actions/setup-bun
+
+      - name: Fetch the base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE"
+
+      - name: Bench the changed hot paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SUITES: ${{ needs.changes.outputs.bench }}
+        run: bun ./scripts/perf-bench-pr.ts --base "$BASE" --suites "$SUITES"
 
   paths:
     name: label / paths
