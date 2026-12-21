@@ -972,6 +972,7 @@ async function checkOpenedProject(
     opened.config.namespace ?? "public",
   );
   await rawOnlineCheck(cwd, opened.config, target.url, allowPooler);
+  await assertSessionKeysOnTarget(target.url, opened.built.catalog);
   const replication = await liveReplication(target.url, catalogNamespace(opened.config));
   findings.push(...replication.findings);
   const information = [...drift.information, ...partitionNotes, ...replication.information];
@@ -980,6 +981,29 @@ async function checkOpenedProject(
     ...(information.length > 0 ? { information } : {}),
     ...(drift.compared ? {} : { notice: noMetaComparisonNotice() }),
   });
+}
+
+/**
+ * Refuses a target whose login role can reach the signed session's key table (OKM1710).
+ *
+ * Reads nothing for an unsigned schema.
+ *
+ * @param url - Target URL
+ * @param catalog - The built schema's catalog
+ */
+async function assertSessionKeysOnTarget(
+  url: string,
+  catalog: import("../../contracts/catalog/types.js").Catalog,
+): Promise<void> {
+  const keys = await import("./session-key-check.js");
+  if (!keys.isSignedCatalog(catalog)) return;
+  const { open } = await import("../../adapters/pg/postgresjs.js");
+  const pool = open({ url, max: 1 });
+  try {
+    keys.assertTargetKeys(await keys.readSessionKeyFacts(pool));
+  } finally {
+    await pool.close().catch(() => undefined);
+  }
 }
 
 /**

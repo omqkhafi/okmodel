@@ -39,6 +39,12 @@ import type { MigrateConfig } from "./config.js";
 import { projectPath, type ProjectContext } from "./paths.js";
 import { openProject } from "./project.js";
 import { requiredExtensions } from "./requirements.js";
+import {
+  sessionKeyReason,
+  sessionKeyText,
+  type SessionKeyFacts,
+} from "../../runtime/session/key-guard.js";
+import { isSignedCatalog, readSessionKeyFacts } from "./session-key-check.js";
 
 /**
  * How serious a finding is. Any `fail` makes the command exit non-zero. `skip` is a check the login
@@ -94,6 +100,8 @@ export type ProductionFacts = {
   readonly minimum: Refusal | undefined;
   readonly roleConfig: Refusal | undefined | "not-set";
   readonly extensions: ExtensionFacts;
+  /** The key table of a signed session as the login role sees it. Absent for an unsigned schema. */
+  readonly sessionKeys?: SessionKeyFacts | undefined;
   /** Security-invoker views whose base tables the session role cannot select. */
   readonly invokerGaps: readonly string[];
   /** Sequences and counters that are behind the stored numbers. */
@@ -307,6 +315,40 @@ export function ownerFinding(owned: number, superuser: boolean): ProductionFindi
 }
 
 /**
+ * Finding for the key table of a signed session.
+ *
+ * The login role is checked the way the runtime checks the session role (OKM1710). The owner of
+ * the table is the migrator: fine there, wrong for the app role, so it is a warning like
+ * `role-owns-tables`.
+ *
+ * @param facts - What the catalog says about the login role and the table
+ * @returns The finding
+ */
+export function sessionKeysFinding(facts: SessionKeyFacts | undefined): ProductionFinding {
+  const id = "session-keys";
+  const reason = facts === undefined ? undefined : sessionKeyReason(facts);
+  if (facts === undefined || reason === undefined) {
+    return {
+      id,
+      severity: "ok",
+      summary: "The login role cannot read okm_session_keys and is not a member of its owner.",
+      fix: OK_FIX,
+    };
+  }
+  const text = sessionKeyText(reason, facts);
+  return {
+    id,
+    severity: reason === "owner" ? "warn" : "fail",
+    code: "OKM1710",
+    summary:
+      reason === "owner"
+        ? `${text.message} That is fine for the migrator and wrong for the app role.`
+        : text.message,
+    fix: text.fix,
+  };
+}
+
+/**
  * Findings for `lock_timeout` and `statement_timeout`.
  *
  * `okm migrate apply` sets its own `lock_timeout` on its session (5000 ms, or
@@ -489,6 +531,7 @@ export function buildReport(input: ProductionInput, facts: ProductionFacts): Pro
   if (facts.roleConfig !== "not-set") {
     findings.push(roleConfigFinding(facts.roleConfig));
   }
+  if (facts.sessionKeys !== undefined) findings.push(sessionKeysFinding(facts.sessionKeys));
   findings.push(
     ...timeoutFindings(input.config, facts.sessionLockMs, facts.sessionStatementMs),
     serverFinding(facts.serverMajor, facts.minimum),
@@ -703,6 +746,9 @@ async function readFacts(
     minimum: await refusal(() => assertMajorAgainstPool(runner, opened.built), input.target.url),
     roleConfig: await roleConfigOf(runner, opened, input),
     extensions: await extensionFacts(runner, opened, input),
+    sessionKeys: isSignedCatalog(opened.built.catalog)
+      ? await readSessionKeyFacts(runner)
+      : undefined,
     invokerGaps: await invokerGaps(runner),
     sequences: await sequenceFindings(runner, schema),
   };

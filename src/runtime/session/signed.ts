@@ -60,7 +60,7 @@ function badKey(message: string): never {
 /**
  * The bytes of each key, after checking it.
  *
- * A key that is missing, not text, or shorter than 32 bytes is refused. The list is never empty:
+ * A key that is missing (undefined, not text, or an empty string) or shorter than 32 bytes is refused. The list is never empty:
  * a missing environment variable must not look like "no keys".
  *
  * @param keys - `signed.keys`
@@ -69,7 +69,11 @@ function badKey(message: string): never {
 export function keyBytes(keys: readonly unknown[]): readonly Uint8Array[] {
   if (keys.length === 0) badKey("signed.keys is empty.");
   return keys.map((key, at) => {
-    if (typeof key !== "string") badKey(`signed.keys[${at}] is not set.`);
+    if (typeof key !== "string" || key.length === 0) {
+      badKey(
+        `signed.keys[${at}] is missing: it is ${typeof key === "string" ? "empty" : key === undefined ? "undefined" : "not text"}. An environment variable it reads is probably unset.`,
+      );
+    }
     const bytes = encoder.encode(key);
     if (bytes.length < MIN_KEY_BYTES) {
       badKey(`signed.keys[${at}] is shorter than ${MIN_KEY_BYTES} bytes.`);

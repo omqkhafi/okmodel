@@ -764,6 +764,13 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "Declare names like app.user_id, pass each value as its declared type, and call db.with({ ... }) with every required key before the first query.",
   },
   {
+    code: "OKM1710",
+    title: "Session key table",
+    summary:
+      "A signed session found the table of signing keys unsafe or absent. The reason field says which: readable (the session role can SELECT okm_session_keys, by a grant to it, to PUBLIC, or inherited), owner (it owns the table), member (it is a member of the owner), or missing (the table does not exist because okm migrate apply never ran). A role that reads the keys can sign a context for any tenant. The check happens once per pool at startup. okm doctor --production and okm check make it before deploy. The message names the role and the table.",
+    fix: "Revoke the grant or the membership the message names, so only the migration role reaches okm_session_keys. If the table is missing, apply the schema with okm migrate apply.",
+  },
+  {
     code: "OKM1924",
     title: "Policy declaration",
     summary:

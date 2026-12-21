@@ -66,6 +66,17 @@ test("keys: at least one, at least 32 bytes, one row per distinct id, never the 
   expect(JSON.stringify(rows)).not.toContain(KEY);
 });
 
+test("a missing key is refused when sessionSettings() runs, before apply can see it", () => {
+  for (const key of [undefined, "", 42]) {
+    expect(() =>
+      sessionSettings({ a: { type: "text" } }, { signed: { keys: [key as never] } }),
+    ).toThrow(/signed\.keys\[0\] is missing/);
+  }
+  expect(() => sessionSettings({ a: { type: "text" } }, { signed: { keys: ["short"] } })).toThrow(
+    /shorter than 32 bytes/,
+  );
+});
+
 test("bareGetterCalls drops the schema and the quotes of a getter call", () => {
   expect(bareGetterCalls('( SELECT "app"."okm_ctx_tenant"() AS okm_ctx_tenant)')).toBe(
     bareGetterCalls("( SELECT okm_ctx_tenant() AS okm_ctx_tenant)"),

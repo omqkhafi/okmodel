@@ -35,6 +35,7 @@ const ADDED = [
   "OKM1403",
   "OKM1560",
   "OKM1703",
+  "OKM1710",
   "OKM1805",
   "OKM1806",
   "OKM1807",
