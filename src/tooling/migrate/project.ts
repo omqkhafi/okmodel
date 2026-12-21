@@ -17,7 +17,7 @@ import {
 import { basename, dirname, join } from "node:path";
 
 import { catalog } from "../../contracts/catalog/build.js";
-import { identityKey } from "../../contracts/catalog/identity.js";
+import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
 import {
   catalogFileText,
   catalogHash,
@@ -43,12 +43,14 @@ import { schemaDeclarations, type DeclaredRename } from "../../dialects/pg/decla
 import { sealGenerated } from "../../dialects/pg/generated-print.js";
 import { emitRowTypes, jsonColumnTypes } from "../../dialects/pg/emit.js";
 import { stampOwnership, tableOwner } from "../../dialects/pg/owner.js";
+import { declaredFunctions } from "../../dialects/pg/constraint-index.js";
+import { namesNamespace } from "../../dialects/pg/fn/call-mark.js";
 import { grantsNeedRoles } from "../../dialects/pg/role/grants.js";
 import { readGrants, rememberGrants } from "../../dialects/pg/role/grant-slot.js";
 import { attachRoles, type RolesInput, type TableExposure } from "../../dialects/pg/role/index.js";
 import type { BuiltSchema } from "../../dialects/pg/schema.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
-import type { Catalog } from "../../contracts/catalog/types.js";
+import type { Catalog, ObjectIdentity } from "../../contracts/catalog/types.js";
 import { assertNotEnforcedDeclared, assertVirtualDeclared } from "./requirements.js";
 import { batchSizeField } from "./backfill.js";
 import { type MigrateConfig } from "./config.js";
@@ -1312,6 +1314,7 @@ function withRoles(built: Built, config: MigrateConfig, cwd: string): Built {
     stamped,
     catalogNamespace(config),
     externalNamespaceMap(loadSnapshots(cwd, config)),
+    namedFunctions(built),
   );
   const roles = config.roles;
   const grants = tableGrantMap(built);
@@ -1342,6 +1345,25 @@ function placedSchema(config: MigrateConfig): { readonly schema: string } | unde
   const namespace = catalogNamespace(config);
   if (namespace === "public") return undefined;
   return { schema: namespace };
+}
+
+/**
+ * The functions whose declaration named a namespace.
+ *
+ * `fn({ namespace })` puts the function there whatever `defineConfig({ namespace })` says.
+ */
+function namedFunctions(built: Built): readonly ObjectIdentity[] {
+  return declaredFunctions(built)
+    .filter(namesNamespace)
+    .map((item) => {
+      const routine = item as { schema: string; name: string; argTypes: readonly string[] };
+      return {
+        kind: "function" as const,
+        namespace: staticNamespace(routine.schema),
+        name: routine.name,
+        argTypes: routine.argTypes,
+      };
+    });
 }
 
 function ownershipMarks(built: Built): ReadonlyMap<string, "external" | "ignored"> {

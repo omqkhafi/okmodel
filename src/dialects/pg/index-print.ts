@@ -12,6 +12,7 @@ import { definition } from "./misuse.js";
 import { filled, isSqlText } from "./sql-text.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
+import { callMark, type CallArg, type CallMark } from "./fn/call-mark.js";
 
 type NameOf = (field: string) => string;
 
@@ -23,6 +24,77 @@ type NameOf = (field: string) => string;
  * one expression prints and put back after.
  */
 let carried: ExprPrinter | undefined;
+
+/** One function a printed predicate calls. */
+export type PrintedCall = {
+  readonly schema: string;
+  readonly name: string;
+  readonly argTypes: readonly string[];
+};
+
+/** The calls the print in progress has met, or `undefined` when nothing collects them. */
+let met: PrintedCall[] | undefined;
+
+/**
+ * Runs a print and returns the typed calls it printed.
+ *
+ * A policy stores them as `calls`, so a plan can link the policy to the function.
+ *
+ * @param run - A print that calls {@link printIndexText}
+ * @returns What `run` returned, and each function called, once, in order
+ */
+export function collectCalls<T>(run: () => T): {
+  readonly value: T;
+  readonly calls: readonly PrintedCall[];
+} {
+  const outer = met;
+  const seen: PrintedCall[] = [];
+  met = seen;
+  try {
+    const value = run();
+    return { value, calls: seen };
+  } finally {
+    met = outer;
+    if (outer !== undefined) outer.push(...seen);
+  }
+}
+
+/** Prints a typed call as `"schema"."name"(args)`. */
+function printCall(mark: CallMark, sqlName: NameOf, columnName: NameOf): string {
+  if (met !== undefined && !met.some((one) => sameCall(one, mark))) {
+    met.push({ schema: mark.schema, name: mark.name, argTypes: mark.argTypes });
+  }
+  const args = mark.args.map((arg) => printCallArg(arg, mark.name, sqlName, columnName));
+  return `${quoteIdent(mark.schema)}.${quoteIdent(mark.name)}(${args.join(", ")})`;
+}
+
+function sameCall(left: PrintedCall, right: CallMark): boolean {
+  return (
+    left.schema === right.schema &&
+    left.name === right.name &&
+    left.argTypes.length === right.argTypes.length &&
+    left.argTypes.every((type, index) => type === right.argTypes[index])
+  );
+}
+
+function printCallArg(arg: CallArg, name: string, sqlName: NameOf, columnName: NameOf): string {
+  switch (arg.k) {
+    case "null":
+      return "null";
+    case "lit":
+      return printLiteral(arg.v);
+    case "col":
+      return quoteIdent(columnName(arg.n));
+    case "call":
+      return printCall(arg.mark, sqlName, columnName);
+    case "expr":
+      return printExpr(arg.e as Parameters<typeof nodeOf>[0], sqlName, columnName);
+    default:
+      definition(
+        `A call to ${name} in an index or a policy takes columns, literals, handles, null, or another call.`,
+      );
+  }
+}
 
 /** Prints an expression value with the printer it carries. */
 function printExpr(
@@ -68,6 +140,8 @@ export function printIndexText(
   if (value === true) return "true";
   if (value === false) return "false";
   if (isSqlText(value)) return filled(value.text, what);
+  const call = callMark(value);
+  if (call !== undefined) return printCall(call, sqlName, columnName);
   if (isExpr(value)) return printExpr(value, sqlName, columnName);
   if (value !== null && typeof value === "object") {
     return printWhere(value as Readonly<Record<string, unknown>>, sqlName, columnName);
@@ -91,6 +165,8 @@ function printWhere(
 function printClause(column: string, value: unknown, sqlName: NameOf, columnName: NameOf): string {
   const quoted = quoteIdent(column);
   if (value === null) return `${quoted} is null`;
+  const call = callMark(value);
+  if (call !== undefined) return `${quoted} = ${printCall(call, sqlName, columnName)}`;
   if (isExpr(value)) return `${quoted} = ${printExpr(value, sqlName, columnName)}`;
   if (!isOperator(value)) return `${quoted} = ${printLiteral(value)}`;
   const name = operatorName(value);
@@ -111,29 +187,28 @@ function printClause(column: string, value: unknown, sqlName: NameOf, columnName
     return `${quoted} between ${printOperand(operand[0], sqlName, columnName)} and ${printOperand(operand[1], sqlName, columnName)}`;
   }
   if (name === "or" && Array.isArray(operand)) {
-    return `(${operand
-      .map((item) =>
-        item !== null && typeof item === "object"
-          ? printWhere(item as Readonly<Record<string, unknown>>, sqlName, columnName)
-          : printOperand(item, sqlName, columnName),
-      )
-      .join(" or ")})`;
+    return `(${operand.map((item) => printPart(item, sqlName, columnName)).join(" or ")})`;
   }
   if (name === "and" && Array.isArray(operand)) {
-    return `(${operand
-      .map((item) =>
-        item !== null && typeof item === "object"
-          ? printWhere(item as Readonly<Record<string, unknown>>, sqlName, columnName)
-          : printOperand(item, sqlName, columnName),
-      )
-      .join(" and ")})`;
+    return `(${operand.map((item) => printPart(item, sqlName, columnName)).join(" and ")})`;
   }
   definition(
     `Index predicate operator ${name} is not printed. Pass sql\`...\` for that predicate.`,
   );
 }
 
+/** One member of an `or` or `and` operand: a where object, or a value. */
+function printPart(item: unknown, sqlName: NameOf, columnName: NameOf): string {
+  const call = callMark(item);
+  if (call !== undefined) return printCall(call, sqlName, columnName);
+  return item !== null && typeof item === "object" && !isExpr(item)
+    ? printWhere(item as Readonly<Record<string, unknown>>, sqlName, columnName)
+    : printOperand(item, sqlName, columnName);
+}
+
 function printOperand(value: unknown, sqlName: NameOf, columnName: NameOf): string {
+  const call = callMark(value);
+  if (call !== undefined) return printCall(call, sqlName, columnName);
   if (isExpr(value)) return printExpr(value, sqlName, columnName);
   return printLiteral(value);
 }
@@ -187,8 +262,13 @@ function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
       );
     case "and":
     case "or": {
-      const each = (part: Node | Readonly<Record<string, unknown>>): string =>
-        isNode(part) ? printNode(part, sqlName, columnName) : printWhere(part, sqlName, columnName);
+      const each = (part: Node | Readonly<Record<string, unknown>>): string => {
+        const call = callMark(part);
+        if (call !== undefined) return printCall(call, sqlName, columnName);
+        return isNode(part)
+          ? printNode(part, sqlName, columnName)
+          : printWhere(part, sqlName, columnName);
+      };
       // An `or` part is parenthesised so a where object of several keys stays one operand.
       const wrapped = (part: Node | Readonly<Record<string, unknown>>): string =>
         isNode(part) && (part.k === "and" || part.k === "or" || part.k === "op")

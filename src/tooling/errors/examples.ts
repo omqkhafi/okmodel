@@ -2584,6 +2584,39 @@ thrown(
     }).catalog,
 );
 
+const isMember = fn("is_member", {
+  arguments: [{ name: "id", type: t.integer() }],
+  returns: t.boolean(),
+  language: "sql",
+  volatility: "stable",
+  body: sqlText`select true`,
+});
+
+thrown(
+  "OKM1938",
+  () =>
+    schema({
+      tables: [
+        table(
+          "notes",
+          { id: t.integer().primaryKey() },
+          { policies: () => ({ own: { using: isMember(ident("id")) } }) },
+        ),
+      ],
+    }).catalog,
+  () =>
+    schema({
+      functions: [isMember],
+      tables: [
+        table(
+          "notes",
+          { id: t.integer().primaryKey() },
+          { policies: () => ({ own: { using: isMember(ident("id")) } }) },
+        ),
+      ],
+    }).catalog,
+);
+
 thrown(
   "OKM1925",
   () =>
