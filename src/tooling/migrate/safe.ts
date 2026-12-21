@@ -160,7 +160,9 @@ function notValidSteps(object: ConstraintObject, schema: string): readonly SafeS
   // A check takes ACCESS EXCLUSIVE until the step commits. A foreign key takes
   // SHARE ROW EXCLUSIVE on both tables, which blocks writes but not reads.
   const addLock =
-    referencedTable === undefined ? ACCESS : `${SHARE_ROW}; ${SHARE_ROW} on ${referencedTable}`;
+    referencedTable === undefined
+      ? ACCESS
+      : `${SHARE_ROW} on ${table}; ${SHARE_ROW} on ${referencedTable}`;
   const validateLock =
     referencedTable === undefined
       ? SHARE_UPDATE

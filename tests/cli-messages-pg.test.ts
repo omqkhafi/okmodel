@@ -80,7 +80,7 @@ function headers(text: string): readonly string[] {
 }
 
 const CLOSING = [
-  "add-constraint/expand",
+  "add-not-null-check/contract",
   "validate-constraint/expand",
   "set-not-null/contract",
   "drop-not-null-check/expand",
@@ -113,7 +113,7 @@ postgresTest(
       expect(headers(lastMigration(p.dir))).toEqual([
         "add-column/expand",
         "backfill-contract/contract",
-        "add-constraint/expand",
+        "add-not-null-check/contract",
         "backfill-contract/contract",
         "validate-constraint/expand",
         "set-not-null/contract",

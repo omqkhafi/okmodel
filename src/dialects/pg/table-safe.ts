@@ -47,7 +47,7 @@ export function notNullSteps(
   return [
     {
       sql: `alter table ${table} add constraint ${constraint} check (${quotedColumn} is not null) not valid`,
-      kind: "add-constraint",
+      kind: "add-not-null-check",
       action: "ddl",
       lock: ACCESS,
       transactional: true,

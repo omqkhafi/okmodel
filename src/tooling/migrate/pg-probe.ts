@@ -86,6 +86,8 @@ function probeKind(kind: string, sql: string): string {
       ? "validate-constraint"
       : kind;
   }
+  // The not-null check is an ordinary constraint to the catalog.
+  if (kind === "add-not-null-check") return "add-constraint";
   if (kind !== "raw-sql") return kind;
   if (/^\s*create\s+(?:unique\s+)?index\s+concurrently\b/i.test(sql)) return "create-index";
   if (/^\s*drop\s+index\s+concurrently\b/i.test(sql)) return "drop-index";

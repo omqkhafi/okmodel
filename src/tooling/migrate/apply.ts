@@ -423,6 +423,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     await refuseEmptyRequired(connection, request);
     await refuseHeavySteps(connection, request);
     await refuseGeneratedApply(connection, request);
+    await refuseStoredRows(connection, request);
     if (request.lintDirectory !== undefined) {
       await refusePendingLint(
         connection,
@@ -1687,6 +1688,29 @@ async function refuseGeneratedApply(
   );
   await refuseGeneratedRows(
     (text, params) => connection.execute(text, params),
+    concreteSchema(request),
+    steps,
+  );
+}
+
+/**
+ * Counts the stored rows a pending foreign key or check would reject, before the first step.
+ *
+ * An `-- okm-allow` line does not skip this: VALIDATE would fail on those rows.
+ */
+async function refuseStoredRows(
+  connection: DriverConnection,
+  request: ApplyRequest,
+): Promise<void> {
+  const done =
+    (await doneSteps(connection, request.migrations, concreteSchema(request))) ?? new Set<string>();
+  const steps = request.migrations.flatMap((migration) =>
+    applyUnits(migration, done).flatMap((unit) => unit.steps.map((item) => item.step)),
+  );
+  if (!steps.some((step) => /\bconstraint\b/i.test(step.sql))) return;
+  const { refuseRowViolations } = await import("./row-violations.js");
+  await refuseRowViolations(
+    async (text, params) => (await connection.execute(text, params)).rows.map((row) => [...row]),
     concreteSchema(request),
     steps,
   );

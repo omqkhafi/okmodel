@@ -182,8 +182,8 @@ bunx okm migrate plan require-body
 -- class: contract
 -- name: require-body
 
--- class: expand
--- kind: add-constraint
+-- class: contract
+-- kind: add-not-null-check
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, rows unknown (table not analyzed); safe rewrite applied; 0 rows have no value
 alter table "public"."notes" add constraint "notes_body_notnull" check ("body" is not null) not valid;
@@ -210,7 +210,7 @@ alter table "public"."notes" drop constraint "notes_body_notnull";
 
 `safe rewrite applied` marks the four steps the planner substituted for one `SET NOT NULL`. In order:
 
-1. Add the check with `not valid`. It only affects new writes, so the lock is brief.
+1. Add the check with `not valid`. It only affects new writes, so the lock is brief. Its class is `contract`, not `expand`: from this step on, an insert from the running version of the app that leaves `body` empty fails, and a running version has to keep working through an `expand` step.
 2. Validate it. This is the slow scan, and its lock, `SHARE UPDATE EXCLUSIVE`, lets reads and writes continue.
 3. `SET NOT NULL`. Postgres sees the validated check and skips its own scan, so the exclusive lock is brief.
 4. Drop the check, which the column now makes redundant.
@@ -231,6 +231,8 @@ applied 0003_require-body
 On a protected target, a contract apply needs `--allow-protected`. Run `bunx okm check` afterwards: it prints `ok` when the database matches the schema.
 
 ## What can go wrong
+
+The first step is class `contract` because of that insert failure, so a plan that makes a column required is `contract` as a whole. Other `add constraint` steps, such as a plain check, stay `expand`.
 
 `okm generate --fill notes.body=<expression>` writes these same steps with the fill added, and the last step is the same `set-not-null`, class contract. A new required column on an empty table, or on a target that does not answer, is written the same way without the fill, so the file also works on a target that has rows. Apply stops before changing anything when a row is left empty.
 

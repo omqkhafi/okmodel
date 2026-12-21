@@ -152,7 +152,7 @@ test("a plain NOT NULL on an existing column keeps the safe rewrite", () => {
     name: "check",
   });
   expect(plan.steps.map((step) => step.kind)).toEqual([
-    "add-constraint",
+    "add-not-null-check",
     "validate-constraint",
     "set-not-null",
     "drop-not-null-check",

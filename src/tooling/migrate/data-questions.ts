@@ -160,7 +160,7 @@ export async function decideFills(input: {
     if (!changes.some((change) => change.table === fill.table && change.column === fill.column)) {
       throw new OkmError(
         "invalid",
-        `--fill ${fill.table}.${fill.column} is not a column that becomes required.`,
+        `--fill ${fill.table}.${fill.column} is not a column that becomes required: this migration does not make ${fill.table}.${fill.column} required.`,
         { fix: { summary: "Name a column this migration makes required." } },
       );
     }

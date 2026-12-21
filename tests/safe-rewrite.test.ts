@@ -67,6 +67,8 @@ test("a check and a foreign key on an existing table are NOT VALID, then validat
     'alter table "public"."tasks" validate constraint "tasks_title_check"',
   ]);
   expect(check.steps.map((step) => step.kind)).toEqual(["add-constraint", "validate-constraint"]);
+  // A plain check keeps its class. Only the NOT NULL check makes the old app's inserts fail.
+  expect(check.steps.map((step) => step.class)).toEqual(["expand", "expand"]);
   expect(check.steps.map((step) => step.lock)).toEqual([
     "ACCESS EXCLUSIVE",
     "SHARE UPDATE EXCLUSIVE",
@@ -86,7 +88,7 @@ test("a check and a foreign key on an existing table are NOT VALID, then validat
   ]);
   // ADD FOREIGN KEY takes SHARE ROW EXCLUSIVE on both tables, not ACCESS EXCLUSIVE.
   expect(foreign.steps[0]?.lock).toBe(
-    'SHARE ROW EXCLUSIVE; SHARE ROW EXCLUSIVE on "public"."users"',
+    'SHARE ROW EXCLUSIVE on "public"."tasks"; SHARE ROW EXCLUSIVE on "public"."users"',
   );
   expect(foreign.steps[1]?.lock).toBe('SHARE UPDATE EXCLUSIVE; ROW SHARE on "public"."users"');
   expect(foreign.steps[1]?.kind).toBe("validate-constraint");
@@ -110,7 +112,7 @@ test("SET NOT NULL on an existing column goes through a validated check", () => 
     'alter table "public"."tasks" drop constraint "tasks_title_notnull"',
   ]);
   expect(plan.steps.map((step) => step.kind)).toEqual([
-    "add-constraint",
+    "add-not-null-check",
     "validate-constraint",
     "set-not-null",
     "drop-not-null-check",
@@ -120,6 +122,12 @@ test("SET NOT NULL on an existing column goes through a validated check", () => 
     "SHARE UPDATE EXCLUSIVE",
     "ACCESS EXCLUSIVE",
     "ACCESS EXCLUSIVE",
+  ]);
+  expect(plan.steps.map((step) => step.class)).toEqual([
+    "contract",
+    "expand",
+    "contract",
+    "expand",
   ]);
   expect(plan.class).toBe("contract");
 });

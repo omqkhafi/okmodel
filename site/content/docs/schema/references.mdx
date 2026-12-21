@@ -1050,13 +1050,16 @@ Use [Relations](/docs/schema/relations) when the link is how a query loads the o
 
 ## What the plan shows
 
-A foreign key between tables the migration creates is step kind `add-constraint`, class expand, lock ACCESS EXCLUSIVE on tables nobody uses yet. On a table that already exists the planner writes `add constraint ... not valid`, which takes SHARE ROW EXCLUSIVE on both tables, then a `validate-constraint` step that takes SHARE UPDATE EXCLUSIVE on the table and ROW SHARE on the referenced one.
+A foreign key between tables the migration creates is step kind `add-constraint`, class expand, lock ACCESS EXCLUSIVE on tables nobody uses yet. On a table that already exists the planner writes `add constraint ... not valid`, which takes SHARE ROW EXCLUSIVE on both tables (the lock line names each: `SHARE ROW EXCLUSIVE on "public"."orders"; SHARE ROW EXCLUSIVE on "public"."customers"`), then a `validate-constraint` step that takes SHARE UPDATE EXCLUSIVE on the table and ROW SHARE on the referenced one.
+
+Stored rows are counted before anything runs. With a target that answers, `okm migrate plan` and `okm generate` count the child rows whose key has no parent row and print the count and up to 20 keys on the validating step: `3 rows in orders point at no customers row: customerId=41 (2 rows), customerId=42 (1 row)`. Only the key columns are read. With such rows `okm generate` stops with [OKM1560](/docs/reference/errors#okm1560) and writes nothing: clean the rows, or pass `--ack OKM1532="<reason>"` if you will. With none, no acknowledgement is asked for, and the file carries `-- okm-allow OKM1532: checked at okm generate: no stored row fails it`. `okm migrate apply` counts again before its first step and changes nothing while any such row remains, and an `-- okm-allow` line does not skip that. A count still running after 2 seconds is reported as unknown, and the acknowledgement works as before.
 
 A foreign key does not create an index. A parent delete or key change scans the child table unless an index starts with the key columns, and `okm check` warns [OKM2101](/docs/reference/errors#okm2101) when none does. A partial index, one with `.where()`, does not count.
 
 ## Errors
 
 - [OKM1060](/docs/reference/errors#okm1060): `references()` with an empty table name is OKM1060.
+- [OKM1560](/docs/reference/errors#okm1560): Stored rows have no parent row. `okm generate` and `okm migrate apply` list the keys and change nothing.
 - [OKM1020](/docs/reference/errors#okm1020): `schema()` refuses a `references()` or `foreignKeys` target that is not in the schema, as OKM1020.
 - [OKM1021](/docs/reference/errors#okm1021): A `references()` target with no primary key, or an ambiguous key, is OKM1021.
 - [OKM1022](/docs/reference/errors#okm1022): A local column type that differs from the referenced column is OKM1022.
