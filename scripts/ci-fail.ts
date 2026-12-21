@@ -19,7 +19,6 @@ const STEP_COMMANDS: Readonly<Record<string, string>> = {
   Lint: "bun run lint",
   Layers: "bun run layers-check",
   "Core purity": "bun run core-purity",
-  "OKID drift": "bun run okid-drift",
   Docs: "bun run docs:check",
   JSDoc: "bun run jsdoc:check",
   Readme: "bun run readme:check",

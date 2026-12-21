@@ -110,9 +110,6 @@ jobs:
       - name: Core purity
         run: bun run core-purity
 
-      - name: OKID drift
-        run: bun run okid-drift
-
       - name: Docs
         run: bun run docs:check
 

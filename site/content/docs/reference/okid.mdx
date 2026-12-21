@@ -225,8 +225,8 @@ export async function add(url: string): Promise<void> {
 nt_fixed
 ```
 
-### Drift from okengine
+### Where the code lives
 
-The implementation is a vendored copy of okengine: `okid.ts`, `okid-shared.ts`, and `okid-extended.ts` under `src/runtime/ids`. The copy is Apache-2.0. okengine stays the source of truth. `bun run okid-drift` fails when those files leave the hashes in `src/runtime/ids/okid.vendor.json`. The check is part of `bun run check`.
+OKModel owns `okid`. The minter is `okid.ts`, `okid-extended.ts`, `okid-pool.ts`, and `okid-shared.ts` under `src/runtime/ids`, and the `okid` exported from `okmodel/ids` is the generator around it. okengine re-exports it from `okmodel/ids`.
 
-When okengine is checked out beside this repo, or `OKENGINE_SRC` points at its `src` directory, the check compares that tree as well. The copy may import the options path directly, so this package does not depend on okengine. The `okid` exported from `okmodel/ids` is the generator around that copy.
+Random bytes come from a 16 KiB pool that one `crypto.getRandomValues` call refills. Each byte is served once, so the entropy of an id is the same as with one call per id. The pool lives in process memory: an id is an identifier, never a secret.

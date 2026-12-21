@@ -1,15 +1,8 @@
 /**
- * Vendored from okengine `src/okid-shared.ts` (Apache-2.0).
- *
- * okengine stays the source of truth. `bun run okid-drift` fails when this
- * copy or the sibling okengine files leave the recorded hashes.
- */
-
-/**
  * OKID constants and the options-path encoder.
  *
- * The default `okid()` / `okid(length)` hot path does not import the
- * alphabet resolver — only these constants and {@link assertLength}.
+ * The default `okid()` / `okid(length)` hot path uses only these constants
+ * and {@link assertLength}, not the alphabet resolver.
  */
 
 /**

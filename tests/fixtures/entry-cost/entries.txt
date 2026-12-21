@@ -94,8 +94,8 @@ entry okmodel/fn	28	190104
   shared/dialects/pg/role/grant-slot	1092
   shared/dialects/pg/sql-text	706
   shared/dialects/sql-scan	11045
-entry okmodel/ids	4	27399
-  runtime/ids/index.js	8007
+entry okmodel/ids	4	28222
+  runtime/ids/index.js	8830
   shared/contracts/error	13388
   shared/contracts/generator	882
   shared/contracts/option	5122
@@ -781,8 +781,8 @@ entry okmodel/session/role	5	25740
   shared/contracts/option	5122
   shared/dialects/pg/role/config	6590
   shared/runtime/session/role-slot	206
-entry okmodel/tenancy	36	285958
-  runtime/tenancy/index.js	65224
+entry okmodel/tenancy	36	286069
+  runtime/tenancy/index.js	65335
   shared/contracts/catalog/action	314
   shared/contracts/catalog/identifier	7906
   shared/contracts/catalog/identity-key	27485

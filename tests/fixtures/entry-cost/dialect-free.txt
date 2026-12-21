@@ -12,6 +12,7 @@ src/runtime/hookm.ts
 src/runtime/ids/index.ts
 src/runtime/ids/okid-extended.ts
 src/runtime/ids/okid-generator.ts
+src/runtime/ids/okid-pool.ts
 src/runtime/ids/okid-shared.ts
 src/runtime/ids/okid.ts
 src/runtime/ids/uuid.ts
