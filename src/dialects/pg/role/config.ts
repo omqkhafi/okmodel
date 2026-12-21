@@ -130,18 +130,49 @@ export function normalizeRoles(input: RolesInput): readonly NormalizedRole[] {
     }
     names.set(entry.name, entry.key);
   }
-  const known = new Set<string>([...names.keys(), ...entries.map((entry) => entry.key), "public"]);
-  for (const entry of entries) {
-    for (const member of entry.memberOf ?? []) {
-      const name = typeof member === "string" ? member : member.role;
-      if (!known.has(name) && !name.startsWith("pg_")) {
-        throw configError(
-          `memberOf names ${name}, which is not a roles key or a pg_ role. Declare the role or remove the membership.`,
-        );
-      }
-    }
+  const byKey = new Map(entries.map((entry) => [entry.key, entry]));
+  return entries.map((entry) => {
+    if (entry.memberOf === undefined) return entry;
+    const memberOf = entry.memberOf.map((member): RoleMembership => {
+      const given = typeof member === "string" ? member : member.role;
+      const resolved = resolveMember(entry.key, given, byKey, names);
+      return typeof member === "string" ? resolved : { ...member, role: resolved };
+    });
+    return { ...entry, memberOf };
+  });
+}
+
+/**
+ * Turns one `memberOf` name into the SQL role name.
+ *
+ * A roles key resolves to its entry's name. A `pg_` role passes through. A declared role's SQL name
+ * is refused, because a role is named one way in the config: by its key.
+ */
+function resolveMember(
+  owner: string,
+  given: string,
+  byKey: ReadonlyMap<string, NormalizedRole>,
+  names: ReadonlyMap<string, string>,
+): string {
+  const entry = byKey.get(given);
+  if (entry !== undefined) return entry.name;
+  const key = names.get(given);
+  if (key !== undefined) {
+    throw new OkmError(
+      "OKM1910",
+      `roles.${owner}.memberOf names ${given}, which is the SQL name of the roles key ${key}. memberOf takes the key.`,
+      {
+        fix: {
+          summary: `Write memberOf: ["${key}"] (or { role: "${key}", inherit: false }) instead of the SQL name.`,
+        },
+      },
+    );
   }
-  return entries;
+  if (given.startsWith("pg_")) return given;
+  const close = nearestName(given, [...byKey.keys()]);
+  throw configError(
+    `roles.${owner}.memberOf names ${given}, which is not a roles key or a pg_ role. Declared: ${[...byKey.keys()].join(", ")}.${close === undefined ? "" : ` Did you mean ${close}?`}`,
+  );
 }
 
 function readEntry(value: unknown, key: string): RoleEntry {

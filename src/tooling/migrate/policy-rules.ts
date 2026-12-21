@@ -179,3 +179,92 @@ function push(
   if (registered === undefined) return;
   found.push({ rule: registered, table, target, reason });
 }
+
+/** What `pg_read_all_data` and `pg_write_all_data` hold on every table. */
+const PREDEFINED: Readonly<Record<string, readonly string[]>> = {
+  pg_read_all_data: ["SELECT"],
+  pg_write_all_data: ["INSERT", "UPDATE", "DELETE"],
+};
+
+/**
+ * Tables whose `grants` name a role that inherits a privilege the role's own list leaves out.
+ *
+ * Membership is a floor in PostgreSQL: `console: []` removes nothing from a role that is a member of
+ * `app`. The rule walks `memberOf` through every chain, skips an edge declared `inherit: false`, and
+ * counts `pg_read_all_data` and `pg_write_all_data`. A table that does not name the member stays silent,
+ * and so does a table with no `grants` option, which uses the baseline.
+ *
+ * @param input - Built schema: its tables carry the `grants` option
+ * @param roles - Roles config, when the project has one
+ * @returns Findings in table and role order
+ */
+export function inheritedPrivilegeFindings(
+  input: {
+    readonly tables?: readonly { readonly name: string; readonly options?: unknown }[];
+    readonly model: Readonly<Record<string, { readonly sql: string }>>;
+  },
+  roles: RolesInput | undefined,
+): readonly PolicyFound[] {
+  const rule = warningRule("inherited-privilege");
+  if (roles === undefined || rule === undefined || input.tables === undefined) return [];
+  const entries = normalizeRoles(roles);
+  const byName = new Map(entries.map((entry) => [entry.name, entry]));
+  const found: PolicyFound[] = [];
+  for (const declared of input.tables) {
+    const grants = (declared.options as { readonly grants?: unknown } | undefined)?.grants;
+    if (grants === null || typeof grants !== "object" || Array.isArray(grants)) continue;
+    const sql = input.model[declared.name]?.sql ?? declared.name;
+    const lists = new Map<string, readonly string[]>();
+    for (const [key, value] of Object.entries(grants)) {
+      const privileges = tablePrivileges(value);
+      if (privileges !== undefined) lists.set(key, privileges);
+    }
+    for (const entry of entries) {
+      const own = lists.get(entry.key);
+      if (own === undefined) continue;
+      const inherited = new Map<string, Set<string>>();
+      const seen = new Set<string>([entry.name]);
+      const walk = (role: NormalizedRoleLike): void => {
+        for (const member of role.memberOf ?? []) {
+          const name = typeof member === "string" ? member : member.role;
+          if (typeof member !== "string" && member.inherit === false) continue;
+          if (seen.has(name)) continue;
+          seen.add(name);
+          const parent = byName.get(name);
+          const held: readonly string[] =
+            parent !== undefined ? (lists.get(parent.key) ?? []) : (PREDEFINED[name] ?? []);
+          const label = parent?.key ?? name;
+          for (const privilege of held) {
+            if (own.includes(privilege)) continue;
+            const sources = inherited.get(privilege) ?? new Set<string>();
+            sources.add(label);
+            inherited.set(privilege, sources);
+          }
+          if (parent !== undefined) walk(parent);
+        }
+      };
+      walk(entry);
+      if (inherited.size === 0) continue;
+      const privileges = [...inherited.keys()].sort();
+      const via = [...new Set([...inherited.values()].flatMap((set) => [...set]))].sort();
+      const list = `${entry.key}: [${own.map((item) => `"${item.toLowerCase()}"`).join(", ")}]`;
+      found.push({
+        rule,
+        table: sql,
+        target: sql,
+        reason: `${entry.key} is a member of ${via.join(" and ")} and inherits ${privileges.join(", ")} on ${sql}; \`${list}\` does not remove it. Use memberOf { inherit: false }, or drop the key.`,
+      });
+    }
+  }
+  return found;
+}
+
+type NormalizedRoleLike = ReturnType<typeof normalizeRoles>[number];
+
+/** Table-level privileges of one `grants` value, in upper case. Column lists and `public` are not table-level. */
+function tablePrivileges(value: unknown): readonly string[] | undefined {
+  if (value === "read") return ["SELECT"];
+  if (value === "write") return ["SELECT", "INSERT", "UPDATE", "DELETE"];
+  if (!Array.isArray(value)) return undefined;
+  return value.flatMap((item) => (typeof item === "string" ? [item.toUpperCase()] : []));
+}

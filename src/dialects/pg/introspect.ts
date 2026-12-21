@@ -1188,6 +1188,25 @@ async function readPrivileges(
         })),
     )),
   ];
+  // A role that runs a routine in another schema needs USAGE on that schema, so it is read back.
+  for (const [named, read] of routineSchemas) {
+    if (read === concrete) continue;
+    const home = staticNamespace(named);
+    for (const row of await runner.query(SCHEMA_GRANTS, [read])) {
+      const privilege = text(row, "privilege").toUpperCase();
+      const role = text(row, "role");
+      if (privilege !== "USAGE" || !EMITTED.has(privilege) || !managed.has(role)) continue;
+      objects.push(
+        grantObject({
+          role,
+          object: { kind: "namespace", namespace: home, name: named },
+          privilege,
+          provenance,
+          dependencies: [{ kind: "role", name: role }],
+        }),
+      );
+    }
+  }
   for (const { rows, home, schemaName } of routineGrants) {
     for (const row of rows) {
       const privilege = text(row, "privilege").toUpperCase();

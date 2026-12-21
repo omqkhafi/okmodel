@@ -357,13 +357,66 @@ grant select on table "public"."invoices" to "app";
 grant select on table "public"."invoices" to "reporting";
 ```
 
+A role that holds a privilege on an object also holds `USAGE` on the object's schema, and the plan grants it. Without it, a role with `select` on `oke.runs` fails with `permission denied for schema oke`. The rule covers every role the object's `grants` names, whatever the privilege, and a role the baseline gives a privilege to. It does not add `USAGE` on a schema another catalog owns, because the migration role does not own that schema and cannot grant on it (OKM1825). The `app` role's `USAGE` on the configured `namespace` is `okm roles apply`, not a plan step, and the same holds for the migration role. `okm check` against a database reports a missing or stray `USAGE` as OKM1520, like any other grant.
+
+An empty list is a role named with nothing granted. The `app` baseline does not apply to an object whose `grants` leaves `app` out, so `{ app: [], reader: ["select"] }` plans the `reader` grant and its `USAGE`, and `app` gets `permission denied` on the table:
+
+```ts title="reader-only.ts" roles
+import { schema, t, table } from "okmodel/pg";
+
+const audit = table(
+  "audit",
+  { id: t.integer().primaryKey(), note: t.text() },
+  { grants: { app: [], reader: ["select"] } }, // [!code focus]
+);
+
+export const app = schema({ tables: [audit] });
+```
+
+```text title="reader-only.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on audit, new table
+create table "public"."audit" (
+  "id" integer not null,
+  "note" text not null,
+  constraint "audit_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reader";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on audit, new table
+grant select on table "public"."audit" to "reader";
+```
+
 Default privileges are not emitted. An identity column needs no sequence grant, and a `serial` column does. Grant a partitioned table through its parent, not through the children. `TRUNCATE` ignores row security.
 
 A non-owner refresh of a materialized view is `MAINTAIN` when `minPostgres` is 17 or later. On 15 and 16 the plan adds `okm_refresh_<name>()`, `SECURITY DEFINER`, with `search_path` pinned, and grants execute to the role.
 
 ### Membership [feature="roles.membership"]
 
-`memberOf` makes a role a member of another role, so it holds that role's privileges. A string is the role name. `{ role, inherit, set, admin }` sets the `INHERIT`, `SET`, and `ADMIN` options of the membership, and those options need PostgreSQL 16: `okm roles apply` refuses them on an older server with OKM1914 and changes nothing. A name that is neither a `roles` key nor a `pg_` role is OKM1910, before any grant.
+`memberOf` makes a role a member of another role, so it holds that role's privileges. A role is named one way: by its `roles` key, or by the name of a `pg_` role such as `pg_read_all_data`. `okm roles apply` resolves the key to the SQL name, so `memberOf: ["app"]` grants the `okm_app` role. A declared role's SQL name in `memberOf` is OKM1910, and the fix names the key to write. `{ role, inherit, set, admin }` sets the `INHERIT`, `SET`, and `ADMIN` options of the membership, and those options need PostgreSQL 16: `okm roles apply` refuses them on an older server with OKM1914 and changes nothing. A name that is neither a `roles` key nor a `pg_` role is OKM1910, before any grant.
+
+`okm roles apply` also keeps an existing membership in line with the config. When the live `inherit`, `set`, or `admin` option differs from one the config names, it grants the membership again with the config's options, and prints a `membership` line. An option the config leaves out is not touched. `okm roles status` lists the `inherit` and `set` options of each membership on PostgreSQL 16 and later.
+
+Membership is a floor. A role that is a member of `app` with `INHERIT` holds everything `app` holds on a table, so `grants: { app: "write", console: [] }` does not stop `console` from deleting: an empty or shorter list removes nothing. `okm check` reports it as OKM2133 (`inherited-privilege`) for a table that names the member, through a chain of memberships, and for `pg_read_all_data` and `pg_write_all_data`. Declare the membership with `inherit: false`, which makes `console` hold only what its own list grants, or drop the key.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
@@ -376,7 +429,7 @@ export default defineConfig({
     app: {
       name: "okm_app",
       env: "APP_DATABASE_URL",
-      memberOf: ["pg_read_all_stats", { role: "okm_read", inherit: true, set: false }], // [!code focus]
+      memberOf: ["pg_read_all_stats", { role: "reporting", inherit: true, set: false }], // [!code focus]
     },
     reporting: { name: "okm_read" },
   },

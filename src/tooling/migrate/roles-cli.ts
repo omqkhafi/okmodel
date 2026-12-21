@@ -87,7 +87,11 @@ export async function rolesCli(
         row.schema === undefined
           ? ""
           : ` schema ${row.schema.name} owner ${row.schema.owner} holds ${row.schema.privileges.length === 0 ? "nothing" : row.schema.privileges.join(",")}`;
-      return `${row.scope} ${row.name} exists ${String(row.exists)} login ${row.login}${held}${extra}`;
+      const member =
+        row.membershipOptions === undefined || row.membershipOptions.length === 0
+          ? ""
+          : ` member-of ${row.membershipOptions.map((m) => `${m.role}(inherit ${String(m.inherit)}, set ${String(m.set)})`).join(", ")}`;
+      return `${row.scope} ${row.name} exists ${String(row.exists)} login ${row.login}${held}${member}${extra}`;
     })
     .join("\n");
   human(`${text}\n`);

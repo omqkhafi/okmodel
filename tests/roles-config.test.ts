@@ -41,7 +41,7 @@ test("proof:roles.manage", () => {
 test("proof:roles.membership", () => {
   const member = normalizeRoles({
     migration: { name: "okm_migrate" },
-    app: { name: "okm_app", memberOf: [{ role: "okm_migrate", inherit: true, set: true }] },
+    app: { name: "okm_app", memberOf: [{ role: "migration", inherit: true, set: true }] },
   });
   expect(member[1]?.memberOf?.[0]).toEqual({ role: "okm_migrate", inherit: true, set: true });
   expect(() =>
@@ -50,6 +50,57 @@ test("proof:roles.membership", () => {
       app: { name: "okm_app", memberOf: ["missing"] },
     }),
   ).toThrow(/missing/);
+});
+
+test("memberOf names a role by its key, and a declared SQL name is refused with the key", () => {
+  const input = {
+    migration: { name: "okm_migrate" },
+    app: { name: "oke_app", env: "DATABASE_URL" },
+    console: {
+      name: "oke_console",
+      env: "CONSOLE_DATABASE_URL",
+      memberOf: ["app", "pg_read_all_data", { role: "app", inherit: false, set: true }],
+    },
+  };
+  const entry = normalizeRoles(input).find((item) => item.key === "console");
+  expect(entry?.memberOf).toEqual([
+    "oke_app",
+    "pg_read_all_data",
+    { role: "oke_app", inherit: false, set: true },
+  ]);
+  const spread = { ...input.console, name: "oke_console" };
+  expect(normalizeRoles({ ...input, console: spread })).toEqual(normalizeRoles(input));
+  for (const memberOf of [["oke_app"], [{ role: "oke_app", inherit: false }]]) {
+    let caught: unknown;
+    try {
+      normalizeRoles({ ...input, console: { ...input.console, memberOf } });
+    } catch (error) {
+      caught = error;
+    }
+    expect((caught as OkmError).code).toBe("OKM1910");
+    expect((caught as OkmError).message).toContain("the SQL name of the roles key app");
+    expect((caught as OkmError).fix?.summary).toContain('memberOf: ["app"]');
+  }
+});
+
+test("OKM1910 for a grant to an undeclared role names the key, lists the keys, and suggests the nearest", () => {
+  const declared = normalizeRoles({
+    migration: { name: "m" },
+    app: { name: "a" },
+    console: { name: "c" },
+  });
+  let caught: unknown;
+  try {
+    expandGrants({ consle: ["select"] }, "table", declared, "table oke_operators");
+  } catch (error) {
+    caught = error;
+  }
+  const message = (caught as OkmError).message;
+  expect((caught as OkmError).code).toBe("OKM1910");
+  expect(message).toContain(
+    "table oke_operators grants consle, which is not a roles key. Declared: migration, app, console. Did you mean console?",
+  );
+  expect(message).toContain('roles: { consle: { name: "consle"');
 });
 
 test("proof:grants.object", () => {

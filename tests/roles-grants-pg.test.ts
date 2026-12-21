@@ -205,7 +205,7 @@ postgresTest(
           parent: { name: parent },
           app: {
             name: child,
-            memberOf: [{ role: parent, inherit: false, set: true, admin: false }],
+            memberOf: [{ role: "parent", inherit: false, set: true, admin: false }],
           },
         },
       };

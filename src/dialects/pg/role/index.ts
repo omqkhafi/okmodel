@@ -13,6 +13,7 @@ import { functionObject } from "../../../contracts/catalog/routine.js";
 import type {
   Catalog,
   CatalogObject,
+  GrantObject,
   GrantObjectRef,
   ObjectIdentity,
   Provenance,
@@ -20,7 +21,7 @@ import type {
 import { OkmError } from "../../../contracts/error.js";
 import { SESSION_PROVENANCE } from "../../../contracts/catalog/policy.js";
 import { quoteIdent } from "../quote.js";
-import { type RolesInput, normalizeRoles } from "./config.js";
+import { type NormalizedRole, type RolesInput, normalizeRoles } from "./config.js";
 import { grantSlotKind, readGrants } from "./grant-slot.js";
 import { readTypeGrant } from "../composite-mark.js";
 import { expandGrants, type GrantWarning } from "./grants.js";
@@ -65,6 +66,8 @@ const SEQUENCE = ["USAGE", "SELECT"] as const;
  * @param input - Migration role, application role, and any custom roles
  * @param exposure - Hidden columns. Omitted when no table hides one
  * @param tableGrants - SQL table name to the table's `grants` option
+ * @param floor - Lowest PostgreSQL major the project runs on
+ * @param home - The namespace `okm roles apply` grants the app role USAGE on. Defaults to `public`
  * @returns A catalog that includes those objects
  */
 export function attachRoles(
@@ -73,8 +76,9 @@ export function attachRoles(
   exposure?: readonly TableExposure[],
   tableGrants?: ReadonlyMap<string, unknown>,
   floor?: number,
+  home?: string,
 ): Catalog {
-  const contributed = contributeRoles(input, source.objects, exposure, tableGrants, floor);
+  const contributed = contributeRoles(input, source.objects, exposure, tableGrants, floor, home);
   return catalog([...source.objects, ...contributed.objects]);
 }
 
@@ -90,6 +94,8 @@ type Contributed = {
  * @param built - Objects already in the catalog
  * @param exposure - Hidden columns
  * @param tableGrants - SQL table name to the table's `grants` option
+ * @param floor - Lowest PostgreSQL major the project runs on
+ * @param home - The namespace `okm roles apply` grants the app role USAGE on
  * @returns Role and grant records, and warnings
  */
 function contributeRoles(
@@ -98,6 +104,7 @@ function contributeRoles(
   exposure?: readonly TableExposure[],
   tableGrants?: ReadonlyMap<string, unknown>,
   floor?: number,
+  home = "public",
 ): Contributed {
   const roles = normalizeRoles(input);
   const app = roles.find((entry) => entry.key === "app");
@@ -233,7 +240,107 @@ function contributeRoles(
     if (object.owner === "ignored" || object.owner === "external") continue;
     noteMatviewRefresh(objects, app.name, object, floor);
   }
+  noteSessionAccess(objects, built, roles);
+  noteNamespaceUsage(objects, roles, home);
   return { objects, warnings };
+}
+
+/**
+ * EXECUTE on the signed-context getters for every declared role a policy names.
+ *
+ * A getter runs as its caller, and the policy calls it, so a role in `to:` that cannot execute it
+ * is refused before the policy reads a row. PUBLIC holds EXECUTE until a project revokes it. The
+ * namespace USAGE follows from the grant.
+ */
+function noteSessionAccess(
+  objects: CatalogObject[],
+  built: readonly CatalogObject[],
+  roles: readonly NormalizedRole[],
+): void {
+  const named = new Set<string>();
+  for (const object of built) {
+    if (object.kind !== "policy" || object.owner === "ignored" || object.owner === "external") {
+      continue;
+    }
+    for (const role of object.definition.roles ?? []) named.add(role);
+  }
+  const migration = roles.find((entry) => entry.key === "migration")?.name;
+  const declared = roles
+    .filter((entry) => named.has(entry.name) && entry.name !== migration)
+    .map((entry) => entry.name);
+  if (declared.length === 0) return;
+  const held = heldGrants(objects);
+  for (const object of built) {
+    if (object.kind !== "function" || object.provenance.name !== SESSION_PROVENANCE) continue;
+    const ref = grantRef(object);
+    if (ref === undefined) continue;
+    for (const role of declared) {
+      const grant = grantObject({
+        role,
+        object: ref,
+        privilege: "EXECUTE",
+        provenance: PROVENANCE,
+        dependencies: [{ kind: "role", name: role }, object.identity],
+      });
+      const key = grantKey(grant);
+      if (held.has(key)) continue;
+      held.add(key);
+      objects.push(grant);
+    }
+  }
+}
+
+/**
+ * USAGE on the namespace of every object a role is granted a privilege on.
+ *
+ * Without it a role that holds `select` on `oke.runs` fails with `permission denied for schema oke`.
+ * Only objects this catalog owns reach here, so a schema another catalog owns gets no grant from
+ * this one. The migration role owns its schemas, and the app role's USAGE on `home` is `okm roles apply`.
+ */
+function noteNamespaceUsage(
+  objects: CatalogObject[],
+  roles: readonly NormalizedRole[],
+  home: string,
+): void {
+  const migration = roles.find((entry) => entry.key === "migration")?.name;
+  const app = roles.find((entry) => entry.key === "app")?.name;
+  const held = heldGrants(objects);
+  const wanted = new Map<string, { readonly role: string; readonly schema: string }>();
+  for (const object of objects) {
+    if (object.kind !== "grant") continue;
+    const { role, object: target } = object.identity;
+    if (role === "public" || role === migration || target.kind === "namespace") continue;
+    if (target.namespace.form !== "static") continue;
+    const schema = target.namespace.name;
+    if (role === app && schema === home) continue;
+    wanted.set(`${role}\0${schema}`, { role, schema });
+  }
+  const ordered = [...wanted.values()].sort((left, right) =>
+    `${left.schema}\0${left.role}` < `${right.schema}\0${right.role}` ? -1 : 1,
+  );
+  for (const { role, schema } of ordered) {
+    const grant = grantObject({
+      role,
+      object: { kind: "namespace", namespace: staticNamespace(schema), name: schema },
+      privilege: "USAGE",
+      provenance: PROVENANCE,
+      dependencies: [{ kind: "role", name: role }],
+    });
+    if (!held.has(grantKey(grant))) objects.push(grant);
+  }
+}
+
+function heldGrants(objects: readonly CatalogObject[]): Set<string> {
+  return new Set(objects.flatMap((object) => (object.kind === "grant" ? [grantKey(object)] : [])));
+}
+
+function grantKey(object: GrantObject): string {
+  const target = object.identity.object;
+  const schema =
+    target.namespace.form === "static" ? target.namespace.name : target.namespace.pattern;
+  return [object.identity.role, target.kind, schema, target.name, object.identity.privilege].join(
+    "\0",
+  );
 }
 
 function noteMatviewRefresh(

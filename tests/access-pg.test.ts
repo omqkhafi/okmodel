@@ -121,7 +121,7 @@ postgresTest(
       expect(await denied(sql, report, `insert into people (email) values ('a')`)).toBe("42501");
 
       const live = await introspectSchema(queryOf(sql), "public", "public", {
-        managedRoles: [mig, app, report],
+        managedRoles: [mig, app, report, reader],
         reportingRole: report,
       });
       const drift = planMigration({ before: live, after: declared, name: "drift" })

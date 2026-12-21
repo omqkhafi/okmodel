@@ -4033,6 +4033,42 @@ reported(
 );
 
 reported(
+  "OKM2133",
+  () =>
+    adviceCodes(
+      schema({
+        tables: [
+          table(
+            "runs",
+            { id: t.integer().primaryKey() },
+            { grants: { app: "write", console: [] } },
+          ),
+        ],
+      }),
+      {
+        ...roles,
+        console: { name: "okm_console", memberOf: ["app"] },
+      },
+    ),
+  () =>
+    adviceCodes(
+      schema({
+        tables: [
+          table(
+            "runs",
+            { id: t.integer().primaryKey() },
+            { grants: { app: "write", console: [] } },
+          ),
+        ],
+      }),
+      {
+        ...roles,
+        console: { name: "okm_console", memberOf: [{ role: "app", inherit: false }] },
+      },
+    ),
+);
+
+reported(
   "OKM2115",
   () =>
     adviceCodes(

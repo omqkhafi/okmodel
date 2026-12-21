@@ -7,6 +7,7 @@
 
 import { OkmError } from "../../../contracts/error.js";
 import { closedKeys } from "../../../contracts/option.js";
+import { nearestName } from "../../../contracts/nearest.js";
 import type { NormalizedRole } from "./config.js";
 
 /** One privilege the plan should grant. */
@@ -82,10 +83,19 @@ export function expandGrants(
     }
     const entry = key === "public" ? undefined : keys.get(key);
     if (key !== "public" && entry === undefined) {
+      const declared = roles.map((item) => item.key);
+      const close = nearestName(key, declared);
       throw new OkmError(
         "OKM1910",
-        `${where} grants ${key}, which is not a roles key.\n  roles: { migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" }, app: { name: "okm_app", env: "APP_DATABASE_URL" } }\nThen run okm roles apply --admin-env <NAME> and okm migrate apply.`,
-        { fix: { summary: "Add the role to roles, or remove the grant." } },
+        `${where} grants ${key}, which is not a roles key. Declared: ${declared.join(", ")}.${close === undefined ? "" : ` Did you mean ${close}?`}\nTo grant ${key}, add the entry:\n  roles: { ${key}: { name: "${key}", env: "${key.toUpperCase()}_DATABASE_URL" } }\nThen run okm roles apply --admin-env <NAME> and okm migrate apply.`,
+        {
+          fix: {
+            summary:
+              close === undefined
+                ? `Add ${key} to roles, or remove the grant.`
+                : `Use ${close}, add ${key} to roles, or remove the grant.`,
+          },
+        },
       );
     }
     const role = key === "public" ? "public" : entry!.name;

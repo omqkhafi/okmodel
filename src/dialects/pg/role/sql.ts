@@ -341,7 +341,9 @@ function grantTarget(object: GrantObjectRef, schema: string): string {
   if (object.kind === "function" || object.kind === "procedure") {
     return routineTarget(object.kind, object.name, routineSchema(object.namespace, schema));
   }
-  if (object.kind === "namespace") return `schema ${quoteIdent(schema)}`;
+  if (object.kind === "namespace") {
+    return `schema ${quoteIdent(routineSchema(object.namespace, schema))}`;
+  }
   if (object.kind === "type") return `type ${qualify(schema, object.name)}`;
   return `table ${qualify(schema, object.name)}`;
 }

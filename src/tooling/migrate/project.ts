@@ -1418,6 +1418,7 @@ function withRoles(built: Built, config: MigrateConfig, cwd: string): Built {
           exposureFor(built, roles),
           grants,
           postgresFloor(built.requires?.postgres),
+          catalogNamespace(config),
         );
   if (catalog === built.catalog) return built;
   return { ...built, catalog };

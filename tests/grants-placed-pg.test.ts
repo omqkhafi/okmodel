@@ -164,7 +164,13 @@ for (const item of CASES) {
           (step) => /^grant /i.test(step.sql) && step.sql.includes(quote(names.auditor)),
         );
         expect(auditorSteps.length).toBeGreaterThan(0);
-        for (const step of auditorSteps) expect(step.sql).toContain(`"${NAMESPACE}".`);
+        // The role also gets USAGE on the namespace, or the grant on the object is unreachable.
+        expect(auditorSteps.map((step) => step.sql)).toContain(
+          `grant usage on schema ${quote(NAMESPACE)} to ${quote(names.auditor)}`,
+        );
+        for (const step of auditorSteps.filter((item) => !item.sql.includes("on schema"))) {
+          expect(step.sql).toContain(`"${NAMESPACE}".`);
+        }
         await sql.begin(async (tx) => {
           await tx.unsafe(`set local search_path to ${quote(NAMESPACE)}, public`);
           for (const step of first.steps) await tx.unsafe(step.sql);
