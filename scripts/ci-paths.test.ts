@@ -13,6 +13,7 @@ import {
   packContractRelevant,
   siteTestsRelevant,
 } from "./ci-paths.js";
+import { suitesFor } from "./perf-suites.js";
 
 test("dialects, adapters, migrate, and runtime paths run Postgres 18", () => {
   expect(postgres18Relevant(["src/dialects/pg/ddl.ts"])).toBe(true);
@@ -126,4 +127,13 @@ test("a diff that runs the Postgres 18 suite does not run the docs loop twice", 
   ).toBe(false);
   expect(docsLoopRelevant(["src/tooling/migrate/apply.ts", "tests/closed-loop.ts"])).toBe(false);
   expect(postgres18Relevant(["src/tooling/migrate/apply.ts", "tests/closed-loop.ts"])).toBe(true);
+});
+
+test("a hot path of PERF.md selects its bench suites and nothing else does", () => {
+  expect(suitesFor(["src/dialects/pg/keys.ts"])).toEqual(["uuid-codec"]);
+  expect(suitesFor(["src/runtime/client.ts", "docs/github.md"])).toEqual(["derive"]);
+  // The suites are chosen by path, so a change to docs, scripts, or tests alone runs none.
+  expect(suitesFor(["PERF.md", "scripts/ci-paths.ts", "tests/package.entry-cost.test.ts"])).toEqual(
+    [],
+  );
 });
