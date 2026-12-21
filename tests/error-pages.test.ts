@@ -15,6 +15,7 @@ import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
 import { bypassTokensIn } from "../src/tooling/errors/shape.js";
 import { errorsSchema, schemaProblems } from "../src/tooling/cli/schema.js";
 import { repoRoot } from "../scripts/root.js";
+import { renderErrorBodies } from "../scripts/error-bodies.js";
 import { errorCodeRows } from "../site/lib/error-codes.js";
 import { ERROR_FIXES } from "../site/lib/generated/error-fixes.js";
 
@@ -166,11 +167,8 @@ test("one error object per code matches the errors schema", () => {
   expect(driver.summary.includes("driver error")).toBe(false);
   expect(driver.detail?.text).toBe("driver error");
   expect(schemaProblems(schema, [driver])).toEqual([]);
-  const bodies = ERROR_DOCS.map((doc) =>
-    errorBody(new OkmError(doc.code, doc.summary, { fix: { summary: doc.fix } })),
-  );
   const snap = join(repoRoot(), "tests/fixtures/cli-error-bodies.snap.json");
-  expect(JSON.stringify(bodies, null, 2) + "\n").toBe(readFileSync(snap, "utf8"));
+  expect(renderErrorBodies()).toBe(readFileSync(snap, "utf8"));
 });
 
 test("the index and ERROR_FIXES name the kind an OkmError carries, and the three write-truth codes are not retried", () => {

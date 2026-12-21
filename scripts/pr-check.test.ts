@@ -1,36 +1,42 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 
 import {
-  PR_CHECK_STEPS,
+  STATIC_STEPS,
+  docsLoopPages,
   failureAdvice,
   formatTimings,
+  jobSteps,
+  localDiffPaths,
   pinnedBunRefusal,
+  postgresJobs,
+  prCheckSteps,
   runPrCheck,
 } from "./pr-check.js";
+import { ciPlan, diffPaths } from "./ci-paths.js";
 import { repoRoot } from "./root.js";
+import { removeTempRepos, tempRepo, writeFiles } from "./temp-repo.js";
 
 test("the gates run in the documented order and the baseline gates name an update", () => {
-  const names = PR_CHECK_STEPS.map((step) => step.name);
+  const names = STATIC_STEPS.map((step) => step.name);
   expect(names[0]).toBe("format:check");
   expect(names.indexOf("build")).toBeLessThan(names.indexOf("entry-cost"));
   expect(names.at(-1)).toBe("size");
-  expect(PR_CHECK_STEPS.find((step) => step.name === "pack-contract")?.update).toContain(
-    "scripts/",
-  );
+  expect(STATIC_STEPS.find((step) => step.name === "pack-contract")?.update).toContain("scripts/");
 });
 
 test("entry-cost names no update command: a stale baseline is report-only there", () => {
-  const step = PR_CHECK_STEPS.find((candidate) => candidate.name === "entry-cost");
+  const step = STATIC_STEPS.find((candidate) => candidate.name === "entry-cost");
   expect(step?.update).toBeUndefined();
   const advice = failureAdvice(step as NonNullable<typeof step>).join("\n");
   expect(advice).toContain("never fails this gate");
   expect(advice).toContain("forbidden module");
   expect(advice).toContain("dialect");
   // The cross-cutting step says the same instead of sending the agent to update a baseline.
-  const cross = PR_CHECK_STEPS.find((candidate) => candidate.name === "cross-cutting tests");
+  const cross = STATIC_STEPS.find((candidate) => candidate.name === "cross-cutting tests");
   expect(cross?.update).toContain("report-only");
   expect(cross?.update).not.toContain("entry-cost.ts update");
 });
@@ -66,4 +72,120 @@ test("the pinned Bun passes the refusal check", () => {
   const pinned = readFileSync(join(root, ".bun-version"), "utf8").trim().replace(/^v/, "");
   expect(pinnedBunRefusal(pinned, root)).toBeUndefined();
   expect(runPrCheck([], pinned)).toBe(0);
+});
+
+afterEach(removeTempRepos);
+
+function git(cwd: string, ...args: string[]): string {
+  return spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
+}
+
+const workflow = readFileSync(join(repoRoot(), ".github/workflows/ci.yml"), "utf8");
+
+const SAMPLE_DIFFS = [
+  ["docs/rules.md"],
+  ["site/content/docs/schema/views.mdx"],
+  ["src/runtime/client.ts", "tests/client.test.ts"],
+  ["src/dialects/pg/table.ts", "examples/snaplink/src/index.ts"],
+  ["src/tooling/migrate/plan.ts"],
+  ["scripts/pr-check.ts"],
+] as const;
+
+function names(paths: readonly string[], postgres = true, suite = false): string[] {
+  return prCheckSteps(repoRoot(), {
+    plan: ciPlan(paths),
+    base: "HEAD",
+    paths,
+    postgres,
+    suite,
+  }).map((step) => step.name);
+}
+
+test("the local plan is the plan CI's filter job computes for the same commits", () => {
+  for (const sample of SAMPLE_DIFFS) {
+    const root = tempRepo({ "README.md": "base\n" });
+    const base = git(root, "rev-parse", "HEAD");
+    writeFiles(root, Object.fromEntries(sample.map((path) => [path, "change\n"])));
+    // Uncommitted first: that is how pr:check can meet a diff.
+    const local = ciPlan(localDiffPaths(root, base));
+    git(root, "add", "-A");
+    git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "change");
+    expect(local).toEqual(ciPlan(diffPaths(root, base, git(root, "rev-parse", "HEAD"))));
+  }
+});
+
+test("ci.yml plans with ci-paths, and every output it gates a job on is one ciPlan returns", () => {
+  expect(workflow).toContain("bun ./scripts/ci-paths.ts --base");
+  const keys = Object.keys(ciPlan([]));
+  const outputs = [...workflow.matchAll(/steps\.plan\.outputs\.(\w+) \}\}/g)].map((m) => m[1]);
+  expect(outputs).toEqual(keys);
+});
+
+test("every path-selected job has a local step or is named as not run", () => {
+  const gated = [...workflow.matchAll(/needs\.changes\.outputs\.(\w+) == 'true'\n/g)].map(
+    (m) => m[1] as string,
+  );
+  expect([...new Set(gated)].sort()).toEqual(
+    ["composition", "docsloop", "examples", "lifecycle", "pack", "postgres", "site"].sort(),
+  );
+  const everything = names(["src/dialects/pg/table.ts", "src/runtime/client.ts"]);
+  for (const step of [
+    "packed tarball",
+    "generated",
+    "changed tests",
+    "site tests",
+    "docs loop / 18",
+    "lifecycle / 18",
+    "composition / 18",
+    "examples / frameworks",
+  ]) {
+    expect(everything).toContain(step);
+  }
+});
+
+test("steps run cheapest first and Postgres comes last", () => {
+  const order = names(["src/dialects/pg/table.ts"]);
+  const at = (name: string): number => order.indexOf(name);
+  expect(at("size")).toBeLessThan(at("generated"));
+  expect(at("generated")).toBeLessThan(at("changed tests"));
+  expect(at("changed tests")).toBeLessThan(at("site tests"));
+  expect(at("site tests")).toBeLessThan(at("db:up 18"));
+});
+
+test("the suite replaces the docs loop only when asked, and no Docker drops every job", () => {
+  const paths = ["src/runtime/client.ts"];
+  expect(names(paths)).not.toContain("suite / 18");
+  expect(names(paths, true, true)).toContain("suite / 18");
+  expect(names(paths, true, true)).not.toContain("docs loop / 18");
+  expect(names(paths, false)).not.toContain("db:up 18");
+  expect(postgresJobs(ciPlan(paths)).join("\n")).toContain("suite / 18");
+  expect(names(["docs/rules.md"]).some((name) => name.startsWith("db:up"))).toBe(false);
+});
+
+test("job commands and env come from ci.yml", () => {
+  const [lifecycle] = jobSteps(workflow, "lifecycle");
+  expect(lifecycle?.run).toContain("tests/lifecycle/lifecycle-pg.test.ts");
+  expect(lifecycle?.env.OKM_LIFECYCLE).toBe("1");
+  expect(() => jobSteps(workflow, "no-such-job")).toThrow("no command");
+});
+
+test("the docs loop is limited to changed pages unless something it runs changed", () => {
+  const root = repoRoot();
+  const page = "site/content/docs/schema/views.mdx";
+  expect(docsLoopPages(root, [page])).toEqual(["schema/views.mdx"]);
+  expect(docsLoopPages(root, [page, "tests/closed-loop.ts"])).toBeUndefined();
+  expect(docsLoopPages(root, [page, "site/lib/handbook-fences.ts"])).toBeUndefined();
+  expect(docsLoopPages(root, [page, "src/contracts/error.ts"])).toBeUndefined();
+});
+
+test("--title is passed to pr-lint", () => {
+  const steps = prCheckSteps(repoRoot(), {
+    plan: ciPlan([]),
+    base: "HEAD",
+    paths: [],
+    title: "nope",
+    postgres: false,
+    suite: false,
+  });
+  expect(steps[0]?.argv).toContain("nope");
 });

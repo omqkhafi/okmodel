@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import {
   DEPENDABOT_LOGIN,
   lintPullRequest,
+  titleProblems,
   parseConventionalTitle,
   type PullRequestMeta,
 } from "./pr-lint.js";
@@ -59,4 +60,11 @@ test("parseConventionalTitle reads the type and the scope", () => {
     scope: "runtime",
   });
   expect(parseConventionalTitle("not a title")).toBeUndefined();
+});
+
+test("--title and CI share one title rule", () => {
+  expect(titleProblems("chore(repo): x")).toEqual([]);
+  expect(titleProblems("Fix things")).toEqual(
+    lintPullRequest({ author: "a", title: "Fix things", body: "", labels: [], milestone: null }),
+  );
 });

@@ -243,16 +243,42 @@ export function diffPaths(root: string, base: string, head: string): readonly st
     .filter((line) => line.length > 0);
 }
 
+/** Which optional jobs a diff starts. The keys are the outputs of the `changes / filter` job. */
+export interface CiPlan {
+  readonly postgres: boolean;
+  readonly lifecycle: boolean;
+  readonly composition: boolean;
+  readonly site: boolean;
+  readonly examples: boolean;
+  readonly pack: boolean;
+  readonly docsloop: boolean;
+  /** Comma-separated bench suite ids. Report only, not part of the gate. */
+  readonly bench: string;
+}
+
+/**
+ * The plan for one diff. CI writes it to `GITHUB_OUTPUT` and `pr:check` runs it.
+ *
+ * @param paths - Paths from the repository root
+ * @returns One value per output of the `changes / filter` job
+ */
+export function ciPlan(paths: readonly string[]): CiPlan {
+  return {
+    postgres: postgres18Relevant(paths),
+    lifecycle: lifecycleRelevant(paths),
+    composition: compositionRelevant(paths),
+    site: siteTestsRelevant(paths),
+    examples: examplesRelevant(paths),
+    pack: packContractRelevant(paths),
+    docsloop: docsLoopRelevant(paths),
+    bench: suitesFor(paths).join(","),
+  };
+}
+
 function writeOutputs(paths: readonly string[]): void {
-  const text =
-    `postgres=${postgres18Relevant(paths) ? "true" : "false"}\n` +
-    `lifecycle=${lifecycleRelevant(paths) ? "true" : "false"}\n` +
-    `composition=${compositionRelevant(paths) ? "true" : "false"}\n` +
-    `site=${siteTestsRelevant(paths) ? "true" : "false"}\n` +
-    `examples=${examplesRelevant(paths) ? "true" : "false"}\n` +
-    `pack=${packContractRelevant(paths) ? "true" : "false"}\n` +
-    `docsloop=${docsLoopRelevant(paths) ? "true" : "false"}\n` +
-    `bench=${suitesFor(paths).join(",")}\n`;
+  const text = Object.entries(ciPlan(paths))
+    .map(([key, value]) => `${key}=${String(value)}\n`)
+    .join("");
   const output = process.env.GITHUB_OUTPUT;
   if (output !== undefined && output.length > 0) appendFileSync(output, text);
   process.stdout.write(text);
