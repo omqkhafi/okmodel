@@ -154,43 +154,46 @@ describe("okid sortable", () => {
   }
 });
 
-describe("okid when a batch of random bytes is used up", () => {
+describe("okid when a draw from the byte pool is used up", () => {
   const real = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
   afterEach(() => {
     globalThis.crypto.getRandomValues = real;
+    // The stubbed pool still holds its fixed bytes: use them up so later tests draw real ones.
+    for (let index = 0; index < 130; index += 1) okid(128);
   });
 
-  /** Replaces the random source: `fill(call, bytes)` writes each requested batch. */
-  function stubRandom(fill: (call: number, bytes: Uint8Array) => void): () => number {
+  /**
+   * Replaces the random source and draws default ids until the pool refills from it.
+   * That id took bytes 0 to 20, so the next draw starts at byte 21 of the stubbed pool.
+   */
+  function stubPool(fill: (index: number) => number): () => number {
     let calls = 0;
     globalThis.crypto.getRandomValues = ((view: Uint8Array) => {
       calls += 1;
-      fill(calls, view);
+      for (let index = 0; index < view.length; index += 1) view[index] = fill(index);
       return view;
     }) as typeof globalThis.crypto.getRandomValues;
+    while (calls === 0) okid();
     return () => calls;
   }
 
   const digitsOnly = { length: 8, lowercase: false, uppercase: false, symbols: false };
+  // Digits use mask 15, so 0xff is rejected. Eight digits ask the pool for 20 bytes at a time.
+  const FIRST_DRAW_END = 41;
 
-  test("a first batch that is all rejected bytes is replaced, no zero byte is read", () => {
-    // Digits use mask 15, so 0xff is rejected. A zero byte would add "0".
-    const calls = stubRandom((call, bytes) => {
-      for (let index = 0; index < bytes.length; index += 1) {
-        bytes[index] = call === 1 ? 0xff : (index % 9) + 1;
-      }
-    });
+  test("a first draw that is all rejected bytes is replaced, no zero byte is read", () => {
+    const calls = stubPool((index) => (index < FIRST_DRAW_END ? 0xff : ((index - 41) % 9) + 1));
     const id = okid(digitsOnly);
     expect(id).toBe("12345678");
     expect(id).not.toContain("0");
-    expect(calls()).toBe(2);
+    expect(calls()).toBe(1);
   });
 
-  test("accepted bytes of a used-up batch are kept and the id continues from a fresh batch", () => {
-    stubRandom((call, bytes) => {
-      for (let index = 0; index < bytes.length; index += 1) {
-        bytes[index] = call === 1 && index >= 3 ? 0xff : (index % 9) + 1;
-      }
+  test("accepted bytes of a used-up draw are kept and the id continues from the next bytes", () => {
+    stubPool((index) => {
+      if (index < 21) return 0;
+      if (index < 24) return index - 21 + 1;
+      return index < FIRST_DRAW_END ? 0xff : ((index - 41) % 9) + 1;
     });
     const id = okid(digitsOnly);
     expect(id).toBe("12312345");

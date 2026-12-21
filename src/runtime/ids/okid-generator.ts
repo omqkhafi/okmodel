@@ -3,7 +3,7 @@
  *
  * Calling {@link okid} does not mint an id. It returns a function that mints
  * one id per call, so `.default(okid({ prefix }))` fills each inserted row.
- * The vendored {@link mintOkid} is what that function calls.
+ * {@link mintOkid} is what that function calls.
  */
 
 import {
@@ -48,7 +48,7 @@ export function okid(options?: OkidOptions): ClientGenerator<string> {
 /**
  * Refuses a length, a flag, or a key `okid` does not take, at the call.
  *
- * The vendored minter still checks the same bounds. A `RangeError` from it becomes OKM1120.
+ * The minter still checks the same bounds. A `RangeError` from it becomes OKM1120.
  *
  * @param options - What the caller passed
  */
@@ -100,7 +100,7 @@ function checkLength(length: unknown, min: number): void {
   }
 }
 
-/** Mints one id. A vendored `RangeError` is OKM1120, at the call that asked for the id. */
+/** Mints one id. A `RangeError` is OKM1120, at the call that asked for the id. */
 function mint(options: OkidOptions | undefined): string {
   try {
     return options === undefined ? mintOkid() : mintOkid(options);

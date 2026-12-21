@@ -1,8 +1,8 @@
 /**
  * OKID and UUID checks that Node and Bun can both run.
  *
- * The vectors follow okengine's `src/okid.test.ts`. The public `okid()`
- * returns a generator; these checks call the vendored function for the vectors
+ * The pool and decode cases are in `tests/okid-behavior.test.ts`. The public `okid()`
+ * returns a generator; these checks call the minter for the vectors
  * and the public generator for the column-default shape.
  */
 
@@ -99,7 +99,8 @@ export function runIdChecks(): void {
       return original(view);
     }) as typeof cryptoObject.getRandomValues;
     try {
-      mintOkid();
+      // The pool refills lazily: draw more than one pool holds so a refill must happen.
+      for (let index = 0; index < 1_000; index += 1) mintOkid(32);
       assert(calls > 0, "calls");
     } finally {
       cryptoObject.getRandomValues = original;
