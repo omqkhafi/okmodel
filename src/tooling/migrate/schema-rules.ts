@@ -14,7 +14,7 @@ import type { TableModel } from "../../dialects/pg/model.js";
 import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
 import type { RolesInput } from "../../dialects/pg/role/config.js";
 import { warningRule, type WarningIgnore } from "../../runtime/warnings/catalog.js";
-import { policyFindings } from "./policy-rules.js";
+import { inheritedPrivilegeFindings, policyFindings } from "./policy-rules.js";
 import { procedureFindings } from "./procedure-rules.js";
 import type { WarningLevel, WarningRule } from "../../runtime/warnings/catalog.js";
 import { resolvedLevel } from "../../runtime/warnings/level.js";
@@ -28,6 +28,8 @@ import { tagFiresFor } from "../../dialects/pg/event/tags.js";
 export type SchemaAdviceInput = {
   readonly catalog: Catalog;
   readonly model: Readonly<Record<string, TableModel>>;
+  /** Declared tables with their options, for the `grants` the inherited-privilege rule reads. */
+  readonly tables?: readonly { readonly name: string; readonly options?: unknown }[];
   readonly tenancy?: { readonly key: string; readonly keys?: readonly string[] } | undefined;
 };
 
@@ -114,6 +116,7 @@ export function schemaAdvice(
     ...genericPlanTrap(groups, input, uses),
     ...nullableMatchSimple(input.catalog),
     ...policyFindings(input.catalog, roles),
+    ...inheritedPrivilegeFindings(input, roles),
     ...procedureFindings(input.catalog, input.tenancy),
     ...seriesFindings(input.catalog),
     ...exclusionBounds(input.catalog),

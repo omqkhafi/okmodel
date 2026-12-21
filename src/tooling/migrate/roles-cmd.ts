@@ -43,6 +43,14 @@ export type LoginOutcome =
   | { readonly result: "pooler-username" }
   | { readonly result: "skipped" };
 
+/** What one membership row holds. */
+export type MembershipOptions = {
+  readonly role: string;
+  readonly inherit: boolean;
+  readonly set: boolean;
+  readonly admin: boolean;
+};
+
 /** One role in `okm roles status --json`. No URL and no password. */
 export type RoleStatus = {
   readonly key: string;
@@ -54,6 +62,8 @@ export type RoleStatus = {
   readonly login: LoginOutcome["result"];
   readonly loginDetail?: string;
   readonly memberships: readonly string[];
+  /** PostgreSQL 16 and later: the `INHERIT` and `SET` options of each membership. */
+  readonly membershipOptions?: readonly MembershipOptions[];
   readonly strict?: readonly string[];
   /** The migration and app roles: what the role holds on the configured schema. */
   readonly schema?: {
@@ -127,12 +137,11 @@ export async function applyRoles(
       if (!exists) {
         await createRole(pool, role, flags, terminal);
         lines.push(`created ${role.name}`);
-        await grantMemberships(pool, role);
+        lines.push(...(await grantMemberships(pool, role, version)));
         continue;
       }
       await alignLimits(pool, role);
-      await grantMemberships(pool, role);
-      lines.push(`exists ${role.name}`);
+      lines.push(`exists ${role.name}`, ...(await grantMemberships(pool, role, version)));
     }
     return `${lines.join("\n")}\n${await grantSchemaAccess(pool, request)}`;
   } finally {
@@ -416,6 +425,13 @@ async function oneStatus(
       }
     : {};
   const memberships = exists ? await membershipNames(pool, role.name) : [];
+  const version = exists ? await serverVersion(pool) : 0;
+  const options =
+    exists && version >= 160000
+      ? (await membershipOptions(pool, role.name, version)).map(
+          ({ known: _known, ...rest }) => rest,
+        )
+      : undefined;
   let login: LoginOutcome = { result: "skipped" };
   if (managed && role.env !== undefined && process.env[role.env] !== undefined) {
     login = await probeLogin(process.env[role.env] ?? "");
@@ -459,6 +475,7 @@ async function oneStatus(
         }
       : {}),
     memberships,
+    ...(options !== undefined ? { membershipOptions: options } : {}),
     ...(managed && strict.length > 0 ? { strict } : {}),
     ...(access?.exists === true
       ? { schema: { name: schema, owner: access.owner, privileges: access.privileges } }
@@ -522,14 +539,36 @@ async function alignLimits(pool: DriverPool, role: NormalizedRole): Promise<void
   }
 }
 
-async function grantMemberships(pool: DriverPool, role: NormalizedRole): Promise<void> {
-  const have = new Set(await membershipNames(pool, role.name));
+async function grantMemberships(
+  pool: DriverPool,
+  role: NormalizedRole,
+  version: number,
+): Promise<string[]> {
+  const held = new Map((await membershipOptions(pool, role.name, version)).map((m) => [m.role, m]));
+  const lines: string[] = [];
   for (const member of role.memberOf ?? []) {
     const name = typeof member === "string" ? member : member.role;
-    if (have.has(name)) continue;
+    const have = held.get(name);
     const options = membershipSql(member);
+    if (have !== undefined && !differs(have, member)) continue;
     await pool.execute(`grant ${quoteIdent(name)} to ${quoteIdent(role.name)}${options}`);
+    if (have !== undefined) lines.push(`membership ${role.name} in ${name}: ${options.trim()}`);
   }
+  return lines;
+}
+
+/** True when the config names an option the live membership holds differently. PostgreSQL 15 has none to compare. */
+function differs(
+  have: MembershipOptions & { readonly known: boolean },
+  member: RoleMembership,
+): boolean {
+  if (typeof member === "string") return false;
+  if (!have.known) return false;
+  return (
+    (member.inherit !== undefined && member.inherit !== have.inherit) ||
+    (member.set !== undefined && member.set !== have.set) ||
+    (member.admin !== undefined && member.admin !== have.admin)
+  );
 }
 
 function membershipSql(member: RoleMembership): string {
@@ -787,6 +826,40 @@ async function membershipNames(pool: DriverPool, name: string): Promise<string[]
     [name],
   );
   return result.rows.map((row) => String(row[0] ?? ""));
+}
+
+/**
+ * The memberships of one role. The options are real from PostgreSQL 16. Before it a membership is
+ * `inherit` and `set` and has no way to be anything else.
+ */
+async function membershipOptions(
+  pool: DriverPool,
+  name: string,
+  version: number,
+): Promise<(MembershipOptions & { readonly known: boolean })[]> {
+  if (version < 160000) {
+    return (await membershipNames(pool, name)).map((role) => ({
+      role,
+      inherit: true,
+      set: true,
+      admin: false,
+      known: false,
+    }));
+  }
+  const result = await pool.execute(
+    `select r.rolname, m.inherit_option, m.set_option, m.admin_option from pg_auth_members m
+     join pg_roles r on r.oid = m.roleid
+     join pg_roles u on u.oid = m.member
+     where u.rolname = $1 order by r.rolname`,
+    [name],
+  );
+  return result.rows.map((row) => ({
+    role: String(row[0] ?? ""),
+    inherit: truth(row[1]),
+    set: truth(row[2]),
+    admin: truth(row[3]),
+    known: true,
+  }));
 }
 
 async function acting(pool: DriverPool): Promise<{

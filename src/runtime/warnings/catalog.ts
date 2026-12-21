@@ -571,6 +571,23 @@ export const WARNING_RULES: readonly WarningRule[] = [
     escapeHatches: [],
   },
   {
+    code: "OKM2133",
+    rule: "inherited-privilege",
+    title: "Inherited privilege",
+    summary:
+      "A table names a role in grants, and that role is a member of another role (or of pg_read_all_data or pg_write_all_data) that holds a privilege on the table the role's own list leaves out. Membership is a floor: an empty or shorter list removes nothing.",
+    fix: "Use memberOf { inherit: false } on the role, or drop the key from grants.",
+    defaultLevel: "warn",
+    severity: "high",
+    phase: "check",
+    evidence: "static",
+    safeAlternatives: [
+      alt("OKM2133", "Declare the membership with { role, inherit: false }."),
+      alt("OKM2133", "Drop the role from the table's grants, or drop the membership."),
+    ],
+    escapeHatches: [hatch("OKM2133")],
+  },
+  {
     code: "OKM2213",
     rule: "scratch-unverified",
     title: "Expression not checked here",

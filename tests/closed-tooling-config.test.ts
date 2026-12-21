@@ -153,7 +153,7 @@ test("okm check: a config that uses every key it takes passes", () => {
       '  migration: { name: "m", env: "MIGRATE_URL" },',
       '  app: { name: "a", env: "APP_URL", connectionLimit: 5 },',
       '  reporting: { name: "r" },',
-      '  worker: { name: "w", memberOf: [{ role: "a", inherit: true }] },',
+      '  worker: { name: "w", memberOf: [{ role: "app", inherit: true }] },',
       "},",
       'grants: { app: "read", reporting: ["usage"] },',
       "fleet: {",

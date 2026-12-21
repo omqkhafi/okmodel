@@ -2642,6 +2642,32 @@
     "docs": "docs/errors/OKM2132.md"
   },
   {
+    "code": "OKM2133",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A table names a role in grants, and that role is a member of another role (or of pg_read_all_data or pg_write_all_data) that holds a privilege on the table the role's own list leaves out. Membership is a floor: an empty or shorter list removes nothing.",
+    "fix": "Use memberOf { inherit: false } on the role, or drop the key from grants.",
+    "retryable": false,
+    "safeAlternatives": [
+      {
+        "text": "Declare the membership with { role, inherit: false }.",
+        "docs": "docs/errors/OKM2133.md#page"
+      },
+      {
+        "text": "Drop the role from the table's grants, or drop the membership.",
+        "docs": "docs/errors/OKM2133.md#page"
+      }
+    ],
+    "docs": "docs/errors/OKM2133.md",
+    "escapeHatches": [
+      {
+        "name": "ignore",
+        "requiresHumanReason": true,
+        "docs": "docs/errors/OKM2133.md#escape"
+      }
+    ]
+  },
+  {
     "code": "OKM2213",
     "kind": "invalid",
     "category": "input",
