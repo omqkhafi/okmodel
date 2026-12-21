@@ -139,7 +139,7 @@ export function statement(spec: Spec, head?: (sink: Sink) => void): ReadBuild {
       column = hooks.select(include, `i${String(index)}`, sink, outputs, column);
     }
     sink.text(" from ");
-    sink.text(quote(table.model.sql));
+    sink.text(table.model.ref);
     sink.text(" t");
     for (let index = 0; index < includes.length; index += 1) {
       const include = includes[index];

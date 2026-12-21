@@ -1035,6 +1035,7 @@ function predicateOf(
   let count = 0;
   const wrote = tenancy.predicate({
     table: table.model.name,
+    refs: session.schema.model,
     fieldSql: (field) => table.columns.get(field)?.sql,
     alias: "okm_tenant",
     appended: false,
@@ -1116,7 +1117,7 @@ function wrap(
     );
   }
   const quoted = quoteIdent(column.sql);
-  return `select okm_raw.* from (${text}) as okm_raw where okm_raw.${quoted} in (select ${quoted} from ${quoteIdent(table.model.sql)} as okm_tenant where ${where})`;
+  return `select okm_raw.* from (${text}) as okm_raw where okm_raw.${quoted} in (select ${quoted} from ${table.model.ref} as okm_tenant where ${where})`;
 }
 
 function shift(text: string, by: number): string {

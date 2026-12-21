@@ -413,7 +413,7 @@ postgresTest(
       expect(same).toContain("as materialized");
       expect(same).toMatch(/filter\s*\(\s*where/);
       expect(same).not.toContain("lateral");
-      expect(count(same, 'from "posts"'), same).toBe(1);
+      expect(count(same.replace(/"[^"]+"\."posts"/g, '"posts"'), 'from "posts"'), same).toBe(1);
       expect(/\(\s*select\s+count\(/i.test(same), same).toBe(false);
 
       const comments = (

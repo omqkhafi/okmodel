@@ -167,7 +167,7 @@ function emitTree(
   sink.text(", 0 as depth, array[s.");
   sink.text(quote(identity.sql));
   sink.text("] as seen from ");
-  sink.text(quote(table.model.sql));
+  sink.text(table.model.ref);
   sink.text(" s where s.");
   sink.text(quote(identity.sql));
   sink.text(" = ");
@@ -179,7 +179,7 @@ function emitTree(
   sink.text(", w.depth + 1, w.seen || c.");
   sink.text(quote(identity.sql));
   sink.text(" from ");
-  sink.text(quote(table.model.sql));
+  sink.text(table.model.ref);
   sink.text(" c join walk w on ");
   if (direction === "descendants") emitStep(sink, "c", edge.child, edge.parent, "k");
   else emitStep(sink, "c", edge.parent, edge.child, "f");
@@ -204,7 +204,7 @@ function emitTree(
   }
   if (column === 0) sink.text("1");
   sink.text(" from ");
-  sink.text(quote(table.model.sql));
+  sink.text(table.model.ref);
   sink.text(" t join walk w on ");
   emitStep(sink, "t", edge.parent, edge.parent, "k");
   if (self) emitWhere(schema, table, call.where, sink, "t", 0, false);

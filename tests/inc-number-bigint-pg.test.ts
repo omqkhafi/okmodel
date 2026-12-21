@@ -287,15 +287,18 @@ both("an upsert has no col + n path", async (db) => {
 
 both("other columns keep the plain sum", async (db) => {
   const text = async (set: Record<string, unknown>): Promise<string> =>
-    (await db.nodes.update({ where: { id: 1 }, set }).sql()).statements[0]?.text ?? "";
+    (await db.nodes.update({ where: { id: 1 }, set }).sql()).statements[0]?.text.replace(
+      /"[^"]+"\."nodes"/,
+      '"public"."nodes"',
+    ) ?? "";
   expect(await text({ n: inc(1) })).toBe(
-    'update "nodes" as t set "n" = t."n" + $1::integer where t."id" = $2',
+    'update "public"."nodes" as t set "n" = t."n" + $1::integer where t."id" = $2',
   );
   expect(await text({ exact: inc("1") })).toBe(
-    'update "nodes" as t set "exact" = t."exact" + $1::bigint where t."id" = $2',
+    'update "public"."nodes" as t set "exact" = t."exact" + $1::bigint where t."id" = $2',
   );
   expect(await text({ nat: inc(1n) })).toBe(
-    'update "nodes" as t set "nat" = t."nat" + $1::bigint where t."id" = $2',
+    'update "public"."nodes" as t set "nat" = t."nat" + $1::bigint where t."id" = $2',
   );
   expect(await text({ seq: inc(1) })).toContain(" case when ");
   await db.nodes.insert({ id: 1, exact: String(MAX), nat: BigInt(MAX), n: 1 });

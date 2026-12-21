@@ -7,6 +7,7 @@
  * The property tests keep this recorder so they can read the wire themselves.
  */
 
+import { POOL_SEARCH_PATH, stampSearchPath } from "../src/adapters/pg/search-path.js";
 import type {
   DriverConnection,
   DriverPool,
@@ -97,6 +98,11 @@ export function record(pool: DriverPool, mutate?: (statement: Statement) => Stat
       : {}),
     ...(pool.cancel !== undefined ? { cancel: () => pool.cancel?.() } : {}),
   };
+  // A wrapper keeps the search path its pool opened with: `connect` names tables by it.
+  stampSearchPath(
+    wrapped,
+    (pool as { [key: symbol]: unknown })[POOL_SEARCH_PATH] as string | undefined,
+  );
   return { pool: wrapped, log, calls };
 }
 

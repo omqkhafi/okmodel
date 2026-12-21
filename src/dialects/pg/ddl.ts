@@ -5,6 +5,7 @@
  * has one spelling.
  */
 
+import { FEED_CHANGES_REF } from "./watch-feed-ddl.js";
 import { isComposite } from "../../contracts/catalog/composite.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import { isRange } from "../../contracts/catalog/range.js";
@@ -271,7 +272,14 @@ export function functionSql(object: FunctionObject, schema: string, replace: boo
     ? `language ${definition.language}${security}${path}`
     : `returns ${definition.returns} language ${definition.language} ${definition.volatility}${security}${path}`;
   if (definition.atomic) return `${head} ${tail} ${definition.body}`;
-  return `${head} ${tail} as ${dollarQuote(definition.body)}`;
+  // A feed function names `okm_changes` in its own schema, whichever schema the plan creates it in.
+  const body = definition.body.includes(FEED_CHANGES_REF)
+    ? definition.body.replaceAll(
+        FEED_CHANGES_REF,
+        `${quoteIdent(schema)}.${quoteIdent("okm_changes")}`,
+      )
+    : definition.body;
+  return `${head} ${tail} as ${dollarQuote(body)}`;
 }
 
 /**

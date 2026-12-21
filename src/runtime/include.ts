@@ -313,7 +313,7 @@ function emitOneJoin(
     }
   }
   sink.text(" from ");
-  sink.text(quote(child.model.sql));
+  sink.text(child.model.ref);
   sink.text(" ");
   sink.text(childAlias);
   for (let index = 0; index < include.nested.length; index += 1) {
@@ -652,7 +652,7 @@ function emitMorphJoin(
       sink.text(jsonExpr(`${childAlias}.${quote(column.sql)}`, column.dataType));
     }
     sink.text(") as payload from ");
-    sink.text(quote(target.sql));
+    sink.text(child.model.ref);
     sink.text(" ");
     sink.text(childAlias);
     sink.text(" where ");

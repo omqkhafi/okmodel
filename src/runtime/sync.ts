@@ -309,7 +309,7 @@ function oneToMany(
   sink.text("with locked as materialized (select ");
   emitSelectLocked(sink, relation.local);
   sink.text(" from ");
-  sink.text(quote(owner.model.sql));
+  sink.text(owner.model.ref);
   sink.text(" p where p.");
   sink.text(quote(identity.sql));
   sink.text(" = ");
@@ -318,7 +318,7 @@ function oneToMany(
   sink.text(" for update), ");
   emitDesired(sink, relatedId, wanted);
   sink.text(", missing as (select d.id from desired d where not exists (select 1 from ");
-  sink.text(quote(related.model.sql));
+  sink.text(related.model.ref);
   sink.text(" r where r.");
   sink.text(quote(relatedId.sql));
   sink.text(" = d.id");
@@ -328,7 +328,7 @@ function oneToMany(
   );
   sink.text(quote(relatedId.sql));
   sink.text(" as id from ");
-  sink.text(quote(related.model.sql));
+  sink.text(related.model.ref);
   sink.text(" c where (");
   emitChildMatch(sink, "c", clearing);
   sink.text(" or c.");
@@ -339,7 +339,7 @@ function oneToMany(
   sink.text(" order by c.");
   sink.text(quote(relatedId.sql));
   sink.text(" for update), changed as (update ");
-  sink.text(quote(related.model.sql));
+  sink.text(related.model.ref);
   sink.text(" c set ");
   emitSetCase(sink, "c", relatedId, clearing);
   sink.text(" where c.");
@@ -414,7 +414,7 @@ function manyThrough(
   sink.text("with locked as materialized (select ");
   emitSelectLocked(sink, relation.local);
   sink.text(" from ");
-  sink.text(quote(owner.model.sql));
+  sink.text(owner.model.ref);
   sink.text(" p where p.");
   sink.text(quote(identity.sql));
   sink.text(" = ");
@@ -423,7 +423,7 @@ function manyThrough(
   sink.text(" for update), ");
   emitDesired(sink, relatedId, wanted);
   sink.text(", missing as (select d.id from desired d where not exists (select 1 from ");
-  sink.text(quote(related.model.sql));
+  sink.text(related.model.ref);
   sink.text(" r where r.");
   sink.text(quote(relatedId.sql));
   sink.text(" = d.id");
@@ -431,7 +431,7 @@ function manyThrough(
   sink.text(
     ")), guard as (select (select count(*) from locked) as parents, (select count(*) from missing) as missing_n), removed as (delete from ",
   );
-  sink.text(quote(join.model.sql));
+  sink.text(join.model.ref);
   sink.text(" j where ");
   emitJoinLocked(sink, "j", ownerSlots);
   sink.text(" and not exists (select 1 from desired d where d.id = j.");
@@ -442,7 +442,7 @@ function manyThrough(
   sink.text(" returning j.");
   sink.text(quote(link.join));
   sink.text(" as id), added as (insert into ");
-  sink.text(quote(join.model.sql));
+  sink.text(join.model.ref);
   sink.text(" (");
   for (let index = 0; index < slots.length; index += 1) {
     const slot = slots[index];
@@ -459,7 +459,7 @@ function manyThrough(
     else emitLocked(sink, slot.locked ?? "");
   }
   sink.text(" from desired d where not exists (select 1 from ");
-  sink.text(quote(join.model.sql));
+  sink.text(join.model.ref);
   sink.text(" j where ");
   emitJoinLocked(sink, "j", ownerSlots);
   sink.text(" and j.");
@@ -519,7 +519,7 @@ function parentLock(
   sink.text("select p.");
   sink.text(quote(identity.sql));
   sink.text(" from ");
-  sink.text(quote(owner.model.sql));
+  sink.text(owner.model.ref);
   sink.text(" p where p.");
   sink.text(quote(identity.sql));
   sink.text(" = ");

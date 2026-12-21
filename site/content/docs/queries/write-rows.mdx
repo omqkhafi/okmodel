@@ -780,7 +780,7 @@ export async function inspectWrite(url: string): Promise<void> {
 
 ```text title="inspect-write.out"
 statements, rules
-update "notes" as t set "title" = $1::text where t."id" = $2 ["Final","1"]
+update "public"."notes" as t set "title" = $1::text where t."id" = $2 ["Final","1"]
 []
 ```
 

@@ -288,7 +288,7 @@ postgresTest(
       const text = (await read.sql()).text;
       expect(count(text, "left join (select")).toBe(1);
       expect(count(text, "group by")).toBe(1);
-      expect(count(text, 'from "posts"')).toBe(1);
+      expect(count(text.replace(/"[^"]+"\."posts"/g, '"posts"'), 'from "posts"')).toBe(1);
       expect(text).not.toContain("lateral");
       expect(text).toContain('"archived_at" is null');
       expect(text).toContain('"tenant_id"');

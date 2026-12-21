@@ -298,16 +298,19 @@ postgresTest(
 const MUTATIONS: readonly (readonly [string, (statement: Statement) => Statement])[] = [
   [
     "a read of tasks without its tenant predicate",
-    dropPredicate(/^select .* from "tasks" t where /s, "t"),
+    dropPredicate(/^select .* from "[^"]+"\."tasks" t where /s, "t"),
   ],
-  ["an update of tasks without its tenant predicate", dropPredicate(/^update "tasks" as t /, "t")],
+  [
+    "an update of tasks without its tenant predicate",
+    dropPredicate(/^update "[^"]+"\."tasks" as t /, "t"),
+  ],
   [
     "a delete of tasks without its tenant predicate",
-    dropPredicate(/^delete from "tasks" as t /, "t"),
+    dropPredicate(/^delete from "[^"]+"\."tasks" as t /, "t"),
   ],
   [
     "an archive of orgs without its tenant predicate",
-    dropPredicate(/^with archived as \(update "orgs" as t /, "t"),
+    dropPredicate(/^with archived as \(update "[^"]+"\."orgs" as t /, "t"),
   ],
 ];
 

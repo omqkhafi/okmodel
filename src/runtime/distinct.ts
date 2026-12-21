@@ -206,7 +206,7 @@ function countDistinct(
       `count|${indexedTable.model.name}|distinct|${keys === undefined ? "*" : keys.map((key) => key.field).join(",")}|`,
     );
     sink.text(`select count(distinct ${distinctExpr(columns)})::text from `);
-    sink.text(quote(indexedTable.model.sql));
+    sink.text(indexedTable.model.ref);
     sink.text(" t");
     emitWhere(schema, indexedTable, rest.where, sink, "t", 0);
   };

@@ -824,7 +824,7 @@ const statement: ReadBuild = (schema, table, sink, outputs, call, hooks) => {
     column = hooks.select(include, `i${String(index)}`, sink, outputs, column);
   }
   sink.text(" from ");
-  sink.text(paged ? PAGE : `${quote(table.model.sql)} t`);
+  sink.text(paged ? PAGE : `${table.model.ref} t`);
   emitGroups(schema, table, sink, info, alias, paged);
   for (let index = 0; index < includes.length; index += 1) {
     const include = includes[index];
@@ -859,7 +859,7 @@ function emitTotal(
 ): void {
   const exists = call.op === "exists";
   sink.text(exists ? "select exists(select 1 from " : "select count(*)::text from ");
-  sink.text(`${quote(table.model.sql)} t`);
+  sink.text(`${table.model.ref} t`);
   emitGroups(schema, table, sink, info, "t", false);
   emitWhere(schema, table, info.plain, sink, "t", 0, false, joined(schema, table, undefined, info));
   if (exists) sink.text(")::text");
@@ -873,7 +873,7 @@ function emitPage(
   call: ReadCall,
   info: Computed,
 ): void {
-  sink.text(`select t.* from ${quote(table.model.sql)} t`);
+  sink.text(`select t.* from ${table.model.ref} t`);
   const extra = pageKeyset(schema, call.after, info);
   emitWhere(schema, table, info.plain, sink, "t", 0, false, extra);
   emitOrdered(table, call.orderBy, sink, "t");
@@ -1092,12 +1092,12 @@ function emitGroup(
   sink.text(" from ");
   if (through) {
     const source = paged ? PAGE : "p";
-    sink.text(paged ? `${PAGE}, ` : `${quote(table.model.sql)} p, `);
+    sink.text(paged ? `${PAGE}, ` : `${table.model.ref} p, `);
     emitRelationFrom(schema, relation, child, sink, source, "a", 1);
     emitVisibility(schema, child, sink, "a", true);
     if (!paged) emitVisibility(schema, table, sink, "p", true);
   } else {
-    sink.text(`${quote(child.model.sql)} a`);
+    sink.text(`${child.model.ref} a`);
     const inPage: Keyset | undefined = paged
       ? (into, childAlias) => {
           const columns = relation.remote.map((name) => `${childAlias}.${quote(name)}`);

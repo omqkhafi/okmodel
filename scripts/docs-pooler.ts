@@ -12,7 +12,7 @@
  * listed file and fails when it does not exist or does not set the setting, so a test that stops
  * setting it breaks the docs that cite it. Decision records and `docs/errors` are not scanned: a
  * record is history, and an error page is generated from the registry text in `src/`, which is
- * where the OKM1804 fix names `track_extra_parameters`.
+ * where the pooler fix text names `track_extra_parameters`.
  *
  *   bun ./scripts/docs-pooler.ts
  *   bun ./scripts/docs-pooler.ts --report

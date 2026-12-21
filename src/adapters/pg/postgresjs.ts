@@ -6,6 +6,7 @@
  * and clears session state on release. `postgres` is a peer of this entry.
  */
 
+import { stampSearchPath } from "./search-path.js";
 import net from "node:net";
 import postgres, { type ISql, type Sql } from "postgres";
 
@@ -370,7 +371,7 @@ export function open(config: PostgresJsConfig): DriverPool {
   if (names !== undefined) reportNames(opened, names);
   markPushDriver(opened, 1);
   Object.defineProperty(opened, Symbol.for("okm.driver.entry"), { value: "postgres" });
-  return opened;
+  return stampSearchPath(opened, config.searchPath);
 }
 
 export class PgSession<S extends ISql = Sql> implements BatchSession {

@@ -126,12 +126,12 @@ export function insertAtEnd(
     ") as i(",
     baseNames.join(", "),
     ") left join ",
-    quote(table.model.sql),
+    table.model.ref,
     " as t on ",
     joinOn(groupColumn, tenants),
     " group by i.okm_lock",
     ") insert into ",
-    quote(table.model.sql),
+    table.model.ref,
     " (",
     insertColumns.join(", "),
     ") values ",
@@ -296,7 +296,7 @@ async function readOne(
       parts.push(quote(column.sql));
     }
     parts.push(" from ");
-    parts.push(quote(table.model.sql));
+    parts.push(table.model.ref);
     parts.push(" as t where t.");
     parts.push(quote(key.sql));
     parts.push(" = $1::");
@@ -366,7 +366,7 @@ function moveStatement(
   parts.push(" as pos, t.");
   parts.push(quote(key.sql));
   parts.push(" as ident from ");
-  parts.push(quote(table.model.sql));
+  parts.push(table.model.ref);
   parts.push(" as t");
   let filtered = false;
   if (groupColumn !== undefined) {
@@ -403,7 +403,7 @@ function moveStatement(
   parts.push(") = 1 and (select count(*) from numbered where ident = ");
   parts.push(anchorSlot);
   parts.push(") = 1), changed as (update ");
-  parts.push(quote(table.model.sql));
+  parts.push(table.model.ref);
   parts.push(" as t set ");
   parts.push(quote(position.sql));
   parts.push(
@@ -445,7 +445,7 @@ function flipStatement(
   };
   const parts = [
     "update ",
-    quote(table.model.sql),
+    table.model.ref,
     " as t set ",
     quote(position.sql),
     " = (-t.",

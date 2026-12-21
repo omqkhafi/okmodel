@@ -15,6 +15,7 @@ import { catalog } from "../../contracts/catalog/build.js";
 import { grantSlotKind, moveGrants } from "../../dialects/pg/role/grant-slot.js";
 import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
+import { FEED_CHANGES_REF } from "../../dialects/pg/watch-feed-ddl.js";
 import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import type {
   Catalog,
@@ -44,9 +45,10 @@ export function placeCatalog(
   if (namespace === "public" && externalNamespaces.size === 0) return source;
   const pinned = pinnedKeys(source, named);
   const homes = tableHomes(source, namespace, externalNamespaces, pinned);
+  const outside = outsideHomes(homes, namespace);
   let changed = false;
   const objects = source.objects.map((object) => {
-    const next = relocateObject(object, homes, namespace, pinned);
+    const next = qualifiedText(relocateObject(object, homes, namespace, pinned), outside);
     if (next !== object) changed = true;
     return next;
   });
@@ -98,6 +100,61 @@ function staticHome(object: CatalogObject): { schema: string; name: string } | u
   if (!("namespace" in identity) || !("name" in identity)) return undefined;
   if (identity.namespace.form !== "static") return undefined;
   return { schema: identity.namespace.name, name: identity.name };
+}
+
+/** The tables that live outside the catalog schema: external tables an owner's snapshot placed elsewhere. */
+function outsideHomes(
+  homes: ReadonlyMap<string, string>,
+  namespace: string,
+): ReadonlyMap<string, string> {
+  const outside = new Map<string, string>();
+  for (const [name, home] of homes) if (home !== namespace) outside.set(name, home);
+  return outside;
+}
+
+/**
+ * Names the schema of an outside table in a view or policy text.
+ *
+ * A view or policy prints `from "t"` and `join "t"`. That resolves through the
+ * search path of whoever applies or reads it, which would find a same-named
+ * table in the catalog schema. Placement knows the table's schema, so the text
+ * says it: `from "oke"."t"`. The table's name still scopes its columns. Text
+ * that names no outside table is returned as it is.
+ */
+function qualifiedText(object: CatalogObject, outside: ReadonlyMap<string, string>): CatalogObject {
+  if (outside.size === 0) return object;
+  if (object.kind === "view" || object.kind === "materializedView") {
+    const query = qualifyTables(object.definition.query, outside);
+    if (query === object.definition.query) return object;
+    return { ...object, definition: { ...object.definition, query } } as CatalogObject;
+  }
+  if (object.kind === "policy") {
+    const expression = qualifyTables(object.definition.expression, outside);
+    const check =
+      object.definition.check === undefined
+        ? undefined
+        : qualifyTables(object.definition.check, outside);
+    if (expression === object.definition.expression && check === object.definition.check) {
+      return object;
+    }
+    return {
+      ...object,
+      definition: { ...object.definition, expression, ...(check !== undefined ? { check } : {}) },
+    } as CatalogObject;
+  }
+  return object;
+}
+
+function qualifyTables(text: string, outside: ReadonlyMap<string, string>): string {
+  let result = text;
+  for (const [name, home] of outside) {
+    const quoted = quoteIdent(name);
+    result = result.replaceAll(
+      new RegExp(`\\b(from|join) ${quoted.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\.)`, "gi"),
+      (_match, word: string) => `${word} ${quoteIdent(home)}.${quoted}`,
+    );
+  }
+  return result;
 }
 
 function tableHomes(
@@ -201,6 +258,19 @@ function relocateObject(
         definition: { ...object.definition, body },
       } as CatalogObject;
     }
+  }
+  if (object.kind === "function" && object.definition.body.includes(FEED_CHANGES_REF)) {
+    // A feed function names `okm_changes` with its schema. The table moves with the catalog.
+    const body = object.definition.body.replaceAll(
+      FEED_CHANGES_REF,
+      `${quoteIdent(namespace)}.${quoteIdent("okm_changes")}`,
+    );
+    return {
+      ...object,
+      identity,
+      dependencies,
+      definition: { ...object.definition, body },
+    } as CatalogObject;
   }
   if (identity === object.identity && dependencies === object.dependencies) return object;
   return { ...object, identity, dependencies } as CatalogObject;

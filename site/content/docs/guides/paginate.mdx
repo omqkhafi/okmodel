@@ -99,17 +99,17 @@ export async function list(url: string): Promise<void> {
 ```
 
 ```text title="page.out"
-first sql: select t."id", t."title" from "notes" t order by t."title" asc nulls last, t."id" asc nulls last limit $1
+first sql: select t."id", t."title" from "public"."notes" t order by t."title" asc nulls last, t."id" asc nulls last limit $1
 first params: ["3"]
 {"items":["a","b"],"next":true}
-second sql: select t."id", t."title" from "notes" t where ((t."title", t."id") > ($1, $2)) order by t."title" asc nulls last, t."id" asc nulls last limit $3
+second sql: select t."id", t."title" from "public"."notes" t where ((t."title", t."id") > ($1, $2)) order by t."title" asc nulls last, t."id" asc nulls last limit $3
 second params: ["b","<id>","3"]
 {"items":["c","d"],"next":true}
 {"items":["e"],"next":null}
 OKM1130: after is not a cursor that page() returned.
 OKM2005: A limit whose order does not end in a unique key can return a different row set each time. Under for(), the tenant key is ignored, so the rest of that unique counts.
 Fix: End orderBy with the primary key or a unique column.
-find sql: select t."id", t."title" from "notes" t order by t."title" asc nulls last, t."id" asc nulls last limit $1
+find sql: select t."id", t."title" from "public"."notes" t order by t."title" asc nulls last, t."id" asc nulls last limit $1
 ["a","b"]
 OKM2004: An offset past 1,000 rows makes the database scan every skipped row.
 Fix: Use page() with a cursor.

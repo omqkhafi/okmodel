@@ -40,7 +40,7 @@ async function rejection(input: object): Promise<OkmError> {
 
 test("a plain update does not claim, and lock: skip is one statement", async () => {
   const plain = await updateSql({ where: { id: ID }, set: { status: "running" } });
-  expect(plain.startsWith('update "jobs" as t set ')).toBe(true);
+  expect(plain.startsWith('update "public"."jobs" as t set ')).toBe(true);
   expect(plain).not.toContain("ctid");
   expect(plain).not.toContain("skip locked");
 
@@ -50,14 +50,14 @@ test("a plain update does not claim, and lock: skip is one statement", async () 
     limit: 10,
     wait: Wait.skip,
   });
-  expect(claimed).toContain('update "jobs" as t set ');
+  expect(claimed).toContain('update "public"."jobs" as t set ');
   expect(claimed).toContain('"status" = $1::text');
   expect(claimed).toContain('t."qty" + $2::integer');
   expect(claimed).not.toContain("coalesce");
   expect(claimed).toContain(
-    'where (t.tableoid, t.ctid) in (select s.tableoid, s.ctid from "jobs" as s where s."status" = $3 for update of s skip locked limit $4::integer)',
+    'where (t.tableoid, t.ctid) in (select s.tableoid, s.ctid from "public"."jobs" as s where s."status" = $3 for update of s skip locked limit $4::integer)',
   );
-  expect(claimed.startsWith('update "jobs" as t set ')).toBe(true);
+  expect(claimed.startsWith('update "public"."jobs" as t set ')).toBe(true);
 
   const returned = await updateSql(
     { where: { status: "pending" }, set: { status: "running" }, limit: 1, wait: Wait.skip },
@@ -89,7 +89,7 @@ test("the same operator on every row of a list is one update", async () => {
     { id: ID, set: { qty: inc(1) } },
     { id: "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c02", set: { qty: inc(2) } },
   ]);
-  expect(text.startsWith('update "jobs" as t set ')).toBe(true);
+  expect(text.startsWith('update "public"."jobs" as t set ')).toBe(true);
   expect(text).toContain('t."qty" + ');
   expect(text).not.toContain("skip locked");
 });

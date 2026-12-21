@@ -2,7 +2,7 @@
  * The tables a compiled read touches, for a live read's channels.
  *
  * One function, read by `watch` and `until` through the same subscription. The planner writes a
- * table only as `from "name" alias`, `join "name" alias`, or `, "name" alias`: an include at any
+ * table only as `from "schema"."name" alias`, `join "schema"."name" alias`, or `, "schema"."name" alias`: an include at any
  * depth, a morph target, a `has`/`none`/`every` filter, a computed subquery, a join table of a
  * `manyThrough`, an order on a relation, and a policy that reads another table all take that
  * form, and every column is written as `alias."column"`. Reading the statement the read really
@@ -12,7 +12,7 @@
 
 import type { QuerySchema } from "../dialects/pg/model.js";
 
-const TABLE = /(?:\bfrom|\bjoin|,)\s+"((?:[^"]|"")+)"(?=\s+[A-Za-z_])/g;
+const TABLE = /(?:\bfrom|\bjoin|,)\s+("(?:[^"]|"")+"\."(?:[^"]|"")+")(?=\s+[A-Za-z_])/g;
 
 /**
  * Names the schema tables a statement reads, the read's own table first.
@@ -25,12 +25,12 @@ const TABLE = /(?:\bfrom|\bjoin|,)\s+"((?:[^"]|"")+)"(?=\s+[A-Za-z_])/g;
 export function statementTables(schema: QuerySchema, own: string, text: string): readonly string[] {
   const names = new Map<string, string>();
   for (const name of Object.keys(schema.model)) {
-    const sql = schema.model[name]?.sql;
-    if (sql !== undefined && !names.has(sql)) names.set(sql, name);
+    const ref = schema.model[name]?.ref;
+    if (ref !== undefined && !names.has(ref)) names.set(ref, name);
   }
   const found = new Set<string>([own]);
   for (const match of text.matchAll(TABLE)) {
-    const name = names.get((match[1] ?? "").replaceAll('""', '"'));
+    const name = names.get(match[1] ?? "");
     if (name !== undefined) found.add(name);
   }
   return [...found];

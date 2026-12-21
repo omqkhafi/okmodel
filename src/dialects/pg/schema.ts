@@ -4,6 +4,7 @@
  * Work happens here, not in `table()` and not at import.
  */
 
+import { qualifiedIdent } from "./quote.js";
 import type { DeclaredComputed, KnownTables } from "./computed-types.js";
 import { counterSeries } from "./series-counter.js";
 import { OkmError, catalogError, throwNamed } from "../../contracts/error.js";
@@ -811,7 +812,14 @@ export function schema<const TTables extends readonly AnyTable[]>(
     tenancy === undefined ? undefined : tenancy.keys !== undefined ? tenancy.keys : [tenancy.key];
   let temporal = false;
   for (const item of prepared) {
-    const one = tableModel(item, edges, byName, accepted, scopeFields);
+    const one = tableModel(
+      item,
+      edges,
+      byName,
+      accepted,
+      scopeFields,
+      isExternalTable(declaredTables.get(item.tsName)),
+    );
     const declared = validateOf(declaredTables.get(item.tsName), item.byField);
     model[item.tsName] = declared === undefined ? one : { ...one, validate: declared };
     temporal ||= item.columns.some((column) => column.time === "temporal");
@@ -2090,12 +2098,26 @@ function readDefaultsObject(defaults: unknown): SchemaDefaults | undefined {
   return defaults as SchemaDefaults;
 }
 
+/**
+ * Whether the declared table carries the `external(...)` mark.
+ *
+ * Reads the symbol `withOwner` stores, so the owner module stays out of the
+ * query graph. `connect` uses the flag to place the table from the build record.
+ */
+function isExternalTable(table: object | undefined): boolean {
+  if (table === undefined) return false;
+  return (
+    (table as { readonly [key: symbol]: unknown })[Symbol.for("okmodel.tableOwner")] === "external"
+  );
+}
+
 function tableModel(
   item: Prepared,
   edges: readonly FkEdge[],
   byName: ReadonlyMap<string, Prepared>,
   accepted: readonly string[],
   scopeFields: readonly string[] | undefined,
+  external: boolean,
 ): TableModel {
   const primary: string[] = [];
   for (const sqlName of item.primary) {
@@ -2147,6 +2169,9 @@ function tableModel(
   return {
     name: item.tsName,
     sql: item.sqlName,
+    ns: "public",
+    ref: qualifiedIdent("public", item.sqlName),
+    ...(external ? { external: true as const } : {}),
     primary,
     uniques: item.uniques,
     columns,

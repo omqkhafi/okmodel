@@ -5,6 +5,7 @@
  * `schema()` does not import it.
  */
 
+import { qualifiedIdent } from "./quote.js";
 import { catalogError, OkmError, throwNamed } from "../../contracts/error.js";
 import { compareText } from "../../contracts/catalog/object.js";
 import { ColumnBuilder, retarget, type ReferenceModifier } from "./column.js";
@@ -206,6 +207,7 @@ function childLinks(
     links.push({
       table: name,
       sql: names.table(child),
+      ref: qualifiedIdent("public", names.table(child)),
       at: archiveSql,
       id: idSql,
       local: edge.local,
@@ -232,6 +234,7 @@ function parentLinks(
     parents.push({
       table: parent.name,
       sql: names.table(parent),
+      ref: qualifiedIdent("public", names.table(parent)),
       at: archiveSql,
       id: idSql,
       local: edge.local,

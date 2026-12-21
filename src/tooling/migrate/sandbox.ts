@@ -988,7 +988,16 @@ async function introspectReplay(
     routineSchemas: scratchRoutineSchemas(stored, concrete),
   });
   let changed = false;
+  const feed = `${quoteIdent(concrete)}.${quoteIdent("okm_changes")}`;
+  const feedHome = `${quoteIdent(logical)}.${quoteIdent("okm_changes")}`;
   const objects = source.objects.map((object) => {
+    // A feed function names `okm_changes` in the schema it was created in. Read back from the
+    // scratch schema it names the scratch one, and the stored catalog names the logical one.
+    if (object.kind === "function" && object.definition.body.includes(feed)) {
+      changed = true;
+      const body = object.definition.body.replaceAll(feed, feedHome);
+      return { ...object, definition: { ...object.definition, body } };
+    }
     if (object.kind !== "extension") return object;
     const host = hosted.get(object.identity.name);
     const schema = host?.schema ?? object.definition.schema;

@@ -293,7 +293,7 @@ function archiveSql(
   const cascade = archive.cascade;
   if (cascade.length === 0) {
     sql.text("update ");
-    sql.text(quote(table.model.sql));
+    sql.text(table.model.ref);
     sql.text(" as t set ");
     sql.text(quote(archive.at));
     sql.text(" = now(), ");
@@ -306,7 +306,7 @@ function archiveSql(
   }
   const returned = returnedColumns(table, cascade);
   sql.text("with archived as (update ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as t set ");
   sql.text(quote(archive.at));
   sql.text(" = now(), ");
@@ -345,7 +345,7 @@ function restoreSql(
   const sql = new Sql();
   if (parents.length === 0 && cascade.length === 0) {
     sql.text("update ");
-    sql.text(quote(table.model.sql));
+    sql.text(table.model.ref);
     sql.text(" as t set ");
     sql.text(quote(archive.at));
     sql.text(" = null, ");
@@ -364,7 +364,7 @@ function restoreSql(
   sql.text(", t.");
   sql.text(quote(archive.id));
   sql.text(' as "archive_id" from ');
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" t");
   emitWhere(schema, table, target.where, sql, "t", 0);
   sql.text(")");
@@ -377,7 +377,7 @@ function restoreSql(
       sql.text("select ");
       sql.text(quoteLiteral(parent.table));
       sql.text(" as parent from target x join ");
-      sql.text(quote(parent.sql));
+      sql.text(parent.ref);
       sql.text(" p on ");
       sql.text(joinOn("p", parent.remote, "x", parent.local));
       sql.text(" where p.");
@@ -387,7 +387,7 @@ function restoreSql(
     sql.text(")");
   }
   sql.text(", restored as (update ");
-  sql.text(quote(table.model.sql));
+  sql.text(table.model.ref);
   sql.text(" as u set ");
   sql.text(quote(archive.at));
   sql.text(" = null, ");
@@ -424,7 +424,7 @@ function restoreSql(
 function childUpdate(schema: QuerySchema, sql: Sql, child: ArchiveLink, parent: string): void {
   const indexed = indexes(schema).get(child.table);
   sql.text("update ");
-  sql.text(quote(child.sql));
+  sql.text(child.ref);
   sql.text(" as c set ");
   sql.text(quote(child.at));
   sql.text(" = now(), ");
@@ -444,7 +444,7 @@ function childUpdate(schema: QuerySchema, sql: Sql, child: ArchiveLink, parent: 
 
 function childRestore(sql: Sql, child: ArchiveLink, blocked: boolean): void {
   sql.text("update ");
-  sql.text(quote(child.sql));
+  sql.text(child.ref);
   sql.text(" as c set ");
   sql.text(quote(child.at));
   sql.text(" = null, ");

@@ -262,7 +262,7 @@ export function lookupExisting(
   const projected = returningColumns
     .map((column) => projectExpr(`t.${quote(column.sql)}`, column.dataType, column.encode))
     .join(", ");
-  const text = `select ${projected} from ${quote(table.model.sql)} t where ${left} in (${tuples.join(", ")})${activeAnd(table, keys)}`;
+  const text = `select ${projected} from ${table.model.ref} t where ${left} in (${tuples.join(", ")})${activeAnd(table, keys)}`;
   return { text, params };
 }
 

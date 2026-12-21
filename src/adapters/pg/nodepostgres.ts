@@ -9,6 +9,7 @@
  * returned to the pool (see {@link sentCancel}).
  */
 
+import { stampSearchPath } from "./search-path.js";
 import net from "node:net";
 import pg, { type PoolClient, type QueryConfig, type QueryResult } from "pg";
 
@@ -337,7 +338,7 @@ export function open(config: NodePostgresConfig): DriverPool {
   if (names !== undefined) reportNames(opened, names);
   markPushDriver(opened, 2);
   Object.defineProperty(opened, Symbol.for("okm.driver.entry"), { value: "pg" });
-  return opened;
+  return stampSearchPath(opened, config.searchPath);
 }
 
 export function send(

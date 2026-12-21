@@ -97,6 +97,8 @@ export type ColumnTenancy = {
    */
   lockPredicate?(input: {
     readonly table: string;
+    /** The schema's table models, so a path hop prints its parent's `ref`. */
+    readonly refs?: Readonly<Record<string, { readonly ref: string }>>;
     readonly fieldSql: (field: string) => string | undefined;
     readonly alias: string;
     readonly appended: boolean;
@@ -114,11 +116,14 @@ export type ColumnTenancy = {
     sink: TenancyText,
     scope: TenantCall | undefined,
     fieldSql: (field: string) => string | undefined,
+    refs?: Readonly<Record<string, { readonly ref: string }>>,
   ): void;
   /** The guarded uuid column, for emitted row types. */
   column(): object;
   predicate(input: {
     readonly table: string;
+    /** The schema's table models, so a path hop prints its parent's `ref`. */
+    readonly refs?: Readonly<Record<string, { readonly ref: string }>>;
     readonly fieldSql: (field: string) => string | undefined;
     readonly alias: string;
     readonly appended: boolean;

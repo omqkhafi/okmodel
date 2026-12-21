@@ -5,6 +5,7 @@
  * imported by a featureless app. Writes are not copied onto the handle.
  */
 
+import { qualifiedIdent } from "../quote.js";
 import { OkmError } from "../../../contracts/error.js";
 import type { ColumnTenancy } from "../tenancy.js";
 import type { ColumnModel, SchemaHook, SchemaHookCtx, TableModel } from "../model.js";
@@ -179,6 +180,8 @@ export function viewClient(
       const built: TableModel = {
         name: field,
         sql: name,
+        ns: "public",
+        ref: qualifiedIdent("public", name),
         primary: [],
         uniques: [],
         columns: models.columns,

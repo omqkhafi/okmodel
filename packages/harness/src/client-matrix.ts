@@ -1,3 +1,4 @@
+import { stampSearchPath } from "../../../src/adapters/pg/search-path.js";
 import { open as openPg } from "../../../src/adapters/pg/nodepostgres.js";
 import { open as openPglite } from "../../../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../../../src/adapters/pg/postgresjs.js";
@@ -85,6 +86,8 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
     if (namespace === "other") {
       await pool.execute(`create schema ${schemaName}`);
       await pool.execute(`set search_path to ${schemaName}`);
+      // `connect` names tables by the path the pool works in.
+      stampSearchPath(pool, schemaName);
     }
     for (const statement of renderCatalog(app.catalog, schemaName)) await pool.execute(statement);
     const db = await connectPglite(pool, { schema: app });

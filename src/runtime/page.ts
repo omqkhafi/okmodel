@@ -612,7 +612,7 @@ function writeCursorCte(
     sink.text(cursorSelect(key));
   }
   sink.text(" from ");
-  sink.text(quote(table.model.sql));
+  sink.text(table.model.ref);
   sink.text(" k");
   if (join !== undefined) join(sink);
   sink.text(" where ");

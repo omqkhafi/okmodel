@@ -243,7 +243,7 @@ function morphManyEmit(typeValue: string): ThroughEmit {
       });
     }
     const { quote } = planner;
-    sink.text(quote(child.model.sql));
+    sink.text(child.model.ref);
     sink.text(" ");
     sink.text(alias);
     sink.text(" where ");

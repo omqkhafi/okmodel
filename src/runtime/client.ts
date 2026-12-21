@@ -5,6 +5,8 @@
  * The plan cache is per client and bounded.
  */
 
+import { placeSchema } from "./place.js";
+import { clientNamespace, recordedNamespace } from "./namespace.js";
 import type { DriverPool, ExecuteOptions, WireValue } from "../contracts/driver.js";
 import { readTimeout, type Duration } from "../contracts/option.js";
 import type { GuardState } from "../contracts/guard.js";
@@ -212,7 +214,7 @@ export function createClient<
       }
     | undefined = undefined,
 >(
-  schema: S,
+  given: S,
   pool: DriverPool,
   options: {
     readonly endpoint?: string;
@@ -250,6 +252,13 @@ export function createClient<
   ownsPool?: boolean,
 ): Connected<S, C> {
   const http = options.http ?? options.errors?.http;
+  const namespace = clientNamespace(
+    options.catalogDir,
+    (options as { searchPath?: unknown }).searchPath ??
+      (pool as { [key: symbol]: unknown })[Symbol.for("okmodel.poolSearchPath")],
+  );
+  const recorded = recordedNamespace(options.catalogDir);
+  const schema = placeSchema(given, namespace, options.catalogDir);
   const includeValues = (options.includeValues ?? options.errors?.includeValues) === true;
   const owned = ownsPool ?? options.ownsPool === true;
   const txOutcome = connectOutcome(options.tx, pool);
@@ -264,6 +273,7 @@ export function createClient<
     options,
     options.onWrite,
     (table) => tableApi(session, table, undefined, undefined, true),
+    recorded,
   );
   // QA-M5: `connected` always has a handler. A caller that closes before awaiting
   // it must not leave a rejection unhandled. A caller who awaits it later gets
@@ -1459,9 +1469,20 @@ async function checkServer(
   },
   onWrite: object | undefined,
   handleOf: (table: string) => object,
+  namespace: string,
 ): Promise<void> {
   const { acceptServer } = await import("./server-check.js");
-  await acceptServer(pool, schema, http, requireMeta, options, source, onWrite, handleOf);
+  await acceptServer(
+    pool,
+    schema,
+    http,
+    requireMeta,
+    options,
+    source,
+    onWrite,
+    handleOf,
+    namespace,
+  );
 }
 
 export async function failRead(

@@ -579,6 +579,7 @@ export async function connectTopology<
       listenUrl: options.listenUrl ?? primaryUrl,
       ...(options.listenTls !== undefined ? { listenTls: options.listenTls } : {}),
       targetUrl: primaryUrl,
+      ...(defaults.searchPath !== undefined ? { searchPath: defaults.searchPath } : {}),
     };
     const router = routePool(handle);
     const client = createClient(options.schema, router, {

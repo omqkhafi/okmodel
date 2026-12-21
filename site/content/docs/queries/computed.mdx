@@ -277,7 +277,7 @@ export async function statement(url: string): Promise<void> {
 ```
 
 ```text title="computed-sql.out"
-with okm_pg as materialized (select t.* from "users" t order by t."id" asc limit $1) select okm_pg."id", okm_pg."name", coalesce(g0."c0", 0)::text, g0."c1"::text from okm_pg left join (select a."authorId" as k0, count(*) as "c0", max(a."views") as "c1" from "posts" a where (a."authorId" = any (array(select okm_pg."id" from okm_pg))) group by a."authorId") g0 on g0.k0 = okm_pg."id" order by okm_pg."id" asc
+with okm_pg as materialized (select t.* from "public"."users" t order by t."id" asc limit $1) select okm_pg."id", okm_pg."name", coalesce(g0."c0", 0)::text, g0."c1"::text from okm_pg left join (select a."authorId" as k0, count(*) as "c0", max(a."views") as "c1" from "public"."posts" a where (a."authorId" = any (array(select okm_pg."id" from okm_pg))) group by a."authorId") g0 on g0.k0 = okm_pg."id" order by okm_pg."id" asc
 ```
 
 A `.stream()` with `computed` reads its batches in one snapshot, so a write that lands between two batches does not change the counts of the later ones. It needs a driver with interactive transactions.

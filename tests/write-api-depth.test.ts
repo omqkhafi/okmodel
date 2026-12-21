@@ -130,7 +130,7 @@ test("onConflict update accepts inc, a plain value, and json.set in one statemen
     const text = described.statements[0]?.text ?? "";
     expect(described.statements).toHaveLength(1);
     expect(text).toContain(
-      'on conflict ("key", "window_start") do update set "hits" = "rate_hits"."hits" +',
+      'on conflict ("key", "window_start") do update set "hits" = "public"."rate_hits"."hits" +',
     );
     expect(text).toContain('"label" = ');
     expect(text).toContain("jsonb_set(");
@@ -248,7 +248,7 @@ test("delete limit takes any N matching rows and refuses a bad bound", async () 
     const text = described.statements[0]?.text ?? "";
     expect(
       text.startsWith(
-        'delete from "events" as t where (t.tableoid, t.ctid) in (select s.tableoid, s.ctid from "events" as s where ',
+        'delete from "public"."events" as t where (t.tableoid, t.ctid) in (select s.tableoid, s.ctid from "public"."events" as s where ',
       ),
     ).toBe(true);
     expect(text.indexOf(" where ")).toBeLessThan(text.indexOf(" limit "));

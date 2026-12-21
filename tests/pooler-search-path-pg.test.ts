@@ -246,7 +246,7 @@ for (const driver of DRIVERS) {
 
       postgresTest(
         gate,
-        `${driver.name}: without tracking a shared pool refuses the namespace client`,
+        `${driver.name}: without tracking a shared pool still connects, because statements name their schema`,
         async () => {
           await withSchemas(async (names, direct) => {
             let refused = "";
@@ -273,7 +273,8 @@ for (const driver of DRIVERS) {
                 lines: "ignore_startup_parameters = search_path,options",
               },
             );
-            expect(refused).toBe("OKM1804");
+            // The startup path is ignored, and no statement reads it: the check names the schema.
+            expect(refused).toBe("");
             const rows = await direct.unsafe(
               `select count(*)::int as n from ${quoteIdent(names[0])}.ledger`,
             );

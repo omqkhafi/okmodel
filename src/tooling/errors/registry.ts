@@ -996,10 +996,10 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
   },
   {
     code: "OKM1804",
-    title: "Namespace not first",
+    title: "Namespace needs a session",
     summary:
-      "The catalog namespace is not the first schema on the connection's search path, so an unqualified statement would read or write another schema.",
-    fix: "Leave searchPath out so the client starts at the namespace, or start it with the namespace. Through a transaction pooler, use a tested layout: a pooled database for each namespace whose connect query sets search_path, or PostgreSQL 18 or later with PgBouncer track_extra_parameters = IntervalStyle,search_path. You can also set it on the login role.",
+      "The catalog is in a schema other than public, and the driver is Neon over HTTP, where every statement is its own request. Statements name their schema, but raw SQL, a migration, and a function body still read the session search path, and no setting outlives a request.",
+    fix: 'Connect with transport: Neon.ws from "okmodel/pg/neon", or use a driver that keeps a session.',
     since: "0.11",
   },
   {
@@ -1016,6 +1016,22 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     summary:
       "A session setting changes how Postgres prints a type this schema has, so a read would return wrong or refused values. DateStyle must be ISO when the schema has date or time columns, IntervalStyle must be postgres when it has interval columns, and extra_float_digits must be 1 or more when it has real or double precision columns. OKM pins DateStyle=ISO as a startup key and checks the three; it never sends SET.",
     fix: "Reset the setting where it is set: alter database <name> reset <setting>, or alter role <login> reset <setting>. Remove it from the connection URL, from options, and from a pooler connect query.",
+    since: "0.12",
+  },
+  {
+    code: "OKM1807",
+    title: "Publication includes OKM table",
+    summary:
+      "A publication lists an okm_* table of the catalog schema. okm_changes, okm_cursors, okm_feed_floor, and okm_meta belong to this database. A subscriber that receives them replays the wrong feed and the wrong catalog hash. okm check fails and does not change the publication.",
+    fix: "Remove the okm_* tables from the publication: alter publication <name> drop table <schema>.<table>. List the application tables instead of FOR ALL TABLES.",
+    since: "0.12",
+  },
+  {
+    code: "OKM1808",
+    title: "Subscription feeds a table",
+    summary:
+      "A logical subscription writes a table of the catalog schema. A logical subscriber applies rows without firing statement triggers, so watch gets no push there and the change feed gets no row. watch falls back to polling. okm check warns and changes nothing.",
+    fix: "Watch the publisher, or let watch poll on the subscriber.",
     since: "0.12",
   },
   {

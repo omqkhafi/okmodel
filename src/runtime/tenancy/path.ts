@@ -75,6 +75,8 @@ export type PathPlan = {
 
 type ExistsInput = {
   readonly table: string;
+  /** Table models by name. A hop prints its parent's `ref` from here. */
+  readonly refs?: Readonly<Record<string, { readonly ref: string }>> | undefined;
   readonly alias: string;
   readonly scope: TenantCall | undefined;
   readonly sink: TenancyText;
@@ -332,7 +334,7 @@ function emitHop(
   const parentAlias = `p${String(index)}`;
   const last = index === chain.hops.length - 1;
   input.sink.text("exists (select 1 from ");
-  input.sink.text(quote(hop.parentSql));
+  input.sink.text(input.refs?.[hop.parent]?.ref ?? quote(hop.parentSql));
   input.sink.text(" ");
   input.sink.text(parentAlias);
   input.sink.text(" where ");

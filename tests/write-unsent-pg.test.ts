@@ -13,6 +13,7 @@
  * authentication failure, and a pool acquire timeout, none of which is OKM1402.
  */
 
+import { POOL_SEARCH_PATH, stampSearchPath } from "../src/adapters/pg/search-path.js";
 import net from "node:net";
 
 import { expect } from "bun:test";
@@ -106,6 +107,10 @@ function swappable(good: DriverPool): {
     stats: () => good.stats(),
     close: () => good.close(),
   };
+  stampSearchPath(
+    wrapper,
+    (good as { [key: symbol]: unknown })[POOL_SEARCH_PATH] as string | undefined,
+  );
   const db = connect(wrapper, { schema: app }) as unknown as Db;
   return {
     db,

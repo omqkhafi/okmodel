@@ -15,7 +15,7 @@ import {
 import type { QuerySchema } from "../dialects/pg/model.js";
 import { quoteLiteral } from "../dialects/pg/quote.js";
 import { attachHttp, mapOptions, withHttp } from "./client.js";
-import { historyOrder, quoteSchema, recordedNamespace } from "./namespace.js";
+import { historyOrder, quoteSchema } from "./namespace.js";
 import type { EmitCarrier } from "./observe-types.js";
 import type { CatalogArtifact } from "./types.js";
 
@@ -45,18 +45,17 @@ const historyQuery = `select migration_id, class, catalog_hash from "public".okm
  *
  * Every namespace qualifies `okm_meta`, so the session search path never
  * decides which table is read. `public` returns {@link versionQuery}.
- * `to_regclass` still lets a database with no such table plan. A namespace
- * other than `public` also reads the connection's `search_path`, which
- * {@link assertNamespaceFirst} compares with the namespace.
+ * `to_regclass` still lets a database with no such table plan. The session
+ * search path may start anywhere: every statement names its schema.
  *
  * @param namespace - Catalog schema
- * @returns The version, dialect, hash, and search path query
+ * @returns The version, dialect, hash, and decode settings query
  */
 export function versionSql(namespace: string): string {
   if (namespace === "public") return versionQuery;
   const relation = qualified("okm_meta", namespace);
   const inner = quoteLiteral(`select catalog_hash from ${relation} where id = 'head'`);
-  return `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml(${inner}, true, false, '')))[1]::text where to_regclass(${quoteLiteral(relation)}) is not null), ${decodeSettings}, current_setting('search_path')`;
+  return `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml(${inner}, true, false, '')))[1]::text where to_regclass(${quoteLiteral(relation)}) is not null), ${decodeSettings}`;
 }
 
 /**
@@ -136,68 +135,7 @@ function assertDecodeSettings(
 }
 
 /**
- * Refuses a connection whose search path does not start at the catalog namespace.
- *
- * Every statement is unqualified, so the first schema decides which tables a
- * client reads and writes. The path is the one the connection reports, so a
- * schema that `okm migrate apply` has not created yet still counts. It proves
- * the connection that ran the startup query, not every connection of a pool.
- *
- * @param namespace - Catalog schema `okm build` recorded
- * @param path - `current_setting('search_path')` of the checked connection
- * @param http - Status overrides from `connect`
- * @throws OkmError OKM1804 when the first schema is another one
- */
-function assertNamespaceFirst(
-  namespace: string,
-  path: string | null | undefined,
-  http: ErrorStatuses | undefined,
-): void {
-  if (firstSchema(path ?? "") === namespace) return;
-  const quoted = quoteSchema(namespace);
-  throw new OkmError(
-    "OKM1804",
-    `The catalog namespace is ${quoted}, but the first schema on this connection's search_path (${path === null || path === undefined || path === "" ? "empty" : path}) is not ${quoted}.`,
-    withHttp(http, {
-      fix: {
-        summary: `Leave searchPath out so the client starts at ${quoted}, or start it with ${quoted}. Through a transaction pooler, use one of the layouts that are tested: a pooled database for each namespace whose connect query sets search_path (PgBouncer: connect_query), or PostgreSQL 18 or later with PgBouncer track_extra_parameters = IntervalStyle,search_path. You can also set it on the login role: alter role <login> set search_path = ${quoted}.`,
-      },
-    }),
-  );
-}
-
-/**
- * First schema of a `search_path` setting, as Postgres reads it.
- *
- * A quoted name keeps its case and its doubled quotes. An unquoted name is
- * folded to lower case.
- *
- * @param path - A comma-separated `search_path` value
- * @returns The first schema name, or `undefined` when the list is empty
- */
-function firstSchema(path: string): string | undefined {
-  const text = path.trimStart();
-  if (text.startsWith('"')) {
-    let name = "";
-    for (let at = 1; at < text.length; at += 1) {
-      const char = text.charAt(at);
-      if (char !== '"') {
-        name += char;
-      } else if (text.charAt(at + 1) === '"') {
-        name += '"';
-        at += 1;
-      } else {
-        return name;
-      }
-    }
-    return undefined;
-  }
-  const name = /^[^,\s]*/.exec(text)?.[0] ?? "";
-  return name === "" ? undefined : name.toLowerCase();
-}
-
-/**
- * Accepts the server row, or throws OKM1801, OKM1806, OKM1804, OKM1520, OKM1802, or OKM1803.
+ * Accepts the server row, or throws OKM1801, OKM1806, OKM1520, OKM1802, or OKM1803.
  *
  * The first statement reads `okm_meta` in the catalog namespace. A declared
  * floor is the minimum. With no floor, the minimum is 15. A major below 15
@@ -209,6 +147,7 @@ function firstSchema(path: string): string | undefined {
  * @param requireMeta - When true, a missing hash is OKM1520
  * @param options - Signal and timeout for the compatibility read
  * @param source - Trusted catalog used when the hash does not match
+ * @param namespace - Catalog schema `okm build` recorded
  */
 export async function acceptServer(
   pool: DriverPool,
@@ -223,6 +162,7 @@ export async function acceptServer(
   },
   onWrite: object | undefined,
   handleOf: (table: string) => object,
+  namespace: string,
 ): Promise<void> {
   if (source.limits !== undefined) (await import("./limits.js")).assertLimits(source.limits);
   // Date and time decoders stay out of every graph until a client connects.
@@ -234,7 +174,6 @@ export async function acceptServer(
     const observeKeys = observeKeyList(onWrite);
     if (observeKeys !== undefined) assertObserveKeys(schema, observeKeys);
   }
-  const namespace = recordedNamespace(source.catalogDir);
   let rows: readonly (readonly (string | null)[])[];
   try {
     // An internal read, safe to send again if an idle Bun.sql socket was killed.
@@ -264,7 +203,6 @@ export async function acceptServer(
       }),
     );
   }
-  if (namespace !== "public") assertNamespaceFirst(namespace, rows[0]?.[6], http);
   assertDecodeSettings(schema, rows[0]?.[3], rows[0]?.[4], rows[0]?.[5], http);
   const recorded = rows[0]?.[2];
   if (recorded === null || recorded === undefined || recorded.length === 0) {

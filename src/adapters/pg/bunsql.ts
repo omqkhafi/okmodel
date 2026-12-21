@@ -10,6 +10,7 @@
  * not abort the backend, so `cancel` is false. Server notices are not surfaced.
  */
 
+import { stampSearchPath } from "./search-path.js";
 import { SQL as BunSQL } from "bun";
 
 import type { SQL } from "./bun-sql.js";
@@ -365,7 +366,7 @@ export function open(config: BunSqlConfig): DriverPool {
   }
   markPushDriver(pool, 4);
   Object.defineProperty(pool, Symbol.for("okm.driver.entry"), { value: "bun" });
-  return pool;
+  return stampSearchPath(pool, config.searchPath);
 }
 
 export function send(sql: SQL, text: string, params: readonly WireValue[] | undefined): WireQuery {

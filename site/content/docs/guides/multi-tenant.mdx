@@ -131,14 +131,14 @@ export async function isolate(url: string): Promise<void> {
 ```
 
 ```text title="tenancy.out"
-insert sql: insert into "notes" ("id", "title", "createdAt", "tenantId") values ($1::uuid, $2::text, $3::text, $4::uuid) returning "id", "title", "createdAt", "tenantId"
+insert sql: insert into "public"."notes" ("id", "title", "createdAt", "tenantId") values ($1::uuid, $2::text, $3::text, $4::uuid) returning "id", "title", "createdAt", "tenantId"
 insert params: ["<note a>","A","1","<tenant a>"]
-find sql: select t."id", t."title", t."createdAt", t."tenantId" from "notes" t where t."tenantId" = $1 order by t."title" asc nulls last limit $2
+find sql: select t."id", t."title", t."createdAt", t."tenantId" from "public"."notes" t where t."tenantId" = $1 order by t."title" asc nulls last limit $2
 find params: ["<tenant a>","10"]
 tenant a sees: ["A"]
 tenant b sees: ["B"]
 a counts b's note: 0
-update sql: update "notes" as t set "title" = $1::text where t."tenantId" = $2 and t."id" = $3
+update sql: update "public"."notes" as t set "title" = $1::text where t."tenantId" = $2 and t."id" = $3
 a updates b's note: {"count":0}
 b still sees: ["B"]
 OKM2005: A limit whose order does not end in a unique key can return a different row set each time. Under for(), the tenant key is ignored, so the rest of that unique counts.

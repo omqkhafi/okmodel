@@ -178,7 +178,7 @@ switch (variant) {
 
 /** The first read of `orders`, which `until` answers from. It waits for the scenario. */
 const readGate = gate();
-const readsOrders = (text: string): boolean => /from\s+"?orders"?/i.test(text);
+const readsOrders = (text: string): boolean => /from\s+("public"\.)?"?orders"?/i.test(text);
 
 function gatedPool(pool: DriverPool, extra: PropertyDescriptorMap = {}): DriverPool {
   return Object.create(pool, {
