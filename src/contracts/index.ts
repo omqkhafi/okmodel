@@ -24,6 +24,7 @@ export {
   type ErrorKind,
   type ErrorLog,
   type ErrorStatuses,
+  type ForbiddenReason,
   type HttpError,
   type HttpErrorBody,
   type OkmErrorOptions,

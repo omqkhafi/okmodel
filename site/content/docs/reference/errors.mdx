@@ -142,6 +142,18 @@ When the constructor is given no `fix`, the kind supplies one sentence.
 | `schema_drift` | Apply the migrations that match this build. |
 | `driver` | Read the summary and correct the call. |
 
+### forbidden
+
+SQLSTATE `42501` is kind `forbidden`, code `forbidden`, status 403. It is never retried and never `outcome_unknown`. A refresh of a materialized view by a role that is not the owner is the one exception and stays `driver` (reason `not_owner`, below). `fieldReason` is a `ForbiddenReason`, exported from `okmodel`.
+
+| Reason | PostgreSQL message | `fields()` | Fix |
+| --- | --- | --- | --- |
+| `privilege` | `permission denied for table`, `view`, `sequence`, `schema`, or `function` | none | Check the grant on the object. |
+| `policy` | `new row violates row-level security policy "name" for table "t"`, or with no name for a permissive check | `{ policy }` when named | Check the policy's `USING` and `WITH CHECK` for the role. |
+| `returning` | A `SELECT` policy refused the row a write read back with `RETURNING` | `{ policy }` | The caller may write but not read the row. Pass `{ returning: false }`. |
+
+`returning` is decided from the catalog: the client reads the command of the named policy from `pg_policy` once per policy and pool, and only after a write that sent `RETURNING`. When that lookup cannot run, or the policy is not a `SELECT` policy, the reason is `policy`. `table` and `sqlstate` are set. The fix names the table and the policy or grant and never repeats a row value. See [Insert without read](/docs/schema/policies#insert-without-read).
+
 A fix passed in replaces that sentence. A rejected name that is close to an accepted one appends a did-you-mean hint to the summary and sets `fix.suggestion` to that name.
 
 ## Which code, which kind
@@ -484,7 +496,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm2114" />[`OKM2114`](#okm2114) | `invalid` | A policy TO role is not a key or a name in the roles config. | `docs/errors/OKM2114.md` |
 | <a id="okm2115" />[`OKM2115`](#okm2115) | `invalid` | The table stores policies and row security is not enabled. They have no effect. | `docs/errors/OKM2115.md` |
 | <a id="okm2116" />[`OKM2116`](#okm2116) | `invalid` | An UPDATE policy has no SELECT policy for the same role. The update matches zero rows and reports success. | `docs/errors/OKM2116.md` |
-| <a id="okm2117" />[`OKM2117`](#okm2117) | `invalid` | A restrictive SELECT policy also filters INSERT ... RETURNING and DELETE ... RETURNING. A row that fails it raises 42501 on insert and is omitted from a delete count. | `docs/errors/OKM2117.md` |
+| <a id="okm2117" />[`OKM2117`](#okm2117) | `invalid` | A restrictive SELECT policy also filters INSERT ... RETURNING and DELETE ... RETURNING. A row that fails it raises 42501 on insert (a forbidden error, reason returning) and is omitted from a delete count. | `docs/errors/OKM2117.md` |
 | <a id="okm2118" />[`OKM2118`](#okm2118) | `invalid` | A table with a counter series also grants DELETE. Deleting a row leaves a gap. The number is not reused. | `docs/errors/OKM2118.md` |
 | <a id="okm2119" />[`OKM2119`](#okm2119) | `invalid` | A number that resets has a unique index that does not include the period. The next period can collide with a previous one. | `docs/errors/OKM2119.md` |
 | <a id="okm2120" />[`OKM2120`](#okm2120) | `invalid` | start changed on a sequence that already exists. The plan does not restart it. Existing values stay. | `docs/errors/OKM2120.md` |

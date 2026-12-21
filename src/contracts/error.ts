@@ -153,6 +153,16 @@ export type ValidationIssue = {
 /** Column name to constraint reason. Row values are not included. */
 export type ErrorFields = Readonly<Record<string, string>>;
 
+/**
+ * Why a `forbidden` database refusal (SQLSTATE 42501) happened.
+ *
+ * `privilege` is a missing grant. `policy` is a row-level security check that
+ * rejected the row. `returning` is a SELECT policy that refused the row a
+ * write read back with RETURNING: the caller may write but not read it.
+ * `OkmError.fieldReason` carries one of these on such an error.
+ */
+export type ForbiddenReason = "privilege" | "policy" | "returning";
+
 /** Body of {@link OkmError.toHttp}. */
 export type HttpErrorBody = {
   /** OKM code, or the kind when spec §21 does not number that kind. */
@@ -218,6 +228,8 @@ export type OkmErrorOptions = {
   readonly columns?: readonly string[];
   /** Constraint reason stored by {@link OkmError.fields}. Defaults to the kind. */
   readonly fieldReason?: string;
+  /** What {@link OkmError.fields} answers, when the error names no column. */
+  readonly fields?: ErrorFields;
   readonly constraint?: string;
   readonly sqlstate?: string;
   /** Server DETAIL. Not logged. */
@@ -409,6 +421,7 @@ export class OkmError extends Error {
     this.raised = options?.raised;
     this.batchIndex = options?.batchIndex === undefined ? null : options.batchIndex;
     this.fieldReason = options?.fieldReason ?? kind;
+    if (options?.fields !== undefined) this.#fields = options.fields;
     this.#values = options?.includeValues === true ? options.values : undefined;
     this.#http = options?.http;
     if (options?.foreign === true) foreignErrors.add(this);

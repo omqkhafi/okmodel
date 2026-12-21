@@ -344,11 +344,25 @@ grant update on table "public"."notes" to "app";
 
 ```text title="restrictive.check.out"
 database comparison skipped: no okm_meta on the target, so only lint ran. okm migrate baseline records an existing database; okm migrate apply starts a new one.
-warn OKM2117 notes.live: a restrictive SELECT policy changes INSERT and DELETE RETURNING -- fix: Express write restrictions with for: insert, update, or delete policies.
+warn OKM2117 notes.live: a restrictive SELECT policy changes INSERT and DELETE RETURNING -- fix: Express write restrictions with for: insert, update, or delete policies. A caller that may insert but not read passes { returning: false }. See the policies guide, Insert without read.
 ok
 ```
 
 A restrictive `SELECT` policy also filters `INSERT ... RETURNING` and `DELETE ... RETURNING`: an insert of a row the select rejects is 42501, and a delete with `RETURNING` can remove fewer rows than the same delete without it. `okm check` warns with OKM2117, as the output shows. Put write restrictions on `for: "insert"`, `for: "update"`, or `for: "delete"`.
+
+### Insert without read
+
+A caller can be allowed to insert a row and not to read it. `insert()` sends `RETURNING`, so a restrictive `SELECT` policy refuses the statement even though the insert check passed. The error is `forbidden` with reason `returning`, `fields()` holds the policy name, and the fix says to pass `{ returning: false }`. The insert then stores the row and answers `{ count }`. Make the id in the application with `uuidv7`, so the caller still knows the key of the row it wrote.
+
+```ts no-check="a sketch of the call; restrictive.ts above declares the table and the policy"
+import { uuidv7 } from "okmodel/ids";
+
+const id = uuidv7();
+await db.notes.insert({ id, ownerId, archived: true }, { returning: false });
+// db.notes.find({ where: { id } }) is still refused for this role.
+```
+
+OKM2117 warns about the policy. A policy that is not a `SELECT` policy, or an insert that sent no `RETURNING`, is reason `policy`, and the fix names the policy to check. The reasons are in [Errors](/docs/reference/errors#forbidden).
 
 ### Policy command with `for`
 

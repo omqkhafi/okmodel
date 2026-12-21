@@ -105,6 +105,10 @@
       "kind": "stable"
     },
     {
+      "name": "ForbiddenReason",
+      "kind": "stable"
+    },
+    {
       "name": "HttpError",
       "kind": "stable"
     },

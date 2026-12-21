@@ -1,6 +1,6 @@
 import { expectTypeOf } from "expect-type";
 
-import { OkmError, type HttpError } from "../src/contracts/index.js";
+import { OkmError, type ForbiddenReason, type HttpError } from "../src/contracts/index.js";
 
 declare const error: unknown;
 
@@ -51,3 +51,9 @@ respond(replaced.status, replaced.body);
 // A status object typed `number` stays `number`: nothing narrower is known.
 declare const loose: { readonly input?: number };
 expectTypeOf(raised.toHttp(loose).status).toEqualTypeOf<number>();
+
+declare const refusal: OkmError;
+
+// A forbidden reason is one of three words. The base `fieldReason` stays a string.
+expectTypeOf<ForbiddenReason>().toEqualTypeOf<"privilege" | "policy" | "returning">();
+expectTypeOf(refusal.fieldReason).toEqualTypeOf<string>();

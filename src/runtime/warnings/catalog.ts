@@ -398,8 +398,8 @@ export const WARNING_RULES: readonly WarningRule[] = [
     rule: "policy-returning",
     title: "Restrictive SELECT changes RETURNING",
     summary:
-      "A restrictive SELECT policy also filters INSERT ... RETURNING and DELETE ... RETURNING. A row that fails it raises 42501 on insert and is omitted from a delete count.",
-    fix: "Express write restrictions with for: insert, update, or delete policies.",
+      "A restrictive SELECT policy also filters INSERT ... RETURNING and DELETE ... RETURNING. A row that fails it raises 42501 on insert (a forbidden error, reason returning) and is omitted from a delete count.",
+    fix: "Express write restrictions with for: insert, update, or delete policies. A caller that may insert but not read passes { returning: false }. See the policies guide, Insert without read.",
     defaultLevel: "warn",
     severity: "medium",
     phase: "check",
