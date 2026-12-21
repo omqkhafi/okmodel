@@ -670,6 +670,13 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "The lowering for that change has to return at least one statement, and the class has to match the kind.",
   },
   {
+    code: "OKM1560",
+    title: "Stored rows fail a constraint",
+    summary:
+      "A new or validated foreign key has stored rows with no parent, or a new or validated check has stored rows that fail it. The migration would stop at its validate step.",
+    fix: "Repair or delete the rows the message lists, then plan or apply again. okm migrate apply counts the rows again before its first step and changes nothing while any remain.",
+  },
+  {
     code: "OKM1601",
     title: "Stale typed SQL",
     summary: RAW_STALE.summary,

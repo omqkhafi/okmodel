@@ -247,7 +247,7 @@ function insideParens(text: string, open: number): string {
   return text.slice(open + 1, closingParen(text, open));
 }
 
-function splitTable(
+export function splitTable(
   token: string,
   fallback: string,
 ): { readonly schema: string; readonly table: string } {
@@ -259,7 +259,7 @@ function splitTable(
   return { schema: fallback, table: token };
 }
 
-function unquote(token: string): string {
+export function unquote(token: string): string {
   const match = /^"((?:[^"]|"")*)"$/.exec(token);
   return match !== null ? (match[1] ?? "").replace(/""/g, '"') : token;
 }

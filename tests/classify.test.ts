@@ -41,6 +41,7 @@ const EXPECTED = [
   ["set-identity-always", "contract"],
   ["set-identity-by-default", "expand"],
   ["add-constraint", "expand"],
+  ["add-not-null-check", "contract"],
   ["validate-constraint", "expand"],
   ["drop-constraint", "contract"],
   ["drop-not-null-check", "expand"],

@@ -84,6 +84,7 @@ import { importProjectFile } from "./project-import.js";
 import { readUnpulled, unpulledKeys } from "./unpulled.js";
 import { formatPlanJson, type WeightEstimate } from "./plan-json.js";
 import type { Fill, ProbeCount } from "./data-probe.js";
+import type { RowViolation } from "./row-violations.js";
 import {
   columnSwaps,
   formatPlan,
@@ -205,15 +206,28 @@ export async function generateProject(
   }
   let plan = shaped.plan;
   let findings = lintPrepared(shaped);
-  const planned =
+  const stored = await storedRows(shaped);
+  const planned = withStoredRows(
     confirm === undefined
       ? plannedAllows(plan, findings)
-      : await notedAllows(plan, findings, shaped);
+      : await notedAllows(plan, findings, shaped),
+    stored,
+  );
   const flagged = parseAllowFlags(data?.allows ?? []);
   if (planned.length > 0 || flagged.size > 0) {
-    const { given, left } = applyAllowFlags(planned, flagged);
-    const reasons = [...given];
+    const applied = applyAllowFlags(planned, flagged);
+    const reasons = [...applied.given];
+    // A constraint no stored row fails needs no promise. The file records what was counted.
+    const clean = applied.left.filter((item) => countedClean(item, stored));
+    reasons.push(...clean.map(({ step, code }) => ({ step, code, reason: COUNTED_CLEAN })));
+    const left = applied.left.filter((item) => !clean.includes(item));
+    for (const item of applied.given) noteAcknowledgedRows(item, stored);
     if (left.length > 0) {
+      const failing = stored.filter((item) => item.failing);
+      if (confirm === undefined && failing.length > 0) {
+        const { rowViolationError } = await import("./row-violations.js");
+        throw rowViolationError(failing, "generate");
+      }
       if (confirm === undefined) throw unacknowledged(left, rerunCommand(name, flags, data));
       const reason = await confirm(left);
       if (reason === undefined) {
@@ -424,6 +438,60 @@ function targetUrl(config: MigrateConfig, invoke?: InvokeFlags): string | undefi
   return targets.length === 1 ? targets[0]?.url : undefined;
 }
 
+/** What `-- okm-allow` says when the probe found no stored row failing the constraint. */
+const COUNTED_CLEAN = "checked at okm generate: no stored row fails it";
+
+/** Stored rows the new foreign keys and checks of this plan would reject. Empty with no target. */
+async function storedRows(shaped: {
+  readonly url?: string;
+  readonly schema: string;
+  readonly plan: MigrationPlan;
+}): Promise<readonly RowViolation[]> {
+  if (shaped.url === undefined) return [];
+  const { probeRowViolations } = await import("./row-violations.js");
+  const found = await probeRowViolations(shaped.url, shaped.schema, shaped.plan.steps);
+  return found === "unreachable" ? [] : found;
+}
+
+function rowsOf(
+  item: { readonly step: number; readonly code: string },
+  stored: readonly RowViolation[],
+): RowViolation | undefined {
+  return stored.find((hit) => hit.step === item.step && hit.code === item.code);
+}
+
+/** Adds the count and the keys to the question of a step the probe read. */
+function withStoredRows(
+  items: ReturnType<typeof plannedAllows>,
+  stored: readonly RowViolation[],
+): ReturnType<typeof plannedAllows> {
+  return items.map((item) => {
+    const hit = rowsOf(item, stored);
+    return hit === undefined || item.holds !== undefined
+      ? item
+      : { ...item, holds: `${hit.text}. ` };
+  });
+}
+
+function countedClean(
+  item: { readonly step: number; readonly code: string },
+  stored: readonly RowViolation[],
+): boolean {
+  const hit = rowsOf(item, stored);
+  return hit !== undefined && hit.count.kind === "exact" && hit.count.n === 0;
+}
+
+function noteAcknowledgedRows(
+  item: { readonly step: number; readonly code: string },
+  stored: readonly RowViolation[],
+): void {
+  const hit = rowsOf(item, stored);
+  if (hit === undefined || !hit.failing) return;
+  cliNote(
+    `note: ${hit.text}. The step is acknowledged, and okm migrate apply stops before changing anything while those rows remain.`,
+  );
+}
+
 /** Planned steps, with the live row count on each column drop. */
 async function notedAllows(
   plan: MigrationPlan,
@@ -549,6 +617,11 @@ export async function planProject(
     }
   }
   const locks = await planLockText(prepared.config, plan, invoke, prepared.unreachable);
+  const stored = await storedRows({
+    ...(prepared.url === undefined ? {} : { url: prepared.url }),
+    schema: prepared.schema,
+    plan,
+  });
   if (prepared.unreachable || locks.skipped) cliNote(SKIPPED_READ_NOTE);
   let show = locks.annotate;
   let rows:
@@ -561,6 +634,15 @@ export async function planProject(
       return annotateProbe(step, base, prepared.empty, prepared.fills);
     };
     rows = plan.steps.map((step) => stepData(step, prepared.empty, prepared.fills));
+  }
+  if (stored.length > 0) {
+    const counted = show;
+    show = (step) => {
+      const base = counted === undefined ? step.lock : counted(step);
+      const index = plan.steps.indexOf(step) + 1;
+      const hit = stored.find((item) => item.step === index);
+      return hit === undefined ? base : `${base}; ${hit.text}`;
+    };
   }
   return {
     plan,

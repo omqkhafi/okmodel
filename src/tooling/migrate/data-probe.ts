@@ -139,7 +139,11 @@ export type ProbeRequest = {
 /** One answer from {@link probeTarget}. */
 export type ProbeHit = ProbeRequest & { readonly count: ProbeCount };
 
-type Query = (text: string, params?: readonly string[]) => Promise<readonly (string | null)[][]>;
+/** One statement on a probe connection. Rows come back as text, `null` for SQL null. */
+export type Query = (
+  text: string,
+  params?: readonly string[],
+) => Promise<readonly (string | null)[][]>;
 
 /**
  * Counts each request on `url`.
@@ -250,6 +254,81 @@ export async function probeConnection(
 }
 
 /**
+ * Runs `work` on `url` in one read-only transaction with the probe timeout.
+ *
+ * A connection failure or a missing `postgres` package is `"unreachable"`.
+ * Forced row security on a listed table is refused (OKM1926), as for a count.
+ *
+ * @param url - Target URL
+ * @param schema - Schema the tables live in
+ * @param tables - Tables `work` reads
+ * @param work - Statements to run
+ * @returns What `work` returned, or `"unreachable"`
+ */
+export async function readOnlyTarget<T>(
+  url: string,
+  schema: string,
+  tables: readonly string[],
+  work: (query: Query) => Promise<T>,
+): Promise<T | "unreachable"> {
+  try {
+    const postgres = (await import("postgres")).default;
+    // One connection, and no `sql.begin`: that call rejects on any statement that
+    // failed inside it, even one the work caught and rolled back to a savepoint.
+    const sql = postgres(driverUrl(url), {
+      max: 1,
+      connect_timeout: OPTIONAL_CONNECT_SECONDS,
+      idle_timeout: 1,
+      onnotice: () => {},
+    });
+    try {
+      const query: Query = async (text, params) => {
+        const rows = await sql.unsafe(text, params as string[] | undefined);
+        return rows.map((row) =>
+          Object.values(row).map((value) =>
+            value === null || value === undefined ? null : String(value),
+          ),
+        );
+      };
+      return await readOnlyConnection(query, schema, tables, () => work(query));
+    } finally {
+      await sql.end({ timeout: 5 }).catch(() => undefined);
+    }
+  } catch (error) {
+    if (isConnectionFailure(error) || missingPostgres(error) !== undefined) return "unreachable";
+    throw error;
+  }
+}
+
+/**
+ * The same read-only scope on a connection apply already holds.
+ *
+ * @param query - One statement
+ * @param schema - Schema the tables live in
+ * @param tables - Tables `work` reads
+ * @param work - Statements to run
+ * @returns What `work` returned
+ */
+export async function readOnlyConnection<T>(
+  query: Query,
+  schema: string,
+  tables: readonly string[],
+  work: () => Promise<T>,
+): Promise<T> {
+  await query("begin read only");
+  try {
+    await query(`set local statement_timeout = '${String(PROBE_STATEMENT_MS)}ms'`);
+    await armProbe(query, schema, tables);
+    const result = await work();
+    await query("commit");
+    return result;
+  } catch (error) {
+    await query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
  * SQL for one bounded count.
  *
  * @param schema - Schema name
@@ -347,7 +426,11 @@ async function readHits(
   return hits;
 }
 
-async function armProbe(query: Query, schema: string, tables: readonly string[]): Promise<void> {
+export async function armProbe(
+  query: Query,
+  schema: string,
+  tables: readonly string[],
+): Promise<void> {
   if (tables.length === 0) return;
   const list = tables.map((table) => quoteLiteral(table)).join(", ");
   const rows = await query(
@@ -417,7 +500,7 @@ export async function assertBackfillVisible(
   );
 }
 
-function parseCount(raw: string | null, limit = PROBE_LIMIT): ProbeCount {
+export function parseCount(raw: string | null, limit = PROBE_LIMIT): ProbeCount {
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 0) return { kind: "unknown" };
   if (n > limit) return { kind: "least" };

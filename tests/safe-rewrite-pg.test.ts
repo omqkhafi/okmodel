@@ -342,16 +342,18 @@ postgresTest(
         title: 't.text().picklist(["a", "b"])',
         status: 't.varchar(20).picklist(["draft", "active", "done"]).default("draft")',
       });
-      const picklist = await catchError(() => okm(root, cwd, ["generate", "title_picklist"]));
-      expect(messageOf(picklist)).toContain("OKM1531");
-      // Generate writes nothing until the step is acknowledged. A reviewer who then
-      // removes the acknowledgement leaves the file apply must refuse.
-      await okm(root, cwd, ["generate", "title_picklist", "--ack", "OKM1531=the test allows it"]);
+      // Every stored title is in the list, so the count is zero and no acknowledgement is asked
+      // for. The file records what was counted. A reviewer who removes that line leaves the file
+      // apply must refuse.
+      await okm(root, cwd, ["generate", "title_picklist"]);
       const written = join(
         cwd,
         "migrations",
         readdirSync(join(cwd, "migrations")).find((file) => file.endsWith("_title_picklist.sql")) ??
           "missing",
+      );
+      expect(readFileSync(written, "utf8")).toContain(
+        "-- okm-allow OKM1531: checked at okm generate: no stored row fails it",
       );
       writeFileSync(written, readFileSync(written, "utf8").replace(/^-- okm-allow .*\n/gm, ""));
       expect(lintMigrationDirectory(join(cwd, "migrations")).map((item) => item.code)).toContain(
