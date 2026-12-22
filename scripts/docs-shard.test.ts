@@ -41,7 +41,7 @@ test("an empty OKM_DOCS_PAGE is every page, not no page", () => {
 });
 
 test("every workflow that runs the loop lists the same three shards", () => {
-  for (const name of ["ci.yml", "after-merge.yml"]) {
+  for (const name of ["ci.yml", "postgres-suite.yml"]) {
     const workflow = readFileSync(join(root, ".github/workflows", name), "utf8");
     expect(workflow, name).toContain('shard: ["1/3", "2/3", "3/3"]\n');
     expect(workflow, name).toContain("OKM_DOCS_SHARD: ${{ matrix.shard }}");

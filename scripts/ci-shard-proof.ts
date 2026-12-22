@@ -4,7 +4,8 @@
  * Every Postgres file is on one shard, no file is on two, and no shard is empty. With `--against
  * <ref>` the layout in that git ref (its `scripts/ci-postgres-shards.ts`) is read as well, and the
  * two must hold the same set of files: a change to how files are dealt moves files, and loses none.
- * A file excluded in this checkout (`scripts/postgres-exclusions.ts`) is left out of both.
+ * The ref is read without the files it excluded. A file this checkout excludes since then is
+ * printed with its reason and is not a problem.
  *
  *   bun ./scripts/ci-shard-proof.ts
  *   bun ./scripts/ci-shard-proof.ts --against origin/main
@@ -112,6 +113,27 @@ function changedFiles(root: string, base: string, extra: readonly string[]): rea
 }
 
 /**
+ * The files the suite excluded at a git ref, read as text: the module there imports packages that
+ * an unpacked copy cannot resolve.
+ *
+ * @param root - The git repository the ref is read from
+ * @param ref - Git ref
+ * @returns The excluded paths
+ */
+export function exclusionsAtRef(root: string, ref: string): ReadonlySet<string> {
+  for (const name of ["postgres-exclusions", "postgres-suite"]) {
+    const show = Bun.spawnSync(["git", "show", `${ref}:scripts/${name}.ts`], { cwd: root });
+    if (show.exitCode !== 0) continue;
+    const list = /POSTGRES_EXCLUSIONS: readonly PostgresExclusion\[\] = \[([\s\S]*?)\n\];/.exec(
+      show.stdout.toString(),
+    )?.[1];
+    if (list === undefined) continue;
+    return new Set([...list.matchAll(/file: "([^"]+)"/g)].map((match) => match[1] ?? ""));
+  }
+  throw new Error(`cannot read the suite exclusions at ${ref}`);
+}
+
+/**
  * The shard layout `scripts/ci-postgres-shards.ts` dealt at a git ref.
  *
  * The ref's whole `scripts/` directory is unpacked, not the one file: the file imports its siblings
@@ -194,24 +216,36 @@ if (import.meta.main && flagValue("--changed") !== undefined) {
   let after = `${String(expected.length)} Postgres files on ${String(layout.size)} shards`;
   const ref = flagValue("--against");
   if (ref !== undefined) {
-    // The ref may have dealt a file that is excluded now. It is not a file that has to run.
-    const excluded = new Set(POSTGRES_EXCLUSIONS.map((item) => item.file));
+    // What the ref ran: what it dealt, less what it excluded then.
+    const excludedThen = exclusionsAtRef(root, ref);
     const dealtAtRef = await layoutAtRef(root, ref, discovered);
     const old =
       dealtAtRef &&
       new Map(
         [...dealtAtRef].map(([shard, files]) => [
           shard,
-          files.filter((file) => !excluded.has(file)),
+          files.filter((file) => !excludedThen.has(file)),
         ]),
       );
     if (old === undefined) {
       console.error(`cannot read scripts/ci-postgres-shards.ts at ${ref}`);
       process.exit(1);
     }
-    problems.push(...layoutProblems(expected, old).map((problem) => `${ref}: ${problem}`));
-    problems.push(...layoutDifference(old, layout));
-    after += `; ${ref} had ${String(old.size)} shards with the same ${String([...old.values()].flat().length)} files`;
+    // A file excluded since the ref left the suite on purpose. Any other difference is a problem.
+    const excluded = new Map(POSTGRES_EXCLUSIONS.map((item) => [item.file, item.reason]));
+    const before = [...old.values()].flat();
+    const left = before.filter((file) => excluded.has(file)).sort();
+    const stayed = new Map(
+      [...old].map(([shard, files]) => [shard, files.filter((file) => !excluded.has(file))]),
+    );
+    problems.push(
+      ...layoutProblems(expected, stayed).map((problem) => `${ref}: ${problem}`),
+      ...layoutDifference(stayed, layout),
+    );
+    for (const file of left) {
+      console.error(`differs from ${ref}: ${file} left the suite (${excluded.get(file) ?? ""})`);
+    }
+    after += `; ${ref} ran ${String(before.length)} files on ${String(old.size)} shards, ${String(left.length)} left the suite`;
   }
   if (process.argv.includes("--list")) {
     for (const [shard, files] of layout) for (const file of files) console.log(`${shard}\t${file}`);

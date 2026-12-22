@@ -265,13 +265,14 @@ postgresTest(
     const skipped = (counts: ReadonlyMap<string, number>): string =>
       [...counts.entries()].map(([name, count]) => `${name}=${String(count)}`).join(", ") || "none";
     // Pruning needs every page: a run of some pages must keep what it did not look at.
-    cache.finish(only === undefined && !cache.failedOnly ? new Set(samples.map(idOf)) : undefined);
+    const full = only === undefined && shard === undefined;
+    cache.finish(full && !cache.failedOnly ? new Set(samples.map(idOf)) : undefined);
     console.log(
       `docs schema examples${shard === undefined ? "" : ` shard ${String(shard.index)}/${String(shard.count)}`}: closed loop on ${String(queue.length)} of ${String(samples.length)} complete programs${cache.failedOnly ? " (only the programs that failed last time)" : ""}: passed ${String(passed)} failed ${String(failures)} (exported function run ${String(ran)}, output compared ${String(compared)}, plan and check output compared ${String(shown)}) passed on the pgvector image ${String(onPgvector)} cached ${String(cached)}${cache.enabled ? "" : " (cache off)"} refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
     );
     expect(unexpected).toEqual([]);
-    // A run limited to some pages can have no program, or a shard of it none.
-    if (only !== undefined) return;
+    // Only a full run has a floor: a few pages, or a third of them, can have no program.
+    if (!full) return;
     expect(samples.length).toBeGreaterThan(0);
     if (!cache.failedOnly) expect(passed + cached).toBeGreaterThan(5);
   },

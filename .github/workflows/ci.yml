@@ -18,15 +18,18 @@ name: CI
 # run on every pull request, because `--changed` skips them when a change
 # touches what they check without touching what they import.
 # Postgres 18 runs when the diff touches src/dialects, src/adapters,
-# src/runtime, or src/tooling/migrate. A label does not start it. The driver
-# floor jobs of that workflow run only when the diff touches src/adapters,
-# packages/harness/, package.json, bun.lock, or postgres-suite.yml. The docs
-# loop (tests/docs-examples-pg.test.ts) is not part of the suite: it runs as
-# three `docs loop / 18` jobs, for a diff that runs Postgres 18 or can change
-# what a handbook program prints: a page under site/content/docs/, the loop and
-# what it imports, packages/harness/, any other path under src/, package.json,
-# or the lockfile. When only pages can change the result, only those pages run.
-# scripts/ci-paths.ts holds the lists. A title edit starts this
+# src/runtime, src/tooling/migrate, or what defines the suite
+# (postgres-suite.yml, scripts/postgres-suite.ts, scripts/postgres-exclusions.ts,
+# scripts/ci-postgres-shards.ts). A label does not start it. The driver floor
+# jobs of that workflow run only when the diff touches src/adapters,
+# packages/harness/, package.json, bun.lock, scripts/ci-driver-floor.ts, or
+# postgres-suite.yml. The docs loop (tests/docs-examples-pg.test.ts) runs in
+# three parts: inside the suite, or, for a diff that does not start the suite
+# but can change what a handbook program prints, as `docs loop / 18`: a page
+# under site/content/docs/, the loop and what it imports, packages/harness/,
+# any other path under src/, package.json, or the lockfile. When only pages
+# can change the result, only those pages run. scripts/ci-paths.ts holds the
+# lists. A title edit starts this
 # workflow again, because the title lint is part of the gate. A body edit
 # does not replace that result: the gate repeats the last conclusion for
 # the commit. Site tests run when the diff touches src/tooling or
@@ -383,7 +386,7 @@ jobs:
   docsloop:
     name: docs loop / 18 (${{ matrix.shard }})
     needs: [changes]
-    if: (github.event.action != 'edited' || github.event.changes.title) && (needs.changes.outputs.postgres == 'true' || needs.changes.outputs.docsloop == 'true')
+    if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.docsloop == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:

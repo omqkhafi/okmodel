@@ -160,7 +160,9 @@ test("every path-selected job has a local step under --full or is named as not r
   ]) {
     expect(everything).toContain(step);
   }
-  expect(jobsNotRun(ciPlan(paths), { full: true, suite: false })).toEqual([
+  const run = { full: true, suite: false, packed: true, docker: true };
+  expect(jobsNotRun(ciPlan(paths), run)).toEqual([
+    "perf / bench",
     "suite / 18 (every shard, pooler / 18)",
     "floor / *",
   ]);
@@ -182,7 +184,18 @@ test("the default run leaves the broad steps to --full", () => {
   ]) {
     expect(quick).not.toContain(step);
   }
-  expect(jobsNotRun(ciPlan(paths), { full: false, suite: false })).toContain("lifecycle / 18");
+  const run = { full: false, suite: false, packed: false, docker: true };
+  // Every job CI runs for this diff that the default does not.
+  expect(jobsNotRun(ciPlan(paths), run)).toEqual([
+    "test / changed (every file `bun test --changed` selects)",
+    "package / contract (packed tarball)",
+    "perf / bench",
+    "suite / 18 (every shard, pooler / 18)",
+    "suite / 18 / docs (1/3 to 3/3)",
+    "lifecycle / 18",
+    "composition / 18",
+    "examples / frameworks",
+  ]);
 });
 
 test("the default run takes the changed test files and handbook pages", () => {

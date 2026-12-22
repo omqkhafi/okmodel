@@ -146,6 +146,7 @@ test("the driver floors run only for what a driver depends on", () => {
     "packages/harness/src/postgres.ts",
     "package.json",
     "bun.lock",
+    "scripts/ci-driver-floor.ts",
     ".github/workflows/postgres-suite.yml",
   ]) {
     expect(floorsRelevant([path]), path).toBe(true);
@@ -158,4 +159,16 @@ test("the docs loop is limited to the changed pages only when nothing else can m
   const page = "site/content/docs/schema/views.mdx";
   expect(ciPlan([page, "docs/github.md"]).docspages).toBe("schema/views.mdx");
   expect(ciPlan([page, "src/runtime/client.ts"]).docspages).toBe("");
+});
+
+test("a change to what defines the suite runs the suite", () => {
+  for (const path of [
+    ".github/workflows/postgres-suite.yml",
+    "scripts/postgres-suite.ts",
+    "scripts/postgres-exclusions.ts",
+    "scripts/ci-postgres-shards.ts",
+  ]) {
+    expect(postgres18Relevant([path]), path).toBe(true);
+    expect(docsLoopRelevant([path, "site/content/docs/schema/views.mdx"]), path).toBe(false);
+  }
 });

@@ -160,9 +160,11 @@ export function jobSteps(workflow: string, job: string): readonly JobStep[] {
 
 /**
  * Registry and snapshot tests: they fail on a change to code they do not import by name, and take
- * seconds. The API snapshot is in the cross-cutting group.
+ * seconds. This is the one list. The `-pg` file holds the CLI snapshot and needs a database, so it
+ * runs when the diff touches what `okm` prints. The API snapshot is in the cross-cutting group.
  */
 export const SNAPSHOT_TESTS: readonly string[] = [
+  "tests/cli-output-pg.test.ts",
   "tests/cli-output.test.ts",
   "tests/error-pages.test.ts",
   "tests/error.test.ts",
@@ -170,8 +172,7 @@ export const SNAPSHOT_TESTS: readonly string[] = [
   "tests/plan-golden.test.ts",
 ];
 
-/** The CLI snapshot needs a database. It runs when the diff touches what `okm` prints. */
-const CLI_SNAPSHOT_PG = "tests/cli-output-pg.test.ts";
+const needsDatabase = (file: string): boolean => file.endsWith("-pg.test.ts");
 
 /**
  * The test files the default run takes from the diff.
@@ -225,6 +226,8 @@ export function packagingChanged(root: string, base: string, paths: readonly str
   return shape(before.stdout) !== shape(readFileSync(join(root, "package.json"), "utf8"));
 }
 
+const SUITE_JOB = "suite / 18 (every shard, pooler / 18)";
+
 /**
  * The jobs CI starts for this diff that need a database.
  *
@@ -233,31 +236,43 @@ export function packagingChanged(root: string, base: string, paths: readonly str
  */
 export function postgresJobs(plan: CiPlan): readonly string[] {
   return [
-    ...(plan.postgres ? ["suite / 18 (every shard, pooler / 18)"] : []),
+    ...(plan.postgres ? [SUITE_JOB, "suite / 18 / docs (1/3 to 3/3)"] : []),
     ...(plan.floors ? ["floor / *"] : []),
-    ...(plan.postgres || plan.docsloop ? ["docs loop / 18 (1/3 to 3/3)"] : []),
+    ...(plan.docsloop ? ["docs loop / 18 (1/3 to 3/3)"] : []),
     ...(plan.lifecycle ? ["lifecycle / 18"] : []),
     ...(plan.composition ? ["composition / 18"] : []),
     ...(plan.examples ? ["examples / frameworks"] : []),
   ];
 }
 
+/** What a run did, for {@link jobsNotRun}. */
+export interface PrCheckRun {
+  readonly full: boolean;
+  readonly suite: boolean;
+  /** Whether the packed tarball step ran. */
+  readonly packed: boolean;
+  /** Whether the Postgres steps ran. */
+  readonly docker: boolean;
+}
+
 /**
- * The jobs of {@link postgresJobs} that a run with these flags does not run.
+ * Every job CI runs for this diff that this run does not.
  *
  * @param plan - The plan for the diff
- * @param flags - `--full` and `--suite`
+ * @param run - What this run does
  * @returns Job names. `floor / *` and `pooler / 18` never run here
  */
-export function jobsNotRun(
-  plan: CiPlan,
-  flags: { readonly full: boolean; readonly suite: boolean },
-): readonly string[] {
-  return postgresJobs(plan).flatMap((job) => {
-    if (job.startsWith("suite / 18")) return flags.suite ? ["pooler / 18"] : [job];
-    if (job === "floor / *") return [job];
-    return flags.full ? [] : [job];
-  });
+export function jobsNotRun(plan: CiPlan, run: PrCheckRun): readonly string[] {
+  return [
+    ...(run.full ? [] : ["test / changed (every file `bun test --changed` selects)"]),
+    ...(plan.pack && !run.packed ? ["package / contract (packed tarball)"] : []),
+    ...(plan.bench === "" ? [] : ["perf / bench"]),
+    ...postgresJobs(plan).flatMap((job) => {
+      if (job === "floor / *" || !run.docker) return [job];
+      if (job === SUITE_JOB) return run.suite ? ["pooler / 18"] : [job];
+      return run.full ? [] : [job];
+    }),
+  ];
 }
 
 const dbStep = (action: "up" | "down", version: string): PrCheckStep => ({
@@ -315,7 +330,11 @@ export function prCheckSteps(root: string, input: PrCheckInput): readonly PrChec
     { name: "site install", argv: ["bun", "install", "--cwd", "site", "--frozen-lockfile"] },
     { name: "docs code", argv: ["bun", "test", "./scripts/docs-code.site-test.ts"], cwd: "site" },
     { name: "generated", argv: ["bun", "./scripts/generated.ts"] },
-    ...testFiles("registry and snapshot tests", SNAPSHOT_TESTS, { ...NO_DATABASE }),
+    ...testFiles(
+      "registry and snapshot tests",
+      SNAPSHOT_TESTS.filter((file) => !needsDatabase(file)),
+      { ...NO_DATABASE },
+    ),
     ...(full
       ? [
           {
@@ -343,7 +362,7 @@ export function prCheckSteps(root: string, input: PrCheckInput): readonly PrChec
       env: required,
     });
   } else {
-    const cli = plan.site && !changed.postgres.includes(CLI_SNAPSHOT_PG) ? [CLI_SNAPSHOT_PG] : [];
+    const cli = plan.site ? SNAPSHOT_TESTS.filter(needsDatabase) : [];
     on18.push(...testFiles("changed Postgres tests", [...changed.postgres, ...cli], required));
   }
   const loop = full && (plan.postgres || plan.docsloop);
@@ -532,7 +551,11 @@ async function main(argv: readonly string[]): Promise<number> {
     console.log('\npr:check: the PR title was not checked. Pass --title "<title>".');
   }
   const skipped = wantsDocker && !docker;
-  const notRun = skipped ? postgresJobs(plan) : jobsNotRun(plan, flags);
+  const notRun = jobsNotRun(plan, {
+    ...flags,
+    packed: steps.some((step) => step.name === "packed tarball"),
+    docker,
+  });
   for (const job of notRun) {
     console.log(`pr:check: NOT RUN ${job}. CI will still run it. Name it in the PR body.`);
   }
@@ -541,6 +564,9 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   if (skipped) {
     console.log("pr:check: SKIPPED the Postgres steps of this run.");
+    for (const file of changedTestFiles(root, paths).postgres) {
+      console.log(`pr:check: SKIPPED the Postgres tests of ${file}.`);
+    }
     if (!values["no-pg"]) {
       console.error("pr:check: no Docker daemon. Pass --no-pg to skip these on purpose.");
       return 1;

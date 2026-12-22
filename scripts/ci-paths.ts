@@ -5,10 +5,10 @@
  *
  * Writes `postgres=`, `floors=`, `lifecycle=`, `composition=`, `site=`, `examples=`, `pack=`,
  * `docsloop=`, and `docspages=` lines to `GITHUB_OUTPUT` when that file is set, and always prints the same lines.
- * `postgres` is true when the diff touches dialects, adapters, runtime, or migrate: the
- * pull request then runs Postgres 18. `floors` is true when the diff touches `src/adapters`,
- * `packages/harness/`, `package.json`, `bun.lock`, or the suite workflow: the pull request then
- * runs the driver floor jobs. `lifecycle` is true when the diff
+ * `postgres` is true when the diff touches dialects, adapters, runtime, migrate, or what defines
+ * the suite: the pull request then runs Postgres 18. `floors` is true when the diff touches
+ * `src/adapters`, `packages/harness/`, `package.json`, `bun.lock`, the floor script, or the
+ * suite workflow: the pull request then runs the driver floor jobs. `lifecycle` is true when the diff
  * touches dialects, migrate, or `tests/lifecycle`: the pull request then runs
  * the migration lifecycle property on Postgres 18. `site` is true when the
  * diff touches `src/tooling` or `src/dialects`: the pull request then runs the
@@ -23,7 +23,8 @@
  * packs, or `src/`, `scripts/`, `packages/harness/`, or `package.json`. The pull request then
  * runs the pack contract and the packed-tarball check.
  * `docsloop` is true when the diff touches what can change the output of a handbook program
- * and `postgres` is false. The pull request runs the docs loop on Postgres 18 when either is true.
+ * and `postgres` is false. The pull request then runs the docs loop on Postgres 18; a suite run
+ * holds the loop itself.
  * `docspages` is the comma-separated pages the loop is limited to, when only handbook pages can
  * change its result. Empty means every page.
  * `bench` is the comma-separated ids of the `packages/bench` suites whose hot path the diff touches
@@ -40,18 +41,28 @@ import { docsLoopInputs } from "./docs-loop-cache.js";
 import { suitesFor } from "./perf-suites.js";
 import { repoRoot } from "./root.js";
 
+/** Files that say what the suite runs. A change to one is proven by running it. */
+const SUITE_DEFINITION: ReadonlySet<string> = new Set([
+  ".github/workflows/postgres-suite.yml",
+  "scripts/ci-postgres-shards.ts",
+  "scripts/postgres-exclusions.ts",
+  "scripts/postgres-suite.ts",
+]);
+
 /**
  * Whether a pull request runs the Postgres 18 suite.
  *
- * The paths are `src/dialects`, `src/adapters`, `src/runtime`, and `src/tooling/migrate`.
+ * The paths are `src/dialects`, `src/adapters`, `src/runtime`, `src/tooling/migrate`, and the
+ * files that define the suite.
  * The suite is selected by path. A label does not start it.
  *
  * @param paths - Paths from the repository root
- * @returns True when any path is in those trees
+ * @returns True when any path is in those trees or files
  */
 export function postgres18Relevant(paths: readonly string[]): boolean {
   return paths.some(
     (path) =>
+      SUITE_DEFINITION.has(path) ||
       path === "src/dialects" ||
       path.startsWith("src/dialects/") ||
       path === "src/adapters" ||
@@ -79,6 +90,7 @@ export function floorsRelevant(paths: readonly string[]): boolean {
       path.startsWith("packages/harness/") ||
       path === "package.json" ||
       path === "bun.lock" ||
+      path === "scripts/ci-driver-floor.ts" ||
       path === ".github/workflows/postgres-suite.yml",
   );
 }
@@ -209,10 +221,10 @@ const HANDBOOK_PAGES = "site/content/docs/";
  * packages the programs import (all of `src/`), and through `packages/harness/`. The code paths
  * come from `docsLoopInputs`, the list the loop's result cache already hashes.
  *
- * False for a diff that runs Postgres 18: the workflow starts the loop for that diff anyway.
+ * A diff that starts the Postgres 18 suite does not start this job: the suite holds the loop.
  *
  * @param paths - Paths from the repository root
- * @returns True when `postgres` is false and a path can change the loop's result
+ * @returns True when the loop is not already part of the suite and a path can change its result
  */
 export function docsLoopRelevant(paths: readonly string[]): boolean {
   if (postgres18Relevant(paths)) return false;

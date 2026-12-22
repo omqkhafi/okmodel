@@ -12,8 +12,9 @@
  * examples job must be `success` when the diff touches `examples/`,
  * `src/runtime/`, `src/dialects/`, or Frameworks handbook pages. The pack
  * contract must be `success` when the diff touches a packed path, `src/`,
- * `scripts/`, or `package.json`. The three docs loop jobs must be `success` when the diff
- * runs the Postgres 18 suite, or touches a handbook page or code the loop runs. Otherwise a skipped suite, lifecycle, composition, site,
+ * `scripts/`, or `package.json`. The three `docs loop / 18` jobs must be `success` when the
+ * diff touches a handbook page or code the loop runs and the Postgres 18 suite, which holds
+ * the loop, does not run. Otherwise a skipped suite, lifecycle, composition, site,
  * examples, pack, or docs loop job is a pass. A failure is not.
  *
  *   bun ./scripts/ci-gate.ts --postgres 0 --floors 0 --lifecycle 0 --composition 0 --site 0 --examples 0 --pack 0 --docsloop 0 lint=success suite=skipped lifecycle=skipped composition=skipped site=skipped examples=skipped pack=skipped docsloop=skipped
@@ -53,7 +54,7 @@ export type GateRequest = {
  * `skipped` when the site tests were not requested. `examples` may be
  * `skipped` when the framework examples were not requested. `pack` may be
  * `skipped` when the pack contract was not requested. `docsloop` may be
- * `skipped` when neither the docs loop nor Postgres 18 was requested. `paths` may be `skipped`
+ * `skipped` when the docs loop was not requested. `paths` may be `skipped`
  * on a fork, where the token cannot write labels. Any other skip, and every
  * failure or cancellation, fails the gate.
  *
@@ -84,7 +85,7 @@ function skipAllowed(name: string, request: GateRequest): boolean {
   if (name === "site") return !request.site;
   if (name === "examples") return request.examples !== true;
   if (name === "pack") return request.pack !== true;
-  if (name === "docsloop") return request.docsLoop !== true && !request.postgres;
+  if (name === "docsloop") return request.docsLoop !== true;
   return false;
 }
 
