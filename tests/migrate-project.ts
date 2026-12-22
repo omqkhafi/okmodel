@@ -2,21 +2,21 @@
  * A temporary project that drives the CLI in process against one database.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import { run } from "../src/tooling/migrate/commands.js";
+import { linkPackage } from "./closed-loop.js";
 
 const root = repoRoot();
 
 /** One project. `schema` replaces `schema.ts`, `cli` returns stdout, `query` returns rows. */
 export function migrateProject(url: string) {
   const cwd = mkdtempSync(join(tmpdir(), "okm-project-"));
-  mkdirSync(join(cwd, "node_modules"), { recursive: true });
-  symlinkSync(root, join(cwd, "node_modules", "okmodel"));
+  linkPackage(cwd);
   writeFileSync(
     join(cwd, "okmodel.config.ts"),
     [
