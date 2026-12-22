@@ -11,6 +11,8 @@ import { schema, table, t } from "../src/dialects/pg/index.js";
 import type { Connected, TxClient } from "../src/runtime/types.js";
 import { listen } from "../src/runtime/pg/listen.js";
 import { From, watch } from "../src/runtime/pg/watch.js";
+import { columnTenancy, compositeTenancy, global } from "../src/runtime/tenancy/index.js";
+import type { FeedChange } from "../src/runtime/types.js";
 import type { WatchSubscription } from "../src/runtime/types.js";
 
 type Has<T, K extends string> = K extends keyof T ? true : false;
@@ -150,3 +152,45 @@ listen(db, "orders_changed", () => undefined, { maxLag: "5s" });
 declare const tx: Tx;
 // @ts-expect-error a transaction is not a client to listen on
 listen(tx, "orders_changed", () => undefined);
+
+// `change.tenant` is the scope `for()` takes, typed from the tenancy keys.
+const fedTable = { watch: watch({ feed: { keep: "7d" } }) };
+const scoped = schema({
+  casing: "snake",
+  tenancy: columnTenancy({ key: "tenantId", type: "text" }),
+  tables: [
+    table("docs", { id: t.integer().primaryKey() }, fedTable),
+    table("plans", { id: t.integer().primaryKey() }, { ...fedTable, tenancy: global("shared") }),
+  ],
+});
+declare const tenanted: Connected<typeof scoped>;
+tenanted.unscoped("cdc").docs.watch("cdc", (changes) => {
+  const change = changes[0]!;
+  expectTypeOf(change.tenant).toEqualTypeOf<{ readonly tenantId: string } | undefined>();
+  tenanted.for(change.tenant!);
+});
+tenanted.unscoped("cdc").docs.watch("rows", {
+  upsert: (_row, { tenant }) =>
+    expectTypeOf(tenant).toEqualTypeOf<{ readonly tenantId: string } | undefined>(),
+  delete: (_key, ctx) => {
+    expectTypeOf(ctx.tenant).toEqualTypeOf<{ readonly tenantId: string } | undefined>();
+  },
+});
+tenanted.plans.watch("shared", (changes) => {
+  expectTypeOf(changes[0]!.tenant).toEqualTypeOf<undefined>();
+});
+// A handler typed with the exported `FeedChange` still fits.
+tenanted.unscoped("cdc").docs.watch("loose", (changes: readonly FeedChange[]) => changes);
+
+const two = schema({
+  casing: "snake",
+  tenancy: compositeTenancy({ key: ["orgId", "region"], type: "integer" }),
+  tables: [table("docs", { id: t.integer().primaryKey() }, fedTable)],
+});
+declare const paired: Connected<typeof two>;
+paired.unscoped("cdc").docs.watch("cdc", (changes) => {
+  const tenant = changes[0]!.tenant!;
+  expectTypeOf(tenant.orgId).toEqualTypeOf<number>();
+  expectTypeOf(tenant.region).toEqualTypeOf<number>();
+  paired.for(tenant);
+});

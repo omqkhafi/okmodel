@@ -55,7 +55,7 @@ const triggerQuery = `select c.relname, t.tgname
 from pg_trigger t
 join pg_class c on c.oid = t.tgrelid
 join pg_namespace n on n.oid = c.relnamespace
-where n.nspname = $1 and t.tgname like 'okm\\_watch\\_%' and t.tgenabled = 'D' and not t.tgisinternal
+where n.nspname = $1 and (t.tgname like 'okm\\_watch\\_%' or t.tgname = 'okm_via_mark') and t.tgenabled = 'D' and not t.tgisinternal
 order by c.relname, t.tgname`;
 
 /**

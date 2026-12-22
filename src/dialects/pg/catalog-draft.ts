@@ -15,6 +15,7 @@ import type { Names } from "./casing.js";
 import type { ColumnState } from "./column.js";
 import type { AnyTable, ColumnHandle } from "./table.js";
 import type { Trait } from "./trait.js";
+import type { PathOf } from "./watch-path.js";
 
 /** One enum `schema()` noticed while reading columns. */
 type EnumNote = {
@@ -94,4 +95,6 @@ export type CatalogCompileInput = {
   readonly tenancyKeyType?: "uuid" | "text" | "integer" | "bigint";
   /** True for a path table, which has no tenant column of its own. */
   readonly isPath?: (table: string) => boolean;
+  /** The steps of a `via()` table's path. Watch joins them to find a row's tenant. */
+  readonly pathOf?: PathOf;
 };

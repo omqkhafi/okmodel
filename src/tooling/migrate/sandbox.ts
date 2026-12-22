@@ -16,6 +16,7 @@ import type { DriverConnection, ExecuteResult, WireValue } from "../../contracts
 import { OkmError } from "../../contracts/error.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { introspectNamespaces } from "../../dialects/pg/introspect.js";
+import { isWatchFunctionName } from "../../dialects/pg/watch-path.js";
 import { outsideSchemas } from "./namespaces.js";
 import { roleExists } from "../../dialects/pg/role/check.js";
 import { changesRole, createdRoleName, createRoleOnce } from "../../dialects/pg/role/sql.js";
@@ -1049,14 +1050,21 @@ async function introspectReplay(
     ),
   );
   let changed = false;
-  const feed = `${quoteIdent(concrete)}.${quoteIdent("okm_changes")}`;
-  const feedHome = `${quoteIdent(logical)}.${quoteIdent("okm_changes")}`;
+  const scratch = `${quoteIdent(concrete)}.`;
+  const home = `${quoteIdent(logical)}.`;
   const objects = source.objects.map((object) => {
-    // A feed function names `okm_changes` in the schema it was created in. Read back from the
+    // A watch function names its tables in the schema it was created in. Read back from the
     // scratch schema it names the scratch one, and the stored catalog names the logical one.
-    if (object.kind === "function" && object.definition.body.includes(feed)) {
+    if (
+      object.kind === "function" &&
+      isWatchFunctionName(object.identity.name) &&
+      (object.definition.body.includes(scratch) || object.definition.body.includes(`"${concrete}_`))
+    ) {
       changed = true;
-      const body = object.definition.body.replaceAll(feed, feedHome);
+      // A `via()` parent in another namespace was replayed into `<scratch>_<namespace>`.
+      const body = object.definition.body
+        .replaceAll(scratch, home)
+        .replaceAll(`"${concrete}_`, '"');
       return { ...object, definition: { ...object.definition, body } };
     }
     if (object.kind !== "extension") return object;

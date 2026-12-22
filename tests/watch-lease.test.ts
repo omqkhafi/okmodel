@@ -7,9 +7,11 @@ import { expect, test } from "bun:test";
 
 import { open } from "../src/adapters/pg/pglite.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { one, schema, table, t } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { From, watch } from "../src/runtime/pg/watch.js";
+import { columnTenancy } from "../src/runtime/tenancy/index.js";
+import { via } from "../src/runtime/tenancy/via.js";
 
 const products = table(
   "products",
@@ -91,6 +93,59 @@ test("transaction: true runs on PGlite, and stop() inside the handler releases a
          (select seq::text from okm_cursors where name = 'audit')`,
     );
     expect(left.rows[0]).toEqual(["0", "1"]);
+  } finally {
+    await db.close();
+    await pool.close();
+  }
+}, 60_000);
+
+test("on PGlite a cascade through a via() path keeps each child's tenant, and an idle pass writes nothing", async () => {
+  const cascade = { onDelete: "cascade" } as const;
+  const tenanted = schema({
+    casing: "snake",
+    tenancy: columnTenancy({ key: "tenantId", type: "text" }),
+    tables: [
+      table("organizations", { id: t.integer().primaryKey() }),
+      table(
+        "tasks",
+        {
+          id: t.integer().primaryKey(),
+          organizationId: t.integer().references("organizations", cascade),
+        },
+        {
+          tenancy: via("organization"),
+          relations: { organization: one("organizations", "organizationId") },
+          watch: watch({ notify: false, feed: { keep: "1d" } }),
+        },
+      ),
+    ],
+  });
+  const pool = await open();
+  for (const statement of renderCatalog(tenanted.catalog, "public")) await pool.execute(statement);
+  const db = await connect(pool, { schema: tenanted });
+  try {
+    const seen: string[] = [];
+    const sub = db
+      .for({ tenantId: "acme" })
+      .tasks.watch("idx", { from: From.start, maxLag: "30s" }, (changes) => {
+        for (const change of changes) {
+          seen.push(`${change.op}:${String(change.key.id)}:${String(change.tenant?.tenantId)}`);
+        }
+      });
+    await sub.run();
+    await db.for({ tenantId: "acme" }).organizations.insert({ id: 1 });
+    await db.for({ tenantId: "beta" }).organizations.insert({ id: 2 });
+    await db.for({ tenantId: "acme" }).tasks.insert({ id: 10, organizationId: 1 });
+    await db.for({ tenantId: "beta" }).tasks.insert({ id: 20, organizationId: 2 });
+    await pool.execute("delete from organizations");
+    await sub.run();
+    expect(seen).toEqual(["insert:10:acme", "delete:10:acme"]);
+    const row = async () =>
+      (await pool.execute("select xmin::text from okm_feed_leases")).rows[0]?.[0];
+    const held = await row();
+    await sub.run();
+    expect(await row()).toBe(held);
+    await sub.stop();
   } finally {
     await db.close();
     await pool.close();

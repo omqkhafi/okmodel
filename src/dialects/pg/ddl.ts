@@ -5,7 +5,7 @@
  * has one spelling.
  */
 
-import { FEED_CHANGES_REF } from "./watch-feed-ddl.js";
+import { isWatchFunctionName } from "./watch-path.js";
 import { isComposite } from "../../contracts/catalog/composite.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import { isRange } from "../../contracts/catalog/range.js";
@@ -272,12 +272,9 @@ export function functionSql(object: FunctionObject, schema: string, replace: boo
     ? `language ${definition.language}${security}${path}`
     : `returns ${definition.returns} language ${definition.language} ${definition.volatility}${security}${path}`;
   if (definition.atomic) return `${head} ${tail} ${definition.body}`;
-  // A feed function names `okm_changes` in its own schema, whichever schema the plan creates it in.
-  const body = definition.body.includes(FEED_CHANGES_REF)
-    ? definition.body.replaceAll(
-        FEED_CHANGES_REF,
-        `${quoteIdent(schema)}.${quoteIdent("okm_changes")}`,
-      )
+  // A watch function names its tables in its own schema, whichever schema the plan creates it in.
+  const body = isWatchFunctionName(object.identity.name)
+    ? definition.body.replaceAll('"public".', `${quoteIdent(schema)}.`)
     : definition.body;
   return `${head} ${tail} as ${dollarQuote(body)}`;
 }
