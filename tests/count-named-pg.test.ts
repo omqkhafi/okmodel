@@ -2,7 +2,7 @@
  * `countOnly` names a raw fragment and returns the row count.
  *
  * On Bun.sql a proven hint is one Parse for many calls, and the same fragment
- * with a class stays unnamed. A `returning 1` column is int4. The adapter
+ * with a class is named after its first call. A `returning 1` column is int4. The adapter
  * counts rows and does not decode that cell. postgres.js and node-postgres
  * already name parameterised statements; the value they return has `length`
  * and no cell. A lost write is OKM1402 and is not run again.
@@ -111,7 +111,7 @@ async function stored(b: NamedBench<typeof app>, id: string) {
 
 postgresTest(
   gate,
-  "bun.sql: a count write is parsed once, and the same fragment as a class stays unnamed",
+  "bun.sql: a count write is parsed once, and the same fragment as a class is named after its first call",
   async () => {
     const relay = await startWireCounter(primaryUrl());
     const b = await openNamed(app, { url: relay.url, max: 1 });
@@ -152,22 +152,19 @@ postgresTest(
       expect(again?.kind).toBe("object");
       expect(JSON.parse(again?.payload ?? "null")).toEqual({ ticket: 1 });
 
-      relay.reset();
       const classNamed = (await b.db.statements()).routed.named;
-      for (let index = 0; index < 3; index += 1) {
+      for (let index = 0; index < 4; index += 1) {
         const rows = await raw(
           tableOf(b.db),
           Claim,
           "write",
           fragment`update runs set note = ${"class"}::text where id = ${ID}::uuid returning 1 as n`,
         );
+        // `returning 1` is int4, binary on a named statement.
         expect(rows.map((item) => item.n)).toEqual([1]);
+        await Bun.sleep(20);
       }
-      expect((await b.db.statements()).routed.named).toBe(classNamed);
-      const classWire = relay
-        .statements()
-        .filter((text) => text.includes("::text") && !text.includes("::text::jsonb"));
-      expect(classWire.length, "each class call is on the wire").toBeGreaterThanOrEqual(3);
+      expect((await b.db.statements()).routed.named - classNamed).toBe(3);
     } finally {
       await b.close();
       await relay.close();

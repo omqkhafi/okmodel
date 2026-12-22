@@ -6,14 +6,11 @@
  * the unnamed client. This module loads on the first hinted call. The default
  * mode never imports it.
  *
- * Bun reads some result types in binary on a named statement (`int4`, `bool`,
- * `numeric`, `float4`, `float8`, `bytea`, `timestamp`, `timestamptz`, `time`,
- * `int4[]`, `float4[]`), and a json string parameter is encoded twice. The
- * runtime only hints statements whose result types are in {@link PROVEN_TEXT}.
- * Every result is checked against the hint before it is read. A count hint
- * (`countOnly`) is the exception: the caller reads the row count, so the
- * adapter does not decode cells and does not compare result column OIDs.
- * `returning 1` is int4, which is binary on a named statement.
+ * Bun reads some result types in binary on a named statement. `bun-binary.ts` turns those cells
+ * into the text the unnamed client would have read, so any result type may be named. A json string
+ * parameter is encoded twice, so a typed call casts `$n::text::jsonb` and a raw statement with a
+ * json parameter stays unnamed. A raw statement with no types from a lock is described once, after
+ * its first unnamed call succeeded (`decision:raw-statements-run-named-under-named-on-bun`).
  *
  * Bun names a statement `P0`, `P1`, ... by a counter on each connection and has no option to
  * change it, so two clients that share a server connection (a transaction-mode pooler that does
@@ -25,12 +22,12 @@
 import { SQL as BunSQL } from "bun";
 
 import type { WireValue } from "../../contracts/driver.js";
-import { OkmError } from "../../contracts/error.js";
 import type { ReservedSQL, SQL } from "./bun-sql.js";
-import { PROVEN_TEXT, type NamedHint, type StatementsReport } from "./bunsql-shared.js";
+import type { NamedHint, StatementsReport } from "./bunsql-shared.js";
+import { toText } from "./bun-binary.js";
 import { closeWithin } from "./bun-close.js";
 import { idleMs } from "./idle-ms.js";
-import { createGate } from "./named-gate.js";
+import { createGate, RAW_SHAPES } from "./named-gate.js";
 import type { WireQuery } from "./session.js";
 
 /** What {@link createNamed} needs from the pool that owns it. */
@@ -71,11 +68,17 @@ export type Named = {
 };
 
 type Shape = {
-  readonly columns: readonly number[];
-  /** Row count only. Cells stay unread and column OIDs are not compared. */
-  readonly count: boolean;
-  seen: unknown;
   demoted: boolean;
+  /** Set on a raw shape: what is known about its parameters. */
+  raw?: Raw;
+};
+
+/**
+ * Whether a raw statement's parameters may be bound on a named statement. `new` waits for a first
+ * unnamed success. A recycle replaces the object, so a describe still in flight writes to the old one.
+ */
+type Raw = {
+  state: "new" | "describing" | "named" | "parameter-type" | "describe-failed";
 };
 
 /** The answer of {@link sharesServerConnections}: no sign of sharing, a sign of it, or no answer. */
@@ -173,6 +176,10 @@ async function sharesServerConnections(config: NamedConfig): Promise<Sharing> {
 }
 
 const WAITED = "okm-probe-wait";
+const JSON_OID = 114;
+const JSONB_OID = 3802;
+/** The wire byte of a true `bool`. */
+const T = 116;
 /** What a call gets when the endpoint was not shown to give each client its own server connection. */
 const REFUSED = Symbol("okm.named.refused");
 /** Longest the probe waits for one answer. A direct connection answers in a round trip. */
@@ -224,44 +231,52 @@ export function createNamed(config: NamedConfig): Named {
       ...(config.ssl !== undefined ? { tls: config.ssl } : {}),
       ...(config.channelBinding !== undefined ? { channelBinding: config.channelBinding } : {}),
     }) as unknown as SQL);
+  /** Raw shapes of this pool, at most {@link RAW_SHAPES}. */
+  const raws: Shape[] = [];
   const reset = async (): Promise<void> => {
+    // A migration may have changed a parameter's type, so a raw statement is described again.
+    for (const shape of raws) shape.raw = { state: "new" };
     const old = client;
     client = undefined;
     if (old !== undefined) await closeWithin(old, 1_000);
   };
-  const shapeOf = (
-    hint:
-      | { readonly text: string; readonly columns: readonly number[] }
-      | { readonly text: string; readonly count: true },
-  ) => {
-    const key = "count" in hint ? `count\0${hint.text}` : hint.text;
-    const count = "count" in hint;
+  const shapeOf = (hint: Exclude<NamedHint, { readonly because: string }>) => {
+    const raw = "rows" in hint;
+    const key = raw ? `raw\0${hint.text}` : "count" in hint ? `count\0${hint.text}` : hint.text;
     const found = gate.shape<Shape>(key, () => {
-      if (!count) {
-        for (const type of hint.columns) if (!PROVEN_TEXT.includes(type)) return "column-type";
-      }
-      return {
-        columns: count ? [] : hint.columns,
-        count,
-        seen: undefined,
-        demoted: false,
-      };
+      if (!raw) return { demoted: false };
+      if (raws.length >= RAW_SHAPES) return "raw-cap";
+      const shape: Shape = { demoted: false, raw: { state: "new" } };
+      raws.push(shape);
+      return shape;
     });
     return typeof found === "string" ? found : found.demoted ? "demoted" : found;
   };
-  const sameColumns = (shape: Shape, columns: unknown): boolean => {
-    if (columns === shape.seen) return true;
-    const list = (columns ?? []) as readonly { readonly type: number }[];
-    if (list.length !== shape.columns.length) return false;
-    for (let index = 0; index < list.length; index += 1) {
-      if ((list[index] as { type: number }).type !== shape.columns[index]) return false;
-    }
-    shape.seen = columns;
-    return true;
+
+  /**
+   * Asks the server for the parameter types of a statement that has just run unnamed, in one
+   * simple query on the unnamed client, so a transaction pooler sends all three parts to one server.
+   */
+  const describe = (text: string, raw: Raw): void => {
+    raw.state = "describing";
+    const name = `okm_d_${crypto.randomUUID().replaceAll("-", "")}`;
+    const sql = `PREPARE ${name} AS ${text}
+; WITH RECURSIVE p(t) AS (SELECT unnest(parameter_types)::oid FROM pg_catalog.pg_prepared_statements WHERE name = '${name}' UNION SELECT y.typbasetype FROM p JOIN pg_catalog.pg_type y ON y.oid = p.t WHERE y.typtype = 'd') SELECT coalesce(bool_or(p.t IN (${String(JSON_OID)}, ${String(JSONB_OID)})), false) FROM p; DEALLOCATE ${name}`;
+    void config.unnamed(sql, undefined).then(
+      (results) => {
+        const answer = (results as readonly (readonly (readonly Uint8Array[])[])[]).at(-2);
+        const json = answer?.[0]?.[0]?.[0];
+        raw.state =
+          json === undefined ? "describe-failed" : json === T ? "parameter-type" : "named";
+      },
+      () => {
+        raw.state = "describe-failed";
+      },
+    );
   };
 
   const attempt = (
-    hint: { readonly text: string; readonly write: boolean },
+    hint: Exclude<NamedHint, { readonly because: string }>,
     shape: Shape,
     text: string,
     params: readonly WireValue[] | undefined,
@@ -283,17 +298,10 @@ export function createNamed(config: NamedConfig): Named {
     return pending.then(
       (result) => {
         if (result === REFUSED) return plain();
-        if (!shape.count) {
-          const columns = (result as { columns?: unknown }).columns;
-          if (!sameColumns(shape, columns)) {
-            shape.demoted = true;
-            // A write that returned rows has run. It is not run again.
-            if (hint.write) throw changed();
-            return plain();
-          }
-        }
         gate.ran();
-        return shape.count ? counted(result) : result;
+        if ("count" in hint) return counted(result);
+        toText(result, (result as { columns?: unknown }).columns);
+        return result;
       },
       (error: unknown) => {
         const errno = (error as { errno?: unknown } | null)?.errno;
@@ -330,6 +338,24 @@ export function createNamed(config: NamedConfig): Named {
       if (gate.blocked()) return gate.skip("breaker");
       const shape = shapeOf(hint);
       if (typeof shape === "string") return gate.skip(shape);
+      const raw = shape.raw;
+      if (raw !== undefined && "rows" in hint && raw.state !== "named") {
+        if (raw.state === "new" && hint.params !== undefined) {
+          raw.state = hint.params.some((type) => type === "json" || type === "jsonb")
+            ? "parameter-type"
+            : "named";
+        }
+        if (raw.state === "new") {
+          gate.skip("first-call");
+          // Only a success proves the text is one statement, which the describe relies on.
+          return (_text, _params) =>
+            config.unnamed(text, params).then((result) => {
+              if (raw.state === "new") describe(hint.text, raw);
+              return result;
+            }) as WireQuery;
+        }
+        if (raw.state !== "named") return gate.skip(raw.state);
+      }
       return (_text, _params) => attempt(hint, shape, text, params);
     },
     report: () => gate.report(),
@@ -354,18 +380,4 @@ function counted(result: unknown): {
   const rows: [][] = [];
   for (let index = 0; index < length; index += 1) rows.push([]);
   return { count: length, rows };
-}
-
-function changed(): OkmError {
-  return new OkmError(
-    "OKM1120",
-    "The result columns of a named statement changed while it ran, and the write had already happened.",
-    {
-      kind: "unavailable",
-      fix: {
-        summary:
-          "Read the row to see the write, and do not run it again. The statement now runs unnamed.",
-      },
-    },
-  );
 }

@@ -120,3 +120,11 @@ test("NaN and Infinity in a real or double read name the column and not the valu
   }
   expect(decode("0.30000000000000004")).toBe(0.30000000000000004);
 });
+
+test("instantText moves a BC instant and a five digit year to UTC like any other", () => {
+  expect(instantText("0044-03-15 12:00:00+00 BC")).toBe("0044-03-15T12:00:00.000000Z BC");
+  expect(instantText("0044-03-15 15:06:52.5+03:06:52 BC")).toBe("0044-03-15T12:00:00.500000Z BC");
+  expect(instantText("0001-01-01 00:30:00+02")).toBe("0001-12-31T22:30:00.000000Z BC");
+  expect(instantText("0001-12-31 23:00:00-02 BC")).toBe("0001-01-01T01:00:00.000000Z");
+  expect(instantText("54088-09-13 05:16:24+03")).toBe("54088-09-13T02:16:24.000000Z");
+});

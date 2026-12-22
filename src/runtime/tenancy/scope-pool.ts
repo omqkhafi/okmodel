@@ -7,7 +7,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
-import { commitAndClear } from "../commit-clear.js";
+import { commitAndClear, readUnit } from "../commit-clear.js";
 import type { Signer } from "../session/signed.js";
 import type {
   DriverConnection,
@@ -77,7 +77,8 @@ function statementOf(text: string, params: readonly WireValue[] | undefined): St
 }
 
 /**
- * Runs one statement inside `BEGIN READ ONLY` after the scope's `set_config`.
+ * Runs one statement inside `BEGIN READ ONLY` after the scope's `set_config`, in one round trip
+ * where the driver can ({@link readUnit}).
  *
  * The caller releases the connection. A failure rolls the transaction back.
  *
@@ -95,14 +96,10 @@ export async function runReadOnly(
   prelude: Statement,
   options: ExecuteOptions | undefined,
 ): Promise<ExecuteResult> {
-  await conn.execute("begin read only");
   try {
-    await conn.execute(prelude.text, prelude.params);
-    const result = await conn.execute(text, params, options);
-    await commitAndClear(conn);
-    return result;
+    const [result] = await readUnit(conn, [prelude], [statementOf(text, params)], options);
+    return result!;
   } catch (error) {
-    await conn.execute("rollback").catch(() => undefined);
     mapSetRole(prelude, error);
   }
 }

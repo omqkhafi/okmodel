@@ -95,17 +95,20 @@ export function localText(wire: string): string {
  * ISO text of an instant in UTC: `2026-11-03T09:00:53.582634Z`.
  *
  * Postgres sends `2026-11-03 09:00:53.582634+00`. Another offset, seconds
- * included, is moved to UTC and the microseconds are kept. `infinity` and BC dates come back as sent.
+ * included, is moved to UTC and the microseconds are kept. A BC instant is moved
+ * the same way and keeps its ` BC` suffix. `infinity`, and a year past 275760 in a
+ * zone that is not UTC, come back as sent.
  *
  * @param wire - Text from Postgres or from `to_char`
  * @returns ISO-8601 instant text
  */
 export function instantText(wire: string): string {
-  const match = /^(.+?)(Z|[+-][\d:]+)$/.exec(wire);
+  const bc = wire.endsWith(" BC");
+  const match = /^(.+?)(Z|[+-][\d:]+)$/.exec(bc ? wire.slice(0, -3) : wire);
   if (match === null) return wire;
   const local = localText(match[1] ?? "");
   const zone = match[2] ?? "";
-  if (/^(Z|[+-]00(:00)*)$/.test(zone)) return `${local}Z`;
+  if (/^(Z|[+-]00(:00)*)$/.test(zone)) return `${local}Z${bc ? " BC" : ""}`;
   // `+HH`, `+HH:MM`, or `+HH:MM:SS`. A zone with a seconds part is a local mean time
   // before standardisation: `Asia/Riyadh` printed a 1900 instant as `+03:06:52`.
   const parts = /^([+-])(\d\d)(?::(\d\d))?(?::(\d\d))?$/.exec(zone);
@@ -113,6 +116,27 @@ export function instantText(wire: string): string {
   const offset =
     (Number(parts[2]) * 3600 + Number(parts[3] ?? 0) * 60 + Number(parts[4] ?? 0)) *
     (parts[1] === "-" ? -1 : 1);
-  const at = Date.parse(`${local.slice(0, 19)}Z`) - offset * 1000;
-  return Number.isNaN(at) ? wire : `${new Date(at).toISOString().slice(0, 19)}${local.slice(19)}Z`;
+  return shifted(local, offset, bc) ?? wire;
+}
+
+/**
+ * {@link instantText} of a wall time in a zone. The year is set apart from the rest, because
+ * `Date.parse` takes four digits and counts astronomically: 1 BC is year 0.
+ */
+function shifted(local: string, offset: number, bc: boolean): string | undefined {
+  const dash = local.indexOf("-");
+  const year = Number(local.slice(0, dash));
+  // 2000 is a leap year, so every month and day parses before the year is set.
+  const wall = new Date(`2000${local.slice(dash, dash + 15)}Z`);
+  wall.setUTCFullYear(bc ? 1 - year : year);
+  const at = wall.getTime() - offset * 1000;
+  // Past year 275760 a `Date` has no value, and the text stays as sent.
+  if (Number.isNaN(at)) return undefined;
+  const moved = new Date(at);
+  const found = moved.getUTCFullYear();
+  if (Number.isNaN(found)) return undefined;
+  const shown = String(found > 0 ? found : 1 - found).padStart(4, "0");
+  // `-MM-DDTHH:MM:SS`, whatever width the year has.
+  const rest = moved.toISOString().slice(-20, -5);
+  return `${shown}${rest}${local.slice(dash + 15)}Z${found > 0 ? "" : " BC"}`;
 }

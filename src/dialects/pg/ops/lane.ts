@@ -16,7 +16,7 @@
  */
 
 import type { CallGuard } from "../../../contracts/calls.js";
-import type { DriverPool } from "../../../contracts/driver.js";
+import type { DriverPool, ExecuteOptions } from "../../../contracts/driver.js";
 import { OkmError, throwNamed } from "../../../contracts/error.js";
 import type { ColumnModel, QuerySchema, TableModel } from "../model.js";
 import { quoteIdent } from "../quote.js";
@@ -51,6 +51,10 @@ type LaneSession = {
   readonly connected: Promise<void>;
   readonly pool: Pick<DriverPool, "execute">;
   readonly timeouts?: { readonly statement?: number };
+  /** Set on a pool opened with `named()`. */
+  readonly n?: object;
+  /** Set inside `tx()`. */
+  readonly tx?: object;
   /** Set by `guarded()`. A raw call asks it first. */
   readonly guard?: CallGuard;
   /** Set on a read-only client, which runs no raw text: it could set the role back. */
@@ -480,17 +484,27 @@ async function rawClass<C extends new () => object>(
     const result =
       call.kind === WRITE
         ? await sentWrite(handle, call.lane, call.text, call.params, call.trust)
-        : await call.lane.session.pool.execute(
-            call.text,
-            call.params,
-            call.lane.session.timeouts?.statement === undefined
-              ? undefined
-              : { timeout: call.lane.session.timeouts.statement },
-          );
+        : await call.lane.session.pool.execute(call.text, call.params, readOptions(call));
     return decodeRows(cls, result.rows, call.indexed) as InstanceType<C>[];
   } catch (error) {
     return raise(call.lane, error);
   }
+}
+
+/**
+ * Options of a class-raw read. On a pool opened with `named()`, outside `tx()`, the adapter may
+ * name the statement (`decision:raw-statements-run-named-under-named-on-bun`).
+ */
+function readOptions(call: CompiledCall): ExecuteOptions | undefined {
+  const { n, tx, timeouts } = call.lane.session;
+  const timeout = timeouts?.statement;
+  const named =
+    n !== undefined && tx === undefined ? { text: call.text, rows: true, write: false } : undefined;
+  if (timeout === undefined && named === undefined) return undefined;
+  return {
+    ...(timeout === undefined ? {} : { timeout }),
+    ...(named === undefined ? {} : { named }),
+  } as ExecuteOptions;
 }
 
 async function rawCount(

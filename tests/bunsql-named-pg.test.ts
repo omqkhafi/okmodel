@@ -162,24 +162,23 @@ postgresTest(gate, "a filter that is not a key stays unnamed", async () => {
   });
 });
 
-postgresTest(gate, "a read of an integer column stays unnamed and returns the value", async () => {
+postgresTest(gate, "a read of an integer column runs named and returns the value", async () => {
   await bench(async (b) => {
     const cells = tableOf(b.db, "cells");
     await cells.insert({ id: "a", i: 7, b: true });
     const before = (await seen(b)).named;
     const row = await cells.one({ where: { id: "a" } });
     expect(row).toMatchObject({ i: 7, b: true });
-    expect((await seen(b)).named).toBe(before);
-    expect((await b.db.statements()).unnamedBecause["result-type"]).toBeGreaterThan(0);
+    expect((await seen(b)).named).toBe(before + 1);
   });
 });
 
-postgresTest(gate, "a write that returns an integer column stays unnamed", async () => {
+postgresTest(gate, "a write that returns an integer column runs named", async () => {
   await bench(async (b) => {
     const cells = tableOf(b.db, "cells");
     const row = (await cells.insert({ id: "a", i: 9 })) as Row;
     expect(row).toMatchObject({ i: 9 });
-    expect((await seen(b)).named).toBe(0);
+    expect((await seen(b)).named).toBe(1);
   });
 });
 
@@ -275,7 +274,7 @@ postgresTest(gate, "named mode loads the module once a hinted call arrives", asy
     import { open } from "./src/adapters/pg/bunsql.js";
     import { named } from "./src/runtime/pg/named.js";
     const pool = open({ url: ${JSON.stringify(primaryUrl())}, prepared: named() });
-    await pool.execute("select $1::text", ["x"], { named: { text: "select $1::text", columns: [25], write: false } });
+    await pool.execute("select $1::text", ["x"], { named: { text: "select $1::text", write: false } });
     const loaded = Object.keys(require.cache).filter((path) => /bunsql-named/.test(path));
     await pool.close();
     console.log(JSON.stringify(loaded.length));
@@ -314,7 +313,7 @@ postgresTest(gate, "1,500 distinct shapes stop at 512 named and send no Close fr
     for (let i = 0; i < 1_500; i += 1) {
       const text = `select $1::text as c${String(i)}`;
       const result = await pool.execute(text, ["x"], {
-        named: { text, columns: [25], write: false },
+        named: { text, write: false },
       } as never);
       expect(result.rows).toEqual([["x"]]);
     }
@@ -456,7 +455,7 @@ const engine = schema({
 
 postgresTest(
   gate,
-  "key-value get, set, delete, and a runs append run named; a signal fan-out read and an integer column do not",
+  "key-value get, set, delete, and a runs append run named; an integer column; a signal fan-out read does not",
   async () => {
     const b = await openNamed(engine);
     try {
@@ -488,7 +487,7 @@ postgresTest(
         append: "named",
         fanout: "unnamed",
         delete: "named",
-        counted: "unnamed",
+        counted: "named",
       });
     } finally {
       await b.close();
