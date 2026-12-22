@@ -36,6 +36,8 @@ export type SessionKeyFacts = {
   /** `pg_has_role(role, owner, 'usage')` when the role is not the owner. */
   readonly member: boolean;
   readonly ownerName: string;
+  /** The facts are the login's, read while another role was set. */
+  readonly login?: boolean;
 };
 
 /**
@@ -49,23 +51,25 @@ export function keyTableRef(namespace: string): string {
 
 const KEY_COLUMNS = ["kid", "ikey", "okey"];
 
-/** `select (kid, ikey)` for the columns the role holds `name` on, when it does not hold the table. */
-function columnGrant(name: "select" | "insert" | "update"): string {
+/** `select (kid, ikey)` for the columns role `r` holds `name` on, when it does not hold the table. */
+function columnGrant(r: string, name: "select" | "insert" | "update"): string {
   const columns = KEY_COLUMNS.map(
     (column) =>
-      `case when has_column_privilege(r.oid, okm_kt.oid, '${column}', '${name}') then '${column}' end`,
+      `case when has_column_privilege(${r}.oid, okm_kt.oid, '${column}', '${name}') then '${column}' end`,
   ).join(", ");
-  return `case when not has_table_privilege(r.oid, okm_kt.oid, '${name}') and has_any_column_privilege(r.oid, okm_kt.oid, '${name}') then '${name} (' || concat_ws(', ', ${columns}) || ')' end`;
+  return `case when not has_table_privilege(${r}.oid, okm_kt.oid, '${name}') and has_any_column_privilege(${r}.oid, okm_kt.oid, '${name}') then '${name} (' || concat_ws(', ', ${columns}) || ')' end`;
 }
 
 /** The held write privileges as one list, so the message names what to revoke. */
-const WRITES_COLUMN = `concat_ws(', ', ${["insert", "update", "delete", "truncate"]
-  .flatMap((name) => [
-    `case when has_table_privilege(r.oid, okm_kt.oid, '${name}') then '${name}' end`,
-    // Delete and truncate have no column form.
-    ...(name === "insert" || name === "update" ? [columnGrant(name)] : []),
-  ])
-  .join(", ")})`;
+function writesColumn(r: string): string {
+  return `concat_ws(', ', ${["insert", "update", "delete", "truncate"]
+    .flatMap((name) => [
+      `case when has_table_privilege(${r}.oid, okm_kt.oid, '${name}') then '${name}' end`,
+      // Delete and truncate have no column form.
+      ...(name === "insert" || name === "update" ? [columnGrant(r, name)] : []),
+    ])
+    .join(", ")})`;
+}
 
 /**
  * The join the columns read. `r` is the role row of the check.
@@ -76,14 +80,23 @@ export function sessionKeyJoin(table: string): string {
   return ` left join pg_class okm_kt on okm_kt.oid = to_regclass(${quoteLiteral(table)})`;
 }
 
-/** The columns of {@link SessionKeyFacts}, in order. */
-export const SESSION_KEY_COLUMNS = `, r.rolname, (okm_kt.oid is null)::text, coalesce(has_table_privilege(r.oid, okm_kt.oid, 'select'), false)::text, coalesce(r.oid = okm_kt.relowner, false)::text, coalesce(r.oid <> okm_kt.relowner and pg_has_role(r.oid, okm_kt.relowner, 'usage'), false)::text, coalesce(pg_get_userbyid(okm_kt.relowner), ''), ${WRITES_COLUMN}, coalesce(${columnGrant("select")}, '')`;
+/** How many columns {@link sessionKeyColumns} adds. */
+export const SESSION_KEY_WIDTH = 8;
+
+/**
+ * The columns of {@link SessionKeyFacts}, in order, for the `pg_roles` row aliased `r`.
+ *
+ * @param r - Alias of the role the facts are about
+ */
+export function sessionKeyColumns(r: string): string {
+  return `, ${r}.rolname, (okm_kt.oid is null)::text, coalesce(has_table_privilege(${r}.oid, okm_kt.oid, 'select'), false)::text, coalesce(${r}.oid = okm_kt.relowner, false)::text, coalesce(${r}.oid <> okm_kt.relowner and pg_has_role(${r}.oid, okm_kt.relowner, 'usage'), false)::text, coalesce(pg_get_userbyid(okm_kt.relowner), ''), ${writesColumn(r)}, coalesce(${columnGrant(r, "select")}, '')`;
+}
 
 /**
  * Reads the facts back from a row of the role check.
  *
  * @param row - The row, as the statement returned it
- * @param at - Index of the first column {@link SESSION_KEY_COLUMNS} added
+ * @param at - Index of the first column {@link sessionKeyColumns} added
  * @param table - The ref the join named
  */
 export function sessionKeyFacts(
@@ -128,6 +141,7 @@ export function sessionKeyText(
   const owner = quoteIdent(facts.ownerName);
   const table = facts.table;
   const reads = facts.canSelect ? "select" : facts.columnSelect;
+  const who = facts.login === true ? "The login role" : "The session role";
   switch (reason) {
     case "missing":
       return {
@@ -136,22 +150,22 @@ export function sessionKeyText(
       };
     case "readable":
       return {
-        message: `The session role ${role} can read ${table}, the table of signing keys${facts.canSelect ? "" : `, through a column-level grant: ${reads}`}. A role that reads it can sign a context for any tenant.`,
+        message: `${who} ${role} can read ${table}, the table of signing keys${facts.canSelect ? "" : `, through a column-level grant: ${reads}`}. A role that reads it can sign a context for any tenant.`,
         fix: `Remove the grant: revoke ${reads} on ${table} from ${role}, and from public or from the role ${role} inherits it through. The table stays owned by the migration role with no grants.`,
       };
     case "writable":
       return {
-        message: `The session role ${role} has ${facts.writes} on ${table}, the table of signing keys. A role that writes it can add a key of its own and sign a context for any tenant.`,
+        message: `${who} ${role} has ${facts.writes} on ${table}, the table of signing keys. A role that writes it can add a key of its own and sign a context for any tenant.`,
         fix: `Remove the grant: revoke ${facts.writes} on ${table} from ${role}, and from public or from the role ${role} inherits it through. The table stays owned by the migration role with no grants.`,
       };
     case "owner":
       return {
-        message: `The session role ${role} owns ${table}, the table of signing keys, so it can read and rewrite every key.`,
+        message: `${who} ${role} owns ${table}, the table of signing keys, so it can read and rewrite every key.`,
         fix: "Connect the app as a role that is not the migration role. Keep the owner for okm migrate apply.",
       };
     case "member":
       return {
-        message: `The session role ${role} is a member of ${owner}, which owns ${table}, the table of signing keys. A member can read every key.`,
+        message: `${who} ${role} is a member of ${owner}, which owns ${table}, the table of signing keys. A member can read every key.`,
         fix: `Remove the membership: revoke ${owner} from ${role}. Keep the migration role out of the app role's memberships.`,
       };
   }

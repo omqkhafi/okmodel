@@ -135,6 +135,10 @@ export type Session = {
   readonly role?: string;
   /** From `hatches.trusted`. Throws OKM1703 for settings that may not use `trusted()`. Absent when the session does not restrict it. */
   readonly vetTrusted?: (settings: Session["settings"]) => void;
+  /** Set on a client opened with `connect({ readOnly })`. */
+  readonly readOnly?: import("./session/read-only.js").ReadOnly;
+  /** Set by `rlsTenancy` on a read-only client. */
+  verifyRole?: () => Promise<void>;
   /** Signs the context of each unit. Absent unless the session is `signed`. */
   readonly signer?: import("./session/signed.js").Signer;
   /**
@@ -215,6 +219,10 @@ export function createClient<
         readonly hook: SchemaHook;
         readonly role?: string;
         readonly vetTrusted?: Session["vetTrusted"];
+        readonly openReadOnly?: (
+          value: unknown,
+          model: QuerySchema["model"],
+        ) => NonNullable<Session["readOnly"]>;
       }
     | undefined = undefined,
 >(
@@ -252,6 +260,7 @@ export function createClient<
     readonly listenUrl?: string | undefined;
     readonly listenTls?: Session["listenTls"] | undefined;
     readonly targetUrl?: string | undefined;
+    readonly readOnly?: boolean | { readonly role: string } | undefined;
   },
   ownsPool?: boolean,
 ): Connected<S, C> {
@@ -268,6 +277,7 @@ export function createClient<
   const txOutcome = connectOutcome(options.tx, pool);
   const bounds = poolConfig(options);
   const closing: Session["closing"] = { current: undefined, early: false };
+  const readOnly = readOnlyOf(options.readOnly, options.session, schema);
   const checked = checkServer(
     pool,
     schema,
@@ -297,7 +307,7 @@ export function createClient<
     cid: clientSeq++,
     schema,
     ns: namespace,
-    pool,
+    pool: readOnly === undefined ? pool : readOnly.pool(pool),
     ownsPool: owned,
     http,
     includeValues,
@@ -321,6 +331,7 @@ export function createClient<
     ...(options.session?.vetTrusted !== undefined
       ? { vetTrusted: options.session.vetTrusted }
       : {}),
+    ...(readOnly === undefined ? {} : readOnlyFields(readOnly)),
     ...signerOf(options.session),
     ...namedOf(pool),
     ...(options.listenUrl !== undefined ? { listenUrl: options.listenUrl } : {}),
@@ -330,6 +341,39 @@ export function createClient<
     closing,
   };
   return openClient(session, true) as unknown as Connected<S, C>;
+}
+
+/** The read-only state `connect({ readOnly })` asked for. The session module builds it. */
+function readOnlyOf(
+  value: unknown,
+  session:
+    | {
+        readonly openReadOnly?: (
+          value: unknown,
+          model: QuerySchema["model"],
+        ) => NonNullable<Session["readOnly"]>;
+      }
+    | undefined,
+  schema: QuerySchema,
+): Session["readOnly"] {
+  if (value === undefined || value === false) return undefined;
+  if (session?.openReadOnly === undefined) {
+    throw new OkmError("OKM1120", "connect({ readOnly }) needs a session.", {
+      fix: { summary: 'Pass session: sessionSettings({}) from "okmodel/session".' },
+    });
+  }
+  return session.openReadOnly(value, schema.model);
+}
+
+/** What a read-only client's session holds. Its role replaces the session's. */
+function readOnlyFields(readOnly: NonNullable<Session["readOnly"]>): Partial<Session> {
+  return {
+    readOnly,
+    ...(readOnly.role === undefined ? {} : { role: readOnly.role }),
+    vetTrusted: () => {
+      throw readOnly.refused("trusted");
+    },
+  };
 }
 
 /**
@@ -649,6 +693,7 @@ export function tableApi(
   // `raw` and `explain` read this. The symbol is not a method, so an app that
   // never imports those functions does not keep them.
   (api as Record<symbol, unknown>)[Symbol.for("okm.lane")] = [session, table, mapError, loadRaw];
+  session.readOnly?.table(api, rejectedRead);
   session.guard?.wrapTable(
     api,
     table,

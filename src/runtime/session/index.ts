@@ -21,8 +21,9 @@ import type { SchemaHook } from "../../dialects/pg/model.js";
 import type { SchemaSession, SessionContribution } from "../../dialects/pg/session-slot.js";
 import type { RolesInput } from "../../dialects/pg/role/config.js";
 import { readRoleResolver } from "./role-slot.js";
-import { INNER, isWrapped, wrapPool, type Setting } from "../tenancy/scope-pool.js";
+import { INNER, isWrapped, wrapPool, type Setting, type Tenant } from "../tenancy/scope-pool.js";
 import { refuseHatch } from "../tenancy/refuse.js";
+import { openReadOnly, type ReadOnly } from "./read-only.js";
 import { contributeSigned, type GetterSpec } from "./signed-catalog.js";
 import {
   createSigner,
@@ -172,6 +173,8 @@ export type SessionContext<M extends AnySettingMap = AnySettingMap> = SchemaSess
   readonly handles: SessionHandles<M>;
   /** SQL role name for `SET LOCAL ROLE`, when `role` was set. */
   readonly role?: string;
+  /** Builds the state of a client opened with `connect({ readOnly })`. */
+  readonly openReadOnly: typeof openReadOnly;
   /** The `signed` option after it was read. */
   readonly signed?: SignedConfig;
   /** Signs each unit's context. Present when `signed` was set. */
@@ -305,6 +308,7 @@ export function sessionSettings(
   const context = {
     hook: ((target, ctx) => install(target, ctx, entries, hatches)) satisfies SchemaHook,
     handles: handlesOf(entries, signed !== undefined) as SessionHandles<AnySettingMap>,
+    openReadOnly,
     ...(role !== undefined ? { role } : {}),
     ...(hatches !== undefined ? { hatches } : {}),
     ...(hatches?.trusted !== undefined
@@ -518,11 +522,14 @@ function install(
   const held = ctx.session as
     | {
         pool: DriverPool;
-        readonly scope?: object;
+        readonly scope?: Tenant;
         readonly settings?: Pairs;
         readonly role?: string;
         readonly tx?: object;
         readonly signer?: Signer;
+        readonly readOnly?: ReadOnly;
+        /** Set by `rlsTenancy` on a read-only client: its check, with the columns of this one. */
+        readonly verifyRole?: () => Promise<void>;
         readonly schema: { readonly tenancy?: { readonly strategy?: string } };
       }
     | undefined;
@@ -531,8 +538,16 @@ function install(
     target.with = (values: unknown) =>
       set((was) => merge(entries, was, values, held?.signer !== undefined));
   // `trusted()` is a function, not a method. A tenant root has no table handle to read a session from, so the client carries the check.
-  if (hatches?.trusted !== undefined) {
-    const vet = trustedVet(hatches.by, hatches.trusted, entries);
+  const readOnly = held?.readOnly;
+  const vet =
+    readOnly !== undefined
+      ? (): never => {
+          throw readOnly.refused("trusted");
+        }
+      : hatches?.trusted !== undefined
+        ? trustedVet(hatches.by, hatches.trusted, entries)
+        : undefined;
+  if (vet !== undefined) {
     Object.defineProperty(target, Symbol.for("okm.vetTrusted"), {
       value: () => vet(held?.settings),
     });
@@ -555,17 +570,34 @@ function install(
     };
   }
   if (held === undefined) return;
+  target.adhoc ??= (text: unknown, options?: unknown) => {
+    const required = entries.find((entry) => entry.required);
+    return import("./adhoc.js").then((mod) =>
+      mod.adhoc(
+        held,
+        text,
+        options,
+        held.settings !== undefined || required === undefined
+          ? undefined
+          : () => {
+              throw missing(required);
+            },
+      ),
+    );
+  };
   const signer = held.signer;
+  // A role or a read-only client wraps even with nothing else to set: the unit must not run as the login.
+  const always = signer !== undefined || held.role !== undefined || readOnly !== undefined;
   if (held.settings === undefined) {
     if (entries.some((entry) => entry.required) && !("~refused" in held.pool)) {
       held.pool = refusing(held.pool, entries);
     }
     // A signed unit always sends its context, empty when it has none, so a session-level SET cannot stand in.
-    if (signer === undefined) return;
+    if (!always) return;
   }
   const settings = held.settings ?? [];
   // Under rls a scoped client sets the tenant and these in one statement.
-  if (signer === undefined && (settings.length === 0 || isWrapped(held.pool))) return;
+  if (!always && settings.length === 0) return;
   if (isWrapped(held.pool)) return;
   if (held.scope !== undefined && held.schema.tenancy?.strategy === "rls") return;
   held.pool = wrapPool(
@@ -573,10 +605,31 @@ function install(
     undefined,
     settings,
     held.tx !== undefined,
-    () => Promise.resolve(),
+    readOnly === undefined ? undefined : checkOf(held, readOnly),
     held.role,
     signer,
   );
+}
+
+/** The read-only check a root client's units wait for: the one `rlsTenancy` set, or its own. */
+function checkOf(
+  held: {
+    readonly pool: DriverPool;
+    readonly role?: string;
+    readonly tx?: object;
+    readonly verifyRole?: () => Promise<void>;
+  },
+  readOnly: ReadOnly,
+): () => Promise<void> {
+  if (held.verifyRole !== undefined) return held.verifyRole;
+  // Under the refusing pool of a skipped with(), which fails every statement.
+  const pool = (held.pool as { readonly [INNER]?: DriverPool })[INNER] ?? held.pool;
+  const check = (): Promise<void> => readOnly.load().then((state) => state.check(pool, held.role));
+  // `tx()` calls this before it reserves a connection.
+  if (held.tx === undefined) {
+    Object.defineProperty(pool, "okmEnsure", { value: check, configurable: true });
+  }
+  return check;
 }
 
 function merge(

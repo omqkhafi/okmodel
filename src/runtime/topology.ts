@@ -475,6 +475,9 @@ export async function connectTopology<
     invalidOption('Table "route" collides with client.route().', "Rename the table.");
   }
   refuseRouting(options.routing);
+  if ((options as { readonly readOnly?: unknown }).readOnly !== undefined) {
+    invalidOption("readOnly does not take a topology.", "Connect the read-only client to one URL.");
+  }
   const consistency = readConsistency(options.routing?.consistency);
   const maxLag = readMaxLag(options.routing?.maxLag);
   const select = readSelect(options.routing?.select);

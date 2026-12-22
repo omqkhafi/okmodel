@@ -31,16 +31,19 @@ import type { Names } from "../../dialects/pg/casing.js";
 import { quoteLiteral } from "../../dialects/pg/quote.js";
 import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
 import type { SchemaHookCtx } from "../../dialects/pg/model.js";
-import { commitAndClear } from "../commit-clear.js";
+import type { ReadOnly } from "../session/read-only.js";
+import { executeAsRole } from "./as-role.js";
 import type { Signer } from "../session/signed.js";
 import {
   assertSessionKeys,
   keyTableRef,
-  SESSION_KEY_COLUMNS,
+  SESSION_KEY_WIDTH,
+  sessionKeyColumns,
   sessionKeyFacts,
   sessionKeyJoin,
 } from "../session/key-guard.js";
 import { columnTenancy } from "./index.js";
+import { RlsRoleError } from "./role-error.js";
 import { assertTenantKeyType, type TenantKeyType } from "./key-type.js";
 import { readIndexPolicy } from "./index-shape.js";
 import {
@@ -52,44 +55,7 @@ import {
   type Tenant,
 } from "./scope-pool.js";
 
-/** Why {@link RlsRoleError} refused the role. */
-export type RlsRoleReason = "owner" | "superuser" | "bypassrls";
-
-const ROLE_MESSAGE: Readonly<Record<RlsRoleReason, string>> = {
-  owner:
-    "The connected role owns the tenant tables, so it can turn row-level security off or change the policies. FORCE ROW LEVEL SECURITY applies the policies to an owner, and the owner can still undo it.",
-  superuser: "The connected role is a superuser, so row-level security would not apply.",
-  bypassrls: "The connected role has BYPASSRLS, so row-level security would not apply.",
-};
-
-const ROLE_FIX =
-  "Connect as a role that is not the table owner, a superuser, or BYPASSRLS. Grant that role the table privileges it needs and keep the owner for migrations.";
-
-/**
- * OKM1707. The role would not be subject to the policies.
- *
- * `reason` says which check failed. Superuser wins over `BYPASSRLS`, which
- * wins over table owner.
- */
-export class RlsRoleError extends OkmError {
-  readonly reason: RlsRoleReason;
-
-  /**
-   * @param reason - Which privilege bypassed row-level security
-   * @param endpoint - Endpoint that answered the check. The message names it
-   */
-  constructor(reason: RlsRoleReason, endpoint?: string) {
-    const named =
-      endpoint === undefined
-        ? ROLE_MESSAGE[reason]
-        : `${ROLE_MESSAGE[reason]} Endpoint ${endpoint}.`;
-    super("OKM1707", named, {
-      fix: { summary: ROLE_FIX },
-    });
-    this.name = "OkmError";
-    this.reason = reason;
-  }
-}
+export { RlsRoleError, type RlsRoleReason } from "./role-error.js";
 
 const TRAIT = "okm.rls";
 
@@ -136,6 +102,10 @@ type HookSession = {
   readonly role?: string;
   readonly tx?: unknown;
   readonly signer?: Signer;
+  /** Set on a client opened with `readOnly`. */
+  readonly readOnly?: ReadOnly;
+  /** The check the session hook runs before a unit of a root client. */
+  verifyRole?: () => Promise<void>;
   /** The catalog namespace of the connected client. */
   readonly ns: string;
   readonly schema: { readonly model: Model };
@@ -435,18 +405,24 @@ function arm(ctx: SchemaHookCtx, key: string, state: RlsState): (() => Promise<v
   const tables = tenantTables(session.schema.model, key, state);
   // A signed schema also checks the key table, which placement puts in the catalog namespace.
   const keys = state.mode === "signed" ? keyTableRef(session.ns) : undefined;
-  const check = (): Promise<void> => checkEndpoint(raw, "primary", 0, tables, session.role, keys);
+  const readOnly = session.readOnly;
+  const check = (): Promise<void> =>
+    checkEndpoint(raw, "primary", 0, tables, session.role, keys, readOnly);
   const verify = (pool: DriverPool): Promise<void> =>
     (raw as RoutedPool).okmGuardInstalled === true
       ? Promise.resolve()
-      : checkEndpoint(pool, "primary", 0, tables, session.role, keys);
+      : checkEndpoint(pool, "primary", 0, tables, session.role, keys, readOnly);
   // `tx()` calls this before it reserves a connection. A role makes the check open a transaction of its
   // own, so it must not first run on the connection `tx()` holds, where one connection may be all there is.
-  if (session.role !== undefined) {
+  if (session.role !== undefined || readOnly !== undefined) {
     Object.defineProperty(raw, "okmEnsure", {
       value: () => verify(raw),
       configurable: true,
     });
+  }
+  if (readOnly !== undefined) {
+    const held = session.pool;
+    session.verifyRole = () => verify(held);
   }
   if (session.scope === undefined || isWrapped(session.pool)) return check;
   const inner = session.pool;
@@ -527,6 +503,7 @@ function checkEndpoint(
   tables: readonly TenantGuard[],
   role?: string,
   keys?: string,
+  readOnly?: ReadOnly,
 ): Promise<void> {
   const owner = checkedPool(pool);
   let generations = guardChecks.get(owner);
@@ -536,7 +513,8 @@ function checkEndpoint(
   }
   const existing = generations.get(generation);
   if (existing !== undefined) return existing;
-  const pending = verifyEndpoint(role === undefined ? pool : owner, endpoint, tables, role, keys);
+  const on = role === undefined ? pool : owner;
+  const pending = verifyEndpoint(on, endpoint, tables, role, keys, readOnly);
   generations.set(generation, pending);
   void pending.catch(() => {
     if (generations.get(generation) === pending) generations.delete(generation);
@@ -550,6 +528,7 @@ async function verifyEndpoint(
   tables: readonly TenantGuard[],
   role?: string,
   keys?: string,
+  readOnly?: ReadOnly,
 ): Promise<void> {
   const idents =
     tables.length === 0 ? "" : tables.map((table) => quoteLiteral(table.ref)).join(", ");
@@ -573,9 +552,17 @@ async function verifyEndpoint(
       ? ""
       : ` left join unnest(${names}) as listed(relname) on true left join pg_class c on c.oid = to_regclass(listed.relname) and c.relkind in ('r', 'p') left join pg_policy p on p.polrelid = c.oid`;
   // A signed schema also reads the key table facts, in the same statement. An unsigned one sends the same text as before.
-  const keyColumns = keys === undefined ? "" : SESSION_KEY_COLUMNS;
+  const keyColumns = keys === undefined ? "" : sessionKeyColumns("r");
   const keyJoin = keys === undefined ? "" : sessionKeyJoin(keys);
-  const sql = `select r.rolsuper::text, r.rolbypassrls::text, (${owns})::text${policies}${keyColumns} from pg_roles r${join}${keyJoin} where r.rolname = current_user`;
+  // Under `SET ROLE` the login's own reach on the keys is a second set of facts (OKM1710).
+  const login = keys !== undefined && role !== undefined;
+  const loginColumns = login ? sessionKeyColumns("okm_login") : "";
+  const loginJoin = login
+    ? " left join pg_roles okm_login on okm_login.rolname = session_user"
+    : "";
+  const readState = await readOnly?.load();
+  const extra = readState?.columns ?? "";
+  const sql = `select r.rolsuper::text, r.rolbypassrls::text, (${owns})::text${policies}${keyColumns}${loginColumns}${extra} from pg_roles r${join}${keyJoin}${loginJoin} where r.rolname = current_user`;
   const result = await executeAsRole(pool, sql, role);
   const row = result.rows[0];
   if (row === undefined) {
@@ -593,8 +580,17 @@ async function verifyEndpoint(
   if (row[0] === "true") throw new RlsRoleError("superuser", endpoint);
   if (row[1] === "true") throw new RlsRoleError("bypassrls", endpoint);
   if (row[2] === "true") throw new RlsRoleError("owner", endpoint);
+  // Before the key facts: a superuser or owner login is OKM1707 on a read-only client.
+  readState?.assert(row, endpoint);
   if (keys !== undefined) {
-    assertSessionKeys(sessionKeyFacts(row, names.length === 0 ? 3 : 10, keys), endpoint);
+    const at = names.length === 0 ? 3 : 10;
+    assertSessionKeys(sessionKeyFacts(row, at, keys), endpoint);
+    if (login) {
+      assertSessionKeys(
+        { ...sessionKeyFacts(row, at + SESSION_KEY_WIDTH, keys), login: true },
+        endpoint,
+      );
+    }
   }
   if (tables.length === 0) return;
   assertPolicyRows(result.rows, tables, endpoint);
@@ -693,62 +689,6 @@ function assertPolicyRows(
       }
     }
   }
-}
-
-async function executeAsRole(
-  pool: DriverPool,
-  sql: string,
-  role: string | undefined,
-): Promise<{ readonly rows: readonly (readonly (string | null)[])[] }> {
-  if (role === undefined) return pool.execute(sql);
-  if (pool.reserve !== undefined) {
-    const conn = await pool.reserve();
-    try {
-      await conn.execute("begin");
-      await conn.execute("select set_config('role', $1, true)", [role]);
-      const result = await conn.execute(sql);
-      await commitAndClear(conn);
-      return result;
-    } catch (error) {
-      await conn.execute("rollback").catch(() => undefined);
-      throw mapRoleRefusal(role, error);
-    } finally {
-      await conn.release();
-    }
-  }
-  try {
-    const results = await pool.batch([
-      { text: "begin" },
-      { text: "select set_config('role', $1, true)", params: [role] },
-      { text: sql },
-      { text: "commit" },
-    ]);
-    return results[2] ?? { rows: [] };
-  } catch (error) {
-    throw mapRoleRefusal(role, error);
-  }
-}
-
-function mapRoleRefusal(role: string, error: unknown): unknown {
-  if (typeof error === "object" && error !== null) {
-    const record = error as {
-      code?: unknown;
-      sqlstate?: unknown;
-      message?: unknown;
-    };
-    const message = typeof record.message === "string" ? record.message.toLowerCase() : "";
-    const privilege =
-      record.code === "42501" || record.sqlstate === "42501" || message.includes("42501");
-    if (privilege && message.includes("set role")) {
-      return new OkmError("OKM1923", `SET ROLE ${role} was refused.`, {
-        kind: "forbidden",
-        fix: {
-          summary: "Grant the login role membership in that role before using it.",
-        },
-      });
-    }
-  }
-  return error;
 }
 
 function policyError(table: string, detail: string, endpoint: string): never {

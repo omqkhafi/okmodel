@@ -12,7 +12,7 @@ import {
   SessionKeyError,
   sessionKeyFacts,
   sessionKeyReason,
-  SESSION_KEY_COLUMNS,
+  sessionKeyColumns,
   sessionKeyJoin,
   type SessionKeyFacts,
   keyTableRef,
@@ -47,7 +47,7 @@ export async function readSessionKeyFacts(
   table: string,
 ): Promise<SessionKeyFacts | undefined> {
   const result = await runner.execute(
-    `select true::text${SESSION_KEY_COLUMNS} from pg_roles r${sessionKeyJoin(table)} where r.rolname = session_user`,
+    `select true::text${sessionKeyColumns("r")} from pg_roles r${sessionKeyJoin(table)} where r.rolname = session_user`,
   );
   const row = result.rows[0] as readonly (string | null)[] | undefined;
   return row === undefined ? undefined : sessionKeyFacts(row, 1, table);

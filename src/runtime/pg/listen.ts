@@ -76,6 +76,7 @@ export function listen(
     );
   }
   const session = (slot as () => Session)();
+  if (session.readOnly !== undefined) throw session.readOnly.refused("listen");
   if (session.tx !== undefined) {
     throw new OkmError("OKM1120", "listen does not accept a transaction.", {
       fix: {

@@ -44,7 +44,7 @@ export async function mine(url: string, userId: string) {
 
 ### Run a unit as a role [feature="session.role"]
 
-`sessionSettings(settings, { role })` names the SQL role for `SET LOCAL ROLE`. Each unit of work starts with that role set, and the role is gone when the transaction ends. Use it to run application statements as a role that has fewer privileges than the connecting user. The program below runs as the built-in `pg_read_all_data`, so the read succeeds and the insert is refused by Postgres. Passing `roles` as well resolves `role` as a key of the roles config. Call `bindSessionRoles()` from `okmodel/session/role` first. Without that import, the call is OKM1929, and a session that never passes `roles` does not load the config.
+`sessionSettings(settings, { role })` names the SQL role for `SET LOCAL ROLE`. Each unit of work starts with that role set, on the root client too, and the role is gone when the transaction ends. A console that must only read has its own [read-only client](/docs/operate/read-only-client). Because the unit is a transaction, a procedure that commits is refused on a client that sets a role or settings ([OKM1551](/docs/reference/errors#okm1551)). Call it on a client without them. Use it to run application statements as a role that has fewer privileges than the connecting user. The program below runs as the built-in `pg_read_all_data`, so the read succeeds and the insert is refused by Postgres. Passing `roles` as well resolves `role` as a key of the roles config. Call `bindSessionRoles()` from `okmodel/session/role` first. Without that import, the call is OKM1929, and a session that never passes `roles` does not load the config.
 
 ```ts title="role.ts"
 import { connect } from "okmodel/pg/postgresjs";

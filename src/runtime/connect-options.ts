@@ -159,6 +159,7 @@ const BASE = [
   "schema",
   "listen",
   "session",
+  "readOnly",
   "catalog",
   "catalogDir",
   "logger",

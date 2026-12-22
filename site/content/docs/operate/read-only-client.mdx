@@ -1,0 +1,73 @@
+---
+title: "Read-only client"
+description: "connect with readOnly for a console that reads through row-level security, with one path for typed-in SQL."
+summary: "connect with readOnly for a console that reads through row-level security, with one path for typed-in SQL."
+since: "0.12"
+status: stable
+feature: session.role
+---
+
+A console browses every tenant, views the data as one user, and runs SQL an operator types. `connect({ readOnly })` opens a client for that. Row-level security applies to it, and it cannot write.
+
+```ts title="inspect.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { sessionSettings } from "okmodel/session";
+import { rlsTenancy } from "okmodel/tenancy";
+
+const docs = table("docs", { id: t.identity(), status: t.text() });
+
+export const app = schema({
+  casing: "snake",
+  tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),
+  tables: [docs],
+});
+
+const session = sessionSettings({ principal: { name: "app.principal", type: "text" } });
+
+export async function browse(url: string, tenantId: string, userId: string) {
+  await using inspect = connect(url, {
+    schema: app,
+    session,
+    readOnly: { role: "oke_viewer" }, // [!code focus]
+  });
+  await inspect.unscoped("console: browse").docs.find({ limit: 50 }); // every tenant
+  const user = inspect.for({ tenantId }).with({ principal: userId });
+  await user.docs.find({ limit: 50 }); // as that user
+  await user.tx(async (tx) => tx.docs.count()); // one snapshot
+  const page = await inspect.adhoc("select status, count(*) from docs group by 1", { limit: 500 });
+  console.log(page.columns, page.rows, page.truncated);
+}
+```
+
+| You pass | The login | The role of each unit |
+| --- | --- | --- |
+| `readOnly: true` | does not have `BYPASSRLS` | the session's `role`, or the login |
+| `readOnly: { role }` | may have `BYPASSRLS` | `role`, in place of the session's `role` |
+
+`role` is the SQL name of `roles.reporting`. The same `schema` and `session` objects serve the application client, which keeps its own role. `readOnly` needs `session`, one URL, and a driver that can hold a connection.
+
+## Set up the roles
+
+1. Declare `roles.reporting`, so the schema grants it `SELECT` and, under a signed session, `EXECUTE` on the verifier and the getters.
+2. Grant it to the console login: `grant oke_viewer to console`.
+3. On PostgreSQL 16 and later, grant a writing role with no inheritance: `grant app to console with inherit false`. The login then holds no write it did not ask for.
+4. Do not let the console login, or `PUBLIC`, read `okm_session_keys`.
+
+OKModel does not need `BYPASSRLS` on the login. It accepts it, because some consoles already have it for other tools.
+
+## What is refused
+
+`insert`, `update`, `upsert`, `delete`, `archive`, `restore`, a write inside `tx()`, `watch`, `listen`, `call()`, `batch()`, raw SQL, and `trusted()` are OKM1711, and nothing is sent. Each unit also runs in a `READ ONLY` transaction, so a sequence or a numbering helper is refused by the database.
+
+The first query checks the roles. A superuser, a table owner, or `BYPASSRLS` without a view role is OKM1707. A write privilege held by the view role or by the login is OKM1712, with the tables in the message.
+
+## Typed-in SQL
+
+`adhoc(text, { limit })` runs one `SELECT`, `WITH`, `VALUES`, or `TABLE` statement, returns at most `limit` rows (1000 when absent), and rolls back. A second statement, a data-modifying `WITH`, `SET`, `DO`, `COPY`, and any write are OKM1713. Cells are text. A login that can execute `dblink` or `postgres_fdw` functions gets OKM1712, because those write through a second connection.
+
+Know what it does not do.
+
+- It is read-only. It is not a tenant boundary against the operator: inside one `SELECT`, `set_config` can drop the role, and the rest of that statement may read as the login. Give `adhoc` only to an operator who may read what the login reads.
+- `pg_notify` is allowed, and it is not delivered, because the unit rolls back.
+- `.sensitive()` is not applied to its cells. Leave such columns out of the role's `columns` grant, so the database refuses them.
