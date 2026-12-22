@@ -6,14 +6,16 @@
  * a watched table gets four triggers (insert, update, delete, truncate). A
  * tenant function branches on `TG_OP` and notifies `''` for truncate before it
  * reads a transition table. A table with no tenant column uses the same four
- * triggers and a body that only notifies. `push: false` emits nothing.
+ * triggers and a body that only notifies. A statement that touched no row
+ * notifies nothing. `push: false` emits nothing.
  * `watch.feed` keeps those four triggers, always with transition tables, and
  * inserts one row per key into `okm_changes`. The managed tables are emitted
  * once per schema.
  *
  * A `via()` table has no tenant column, so its bodies join the path to the tenant
  * table. When it has a feed, every table its path reads writes its delete rows too:
- * a fed one already does, and an unfed one gets an `okm_via_mark` trigger.
+ * a fed one already does, and an unfed one gets an `okm_via_mark` trigger. Each of
+ * them also gets `okm_via_move`, which follows a row that changed tenant.
  *
  * The payload is `''` (wake every listener) or a JSON array of distinct tenant
  * keys. It is never row data. A payload longer than {@link WATCH_PAYLOAD_MAX}
@@ -32,12 +34,15 @@ import {
   feedFunctionBody,
   feedKeepComment,
   markFunctionBody,
+  moveFunctionBody,
   managedFeedObjects,
+  UNTOUCHED_RETURNS,
+  type MovedChild,
   type FeedKey,
   type Via,
 } from "./watch-feed-ddl.js";
 import { parseKeep } from "./watch-keep.js";
-import { markRel, pathLinks, VIA_MARK } from "./watch-path.js";
+import { markRel, pathLinks, VIA_MARK, VIA_MOVE } from "./watch-path.js";
 
 export { isWatchFunctionName } from "./watch-path.js";
 
@@ -128,7 +133,6 @@ export function watchObjects(input: CatalogCompileInput): CatalogObject[] {
       name,
       argTypes: [] as readonly string[],
     };
-    const referencing = feed || tenant !== undefined || via !== undefined;
     objects.push(
       triggerObject({
         parent: item.parent,
@@ -137,7 +141,7 @@ export function watchObjects(input: CatalogCompileInput): CatalogObject[] {
         events: ["insert"],
         level: "statement",
         calls: call,
-        ...(referencing ? { referencing: { new: "okm_new" } } : {}),
+        referencing: { new: "okm_new" },
         provenance,
       }),
       triggerObject({
@@ -147,7 +151,7 @@ export function watchObjects(input: CatalogCompileInput): CatalogObject[] {
         events: ["update"],
         level: "statement",
         calls: call,
-        ...(referencing ? { referencing: { old: "okm_old", new: "okm_new" } } : {}),
+        referencing: { old: "okm_old", new: "okm_new" },
         provenance,
       }),
       triggerObject({
@@ -157,7 +161,7 @@ export function watchObjects(input: CatalogCompileInput): CatalogObject[] {
         events: ["delete"],
         level: "statement",
         calls: call,
-        ...(referencing ? { referencing: { old: "okm_old" } } : {}),
+        referencing: { old: "okm_old" },
         provenance,
       }),
       triggerObject({
@@ -173,6 +177,7 @@ export function watchObjects(input: CatalogCompileInput): CatalogObject[] {
   }
   if (feedProvenance !== undefined) {
     objects.push(...markObjects(input));
+    objects.push(...moveObjects(input));
     objects.push(...managedFeedObjects(input.namespace, feedProvenance));
   }
   return objects;
@@ -313,6 +318,73 @@ function markObjects(input: CatalogCompileInput): CatalogObject[] {
   return objects;
 }
 
+/** The `okm_via_move` objects of every table a fed `via()` table resolves its tenant through. */
+function moveObjects(input: CatalogCompileInput): CatalogObject[] {
+  const pathOf = input.pathOf;
+  if (pathOf === undefined) return [];
+  // Parent table to the fed via() tables under it.
+  const moves = new Map<string, MovedChild[]>();
+  for (const item of input.prepared) {
+    const declared = readWatch(item);
+    if (declared?.keep === undefined) continue;
+    const via = viaOf(item, input);
+    if (via === undefined) continue;
+    pathLinks(item.tsName, pathOf).forEach((link, at) => {
+      const children = moves.get(link.parent) ?? [];
+      children.push({
+        rel: item.sqlName,
+        ref: qualifiedIdent("public", item.sqlName),
+        channel: watchChannel(item.sqlName),
+        push: declared.push,
+        keys: keyColumns(item),
+        down: via.joins.slice(0, at + 1),
+      });
+      moves.set(link.parent, children);
+    });
+  }
+  const objects: CatalogObject[] = [];
+  for (const [table, children] of moves) {
+    const item = preparedOf(input, table);
+    const name = fitIdentifier(`${VIA_MOVE}_${item.sqlName}`);
+    const provenance = item.provenance;
+    const tenant = tenantColumns(item, input);
+    // Tenancy adds its column to a tenant table's primary key, and a move changes it. The
+    // declared key is unique without it, and so is the column the rows below point at.
+    const declared = (item.primaryKey?.columns ?? []).filter((c) => tenant?.includes(c) !== true);
+    objects.push(
+      functionObject({
+        namespace: item.parent.namespace,
+        name,
+        returns: "trigger",
+        language: "plpgsql",
+        volatility: "volatile",
+        security: "invoker",
+        body: moveFunctionBody({
+          tenant,
+          via: viaOf(item, input),
+          pair: declared.length > 0 ? declared : [children[0]!.down.at(-1)!.remote],
+          children,
+        }),
+        dependencies: [
+          { kind: "table" as const, namespace: item.parent.namespace, name: "okm_changes" },
+        ],
+        provenance,
+      }),
+      triggerObject({
+        parent: item.parent,
+        name: VIA_MOVE,
+        timing: "after",
+        events: ["update"],
+        level: "statement",
+        calls: { namespace: item.parent.namespace, name, argTypes: [] },
+        referencing: { old: "okm_old", new: "okm_new" },
+        provenance,
+      }),
+    );
+  }
+  return objects;
+}
+
 function preparedOf(input: CatalogCompileInput, name: string): WatchTable {
   const found = input.prepared.find((item) => item.tsName === name);
   if (found === undefined) definition(`Table ${name} is named by tenancy via and is not listed.`);
@@ -356,7 +428,7 @@ function viaBody(channel: string, via: Via): string {
     `    ${tokens(`${rows("okm_new")} union all ${rows("okm_old")}`)}`,
     "  end if;",
     `  if octet_length(tenants) > ${String(WATCH_PAYLOAD_MAX)} then tenants := ''; end if;`,
-    `  perform pg_notify(${notify}, tenants);`,
+    `  if tenants <> '[]' then perform pg_notify(${notify}, tenants); end if;`,
     "  return null;",
     "end",
   ].join("\n");
@@ -368,7 +440,13 @@ function tokens(rows: string): string {
 }
 
 function plainBody(channel: string): string {
-  return `begin\n  perform pg_notify(${quoteLiteral(channel)}, '');\n  return null;\nend`;
+  return [
+    "begin",
+    ...UNTOUCHED_RETURNS,
+    `  perform pg_notify(${quoteLiteral(channel)}, '');`,
+    "  return null;",
+    "end",
+  ].join("\n");
 }
 
 function tenantBody(channel: string, columns: readonly string[]): string {
@@ -388,7 +466,7 @@ function tenantBody(channel: string, columns: readonly string[]): string {
     "  else",
     `    select json_agg(distinct token)::text into tenants from (select ${expr} as token from okm_new union select ${expr} from okm_old) s;`,
     "  end if;",
-    "  if tenants is null then tenants := '[]'; end if;",
+    "  if tenants is null then return null; end if;",
     `  if octet_length(tenants) > ${String(WATCH_PAYLOAD_MAX)} then`,
     `    perform pg_notify(${notify}, '');`,
     "  else",

@@ -919,8 +919,10 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `From` (stable): Where a named subscription starts.
 - `Resync` (stable): What a named watch does when the cursor is behind the oldest retained change.
 - `ResyncMode` (stable): One member of Resync.
+- `WakeCause` (stable): Why a wake handler runs: the first run, a notification, a listen connection that came back, or the `maxLag` floor.
 - `WatchFrom` (stable): One start point.
 - `WatchSetup` (stable): What `watch()` takes.
+- `WatchWake` (stable): What a wake handler is given.
 - `watch` (stable): Declares a watched table.
 
 ### `okmodel/pg/listen`

@@ -1,7 +1,7 @@
 ---
 title: Watch
 description: Wake one function when a table changes or a message arrives on a channel, and read the data through the same client.
-summary: "A watch runs your function at start, after a wake, after reconnect, and on a timer."
+summary: "A watch runs your function at start, after a wake, after reconnect, and on a timer when the database moved."
 since: "0.11"
 status: stable
 feature: watch.wake
@@ -56,7 +56,7 @@ after start: 1
 after insert: 2
 ```
 
-NOTIFY is a hint. The table is the truth. `watch` runs your function at start, after a wake, after the listen connection reconnects, and at least every `maxLag` (30 seconds unless you set it, and never under 1 second). A payload is never the row. The library owns coalescing, the listen connection, the heartbeat, and the polling floor. You write one function.
+NOTIFY is a hint. The table is the truth. `watch` runs your function at start, after a wake, and after the listen connection reconnects. It also checks at least every `maxLag` (30 seconds unless you set it, and never under 1 second), and runs your function when the database moved since the last run ([the floor](#the-floor)). A payload is never the row. The library owns coalescing, the listen connection, the heartbeat, and the polling floor. You write one function.
 
 `watch: watch()` on the table is what adds `db.orders.watch`. `watch` comes from `okmodel/pg/watch`. A table without it has no such method, and an app that never calls `watch()` loads none of the watch code. `okm pull` writes the option back as `watch: watch()` with its import. The old forms `watch: true` and `watch: { ... }` are [OKM1120](/docs/reference/errors#okm1120), and the fix names `watch()`.
 
@@ -67,6 +67,65 @@ A bad argument throws at the call. That includes an unknown option, a removed fo
 The first argument says which form a call is, and nothing else does. A function is a wake. A string is a named subscription. An object is the options, and the handler is always last, after them. With the key `query` in the options it is a [live query](#live-read). Without it, it is a wake. `watch(handler, options)` is [OKM1120](/docs/reference/errors#okm1120): the options come first, `watch(options, handler)`.
 
 The handler runs one at a time. Wakes that arrive while it is running become one more run after it finishes, unless `stop()` already marked the watch stopped. A thrown handler goes to `onError` and the process stays up. The next run tries again while the watch is still open.
+
+## Why a run happened
+
+A wake handler, and a `listen` handler, is given `wake`, and `wake.cause` says why it runs:
+
+| `cause` | The run is for |
+| --- | --- |
+| `"notify"` | A notification arrived. |
+| `"reconnect"` | The listen connection came back. A notification may have been lost while it was down. |
+| `"start"` | The first run. |
+| `"floor"` | Nothing announced it: `maxLag` passed and the database had moved, or `run()` asked for it. |
+
+One run that covers several reports the first in that order. A handler that takes no argument is still accepted. A live read is given its rows, not `wake`, and a named subscription its changes. `WatchWake` and `WakeCause` are types of `okmodel/pg/watch`.
+
+A cache that is dropped on every wake can ignore the floor while notifications arrive, and keep it for the time they do not:
+
+```ts title="wake-cause.ts" no-pull
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { watch } from "okmodel/pg/watch";
+
+const orders = table("orders", { id: t.identity(), status: t.text() }, { watch: watch() });
+export const app = schema({ casing: "snake", tables: [orders] });
+
+export async function cached(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const dropped: string[] = [];
+  await using updates = db.orders.watch((wake) => { // [!code focus]
+    if (wake.cause === "floor" && updates.state === "push") return; // [!code focus]
+    dropped.push(wake.cause); // [!code focus]
+  }); // [!code focus]
+  await updates.run();
+  await db.orders.insert({ status: "open" });
+  for (let attempt = 0; attempt < 100 && dropped.length < 2; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  console.log(dropped.join(","));
+}
+```
+
+```text title="wake-cause.out"
+start,notify
+```
+
+## The floor
+
+Every `maxLag`, a subscription reads where the database is, on the pool it reads from, before it would run:
+
+```sql
+select (case when pg_is_in_recovery() then pg_last_wal_replay_lsn()
+             else pg_current_wal_insert_lsn() end)::text,
+       pg_current_snapshot()::text
+```
+
+The run is skipped when the answer equals the one read before the last completed run, and `updates.stats.skips` counts it. So `maxLag` is the longest gap between checks, and an idle database costs one small statement per tick, shared by the ticks of one pool that arrive together. The write-ahead log position stays the same on an idle server and moves on every logged commit, whatever table it wrote, so a write that fired no trigger is still found. The snapshot covers a commit that is in the log and not yet visible. A run that threw, and a named consumer that does not hold its name, are not skipped. `run()`, a notification, and a reconnect never skip. On a standby the position is what it has replayed.
+
+The floor runs on every tick, as before 0.12.3, on a [topology with replicas](/docs/operate/replicas-and-topology), where two reads can reach two servers, and on a pool where the statement above failed once.
+
+An answer that changes with no write is not seen on an idle database: a `where` that compares with `now()`, a policy that reads the clock, a foreign table. Run it from your own timer with `updates.run()`. A `tx.notify` alone is a commit, so a listener that missed it finds it. The `okmodel/pg/bun` listen connection proves itself with a `pg_notify` every 30 seconds, which is a commit too, so a process that uses it does not stay idle for longer than that.
 
 ## Named subscription [feature="watch.feed"]
 
@@ -297,7 +356,9 @@ A [`via()`](/docs/schema/tenancy) table has no tenant column, so its trigger joi
 
 A cascade deletes a parent before its children's triggers run. A child then takes the tenant from its parent's delete row in the same transaction, so deleting a tenant's root row tags every child below it. A fed table writes those rows already. Every other table a fed `via()` table's path goes through gets an `okm_via_mark` trigger, which writes marker rows that no consumer is delivered and that the `via()` table's `keep` prunes. A push-only `via()` table has no rows to fall back on, so a cascade wakes every watcher.
 
-What is not followed: moving a parent to another tenant writes nothing for the rows under it. The triggers run as the role that writes, so that role needs `select` on the parents of a `via()` table, and on `okm_changes` to update or delete its rows.
+A parent that moves takes the rows under it. When a tenant row changes its tenant key, or a `via()` parent is pointed at a parent of another tenant, the statement writes, for every fed `via()` table below, a `delete` for the old tenant and then an `update` for the new one. The old tenant's consumer removes the key, the new tenant's consumer gets it in `upsert` or `update`, and both are woken. Each table a fed `via()` path goes through gets an `okm_via_move` trigger for this. It joins the statement's old and new rows once and then the path down, so the cost grows with the rows below, not with the rows below times the rows moved. A push-only `via()` table gets no such trigger: its watchers see the move at the next floor run.
+
+The triggers run as the role that writes, so that role needs `select` on the tables of a `via()` path, above and below, and on `okm_changes` to update or delete its rows.
 
 The triggers arrive with the next migration, as function replacements and new triggers. Apply it before the new version of the application runs: a `via()` change written by the old trigger has no tenant, and a scoped consumer does not get it.
 
@@ -307,7 +368,7 @@ The triggers arrive with the next migration, as function replacements and new tr
 
 The consumer that runs a name holds a row in `okm_feed_leases`, not a connection. A pass checks it in the statement that reads the cursor, and writes the row only to take it or when two thirds or less of its 15 seconds are left. It also renews it while the handler runs, and moving the cursor renews it. The cursor moves only while that row still names the consumer, so a consumer that stalled and was replaced cannot move it. With `transaction: true` its handler writes roll back with it.
 
-A second consumer of the name is a standby. `stop()` deletes the row, so the standby takes over at its next wake. After a crash it takes over 15 seconds after the last renewal, at its next wake. A consumer whose `maxLag` is longer than 15 seconds lets the row lapse between passes, so the name can move to another process from one pass to the next. An idle consumer that runs often enough to keep the row writes it about once every 5 seconds and otherwise only reads it.
+A second consumer of the name is a standby. `stop()` deletes the row, so the standby takes over at its next wake. After a crash it takes over 15 seconds after the last renewal, at its next wake. A standby that found the name held asks again on every floor tick. A floor pass with nothing to deliver writes nothing: it reads once and leaves the row to lapse, so an idle feed does not move the log and wake every other floor. The name can then go to another process from one pass to the next, and a standby takes a lapsed row when there is something to deliver.
 
 No connection is held, so a named watch needs nothing from the pool beyond its own statements: it runs on PGlite, on `max: 1`, on Neon over HTTP without `transaction: true`, and behind a transaction pooler. With one connection and `transaction: true`, a renewal waits for the handler transaction, so a handler longer than 15 seconds can lose the name to a second process, and its writes roll back.
 
@@ -341,11 +402,11 @@ A change is safe to read when its transaction id is below `pg_snapshot_xmin(pg_c
 
 The feed stores the tenant of each changed row. See [Tenants](#tenants).
 
-`{ notify: false, feed: { keep: "7d" } }` stores the feed and does not notify. `maxLag` still bounds the lag. `stop()`, `signal`, `await using`, `onError`, `state`, `stats`, and `run()` follow the same rules as a wake. `stop()` from inside the handler returns at once, and the lease row is deleted after the batch. `stop()` from outside waits for the handler, then deletes the row.
+`{ notify: false, feed: { keep: "7d" } }` stores the feed and does not notify. `maxLag` still bounds the lag: each commit moves the log. `stop()`, `signal`, `await using`, `onError`, `state`, `stats`, and `run()` follow the same rules as a wake. `stop()` from inside the handler returns at once, and the lease row is deleted after the batch. `stop()` from outside waits for the handler, then deletes the row.
 
 The old `watch({ feed: "name" }, handler)` is [OKM1120](/docs/reference/errors#okm1120): the name is the first argument, `watch("name", options, handler)`.
 
-On one local PostgreSQL 17, 500 single-row inserts took 73 ms with no trigger, 78 ms with the notify trigger, and 95 ms with the feed trigger. The sample is indicative. It is not a gate.
+On one local PostgreSQL 17, 500 single-row inserts, each its own commit, took a median of 83 ms with no trigger, 95 ms with the notify trigger, and 121 ms with the feed trigger. The sample is indicative. It is not a gate.
 
 ## Live read [feature="watch.liveRead"]
 
@@ -398,7 +459,7 @@ A scoped client keeps its filter and its policies. `db.for({ tenantId }).orders.
 
 ## Listen on a channel with `listen` [feature="watch.signal"]
 
-`listen(db, channel, handler)` listens for a string you choose, and `listen(db, channel, options, handler)` takes the options before the handler. `tx.notify` sends it. A channel is a name in the database, not a table, so `listen` needs no `watch()` on any table and no member of the schema. Import it from `okmodel/pg/listen`; an app that does not import it loads nothing for it. The string is the whole message, and there is no payload, so the handler takes no argument: a signal says "something changed" and the handler reads the data it needs. There is no payload because a notification cannot carry the rule a consumer needs: it is capped at 8000 bytes, it is lost when no one listens, several collapse into one, and it commits with no cursor. A consumer that must see every row change reads the feed with a named subscription instead, which stores the key in the writer's transaction. A rolled-back transaction sends nothing. Use a signal when the change is not one table, for example to tell every process to drop a cache after a deploy script finishes.
+`listen(db, channel, handler)` listens for a string you choose, and `listen(db, channel, options, handler)` takes the options before the handler. `tx.notify` sends it. A channel is a name in the database, not a table, so `listen` needs no `watch()` on any table and no member of the schema. Import it from `okmodel/pg/listen`; an app that does not import it loads nothing for it. The string is the whole message, and there is no payload, so the handler is given only `wake`: a signal says "something changed" and the handler reads the data it needs. There is no payload because a notification cannot carry the rule a consumer needs: it is capped at 8000 bytes, it is lost when no one listens, several collapse into one, and it commits with no cursor. A consumer that must see every row change reads the feed with a named subscription instead, which stores the key in the writer's transaction. A rolled-back transaction sends nothing. Use a signal when the change is not one table, for example to tell every process to drop a cache after a deploy script finishes.
 
 ```ts title="signal.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -489,11 +550,11 @@ A timeout rejects with kind `timeout`. An aborted `signal` rejects with kind `ca
 
 ## Watch options
 
-`maxLag` is the longest you will wait without a read. The handler runs at least once per `maxLag` even when no notification arrives. The default is 30 seconds. The minimum is 1 second. It cannot be turned off. `throttle` is the shortest gap between runs. The default is 0. A duration is a number of milliseconds, or digits and `ms`, `s`, `m`, `h`, or `d`. `signal` stops the watch when it aborts. `onError` receives handler errors. `requirePush: true` throws [OKM1934](/docs/reference/errors#okm1934) when this URL cannot deliver a notification, after the first read.
+`maxLag` is the longest you will wait without a check. Without a notification the handler runs within `maxLag` of a commit, and not at all on [an idle database](#the-floor). The default is 30 seconds. The minimum is 1 second. It cannot be turned off. `throttle` is the shortest gap between runs. The default is 0. A duration is a number of milliseconds, or digits and `ms`, `s`, `m`, `h`, or `d`. `signal` stops the watch when it aborts. `onError` receives handler errors. `requirePush: true` throws [OKM1934](/docs/reference/errors#okm1934) when this URL cannot deliver a notification, after the first read.
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `maxLag` | duration | 30 seconds | The longest gap without a read. Never under 1 second. |
+| `maxLag` | duration | 30 seconds | The longest gap without a check. Never under 1 second. |
 | `throttle` | duration | 0 | The shortest gap between two runs. |
 | `signal` | `AbortSignal` | none | Stops the watch when it aborts. |
 | `onError` | `(error) => void` | none | Receives what the handler threw. The watch stays up. |
@@ -627,9 +688,9 @@ The listen connection is probed every 30 seconds and has 10 seconds to answer. p
 
 ## Hot tables
 
-The trigger is statement-level. Insert, update, delete, and truncate each have their own trigger and call the same function, so a truncate wakes a live read. One statement sends one notification, with the distinct tenant keys when the table has a tenant column. Truncate notifies every listener. `NOTIFY` takes a global commit lock, so many sessions committing at once queue on it.
+The trigger is statement-level. Insert, update, delete, and truncate each have their own trigger and call the same function, so a truncate wakes a live read. Insert, update, and delete read their transition tables, and a statement that touched no row (`update ... where false`, a delete of nothing, `insert ... on conflict do nothing` that inserted nothing) sends nothing. One statement that touched rows sends one notification, with the distinct tenant keys when the table has a tenant column. Truncate notifies every listener. `NOTIFY` takes a global commit lock, so many sessions committing at once queue on it.
 
-On one local PostgreSQL 17, 20,000 single-row commits on one connection took 792 ms with no trigger, 848 ms with `watch()`, and 813 ms with `watch({ notify: false })`. The same 20,000 commits split across 8 connections took 283 ms with no trigger, 1,181 ms with the trigger, and 269 ms with `watch({ notify: false })`. `watch({ notify: false })` installs no trigger. Use it, and `throttle`, on a table whose commits are already the bottleneck. A table with `watch({ notify: false })` keeps the `watch` methods and installs nothing, so the reader polls at `maxLag`: the lag is the `maxLag` interval and the commits do not queue on `NOTIFY`. The plan has the table and no trigger.
+On one local PostgreSQL 17, medians of seven rounds: 20,000 single-row commits on one connection took 3.1 s with no trigger and 3.4 s with `watch()`. The same 20,000 commits split across 8 connections took 1.0 s with no trigger and 4.2 s with the trigger. Reading the transition tables, so that a statement that touched nothing sends nothing, added 2 to 4% over a trigger that did not, inside the spread of the rounds. `watch({ notify: false })` installs no trigger, so it costs what no trigger costs. Use it, and `throttle`, on a table whose commits are already the bottleneck. A table with `watch({ notify: false })` keeps the `watch` methods and installs nothing, so the reader polls at `maxLag`: the lag is the `maxLag` interval and the commits do not queue on `NOTIFY`. The plan has the table and no trigger.
 
 ```ts title="hot-quiet.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -685,6 +746,11 @@ create table "public"."orders" (
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
 create function "public"."okm_watch_orders"() returns trigger language plpgsql volatile security invoker as $okm$begin
+  if tg_op = 'DELETE' then
+    if not exists (select 1 from okm_old) then return null; end if;
+  elsif tg_op <> 'TRUNCATE' then
+    if not exists (select 1 from okm_new) then return null; end if;
+  end if;
   perform pg_notify('okm_w_orders', '');
   return null;
 end$okm$;
@@ -693,13 +759,13 @@ end$okm$;
 -- kind: create-trigger
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on orders, new table
-create trigger "okm_watch_delete" after delete on "public"."orders" for each statement execute function "public"."okm_watch_orders"();
+create trigger "okm_watch_delete" after delete on "public"."orders" referencing old table as "okm_old" for each statement execute function "public"."okm_watch_orders"();
 
 -- class: expand
 -- kind: create-trigger
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on orders, new table
-create trigger "okm_watch_insert" after insert on "public"."orders" for each statement execute function "public"."okm_watch_orders"();
+create trigger "okm_watch_insert" after insert on "public"."orders" referencing new table as "okm_new" for each statement execute function "public"."okm_watch_orders"();
 
 -- class: expand
 -- kind: create-trigger
@@ -711,7 +777,7 @@ create trigger "okm_watch_truncate" after truncate on "public"."orders" for each
 -- kind: create-trigger
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on orders, new table
-create trigger "okm_watch_update" after update on "public"."orders" for each statement execute function "public"."okm_watch_orders"();
+create trigger "okm_watch_update" after update on "public"."orders" referencing old table as "okm_old" new table as "okm_new" for each statement execute function "public"."okm_watch_orders"();
 ```
 
 ## Check push with okm doctor

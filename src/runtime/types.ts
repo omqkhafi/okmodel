@@ -2270,6 +2270,20 @@ export type WatchStats = {
   readonly errors: number;
   readonly wakes: number;
   readonly queries: number;
+  /** Floor runs skipped because the database had not moved since the last completed run. */
+  readonly skips: number;
+};
+
+/**
+ * Why a wake handler runs: the first run, a notification, a listen connection that came back, or
+ * the `maxLag` floor. A run that covers several reports the first of `notify`, `reconnect`,
+ * `start`, `floor`. A run `run()` starts with none of these pending reports `floor`.
+ */
+export type WakeCause = "start" | "notify" | "reconnect" | "floor";
+
+/** What a wake handler is given. A live read is given its rows instead. */
+export type WatchWake = {
+  readonly cause: WakeCause;
 };
 
 /**
@@ -2290,7 +2304,10 @@ export type WatchSubscription = {
 
 /** Limits and failure policy for one subscription. `maxLag` cannot be disabled. */
 export type WatchOptions = {
-  /** Poll floor. The handler runs at least this often. Default 30s. Minimum 1s. */
+  /**
+   * Poll floor: the longest gap between two checks. A check that finds the database unmoved is
+   * skipped, and any other runs the handler. Default 30s. Minimum 1s.
+   */
   readonly maxLag?: Duration;
   /** Minimum gap between runs. Default 0. A {@link Duration}. */
   readonly throttle?: Duration;
@@ -2471,10 +2488,13 @@ type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
     options: O,
     handler: (changes: readonly FeedChange<TenantOf<S, K>>[], ctx: NamedFnCtx<S, K, O>) => unknown,
   ): WatchSubscription;
-  /** Runs `handler` at start, on wake, after reconnect, and at least every `maxLag`. */
-  watch(handler: () => unknown): WatchSubscription;
+  /**
+   * Runs `handler` at start, on wake, after reconnect, and at least every `maxLag` when the
+   * database moved. `wake.cause` says which.
+   */
+  watch(handler: (wake: WatchWake) => unknown): WatchSubscription;
   /** The same, with {@link WatchOptions}. The options come first and the handler is last. */
-  watch(options: WatchOptions, handler: () => unknown): WatchSubscription;
+  watch(options: WatchOptions, handler: (wake: WatchWake) => unknown): WatchSubscription;
   /**
    * A live query: runs `find(query)` and calls `handler` with the rows when they change.
    *

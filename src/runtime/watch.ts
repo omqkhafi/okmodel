@@ -2,7 +2,9 @@
  * Level-triggered `watch`.
  *
  * NOTIFY is a hint. The handler runs at start, after a wake, after reconnect,
- * and at least every `maxLag`. A live read calls `find` on the same session
+ * and at least every `maxLag` when the database moved: a floor run is skipped
+ * when the WAL is where it was before the last completed run. A wake handler
+ * is told which of the four caused the run. A live read calls `find` on the same session
  * and invokes the handler when the hashed rows differ from the last run that
  * finished. A hub counts wakes. A shared read is joinable only when that
  * count is still the one it started with, so a wake is never answered by a
@@ -54,7 +56,15 @@ import type { CallScope } from "./plan.js";
 import type { FeedFn, NamedCall, Op, RowHandlers } from "./watch-rows.js";
 import { fromOf } from "./watch-from.js";
 import { keyOf } from "./watch-key.js";
-import type { WatchOptions, WatchState, WatchStats, WatchSubscription } from "./types.js";
+import { walPosition } from "./watch-gate.js";
+import type {
+  WakeCause,
+  WatchOptions,
+  WatchState,
+  WatchStats,
+  WatchSubscription,
+  WatchWake,
+} from "./types.js";
 
 /** How long a delivery self-test waits for its private ping. */
 const SELF_TEST_MS = 800;
@@ -92,7 +102,7 @@ type Live = {
 };
 
 type Wake = {
-  readonly handler: () => unknown;
+  readonly handler: (wake: WatchWake) => unknown;
 };
 
 type Parsed = {
@@ -103,7 +113,14 @@ type Parsed = {
   readonly options: WatchOptions;
 };
 
-type Counts = { runs: number; errors: number; wakes: number; queries: number };
+type Counts = { runs: number; errors: number; wakes: number; queries: number; skips: number };
+
+/** Weakest first. One run that covers several triggers reports the strongest of them. */
+const CAUSES: readonly WakeCause[] = ["floor", "start", "reconnect", "notify"];
+const FLOOR = 0;
+const START = 1;
+const RECONNECT = 2;
+const NOTIFY = 3;
 
 /** Which driver owns the listen socket: 1 postgres.js, 2 node-postgres, 3 PGlite, 4 Bun.sql. */
 type PushKind = 1 | 2 | 3 | 4;
@@ -154,6 +171,8 @@ const hubs = new Map<string, Hub>();
 
 type Flight = {
   readonly epoch: number;
+  /** Where the database was before this read began. A run that joins it records this. */
+  readonly position: string | undefined;
   readonly pending: Promise<unknown>;
 };
 
@@ -462,7 +481,7 @@ function openSubscription(
   }
   const throttleMs =
     options.throttle === undefined ? 0 : requireDuration(options.throttle, "watch()", "throttle");
-  const counts: Counts = { runs: 0, errors: 0, wakes: 0, queries: 0 };
+  const counts: Counts = { runs: 0, errors: 0, wakes: 0, queries: 0, skips: 0 };
   // One capture per subscription, on every runtime. An error reaches `onError` from a timer or a
   // notification, where no caller frame is left, so it takes the frames of the line that opened it.
   const site = new Error();
@@ -473,6 +492,11 @@ function openSubscription(
   let running = false;
   let again = false;
   let last = 0;
+  // The strongest trigger since the last run, and whether the caller asked with `run()`.
+  let trigger = START;
+  let asked = false;
+  // Where the database was before the last completed run read it. `undefined` never skips.
+  let seen: string | undefined;
   let done: string | undefined;
   // The shared-read key of a live read. The query does not change, so it is built once.
   let liveKey: string | undefined;
@@ -491,26 +515,39 @@ function openSubscription(
   // table it includes pushes.
   let hub = wantsPush ? hubFor(session, table === undefined ? "listen" : "watch") : undefined;
 
-  const invoke = async (): Promise<void> => {
+  /**
+   * Runs once. `position` is where the database was before the run, and it is kept when the run
+   * completes. `quiet` is a floor run that nothing announced and nobody asked for.
+   */
+  const invoke = async (
+    cause: WakeCause,
+    position: string | undefined,
+    quiet: boolean,
+  ): Promise<void> => {
+    seen = undefined;
     const body = async (): Promise<void> => {
       counts.runs += 1;
       try {
         if (parsed.live !== undefined && table !== undefined) {
           liveKey ??= flightKey(session, table, parsed.live.query);
-          const rows = await sharedRead(liveKey, hub?.epoch ?? 0, () => {
+          const flight = sharedRead(liveKey, hub?.epoch ?? 0, position, () => {
             counts.queries += 1;
             return runRead(session, table, parsed.live?.query ?? {});
           });
+          const rows = await flight.pending;
           const hash = sha256(keyOf(rows));
-          if (hash === done) return;
-          await parsed.live.handler(rows);
-          done = hash;
+          if (hash !== done) {
+            await parsed.live.handler(rows);
+            done = hash;
+          }
+          seen = flight.position;
           return;
         }
         if (parsed.feed !== undefined && table !== undefined) {
           counts.queries += 1;
           const { deliverFeed } = await import("./watch-feed.js");
-          await deliverFeed({
+          const completed = await deliverFeed({
+            floor: quiet,
             session,
             table,
             call: parsed.feed,
@@ -523,9 +560,11 @@ function openSubscription(
               void stop();
             },
           });
+          if (completed) seen = position;
           return;
         }
-        await parsed.wake?.handler();
+        await parsed.wake?.handler({ cause });
+        seen = position;
       } catch (error) {
         counts.errors += 1;
         stampSite(error, site);
@@ -549,6 +588,26 @@ function openSubscription(
     await local.run(own, body);
   };
 
+  /** One trigger's run: the gate first, then the handler, unless a floor run finds nothing moved. */
+  const step = async (): Promise<void> => {
+    again = false;
+    const position = await walPosition(innerPool(session.pool));
+    if (stopped) return;
+    // Read after the position: a trigger that arrived during that read is answered by this run.
+    const strongest = trigger;
+    const forced = asked;
+    trigger = FLOOR;
+    asked = false;
+    again = false;
+    const quiet = !forced && strongest === FLOOR;
+    if (quiet && position !== undefined && position === seen) {
+      counts.skips += 1;
+      return;
+    }
+    last = Date.now();
+    await invoke(CAUSES[strongest] as WakeCause, position, quiet);
+  };
+
   const drain = (): Promise<void> => {
     if (stopped || running) return chain;
     running = true;
@@ -557,9 +616,7 @@ function openSubscription(
     chain = Promise.resolve()
       .then(async () => {
         while (!stopped) {
-          again = false;
-          last = Date.now();
-          await invoke();
+          await step();
           if (!again) return;
           if (throttleMs > 0 && !stopped) await sleep(throttleMs);
         }
@@ -623,6 +680,11 @@ function openSubscription(
     await releaseLease();
   };
 
+  const raise = (cause: number): void => {
+    trigger = Math.max(trigger, cause);
+    void schedule();
+  };
+
   // One wake per burst, whatever the number of channels: the notifications of one commit reach the
   // socket together, so the tables a commit touches count once and start one run.
   let waking = false;
@@ -632,7 +694,7 @@ function openSubscription(
     queueMicrotask(() => {
       waking = false;
       counts.wakes += 1;
-      void schedule();
+      raise(NOTIFY);
     });
   };
   const listenOn = (name: string, tokenOf: string | undefined): void => {
@@ -642,7 +704,7 @@ function openSubscription(
       token: tokenOf,
       wake,
       kick: () => {
-        void schedule();
+        raise(RECONNECT);
       },
       on: true,
     };
@@ -689,7 +751,7 @@ function openSubscription(
   };
 
   const timer = setInterval(() => {
-    void schedule();
+    raise(FLOOR);
   }, everyMs);
 
   let first: Promise<void> | undefined = (async () => {
@@ -736,6 +798,7 @@ function openSubscription(
     run: async () => {
       const current = first;
       first = undefined;
+      if (current === undefined) asked = true;
       await (current ?? schedule());
       if (fatal !== undefined) throw fatal;
     },
@@ -1123,7 +1186,7 @@ function parseChannel(args: readonly unknown[]): Parsed {
   }
   return {
     live: undefined,
-    wake: { handler: handler as () => unknown },
+    wake: { handler: handler as (wake: WatchWake) => unknown },
     feed: undefined,
     channel,
     options: rest.length === 2 ? readOptions(rest[0], [], "listen()") : {},
@@ -1141,7 +1204,7 @@ function parseTable(args: readonly unknown[]): Parsed {
   if (typeof first === "string") return parseNamed(first, args.slice(1));
   if (typeof first === "function") {
     if (args.length > 1) badForm("watch(handler, options)");
-    return wakeOf(first as () => unknown, {});
+    return wakeOf(first as Wake["handler"], {});
   }
   if (!isRecord(first)) {
     badForm("watch(value, ...)");
@@ -1167,7 +1230,7 @@ function parseTable(args: readonly unknown[]): Parsed {
   ) as WatchOptions & {
     readonly query?: unknown;
   };
-  if (!("query" in first)) return wakeOf(handler as () => unknown, options);
+  if (!("query" in first)) return wakeOf(handler as Wake["handler"], options);
   if (!isRecord(query)) {
     refuseValue("watch()", "the option `query`", query, "Pass what find takes: { where, limit }.");
   }
@@ -1188,7 +1251,7 @@ function badForm(form: string): never {
   );
 }
 
-function wakeOf(handler: () => unknown, options: WatchOptions): Parsed {
+function wakeOf(handler: Wake["handler"], options: WatchOptions): Parsed {
   return { live: undefined, wake: { handler }, feed: undefined, channel: undefined, options };
 }
 
@@ -1438,16 +1501,21 @@ function flightKey(session: Session, table: string, query: Record<string, unknow
   return `${session.cid}\u0000${table}\u0000${scopeText}\u0000${keyOf(session.settings ?? [])}\u0000${keyOf(query)}`;
 }
 
-function sharedRead(key: string, epoch: number, load: () => Promise<unknown>): Promise<unknown> {
+function sharedRead(
+  key: string,
+  epoch: number,
+  position: string | undefined,
+  load: () => Promise<unknown>,
+): Flight {
   const existing = flights.get(key);
-  if (existing !== undefined && existing.epoch === epoch) return existing.pending;
+  if (existing !== undefined && existing.epoch === epoch) return existing;
   let flight: Flight | undefined;
   const pending = load().finally(() => {
     if (flight !== undefined && flights.get(key) === flight) flights.delete(key);
   });
-  flight = { epoch, pending };
+  flight = { epoch, position, pending };
   flights.set(key, flight);
-  return pending;
+  return flight;
 }
 
 function pushKind(pool: DriverPool): PushKind | undefined {

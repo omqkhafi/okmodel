@@ -5,14 +5,15 @@
  * A channel is a name in the database, not a table, so it needs no `watch()`
  * declaration and no schema member. The function is the runner `watch()` uses
  * for a table, pointed at a channel: the handler runs at start, after each
- * committed `tx.notify(channel)`, after a reconnect, and at least every `every`.
+ * committed `tx.notify(channel)`, after a reconnect, and at least every `maxLag`
+ * when the database moved.
  * The core never imports this module: an app that does not import `listen` loads
  * none of it and pays nothing per call.
  */
 
 import { OkmError } from "../../contracts/error.js";
 import { watchCall, type Session } from "../client.js";
-import type { WatchOptions, WatchSubscription } from "../types.js";
+import type { WatchOptions, WatchSubscription, WatchWake } from "../types.js";
 import { startWatch } from "../watch.js";
 
 /** What `listen` needs of its first argument: a client from `connect()`, or a scoped client of it. */
@@ -24,8 +25,7 @@ type ClientFromConnect = {
 /**
  * Listens on a channel.
  *
- * `handler` takes no argument: NOTIFY is a hint, and a payload is not
- * delivered. The handler is last, and the options come before it. The subscription
+ * `handler` is given why it runs, and no payload: NOTIFY is a hint. The handler is last, and the options come before it. The subscription
  * is the one `db.<table>.watch` returns. `stop()`
  * from outside waits for the handler that is running, and `await using` calls
  * it. `db.close()` stops the listener first and waits for that handler too. A
@@ -34,28 +34,28 @@ type ClientFromConnect = {
  *
  * @param db - The client `connect()` returned, or a scoped client of it
  * @param channel - The channel name, 1 to 63 bytes. Any characters are allowed
- * @param handler - Runs at start, on each wake, after a reconnect, and at least every `every`
+ * @param handler - Runs at start, on each wake, after a reconnect, and at least every `maxLag`
  * @returns The running subscription
  */
 export function listen(
   db: ClientFromConnect,
   channel: string,
-  handler: () => unknown,
+  handler: (wake: WatchWake) => unknown,
 ): WatchSubscription;
 /**
- * Listens on a channel, with `every`, `throttle`, `signal`, `onError`, or `push`.
+ * Listens on a channel, with `maxLag`, `throttle`, `signal`, `onError`, or `requirePush`.
  *
  * @param db - The client `connect()` returned, or a scoped client of it
  * @param channel - The channel name, 1 to 63 bytes. Any characters are allowed
- * @param options - `every`, `throttle`, `signal`, `onError`, and `push`
- * @param handler - Runs at start, on each wake, after a reconnect, and at least every `every`
+ * @param options - `maxLag`, `throttle`, `signal`, `onError`, and `requirePush`
+ * @param handler - Runs at start, on each wake, after a reconnect, and at least every `maxLag`
  * @returns The running subscription
  */
 export function listen(
   db: ClientFromConnect,
   channel: string,
   options: WatchOptions,
-  handler: () => unknown,
+  handler: (wake: WatchWake) => unknown,
 ): WatchSubscription;
 export function listen(
   db: ClientFromConnect,
