@@ -55,7 +55,7 @@ import {
   type PullSkip,
 } from "./pull-emit.js";
 import { partitionCounts, readPartitionFacts } from "./pull-partition.js";
-import { recognizeRlsTenancy } from "./pull-tenancy.js";
+import { recognizeTenancy } from "./pull-tenancy.js";
 import { writeUnpulled } from "./unpulled.js";
 import { verifyPulled } from "./pull-verify.js";
 import { loadBuiltSchema, loadConfig } from "./project.js";
@@ -116,8 +116,9 @@ export async function pullProject(
       flags.schemas.length > 0 ? flags.schemas : await defaultSchemas(cwd, config, query),
       base,
     );
-    // `rlsTenancy()` is written back as `tenancy`, so the files declare tables without its key.
-    const found = recognizeRlsTenancy(read.catalog);
+    // Tenancy is written back as `tenancy`, so the files declare tables without its key.
+    const reading = recognizeTenancy(read.catalog);
+    const found = reading !== undefined && "tenancy" in reading ? reading : undefined;
     const declared = found?.catalog ?? read.catalog;
     const plan = planPullRoutines(declared, tableExportNames(declared, flags.casing));
     const verdicts = await verifyPulled(query, read.catalog, plan);
@@ -125,6 +126,9 @@ export async function pullProject(
     const unexpressed = [
       ...(await countUnexpressed(query, read.schemas)),
       ...partitionCounts(partitions, declared.objects),
+      ...(reading !== undefined && "reason" in reading
+        ? [{ kind: "tenancy", count: 1, reason: reading.reason }]
+        : []),
     ];
     const emitted = emitPull(
       declared,
