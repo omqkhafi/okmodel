@@ -2087,11 +2087,19 @@
       "kind": "stable"
     },
     {
+      "name": "WakeCause",
+      "kind": "stable"
+    },
+    {
       "name": "WatchFrom",
       "kind": "stable"
     },
     {
       "name": "WatchSetup",
+      "kind": "stable"
+    },
+    {
+      "name": "WatchWake",
       "kind": "stable"
     },
     {
