@@ -102,6 +102,7 @@ postgresTest(
       readonly title: string;
       readonly body: string;
       readonly roles: boolean;
+      readonly pull: boolean;
       readonly text: string;
     }[] = [];
     const fragments = new Map<string, number>();
