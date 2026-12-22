@@ -42,6 +42,8 @@ export type FeedDelivery = {
   readonly stopped: () => boolean;
   /** Ends the subscription: `run()` rejects with `reason`. */
   readonly end: (reason: OkmError) => void;
+  /** Nothing announced this pass: it writes nothing when there is nothing to deliver. */
+  readonly floor: boolean;
 };
 
 /**
@@ -86,8 +88,10 @@ let nextPoolId = 1;
  * Delivers one feed pass, or returns when another process holds the name.
  *
  * @param input - Subscription, handler, and scope token
+ * @returns False when this pass did not hold the name to the end, so the WAL gate must not
+ *   skip the next one: a standby has to keep asking for the name
  */
-export async function deliverFeed(input: FeedDelivery): Promise<void> {
+export async function deliverFeed(input: FeedDelivery): Promise<boolean> {
   const model = input.session.schema.model[input.table];
   const declared = model?.watch?.feed?.keep;
   if (declared === undefined) {
@@ -110,7 +114,9 @@ export async function deliverFeed(input: FeedDelivery): Promise<void> {
   const key = leaseKey(pool, rel, name);
   // Two subscriptions of one name on one pool: the second is a standby with no statement.
   const slot = leases.get(key);
-  if (slot !== undefined && slot.owner !== input.owner) return;
+  if (slot !== undefined && slot.owner !== input.owner) return false;
+  // A lease write moves the WAL, and every other floor run on the database would see it.
+  if (input.floor && !(await pending(pool, feed, rel, name, input.token))) return true;
   const holder = slot?.holder ?? crypto.randomUUID();
   const lease = slot ?? {
     owner: input.owner,
@@ -124,11 +130,12 @@ export async function deliverFeed(input: FeedDelivery): Promise<void> {
   let timer: ReturnType<typeof setInterval> | undefined;
   try {
     const taken = await takeLease(pool, feed, rel, name, lease);
-    if (taken === undefined) return;
+    if (taken === undefined) return false;
     held = { rel, name, holder, epoch: taken.epoch, lease, lost: false };
     leases.set(key, lease);
     timer = renewWhileRunning(pool, feed, held);
     await pass(input, feed, held, taken.cursor, keep.ms);
+    return !held.lost;
   } finally {
     clearInterval(timer);
     lease.running = false;
@@ -271,6 +278,32 @@ async function leaseLines(pool: Pool, feed: Feed): Promise<Map<string, string>> 
     );
   }
   return lines;
+}
+
+/**
+ * Whether a pass has something to do: no cursor yet, a change this consumer can read past it,
+ * or a retention floor ahead of it. It reads and writes nothing.
+ */
+async function pending(
+  pool: Pool,
+  feed: Feed,
+  rel: string,
+  name: string,
+  token: string | undefined,
+): Promise<boolean> {
+  const result = await pool.execute(
+    `select 1 where not exists (
+       select 1 from ${feed.cursors} c where c.rel = $1 and c.name = $2
+         and not exists (
+           select 1 from ${feed.changes} ch
+           where ch.rel = c.rel and (ch.xid, ch.seq) > (c.xid, c.seq)
+             and ch.xid < pg_snapshot_xmin(pg_current_snapshot())
+             and ($3::text is null or ch.op = 'truncate' or ch.tenant = $3))
+         and not exists (
+           select 1 from ${feed.floor} f where f.rel = c.rel and (f.xid, f.seq) > (c.xid, c.seq)))`,
+    [rel, name, token ?? null],
+  );
+  return result.rows.length > 0;
 }
 
 /**

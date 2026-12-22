@@ -10,7 +10,7 @@ import { expectTypeOf } from "expect-type";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import type { Connected, TxClient } from "../src/runtime/types.js";
 import { listen } from "../src/runtime/pg/listen.js";
-import { From, watch } from "../src/runtime/pg/watch.js";
+import { From, watch, type WakeCause, type WatchWake } from "../src/runtime/pg/watch.js";
 import { columnTenancy, compositeTenancy, global } from "../src/runtime/tenancy/index.js";
 import type { FeedChange } from "../src/runtime/types.js";
 import type { WatchSubscription } from "../src/runtime/types.js";
@@ -194,3 +194,24 @@ paired.unscoped("cdc").docs.watch("cdc", (changes) => {
   expectTypeOf(tenant.region).toEqualTypeOf<number>();
   paired.for(tenant);
 });
+
+// A wake handler is told why. A live read is still given its rows.
+db.orders.watch((wake) => {
+  expectTypeOf(wake).toEqualTypeOf<WatchWake>();
+  expectTypeOf(wake.cause).toEqualTypeOf<WakeCause>();
+});
+db.orders.watch({ maxLag: "30s" }, (wake) => {
+  expectTypeOf(wake).toEqualTypeOf<WatchWake>();
+});
+db.orders.watch(() => undefined);
+db.orders.watch({ query: { limit: 10 }, maxLag: "30s" }, (rows) => {
+  expectTypeOf(rows[0]?.id).toEqualTypeOf<number | undefined>();
+});
+listen(db, "jobs", (wake) => {
+  expectTypeOf(wake).toEqualTypeOf<WatchWake>();
+});
+listen(db, "jobs", { maxLag: "30s" }, (wake) => {
+  expectTypeOf(wake).toEqualTypeOf<WatchWake>();
+});
+declare const subscription: WatchSubscription;
+expectTypeOf(subscription.stats.skips).toEqualTypeOf<number>();

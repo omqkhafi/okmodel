@@ -337,7 +337,7 @@ export function feedFunctionBody(input: {
       ? collectedNotify(channel)
       : input.tenant !== undefined
         ? tenantNotify(channel, input.tenant)
-        : [`  perform pg_notify(${channel}, '');`];
+        : [...UNTOUCHED_RETURNS, `  perform pg_notify(${channel}, '');`];
   const declared = !input.push
     ? []
     : input.via !== undefined
@@ -434,13 +434,25 @@ export function markFunctionBody(input: {
   ].join("\n");
 }
 
-/** `''` wakes every listener, which is what a row with no resolved tenant needs. */
+/** Returns from a statement trigger whose statement touched no row. A truncate has no rows to count. */
+export const UNTOUCHED_RETURNS: readonly string[] = [
+  "  if tg_op = 'DELETE' then",
+  "    if not exists (select 1 from okm_old) then return null; end if;",
+  "  elsif tg_op <> 'TRUNCATE' then",
+  "    if not exists (select 1 from okm_new) then return null; end if;",
+  "  end if;",
+];
+
+/**
+ * Notifies the tenants in `touched`, and nothing when no row was written.
+ * `''` wakes every listener, which is what a row with no resolved tenant needs.
+ */
 function collectedNotify(channel: string): string[] {
   return [
     "  select case when bool_or(token is null) then '' else coalesce(json_agg(distinct token), '[]')::text end",
     "    into tenants from unnest(touched) token;",
     `  if octet_length(tenants) > ${String(WATCH_PAYLOAD_MAX)} then tenants := ''; end if;`,
-    `  perform pg_notify(${channel}, tenants);`,
+    `  if tenants <> '[]' then perform pg_notify(${channel}, tenants); end if;`,
   ];
 }
 
@@ -454,7 +466,7 @@ function tenantNotify(channel: string, columns: readonly string[]): string[] {
     "  else",
     `    select json_agg(distinct token)::text into tenants from (select ${expr} as token from okm_new union select ${expr} from okm_old) s;`,
     "  end if;",
-    "  if tenants is null then tenants := '[]'; end if;",
+    "  if tenants is null then return null; end if;",
     `  if octet_length(tenants) > ${String(WATCH_PAYLOAD_MAX)} then`,
     `    perform pg_notify(${channel}, '');`,
     "  else",
@@ -504,4 +516,111 @@ function tenantExpr(columns: readonly string[] | undefined, alias?: string): str
   if (columns === undefined || columns.length === 0) return "null";
   const prefix = alias === undefined ? "" : `${alias}.`;
   return columns.map((name) => `${prefix}${quoteIdent(name)}::text`).join(" || chr(31) || ");
+}
+
+/** A fed `via()` table under a path table: how to reach its rows from a moved row. */
+export type MovedChild = {
+  readonly rel: string;
+  /** Schema-qualified table, as {@link ViaJoin.ref} is. */
+  readonly ref: string;
+  readonly channel: string;
+  readonly push: boolean;
+  readonly keys: readonly FeedKey[];
+  /**
+   * The first joins of the child's path, ending on the moved table: the child's own join first.
+   * The last one's `remote` is the column of the moved row the rows below point at.
+   */
+  readonly down: readonly ViaJoin[];
+};
+
+/**
+ * The after-update statement trigger of a table a fed `via()` path reads
+ * (decision:via-children-follow-a-moved-parent).
+ *
+ * When a row's tenant changed, every row under it gets a `delete` for the old tenant and then
+ * an `update` for the new one. The transition tables are joined once, and the rows below come
+ * from joins: never a subquery per row. A statement that moves nothing reads no child.
+ *
+ * A cached plpgsql plan is built for the size of the first statement of the session. The test
+ * for a move is an `except`, which is never a nested loop, so it stays cached. The write joins
+ * the transition tables, so it runs through `execute`, planned for the rows it has.
+ *
+ * @param input - The table's tenant columns or path, the columns that pair an old row with its
+ *   new one, and the `via()` tables under it
+ * @returns The plpgsql body
+ */
+export function moveFunctionBody(input: {
+  readonly tenant: readonly string[] | undefined;
+  readonly via?: Via | undefined;
+  readonly pair: readonly string[];
+  readonly children: readonly MovedChild[];
+}): string {
+  const pair = input.pair
+    .map((column) => `n.${quoteIdent(column)} = o.${quoteIdent(column)}`)
+    .join(" and ");
+  const first = input.via?.joins[0];
+  const before =
+    input.via === undefined
+      ? { joins: [], tenant: tenantExpr(input.tenant, "o") }
+      : joinPath(input.via, "o", "p");
+  const after =
+    input.via === undefined
+      ? { joins: [], tenant: tenantExpr(input.tenant, "n") }
+      : joinPath(input.via, "n", "q");
+  // A via table changes tenant only through its parent column; a tenant table through its own.
+  const decides = first === undefined ? (input.tenant ?? []) : [first.local];
+  const compared = [...input.pair, ...decides].map(quoteIdent).join(", ");
+  const push = input.children.some((child) => child.push);
+  const blocks = input.children.flatMap((child) => {
+    const top = child.down[child.down.length - 1] as ViaJoin;
+    // From the moved row down to the child: each table points at the one above it.
+    let above = "m.moved_key";
+    const down: string[] = [];
+    for (let at = child.down.length - 1; at >= 0; at -= 1) {
+      const step = child.down[at] as ViaJoin;
+      const below = at === 0 ? undefined : (child.down[at - 1] as ViaJoin);
+      const alias = below === undefined ? "o" : `c${String(at - 1)}`;
+      down.push(
+        `      join ${below?.ref ?? child.ref} ${alias} on ${alias}.${quoteIdent(step.local)} = ${above}`,
+      );
+      if (below !== undefined) above = `${alias}.${quoteIdent(below.remote)}`;
+    }
+    const insert = [
+      `      insert into ${FEED_CHANGES_REF} (xid, rel, op, key, tenant)`,
+      `      select pg_current_xact_id(), ${quoteLiteral(child.rel)}, w.op, ${keyExpr(child.keys, "o")},`,
+      `        case w.op when 'delete' then m.was else m.now end`,
+      "      from moved m",
+      ...down,
+      "      cross join (values ('delete'), ('update')) w(op)",
+      "      order by w.op",
+    ];
+    return [
+      "    execute $okm_move$",
+      "    with moved as (",
+      `      select n.${quoteIdent(top.remote)} as moved_key, ${before.tenant} as was, ${after.tenant} as now`,
+      `      from okm_old o join okm_new n on ${pair}`,
+      ...before.joins.map((line) => `  ${line}`),
+      ...after.joins.map((line) => `  ${line}`),
+      `      where ${before.tenant} is distinct from ${after.tenant}`,
+      ...(child.push
+        ? [
+            "    ), written as (",
+            ...insert,
+            "      returning tenant",
+            "    ) select coalesce(array_agg(distinct tenant), '{}') from written",
+            "    $okm_move$ into touched;",
+            ...collectedNotify(quoteLiteral(child.channel)),
+          ]
+        : ["    )", ...insert, "    $okm_move$;"]),
+    ];
+  });
+  return [
+    ...(push ? ["declare", "  tenants text;", "  touched text[];"] : []),
+    "begin",
+    `  if exists (select ${compared} from okm_old except select ${compared} from okm_new) then`,
+    ...blocks,
+    "  end if;",
+    "  return null;",
+    "end",
+  ].join("\n");
 }

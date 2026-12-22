@@ -17,6 +17,7 @@ import { staticNamespace } from "../src/contracts/catalog/identity.js";
 import { column, sequence, table } from "../src/contracts/catalog/object.js";
 import { policyObject } from "../src/contracts/catalog/policy.js";
 import { defaultPrivilegeObject, roleObject } from "../src/contracts/catalog/privilege.js";
+import { functionObject, triggerObject } from "../src/contracts/catalog/routine.js";
 import { sha256 } from "../src/contracts/sha256.js";
 import type { DdlStep } from "../src/dialects/ddl.js";
 import { schemaDeclarations } from "../src/dialects/pg/declarations.js";
@@ -159,7 +160,33 @@ function coverageRequests(): readonly PlanRequest[] {
     privilege: "select",
     provenance,
   });
+  const touch = functionObject({
+    namespace,
+    name: "touch",
+    returns: "trigger",
+    language: "plpgsql",
+    body: "begin return null; end",
+    volatility: "volatile",
+    security: "invoker",
+    provenance,
+  });
+  const touched = (referencing?: { readonly new: string }) =>
+    catalog([
+      ...bare.objects,
+      touch,
+      triggerObject({
+        parent,
+        name: "notes_touch",
+        timing: "after",
+        events: ["insert"],
+        level: "statement",
+        calls: { namespace, name: "touch", argTypes: [] },
+        ...(referencing === undefined ? {} : { referencing }),
+        provenance,
+      }),
+    ]);
   return [
+    { before: touched(), after: touched({ new: "added" }), name: "replace-trigger" },
     { before: catalog([]), after: catalog([seq]), name: "create-sequence" },
     { before: catalog([seq]), after: catalog([]), name: "drop-sequence" },
     {

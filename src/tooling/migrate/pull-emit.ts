@@ -18,7 +18,7 @@ import { catalog } from "../../contracts/catalog/build.js";
 import { renderCatalog } from "../../dialects/pg/ddl.js";
 import { storageOptionLine } from "../../dialects/pg/storage.js";
 import { isWatchFunctionName, isWatchTriggerName } from "../../dialects/pg/watch-ddl.js";
-import { VIA_MARK } from "../../dialects/pg/watch-path.js";
+import { VIA_MARK, VIA_MOVE } from "../../dialects/pg/watch-path.js";
 import { isManagedFeedTable, keepFromComment } from "../../dialects/pg/watch-feed-ddl.js";
 import { partitionOptions, usesSentinels, type PartitionFacts } from "./pull-partition.js";
 import { counted, plural } from "./plural.js";
@@ -2291,10 +2291,11 @@ export function planPullRoutines(
  * @returns A catalog the routine planner can read
  */
 function withoutWatch(source: Catalog, tables: ReadonlySet<string>): Catalog {
-  // A `via()` marker trigger is on a table that need not be watched.
+  // A `via()` marker or move trigger is on a table that need not be watched.
   const owned = (object: CatalogObject): boolean =>
     object.kind === "trigger" &&
     (object.identity.name === VIA_MARK ||
+      object.identity.name === VIA_MOVE ||
       (tables.has(object.identity.parent.name) && isWatchTriggerName(object.identity.name)));
   const functions = new Set<string>();
   for (const object of source.objects) {

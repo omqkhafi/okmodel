@@ -123,14 +123,15 @@ postgresTest(
       const sql = openPostgres(url);
       try {
         for (let tick = 1; tick <= 3; tick += 1) {
-          // The payload is sent and ignored: the handler never receives it.
+          // The payload is sent and ignored: the handler is told why it runs, never what was sent.
           await sql.unsafe("select pg_notify('ticks', $1)", [`payload-${tick}`]);
           await waitFor(() => seen.length === tick + 1);
         }
       } finally {
         await sql.end({ timeout: 5 });
       }
-      expect(seen).toEqual([[], [], [], []]);
+      const notified = [{ cause: "notify" }];
+      expect(seen).toEqual([[{ cause: "start" }], notified, notified, notified]);
       expect(overlap).toBe(false);
       expect(sub.stats.runs).toBe(4);
       expect(sub.stats.wakes).toBeGreaterThanOrEqual(3);

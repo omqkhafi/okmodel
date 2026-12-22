@@ -66,13 +66,16 @@ export function markRel(
 /** The after-delete trigger on a table a `via()` path reads, and the prefix of its function. */
 export const VIA_MARK = "okm_via_mark";
 
+/** The after-update trigger on a table a `via()` path reads, and the prefix of its function. */
+export const VIA_MOVE = "okm_via_move";
+
 /**
  * Whether a function is one `watch()` emits. Its body names its tables as `"public".x`, and
  * every place that moves a schema moves those names with it.
  *
  * @param name - Function name
- * @returns True for `okm_watch_*` and `okm_via_mark_*`
+ * @returns True for `okm_watch_*`, `okm_via_mark_*`, and `okm_via_move_*`
  */
 export function isWatchFunctionName(name: string): boolean {
-  return name.startsWith("okm_watch_") || name.startsWith(`${VIA_MARK}_`);
+  return ["okm_watch", VIA_MARK, VIA_MOVE].some((prefix) => name.startsWith(`${prefix}_`));
 }

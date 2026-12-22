@@ -210,7 +210,7 @@ test("a wake takes a handler, or options and then a handler, and runs at start",
       seen.push(args);
     });
     await wake.run();
-    expect(seen).toEqual([[]]);
+    expect(seen).toEqual([[{ cause: "start" }]]);
     await Promise.all([bare.stop(), withOptions.stop(), wake.stop()]);
   });
 });

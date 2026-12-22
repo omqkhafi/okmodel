@@ -349,14 +349,14 @@ postgresTest(
       ],
     });
     await withApp(quiet, async (db) => {
-      let runs = 0;
-      const sub = db.orders.watch({ maxLag: "1s" }, () => {
-        runs += 1;
+      const causes: string[] = [];
+      const sub = db.orders.watch({ maxLag: "1s" }, (wake) => {
+        causes.push(wake.cause);
       });
       await sub.run();
-      const started = runs;
+      await db.orders.insert({ id: 1, status: "open" });
       await sleep(2_500);
-      expect(runs).toBeGreaterThan(started);
+      expect(causes.slice(0, 2)).toEqual(["start", "floor"]);
       await sub.stop();
     });
   },
@@ -965,7 +965,8 @@ async function blackhole(open: typeof connect): Promise<void> {
     for (const statement of renderCatalog(app.catalog, "public")) await sql.unsafe(statement);
     const db = open(proxy.through(database.url), { schema: app, max: 2 });
     let calls = 0;
-    const sub = db.orders.watch(() => {
+    // No floor run during the freeze: it would leave a position read on a dead pool connection.
+    const sub = db.orders.watch({ maxLag: "10m" }, () => {
       calls += 1;
     });
     await sub.run();
@@ -1023,7 +1024,8 @@ type TableApi = {
   insert(row: object): Promise<unknown>;
   find(options: object): Promise<Rows[]>;
   watch(handler: () => unknown): Handle;
-  watch(options: object, handler: (rows: Rows[]) => unknown): Handle;
+  watch(options: { query: object; maxLag?: string }, handler: (rows: Rows[]) => unknown): Handle;
+  watch(options: object, handler: (wake: { readonly cause: string }) => unknown): Handle;
   until(options: { query: object; timeout: string | number; signal?: AbortSignal }): Promise<Rows>;
 };
 type Client = {

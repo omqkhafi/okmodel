@@ -415,7 +415,7 @@ Use [Event triggers](/docs/schema/event-triggers) when the function runs for DDL
 
 ## What the plan shows
 
-Creating the trigger is step kind `create-trigger`, class expand, lock ACCESS EXCLUSIVE.
+Creating the trigger is step kind `create-trigger`, class expand, lock ACCESS EXCLUSIVE. Changing its definition is `replace-trigger` (`create or replace trigger`), class expand, lock SHARE ROW EXCLUSIVE. The plan drops and creates it instead, which is class contract, when the same plan drops the function it called or drops or alters a column in its `update of` or `when`, and when a row trigger on a partitioned table becomes a statement trigger, because PostgreSQL would keep the old row trigger on each partition.
 
 ## Errors
 

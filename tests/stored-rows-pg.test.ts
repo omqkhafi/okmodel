@@ -239,7 +239,8 @@ postgresTest(
       expect(text).toContain('3 rows in tasks fail check "tasks_n_positive_check"');
       expect(text).toContain("id=7, id=9, id=12");
       // Only the primary key is printed, never the failing values.
-      expect(text).not.toContain("-3");
+      // The scratch directory's random name can hold "-3", so its path is left out.
+      expect(text.replaceAll(env.dir, "")).not.toContain("-3");
 
       const before = files(env.dir);
       const refused = okm(env.dir, ["generate", "next"], ENV);

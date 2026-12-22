@@ -19,6 +19,7 @@ import type { Session } from "../client.js";
 import { startWatch, tableUntil } from "../watch.js";
 
 export { From, Resync, type ResyncMode, type WatchFrom } from "../watch-from.js";
+export type { WakeCause, WatchWake } from "../types.js";
 
 /**
  * What `watch()` takes.

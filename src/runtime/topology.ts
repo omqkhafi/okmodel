@@ -1399,6 +1399,11 @@ type Choice = {
 
 type ClientOpts = Parameters<typeof createClient>[2];
 
+/** Marks a pool whose reads may go to different servers: the `watch` WAL gate stays off on it. */
+function markRouted(pool: DriverPool): void {
+  Object.defineProperty(pool, Symbol.for("okmodel.pool.routed"), { value: true });
+}
+
 /**
  * Routes one statement. The session is this handle: one per `connect`, shared
  * by `for()` and by a connection from `reserve()`.
@@ -1435,6 +1440,7 @@ function routePool(handle: Handle): DriverPool {
     stats: () => primary.pool.stats(),
     close: () => closeHandle(handle),
   };
+  if (handle.hasReplicas) markRouted(pool);
   if (primary.pool.reserve !== undefined) {
     pool.reserve = async () => {
       if (handle.closed) closed();
@@ -1593,6 +1599,8 @@ function force(handle: Handle, router: DriverPool, route: RouteName): DriverPool
     stats: () => router.stats(),
     close: () => Promise.resolve(),
   };
+  // A forced primary reads one server, so `watch` may compare its WAL positions.
+  if (handle.hasReplicas && route === "replica") markRouted(pool);
   if (router.reserve !== undefined) {
     pool.reserve = () => {
       if (route === "replica") replicaRefused();

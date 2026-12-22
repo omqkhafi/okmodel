@@ -5,7 +5,8 @@
  * runner, and the core calls them without importing the feature modules. These
  * tests cover: each accepted form (the catalog hash and planned SQL are those of
  * 0.11; the three feed forms were recorded again when the lease table was added,
- * decision:feed-lease-is-a-fenced-row), the refusal of each old plain-data form, a value made in another
+ * decision:feed-lease-is-a-fenced-row, and two of them when the triggers stopped
+ * notifying for a statement that touched no row), the refusal of each old plain-data form, a value made in another
  * module, and two apps in one process, one with a feature and one without.
  */
 
