@@ -140,6 +140,7 @@ const PATH_ICONS: Readonly<Record<string, LucideIcon>> = {
   "/docs/operate/startup-check": BadgeCheck,
   "/docs/operate/session-and-pool": Layers,
   "/docs/operate/session-settings": Settings,
+  "/docs/operate/read-only-client": Eye,
   "/docs/operate/tls": ShieldCheck,
   "/docs/operate/query-limits": Gauge,
   "/docs/operate/errors": CircleAlert,

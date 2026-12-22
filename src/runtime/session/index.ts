@@ -624,7 +624,7 @@ function checkOf(
   if (held.verifyRole !== undefined) return held.verifyRole;
   // Under the refusing pool of a skipped with(), which fails every statement.
   const pool = (held.pool as { readonly [INNER]?: DriverPool })[INNER] ?? held.pool;
-  const check = (): Promise<void> => readOnly.check(pool, held.role);
+  const check = (): Promise<void> => readOnly.load().then((state) => state.check(pool, held.role));
   // `tx()` calls this before it reserves a connection.
   if (held.tx === undefined) {
     Object.defineProperty(pool, "okmEnsure", { value: check, configurable: true });

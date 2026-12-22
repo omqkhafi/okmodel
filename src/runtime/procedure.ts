@@ -10,6 +10,7 @@ import { OkmError, type OkmErrorOptions } from "../contracts/error.js";
 import { closedKeys, refuseValue, requireDuration } from "../contracts/option.js";
 import type { Session } from "./client.js";
 import { notices as hookmNotices } from "./hookm.js";
+import { isWrapped } from "./tenancy/scope-pool.js";
 import { markSent } from "./tx.js";
 
 /** One argument the dialect already quoted. */
@@ -96,6 +97,14 @@ export async function runProcedure(
       "OKM1551",
       `Procedure ${routine.label} commits, so run() refuses a transaction (2D000).`,
       { fix: { summary: "Call it on the client, outside db.tx()." } },
+    );
+  }
+  // A wrapped unit is a transaction that sets the role and settings first, so COMMIT would be 2D000.
+  if (routine.commits && isWrapped(session.pool)) {
+    throw new OkmError(
+      "OKM1551",
+      `Procedure ${routine.label} commits, and this client sets a role, settings, or a tenant inside a transaction, so run() refuses it (2D000).`,
+      { fix: { summary: "Call it on a client with no session role, with(), or for()." } },
     );
   }
   const record = readArgs(routine, args);

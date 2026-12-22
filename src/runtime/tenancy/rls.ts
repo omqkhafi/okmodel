@@ -560,7 +560,8 @@ async function verifyEndpoint(
   const loginJoin = login
     ? " left join pg_roles okm_login on okm_login.rolname = session_user"
     : "";
-  const extra = readOnly?.columns ?? "";
+  const readState = await readOnly?.load();
+  const extra = readState?.columns ?? "";
   const sql = `select r.rolsuper::text, r.rolbypassrls::text, (${owns})::text${policies}${keyColumns}${loginColumns}${extra} from pg_roles r${join}${keyJoin}${loginJoin} where r.rolname = current_user`;
   const result = await executeAsRole(pool, sql, role);
   const row = result.rows[0];
@@ -580,7 +581,7 @@ async function verifyEndpoint(
   if (row[1] === "true") throw new RlsRoleError("bypassrls", endpoint);
   if (row[2] === "true") throw new RlsRoleError("owner", endpoint);
   // Before the key facts: a superuser or owner login is OKM1707 on a read-only client.
-  readOnly?.assert(row, endpoint);
+  readState?.assert(row, endpoint);
   if (keys !== undefined) {
     const at = names.length === 0 ? 3 : 10;
     assertSessionKeys(sessionKeyFacts(row, at, keys), endpoint);

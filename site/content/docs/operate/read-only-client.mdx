@@ -9,16 +9,35 @@ feature: session.role
 
 A console browses every tenant, views the data as one user, and runs SQL an operator types. `connect({ readOnly })` opens a client for that. Row-level security applies to it, and it cannot write.
 
-```ts
-const inspect = connect(url, { schema: app, session, readOnly: { role: "oke_viewer" } });
+```ts title="inspect.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { sessionSettings } from "okmodel/session";
+import { rlsTenancy } from "okmodel/tenancy";
 
-await inspect.unscoped("console: browse").docs.find({ limit: 50 }); // every tenant
-await inspect.for({ tenantId }).with({ principal: userId }).docs.find({ limit: 50 }); // as that user
-await inspect.tx(async (tx) => tx.docs.count()); // one snapshot
-const page = await inspect.adhoc("select status, count(*) from docs group by 1", { limit: 500 });
-page.columns; // ["status", "count"]
-page.rows; // [["open", "12"]]
-page.truncated; // false
+const docs = table("docs", { id: t.identity(), status: t.text() });
+
+export const app = schema({
+  casing: "snake",
+  tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),
+  tables: [docs],
+});
+
+const session = sessionSettings({ principal: { name: "app.principal", type: "text" } });
+
+export async function browse(url: string, tenantId: string, userId: string) {
+  await using inspect = connect(url, {
+    schema: app,
+    session,
+    readOnly: { role: "oke_viewer" }, // [!code focus]
+  });
+  await inspect.unscoped("console: browse").docs.find({ limit: 50 }); // every tenant
+  const user = inspect.for({ tenantId }).with({ principal: userId });
+  await user.docs.find({ limit: 50 }); // as that user
+  await user.tx(async (tx) => tx.docs.count()); // one snapshot
+  const page = await inspect.adhoc("select status, count(*) from docs group by 1", { limit: 500 });
+  console.log(page.columns, page.rows, page.truncated);
+}
 ```
 
 | You pass | The login | The role of each unit |

@@ -24,6 +24,7 @@ import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { sealViews } from "../src/dialects/pg/view/scratch.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
+import { sessionSettings } from "../src/runtime/session/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { accessReport } from "../src/tooling/migrate/access-cmd.js";
@@ -631,6 +632,49 @@ postgresTest(
         expect(await sql`select id from billing.accounts`).toHaveLength(1);
       } finally {
         rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
+  "a committing procedure is refused by name on a client that sets a role or settings",
+  async () => {
+    await using(async (sql, url) => {
+      const batches = table("batches", { n: t.integer().primaryKey() });
+      const take = fn("take_batch", {
+        kind: "procedure",
+        commits: true,
+        dependsOn: [batches],
+        body: sqlText`begin
+  insert into batches (n) values (1);
+  commit;
+end`,
+      });
+      const app = schema({ tables: [batches], functions: [take] });
+      await apply(sql, catalog([]), app.catalog);
+      const [who] = await sql<{ name: string }[]>`select current_user as name`;
+      // A role alone, and a setting alone: each puts the unit inside a transaction.
+      const role = sessionSettings({}, { role: who!.name });
+      const settings = sessionSettings({ userId: { name: "app.user_id", type: "text" } });
+      for (const session of [role, settings]) {
+        const root = connect(url, { schema: app, session, max: 1 });
+        const db = session === settings ? root.with({ userId: "u1" }) : root;
+        try {
+          let refused: unknown;
+          try {
+            await take.run(db, {});
+          } catch (error) {
+            refused = error;
+          }
+          expect((refused as OkmError).code).toBe("OKM1551");
+          expect(String(refused)).toContain("sets a role, settings, or a tenant");
+          expect(await sql`select n from batches`).toHaveLength(0);
+        } finally {
+          await root.close();
+        }
       }
     });
   },

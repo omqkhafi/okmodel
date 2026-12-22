@@ -16,7 +16,7 @@ import { closedKeys, refuseValue } from "../../contracts/option.js";
 import type { AdhocResult } from "../types.js";
 import { bare, settleCall, type Session } from "../client.js";
 import { mapScopeError, preludeOf } from "../tenancy/scope-pool.js";
-import { ReadOnlyRoleError } from "./read-only.js";
+import { ReadOnlyRoleError } from "./read-only-check.js";
 
 const DEFAULT_LIMIT = 1000;
 const MAX_LIMIT = 100_000;
@@ -63,7 +63,7 @@ export async function adhoc(
   await session.connected;
   const inner = bare(session.pool) as DriverPool & { okmEnsure?: () => Promise<void> };
   await inner.okmEnsure?.();
-  if (readOnly.remote()) throw new ReadOnlyRoleError("remote", "", "primary");
+  if ((await readOnly.load()).remote()) throw new ReadOnlyRoleError("remote", "", "primary");
   const timeout = session.timeouts?.statement;
   const run = timeout === undefined ? undefined : { timeout };
   const rls = tenancy !== undefined;
