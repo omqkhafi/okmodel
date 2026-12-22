@@ -782,7 +782,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Read-only role can write",
     summary:
       "The startup check of a read-only client found a way to change data. The reason field says which: role-writable (the view role holds INSERT, UPDATE, DELETE, or TRUNCATE on a catalog table, or USAGE or UPDATE on a sequence of its schema), login-writable (the login holds one, directly, through PUBLIC, or inherited), or remote (the login can execute dblink or postgres_fdw functions, refused when adhoc() is called).",
-    fix: "Give the view role SELECT only. Grant a writing role to the login WITH INHERIT FALSE. Revoke EXECUTE on dblink and postgres_fdw functions from PUBLIC.",
+    fix: "Give the view role SELECT only. Grant a writing role to the login with no inheritance: grant <role> to <login> with inherit false, or on PostgreSQL 15 alter role <login> noinherit, then grant <role> to <login>. Revoke EXECUTE on dblink and postgres_fdw functions from PUBLIC.",
   },
   {
     code: "OKM1713",

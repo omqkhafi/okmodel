@@ -44,13 +44,17 @@ const ROLE_TEXT: Readonly<Record<ReadOnlyRoleReason, readonly [string, string]>>
   ],
   "login-writable": [
     "The login of a read-only client can write",
-    "Revoke the write privileges named from the login and PUBLIC. Grant a writing role to the login WITH INHERIT FALSE.",
+    "Revoke the write privileges named from the login and PUBLIC. Grant a writing role to the login with no inheritance: grant <role> to <login> with inherit false.",
   ],
   remote: [
     "The login of a read-only client can execute dblink or postgres_fdw functions, which write through a second connection",
     "Revoke EXECUTE on those functions from PUBLIC and from the login and every role it is a member of.",
   ],
 };
+
+/** The `login-writable` fix before PostgreSQL 16, where a membership takes no `INHERIT` option. */
+const LOGIN_FIX_15 =
+  "Revoke the write privileges named from the login and PUBLIC. Grant a writing role to the login with no inheritance: alter role <login> noinherit, then grant <role> to <login>.";
 
 /**
  * OKM1712. A read-only client's role could still change data.
@@ -62,9 +66,12 @@ export class ReadOnlyRoleError extends OkmError {
    * @param reason - Which check failed
    * @param detail - The privileges held, or empty
    * @param endpoint - Endpoint that answered
+   * @param version - The server's `server_version_num`, when the check read it
    */
-  constructor(reason: ReadOnlyRoleReason, detail: string, endpoint: string) {
-    const [message, fix] = ROLE_TEXT[reason];
+  constructor(reason: ReadOnlyRoleReason, detail: string, endpoint: string, version?: number) {
+    const [message, standard] = ROLE_TEXT[reason];
+    const before16 = version !== undefined && version < 160_000;
+    const fix = reason === "login-writable" && before16 ? LOGIN_FIX_15 : standard;
     super("OKM1712", `${message}${detail === "" ? "" : `: ${detail}`}. Endpoint ${endpoint}.`, {
       kind: "forbidden",
       fieldReason: reason,
@@ -101,13 +108,13 @@ function owns(who: string, refs: string): string {
 const REMOTE = `exists (select 1 from pg_proc okm_f join pg_depend okm_d on okm_d.classid = 'pg_proc'::regclass and okm_d.objid = okm_f.oid and okm_d.deptype = 'e' join pg_extension okm_e on okm_e.oid = okm_d.refobjid join pg_roles okm_m on pg_has_role(session_user, okm_m.oid, 'member') where okm_e.extname in ('dblink', 'postgres_fdw') and (okm_f.proname like 'dblink%' or okm_f.proname like 'postgres\\_fdw%') and has_function_privilege(okm_m.oid, okm_f.oid, 'execute') and has_schema_privilege(okm_m.oid, okm_f.pronamespace, 'usage'))::text`;
 
 /** How many items {@link readOnlyColumns} adds. */
-const WIDTH = 10;
+const WIDTH = 11;
 
 function readOnlyColumns(refs: readonly string[]): string {
   const list = `array[${refs.map((ref) => quoteLiteral(ref)).join(", ")}]::text[]`;
   const login = (column: string): string =>
     `(select ${column}::text from pg_roles where rolname = session_user)`;
-  return `, ${login("rolsuper")}, ${login("rolbypassrls")}, ${owns("session_user", list)}, r.rolsuper::text, r.rolbypassrls::text, ${owns("current_user", list)}, ${writable("current_user", list)}, ${writable("session_user", list)}, ${REMOTE}, (current_user <> session_user)::text`;
+  return `, ${login("rolsuper")}, ${login("rolbypassrls")}, ${owns("session_user", list)}, r.rolsuper::text, r.rolbypassrls::text, ${owns("current_user", list)}, ${writable("current_user", list)}, ${writable("session_user", list)}, ${REMOTE}, (current_user <> session_user)::text, current_setting('server_version_num')`;
 }
 
 /**
@@ -136,6 +143,7 @@ export function readOnlyState(
       loginWrites,
       reaches,
       switched,
+      version,
     ] = row.slice(-WIDTH);
     if (loginSuper === "true") throw new RlsRoleError("superuser", endpoint);
     if (loginOwns === "true") throw new RlsRoleError("owner", endpoint);
@@ -150,7 +158,7 @@ export function readOnlyState(
       throw new ReadOnlyRoleError("role-writable", viewWrites ?? "", endpoint);
     }
     if (loginWrites !== "") {
-      throw new ReadOnlyRoleError("login-writable", loginWrites ?? "", endpoint);
+      throw new ReadOnlyRoleError("login-writable", loginWrites ?? "", endpoint, Number(version));
     }
     remote ||= reaches === "true";
   };

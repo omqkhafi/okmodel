@@ -478,3 +478,47 @@ postgresTest(
   },
   120_000,
 );
+
+postgresTest(
+  gate,
+  "read-only client: the OKM1712 fix for an inherited write is SQL this server runs",
+  async () => {
+    await withDatabase(async (url, n) => {
+      const admin = openPostgres(url);
+      const read = async (): Promise<OkmError | undefined> => {
+        const db = connect(urlAs(url, n.console), {
+          schema: built,
+          session,
+          readOnly: { role: n.report },
+        }) as any;
+        try {
+          await db.with({ principal: "u" }).unscoped("check").docs.count();
+          return undefined;
+        } catch (error) {
+          if (error instanceof OkmError) return error;
+          throw error;
+        } finally {
+          await db.close();
+        }
+      };
+      try {
+        const [row] = await admin.unsafe("select current_setting('server_version_num') as v");
+        const before16 = Number(row?.v) < 160_000;
+        await admin.unsafe((await inheritance(admin, n)).on);
+        const error = await read();
+        expect(error?.code).toBe("OKM1712");
+        const hint = before16
+          ? "alter role <login> noinherit, then grant <role> to <login>"
+          : "grant <role> to <login> with inherit false";
+        expect(error?.fix?.summary).toContain(`: ${hint}.`);
+        for (const statement of hint.split(", then ")) {
+          await admin.unsafe(statement.replace("<role>", n.app).replace("<login>", n.console));
+        }
+        expect(await read()).toBeUndefined();
+      } finally {
+        await admin.end({ timeout: 5 });
+      }
+    });
+  },
+  120_000,
+);
