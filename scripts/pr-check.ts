@@ -324,10 +324,12 @@ export function prCheckSteps(root: string, input: PrCheckInput): readonly PrChec
             env: { ...NO_DATABASE, OKM_PROPERTY_SCALE: "0.25" },
           },
         ]
-      : testFiles("changed test files", changed.plain, {
-          ...NO_DATABASE,
-          OKM_PROPERTY_SCALE: "0.25",
-        })),
+      : testFiles(
+          "changed test files",
+          // Without a database the other files still run, and their Postgres tests skip.
+          input.postgres ? changed.plain : [...changed.plain, ...changed.postgres],
+          { ...NO_DATABASE, OKM_PROPERTY_SCALE: "0.25" },
+        )),
   );
   if (plan.site) steps.push({ name: "site tests", argv: ["bun", "run", "test"], cwd: "site" });
   if (!input.postgres) return steps;

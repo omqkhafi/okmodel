@@ -202,6 +202,8 @@ test("the default run takes the changed test files and handbook pages", () => {
   expect(steps).toContain("changed Postgres tests");
   expect(steps).toContain("changed handbook pages");
   expect(names(["docs/rules.md"]).some((name) => name.startsWith("db:up"))).toBe(false);
+  // Without a database a Postgres test file still runs its other tests.
+  expect(names(["tests/pull-pg.test.ts"], { postgres: false })).toContain("changed test files");
   for (const file of SNAPSHOT_TESTS)
     expect(() => readFileSync(join(repoRoot(), file))).not.toThrow();
 });
