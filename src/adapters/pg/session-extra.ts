@@ -6,10 +6,9 @@
  * the session so it is registered in the same turn the call starts.
  */
 
-import type { ExecuteResult } from "../../contracts/driver.js";
+import type { Notice } from "../../contracts/driver.js";
 import { driverErrors } from "../failure.js";
 import type { Watch } from "./call.js";
-import { resultFrom } from "./result.js";
 import type { NoticeBuffer } from "./session.js";
 
 /** What {@link settleWatched} needs from the session that sent the statement. */
@@ -33,12 +32,13 @@ type WatchedQuery = {
  * @param ctx - Notice slice and the session counters the plain path also uses
  * @returns The wire result, or a rejected driver error
  */
-export function settleWatched(
+export function settleWatched<T>(
   pending: Promise<unknown>,
   watch: Watch,
   onAbort: () => void,
   ctx: WatchedQuery,
-): Promise<ExecuteResult> {
+  read: (value: unknown, notices: readonly Notice[]) => T,
+): Promise<T> {
   const finish = (): void => {
     ctx.leave();
     ctx.untrack();
@@ -50,7 +50,7 @@ export function settleWatched(
       const why = watch.reason();
       if (why === "timeout" || why === "cancelled") return classify(why, watch);
       ctx.note();
-      return resultFrom(result, ctx.notices.since(ctx.start));
+      return read(result, ctx.notices.since(ctx.start));
     },
     (error: unknown) => {
       finish();

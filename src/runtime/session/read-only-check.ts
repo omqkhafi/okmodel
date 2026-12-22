@@ -15,7 +15,7 @@ import type {
 } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { quoteLiteral } from "../../dialects/pg/quote.js";
-import { commitAndClear } from "../commit-clear.js";
+import { readUnit } from "../commit-clear.js";
 import { executeAsRole } from "../tenancy/as-role.js";
 import { RlsRoleError } from "../tenancy/role-error.js";
 import { streamHeld } from "../tenancy/scope-pool.js";
@@ -209,16 +209,13 @@ function readOnlyPool(inner: DriverPool): DriverPool {
     });
   }
   const reserve = async (): Promise<DriverConnection> => readOnlyConnection(await inner.reserve!());
-  const unit = async <T>(run: (conn: DriverConnection) => Promise<T>): Promise<T> => {
+  const unit = async (
+    statements: readonly Statement[],
+    options: ExecuteOptions | undefined,
+  ): Promise<readonly ExecuteResult[]> => {
     const conn = await reserve();
     try {
-      await conn.execute("begin read only");
-      const result = await run(conn);
-      await commitAndClear(conn);
-      return result;
-    } catch (error) {
-      await conn.execute("rollback").catch(() => undefined);
-      throw error;
+      return await readUnit(conn, [], statements, options);
     } finally {
       await conn.release();
     }
@@ -226,16 +223,10 @@ function readOnlyPool(inner: DriverPool): DriverPool {
   // Own copies of the pool's members, so a spread of this pool keeps them. The prototype keeps the rest.
   return Object.assign(Object.create(inner) as DriverPool, inner, {
     reserve,
-    execute: (text: string, params?: readonly WireValue[], options?: ExecuteOptions) =>
-      unit((conn) => conn.execute(text, params, options)),
+    execute: async (text: string, params?: readonly WireValue[], options?: ExecuteOptions) =>
+      (await unit([params === undefined ? { text } : { text, params }], options))[0]!,
     batch: (statements: readonly Statement[], options?: ExecuteOptions) =>
-      unit(async (conn) => {
-        const results: ExecuteResult[] = [];
-        for (const statement of statements) {
-          results.push(await conn.execute(statement.text, statement.params, options));
-        }
-        return results;
-      }),
+      unit(statements, options),
     stream: (text: string, params?: readonly WireValue[]) =>
       (async function* () {
         const conn = await reserve();

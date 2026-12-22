@@ -713,22 +713,19 @@
       }
     },
     "scoped find": {
-      "roundTrips": 4,
+      "roundTrips": 1,
       "frontend": {
-        "Bind": 2,
-        "Describe": 2,
-        "Execute": 2,
-        "Parse": 2,
-        "Query": 2,
-        "Sync": 2
+        "Bind": 6,
+        "Execute": 6,
+        "Parse": 6,
+        "Sync": 1
       },
       "backend": {
-        "BindComplete": 2,
+        "BindComplete": 6,
         "CommandComplete": 6,
         "DataRow": 4,
-        "ParseComplete": 2,
-        "ReadyForQuery": 4,
-        "RowDescription": 3
+        "ParseComplete": 6,
+        "ReadyForQuery": 1
       }
     },
     "scoped update": {
@@ -752,22 +749,19 @@
       }
     },
     "scoped stream": {
-      "roundTrips": 4,
+      "roundTrips": 1,
       "frontend": {
-        "Bind": 2,
-        "Describe": 2,
-        "Execute": 2,
-        "Parse": 2,
-        "Query": 2,
-        "Sync": 2
+        "Bind": 6,
+        "Execute": 6,
+        "Parse": 6,
+        "Sync": 1
       },
       "backend": {
-        "BindComplete": 2,
+        "BindComplete": 6,
         "CommandComplete": 6,
         "DataRow": 5,
-        "ParseComplete": 2,
-        "ReadyForQuery": 4,
-        "RowDescription": 3
+        "ParseComplete": 6,
+        "ReadyForQuery": 1
       }
     },
     "insert array jsonb": {
@@ -970,20 +964,19 @@
       }
     },
     "scoped find": {
-      "roundTrips": 4,
+      "roundTrips": 1,
       "frontend": {
-        "Bind": 2,
-        "Describe": 2,
-        "Execute": 2,
-        "Query": 2,
-        "Sync": 2
+        "Bind": 6,
+        "Execute": 6,
+        "Parse": 6,
+        "Sync": 1
       },
       "backend": {
-        "BindComplete": 2,
+        "BindComplete": 6,
         "CommandComplete": 6,
         "DataRow": 4,
-        "ReadyForQuery": 4,
-        "RowDescription": 3
+        "ParseComplete": 6,
+        "ReadyForQuery": 1
       }
     },
     "scoped update": {
@@ -1005,20 +998,19 @@
       }
     },
     "scoped stream": {
-      "roundTrips": 4,
+      "roundTrips": 1,
       "frontend": {
-        "Bind": 2,
-        "Describe": 2,
-        "Execute": 2,
-        "Query": 2,
-        "Sync": 2
+        "Bind": 6,
+        "Execute": 6,
+        "Parse": 6,
+        "Sync": 1
       },
       "backend": {
-        "BindComplete": 2,
+        "BindComplete": 6,
         "CommandComplete": 6,
         "DataRow": 5,
-        "ReadyForQuery": 4,
-        "RowDescription": 3
+        "ParseComplete": 6,
+        "ReadyForQuery": 1
       }
     },
     "insert array jsonb": {
@@ -1242,22 +1234,22 @@
       }
     },
     "scoped find": {
-      "roundTrips": 4,
+      "roundTrips": 1,
       "frontend": {
-        "Bind": 2,
-        "Describe": 2,
-        "Execute": 2,
-        "Parse": 2,
-        "Query": 2,
-        "Sync": 2
+        "Bind": 6,
+        "Describe": 6,
+        "Execute": 6,
+        "Parse": 6,
+        "Sync": 1
       },
       "backend": {
-        "BindComplete": 2,
+        "BindComplete": 6,
         "CommandComplete": 6,
         "DataRow": 4,
-        "ParameterDescription": 2,
-        "ParseComplete": 2,
-        "ReadyForQuery": 4,
+        "NoData": 3,
+        "ParameterDescription": 6,
+        "ParseComplete": 6,
+        "ReadyForQuery": 1,
         "RowDescription": 3
       }
     },
@@ -1283,22 +1275,22 @@
       }
     },
     "scoped stream": {
-      "roundTrips": 4,
+      "roundTrips": 1,
       "frontend": {
-        "Bind": 2,
-        "Describe": 2,
-        "Execute": 2,
-        "Parse": 2,
-        "Query": 2,
-        "Sync": 2
+        "Bind": 6,
+        "Describe": 6,
+        "Execute": 6,
+        "Parse": 6,
+        "Sync": 1
       },
       "backend": {
-        "BindComplete": 2,
+        "BindComplete": 6,
         "CommandComplete": 6,
         "DataRow": 5,
-        "ParameterDescription": 2,
-        "ParseComplete": 2,
-        "ReadyForQuery": 4,
+        "NoData": 3,
+        "ParameterDescription": 6,
+        "ParseComplete": 6,
+        "ReadyForQuery": 1,
         "RowDescription": 3
       }
     },
@@ -1488,19 +1480,23 @@
       }
     },
     "scoped find": {
-      "roundTrips": 4,
+      "roundTrips": 1,
       "frontend": {
-        "Bind": 2,
-        "Execute": 2,
-        "Query": 2,
-        "Sync": 2
+        "Bind": 6,
+        "Describe": 6,
+        "Execute": 6,
+        "Parse": 6,
+        "Sync": 1
       },
       "backend": {
-        "BindComplete": 2,
+        "BindComplete": 6,
         "CommandComplete": 6,
         "DataRow": 4,
-        "ReadyForQuery": 4,
-        "RowDescription": 1
+        "NoData": 3,
+        "ParameterDescription": 6,
+        "ParseComplete": 6,
+        "ReadyForQuery": 1,
+        "RowDescription": 3
       }
     },
     "scoped update": {
@@ -1520,19 +1516,23 @@
       }
     },
     "scoped stream": {
-      "roundTrips": 4,
+      "roundTrips": 1,
       "frontend": {
-        "Bind": 2,
-        "Execute": 2,
-        "Query": 2,
-        "Sync": 2
+        "Bind": 6,
+        "Describe": 6,
+        "Execute": 6,
+        "Parse": 6,
+        "Sync": 1
       },
       "backend": {
-        "BindComplete": 2,
+        "BindComplete": 6,
         "CommandComplete": 6,
         "DataRow": 5,
-        "ReadyForQuery": 4,
-        "RowDescription": 1
+        "NoData": 3,
+        "ParameterDescription": 6,
+        "ParseComplete": 6,
+        "ReadyForQuery": 1,
+        "RowDescription": 3
       }
     },
     "insert array jsonb": {

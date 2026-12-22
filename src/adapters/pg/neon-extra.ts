@@ -14,7 +14,8 @@ import { rejectCancelled } from "../failure.js";
 import { runCall, type Watch } from "./call.js";
 import { noTimeout } from "./no-inflight-timeout.js";
 import { connectClient, releasedSignal, send, type HeldPool } from "./neon.js";
-import { resetSession } from "./reserved.js";
+import { canSendUnit, sendUnit, unitResults } from "./pg-unit.js";
+import { joinUnit, resetSession } from "./reserved.js";
 import { WireSession, type WireQuery } from "./session.js";
 
 /**
@@ -42,21 +43,19 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
   };
   events.on("error", onError);
   const local = new Set<WireQuery>();
+  const guardLost = (pending: WireQuery): WireQuery =>
+    pending.catch((error: unknown) => {
+      if (isConnectionLost(error) || lost) {
+        lost = true;
+        if (isConnectionLost(error)) throw error;
+        throw Object.assign(new DriverError("CONNECTION_CLOSED", { cause: error }), {
+          code: "CONNECTION_CLOSED",
+        });
+      }
+      throw error;
+    }) as WireQuery;
   const session = new WireSession(
-    (text, params) => {
-      const pending = send(client, text, params, names);
-      const guarded = pending.catch((error: unknown) => {
-        if (isConnectionLost(error) || lost) {
-          lost = true;
-          if (isConnectionLost(error)) throw error;
-          throw Object.assign(new DriverError("CONNECTION_CLOSED", { cause: error }), {
-            code: "CONNECTION_CLOSED",
-          });
-        }
-        throw error;
-      }) as WireQuery;
-      return guarded;
-    },
+    (text, params) => guardLost(send(client, text, params, names)),
     held.notices,
     isClosed,
     false,
@@ -70,8 +69,15 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
   );
   const guard = <T>(run: () => Promise<T>): Promise<T> => (lost ? rejectClosed() : run());
   let released = false;
-  return {
+  // Set when a read unit already cleared the session. Any later statement clears it.
+  let cleaned = false;
+  const cleared = (): void => {
+    session.abandon();
+    cleaned = true;
+  };
+  const connection: DriverConnection = {
     execute: (text, params, options) => {
+      cleaned = false;
       const refused = noTimeout(options);
       if (refused !== undefined) return refused;
       const next = releasedSignal(options);
@@ -84,6 +90,7 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
       });
     },
     batch: (statements, options) => {
+      cleaned = false;
       const refused = noTimeout(options);
       if (refused !== undefined) return refused;
       const first = releasedSignal(options);
@@ -101,7 +108,7 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
       if (released) return;
       released = true;
       try {
-        if (!lost) await reset(session, client, held.searchPath);
+        if (!lost && !cleaned) await reset(session, client, held.searchPath);
       } catch {
         // A reset failure after COMMIT must not fail the call. Destroy the
         // client; the statement or commit result already returned.
@@ -113,6 +120,31 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
       }
     },
   };
+  if (canSendUnit(client)) {
+    joinUnit(
+      connection,
+      held.searchPath,
+      (statements, options, failed, last) => {
+        cleaned = false;
+        const refused = noTimeout(options);
+        if (refused !== undefined) return refused;
+        const next = releasedSignal(options);
+        if (next === null) return rejectCancelled();
+        return guard(() =>
+          runCall(isClosed(), next, (watch) =>
+            session.run(
+              () => guardLost(sendUnit(client, statements, failed)),
+              watch,
+              "begin",
+              (value, notices) => unitResults(value, notices, last),
+            ),
+          ),
+        );
+      },
+      cleared,
+    );
+  }
+  return connection;
 }
 
 async function reset(
