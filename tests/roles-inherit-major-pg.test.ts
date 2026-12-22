@@ -1,6 +1,6 @@
 /**
  * `inherit: false` by server major. PostgreSQL 15 has no `INHERIT` grant option, so `okm roles apply`
- * refuses it and names `alter role ... noinherit`, and `okm check` gives the OKM2133 fix that works there.
+ * refuses it and names `alter role ... noinherit`, and `okm check` gives the OKM2133 and OKM1910 fixes that work there.
  */
 
 import { expect } from "bun:test";
@@ -15,6 +15,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { run } from "../src/tooling/migrate/commands.js";
 import type { MigrateConfig } from "../src/tooling/migrate/config.js";
+import { checkProject } from "../src/tooling/migrate/project.js";
 import { applyRoles } from "../src/tooling/migrate/roles-cmd.js";
 
 const gate = await loadPostgresGate();
@@ -69,6 +70,32 @@ function config(names: Context["names"], member: unknown): MigrateConfig {
   } as unknown as MigrateConfig;
 }
 
+function writeProject(cwd: string, url: string, roles: unknown): void {
+  mkdirSync(join(cwd, "migrations"));
+  writeFileSync(
+    join(cwd, "schema.ts"),
+    [
+      `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+      'const runs = table("runs", { id: t.integer().primaryKey() }, { grants: { app: "write", console: [] } });',
+      "export default schema({ tables: [runs] });",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(cwd, "okmodel.config.ts"),
+    [
+      `import { defineConfig } from ${JSON.stringify(join(root, "src/tooling/migrate/index.ts"))};`,
+      "export default defineConfig({",
+      '  schema: "./schema.ts",',
+      '  migrations: "./migrations",',
+      `  database: ${JSON.stringify(url)},`,
+      `  roles: ${JSON.stringify(roles)},`,
+      "});",
+      "",
+    ].join("\n"),
+  );
+}
+
 postgresTest(
   gate,
   "roles apply takes inherit: false on 16+, and on 15 refuses it and names noinherit",
@@ -116,46 +143,70 @@ postgresTest(
   gate,
   "okm check gives the OKM2133 fix for the target's major",
   async () => {
-    await withRoles(async ({ url, env, major, names }) => {
+    await withRoles(async ({ url, sql, env, major, names }) => {
       await applyRoles(config(names, "app"), env, {}, false);
       const cwd = mkdtempSync(join(tmpdir(), "okm-noinherit-"));
       try {
-        mkdirSync(join(cwd, "migrations"));
-        writeFileSync(
-          join(cwd, "schema.ts"),
-          [
-            `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-            'const runs = table("runs", { id: t.integer().primaryKey() }, { grants: { app: "write", console: [] } });',
-            "export default schema({ tables: [runs] });",
-            "",
-          ].join("\n"),
-        );
-        writeFileSync(
-          join(cwd, "okmodel.config.ts"),
-          [
-            `import { defineConfig } from ${JSON.stringify(join(root, "src/tooling/migrate/index.ts"))};`,
-            "export default defineConfig({",
-            '  schema: "./schema.ts",',
-            '  migrations: "./migrations",',
-            `  database: ${JSON.stringify(url)},`,
-            `  roles: ${JSON.stringify(config(names, "app").roles)},`,
-            "});",
-            "",
-          ].join("\n"),
-        );
-        let out = "";
-        await run(["check"], {
-          cwd,
-          stdout: (text: string) => {
-            out += text;
-          },
-        });
+        writeProject(cwd, url, config(names, "app").roles);
+        const check = async (...flags: string[]): Promise<string> => {
+          let out = "";
+          await run(["check", ...flags], {
+            cwd,
+            stdout: (text: string) => {
+              out += text;
+            },
+          });
+          return out;
+        };
+        const out = await check();
         const fix =
           major >= 16
             ? "Use memberOf { inherit: false } on the role, or drop the key from grants."
-            : "PostgreSQL 15 has no inherit option on a grant. Drop the key from grants, or name the role plainly in memberOf, run alter role <login> noinherit (the login then inherits from no role), and add a warnings.ignore entry: this check does not read noinherit.";
+            : "PostgreSQL 15 has no inherit option on a grant. Drop the key from grants, or name the role plainly in memberOf, and run alter role <login> noinherit (the login then inherits from no role). This check then drops the finding.";
         expect(out).toContain("OKM2133");
         expect(out).toContain(`-- fix: ${fix}\n`);
+
+        // NOINHERIT stops inheritance on 15. From 16 the grant keeps its own option.
+        await sql.unsafe(`alter role ${quoteIdent(names.console)} noinherit`);
+        const after = await check();
+        if (major >= 16) expect(after).toContain("OKM2133");
+        else expect(after).not.toContain("OKM2133");
+        expect(await check("--lint-only")).toContain("OKM2133");
+      } finally {
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    });
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "okm check gives the OKM1910 SQL-name fix for the target's major, and both without one",
+  async () => {
+    await withRoles(async ({ url, major, names }) => {
+      const cwd = mkdtempSync(join(tmpdir(), "okm-sqlname-"));
+      try {
+        writeProject(cwd, url, config(names, names.app).roles);
+        const refusal = async (lintOnly: boolean): Promise<OkmError> => {
+          try {
+            await checkProject(cwd, undefined, { lintOnly });
+          } catch (error) {
+            return error as OkmError;
+          }
+          throw new Error("okm check accepted a SQL name in memberOf");
+        };
+        const login = quoteIdent(names.console);
+        const live = await refusal(false);
+        expect(live.code).toBe("OKM1910");
+        expect(live.fix?.summary).toBe(
+          major >= 16
+            ? 'Write memberOf: ["app"] (or { role: "app", inherit: false }) instead of the SQL name.'
+            : `Write memberOf: ["app"] instead of the SQL name. PostgreSQL 15 has no inherit option on a grant: to stop inheritance, run alter role ${login} noinherit (the login then inherits from no role).`,
+        );
+        expect((await refusal(true)).fix?.summary).toBe(
+          `Write memberOf: ["app"] instead of the SQL name. To stop inheritance, use { role: "app", inherit: false } on PostgreSQL 16 and later, or run alter role ${login} noinherit on PostgreSQL 15 (the login then inherits from no role).`,
+        );
       } finally {
         rmSync(cwd, { recursive: true, force: true });
       }

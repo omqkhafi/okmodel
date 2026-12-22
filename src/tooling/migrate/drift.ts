@@ -65,6 +65,8 @@ export type AuthorDrift = {
   readonly information: readonly string[];
   /** False when the target has no `okm_meta`, so the schema was read and not compared. */
   readonly compared: boolean;
+  /** Roles the server holds as `NOINHERIT`. Empty without `roles`, which reads no role. */
+  readonly noInherit: ReadonlySet<string>;
 };
 
 /**
@@ -78,7 +80,7 @@ export type AuthorDrift = {
  * @param commentAuthority - Catalog whose comments are authoritative
  * @param connectTimeoutSeconds - Seconds to wait for the first connection. Default 5
  * @param namespace - The catalog schema, `defineConfig({ namespace })`. Omitted reads it off the first managed table
- * @returns The comments left alone, and whether the database was compared
+ * @returns The comments left alone, whether the database was compared, and the `NOINHERIT` roles
  */
 export async function assertAuthorDrift(
   url: string,
@@ -118,15 +120,14 @@ export async function assertAuthorDrift(
       select to_regclass(${metaReg(schema)})::text as reg
     `;
     if (present[0]?.reg == null) {
-      await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
-      return { information: [], compared: false };
+      const read = await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
+      return { information: [], compared: false, noInherit: noInheritRoles(read) };
     }
     const retired = await readRetired((text) => sql.unsafe(text), namespaces);
+    const read = await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
+    const noInherit = noInheritRoles(read);
     const omitted = omitRetired(
-      await sealStoredChecks(
-        runner,
-        await introspectNamespaces(runner, schema, schema, introspectOptions, outside),
-      ),
+      await sealStoredChecks(runner, read),
       await sealAuthored(runner, author),
       retired,
     );
@@ -158,7 +159,7 @@ export async function assertAuthorDrift(
       if (postgres >= 19) plan = planMigration({ ...compared, postgres });
     }
     if (invalid.length === 0 && plan.steps.length === 0) {
-      return { information: comments.information, compared: true };
+      return { information: comments.information, compared: true, noInherit };
     }
     const weaker = unvalidatedNotNull(live, authorOnServer);
     const sqlText = plan.steps.map((step) => step.sql).join("\n");
@@ -179,6 +180,14 @@ export async function assertAuthorDrift(
   } finally {
     await finishQuiet(() => sql.end({ timeout: 5 }));
   }
+}
+
+function noInheritRoles(live: Catalog): ReadonlySet<string> {
+  return new Set(
+    live.objects.flatMap((object) =>
+      object.kind === "role" && !object.definition.inherit ? [object.identity.name] : [],
+    ),
+  );
 }
 
 /**

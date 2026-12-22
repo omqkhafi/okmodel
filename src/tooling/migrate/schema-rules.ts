@@ -105,6 +105,7 @@ export function schemaAdvice(
   config: SchemaAdviceConfig,
   roles?: RolesInput,
   unverified: readonly Unverified[] = [],
+  noInherit?: ReadonlySet<string>,
 ): { readonly advice: readonly SchemaAdvice[]; readonly ignores: readonly IgnoreReport[] } {
   const groups = groupTables(input.catalog);
   const found = [
@@ -116,7 +117,7 @@ export function schemaAdvice(
     ...genericPlanTrap(groups, input, uses),
     ...nullableMatchSimple(input.catalog),
     ...policyFindings(input.catalog, roles),
-    ...inheritedPrivilegeFindings(input, roles),
+    ...inheritedPrivilegeFindings(input, roles, noInherit),
     ...procedureFindings(input.catalog, input.tenancy),
     ...seriesFindings(input.catalog),
     ...exclusionBounds(input.catalog),
@@ -157,7 +158,7 @@ export function schemaAdvice(
 }
 
 const INHERITED_FIX_15 =
-  "PostgreSQL 15 has no inherit option on a grant. Drop the key from grants, or name the role plainly in memberOf, run alter role <login> noinherit (the login then inherits from no role), and add a warnings.ignore entry: this check does not read noinherit.";
+  "PostgreSQL 15 has no inherit option on a grant. Drop the key from grants, or name the role plainly in memberOf, and run alter role <login> noinherit (the login then inherits from no role). This check then drops the finding.";
 const INHERITED_FIX_16 =
   "Use memberOf { inherit: false } on the role, or drop the key from grants.";
 

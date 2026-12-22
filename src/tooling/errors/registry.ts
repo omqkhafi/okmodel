@@ -1474,7 +1474,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Roles config",
     summary:
       "roles is missing, still uses a name string, names an unknown role, or a grant says all.",
-    fix: "Use roles: { migration: { name, env }, app: { name, env } }. okm roles apply --admin-env NAME creates the missing roles.",
+    fix: "Use roles: { migration: { name, env }, app: { name, env } }. okm roles apply --admin-env NAME creates the missing roles. For a SQL name in memberOf, write the roles key. inherit: false needs PostgreSQL 16; on 15 use alter role <login> noinherit, which stops the login inheriting from all its roles.",
     since: "0.10",
   },
   {

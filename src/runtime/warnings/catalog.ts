@@ -588,7 +588,7 @@ export const WARNING_RULES: readonly WarningRule[] = [
       ),
       alt(
         "OKM2133",
-        "On PostgreSQL 15, set alter role <login> noinherit by hand and ignore this finding.",
+        "On PostgreSQL 15, set alter role <login> noinherit by hand. okm check reads it from the target and drops the finding.",
       ),
       alt("OKM2133", "Drop the role from the table's grants, or drop the membership."),
     ],

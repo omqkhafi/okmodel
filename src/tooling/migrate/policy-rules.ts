@@ -196,6 +196,7 @@ const PREDEFINED: Readonly<Record<string, readonly string[]>> = {
  *
  * @param input - Built schema: its tables carry the `grants` option
  * @param roles - Roles config, when the project has one
+ * @param noInherit - SQL names of roles a PostgreSQL 15 target holds as `NOINHERIT`
  * @returns Findings in table and role order
  */
 export function inheritedPrivilegeFindings(
@@ -204,6 +205,7 @@ export function inheritedPrivilegeFindings(
     readonly model: Readonly<Record<string, { readonly sql: string }>>;
   },
   roles: RolesInput | undefined,
+  noInherit: ReadonlySet<string> = new Set(),
 ): readonly PolicyFound[] {
   const rule = warningRule("inherited-privilege");
   if (roles === undefined || rule === undefined || input.tables === undefined) return [];
@@ -225,6 +227,7 @@ export function inheritedPrivilegeFindings(
       const inherited = new Map<string, Set<string>>();
       const seen = new Set<string>([entry.name]);
       const walk = (role: NormalizedRoleLike): void => {
+        if (noInherit.has(role.name)) return;
         for (const member of role.memberOf ?? []) {
           const name = typeof member === "string" ? member : member.role;
           if (typeof member !== "string" && member.inherit === false) continue;
