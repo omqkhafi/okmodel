@@ -52,6 +52,7 @@ import type {
   ColumnObject,
   ConstraintObject,
   EventTriggerObject,
+  TriggerObject,
   FunctionObject,
   IndexObject,
   MaterializedViewObject,
@@ -400,6 +401,11 @@ export function planMigration(
   const dropKeys = new Set<string>();
   const createKeys = new Set<string>();
   const replaces: (
+    | {
+        readonly kind: "trigger";
+        readonly before: TriggerObject;
+        readonly after: TriggerObject;
+      }
     | { readonly kind: "function"; readonly before: FunctionObject; readonly after: FunctionObject }
     | { readonly kind: "view"; readonly before: ViewObject; readonly after: ViewObject }
   )[] = [];
@@ -520,6 +526,10 @@ export function planMigration(
       replaces.push({ kind: "function", before: previous, after: item.object });
       continue;
     }
+    if (previous.kind === "trigger" && item.object.kind === "trigger") {
+      replaces.push({ kind: "trigger", before: previous, after: item.object });
+      continue;
+    }
     if (previous.kind === "view" && item.object.kind === "view") {
       if (columnsAppended(previous.definition.columns, item.object.definition.columns)) {
         replaces.push({ kind: "view", before: previous, after: item.object });
@@ -617,6 +627,17 @@ export function planMigration(
   omitOwnedSequences(dropKeys, beforeBy, request.before);
   releaseHandsOff(dropKeys, beforeBy, afterBy);
   releaseHandsOff(createKeys, afterBy, afterBy);
+  // Known only now: what the plan drops and alters decides which triggers change in place.
+  const altered = new Set(
+    [...alters, ...ungenerate].map((change) => identityKey(change.after.identity)),
+  );
+  for (const change of replaces) {
+    if (change.kind !== "trigger" || replaceableTrigger(change, dropKeys, altered, afterBy))
+      continue;
+    const key = identityKey(change.after.identity);
+    dropKeys.add(key);
+    createKeys.add(key);
+  }
 
   const recreated = new Set<string>();
   for (const key of createKeys) {
@@ -1096,6 +1117,13 @@ export function planMigration(
         ),
       );
     }
+  }
+  // After the functions and columns a new definition may name exist.
+  for (const change of replaces) {
+    if (change.kind !== "trigger") continue;
+    const key = identityKey(change.after.identity);
+    if (dropKeys.has(key)) continue;
+    steps.push(...take(dialect.lower({ op: "replace-trigger", object: change.after, schema })));
   }
   for (const object of viewsInCreationOrder(request.after, createKeys, emitted)) {
     steps.push(
@@ -2229,6 +2257,34 @@ function recreatePolicyDependents(
     dropKeys.add(item.key);
     createKeys.add(item.key);
   }
+}
+
+/**
+ * Whether `create or replace trigger` can turn one trigger into the other.
+ *
+ * It cannot when the old trigger holds something this plan must drop or alter
+ * first: its function, or an `update of` or `when` column. A row trigger on a
+ * partitioned table also cannot become a statement trigger in place: PostgreSQL
+ * keeps the row trigger it cloned onto each partition. A constraint trigger
+ * cannot be replaced either, and the catalog cannot declare one.
+ */
+function replaceableTrigger(
+  change: { readonly before: TriggerObject; readonly after: TriggerObject },
+  dropKeys: ReadonlySet<string>,
+  altered: ReadonlySet<string>,
+  afterBy: ReadonlyMap<string, CatalogObject>,
+): boolean {
+  const held = change.before.dependencies.some((edge) => {
+    const key = identityKey(edge.target);
+    return dropKeys.has(key) || (edge.target.kind === "column" && altered.has(key));
+  });
+  if (held) return false;
+  if (change.before.definition.level !== "row" || change.after.definition.level !== "statement") {
+    return true;
+  }
+  const { namespace, name } = change.after.identity.parent;
+  const table = afterBy.get(identityKey({ kind: "table", namespace, name }));
+  return table?.kind !== "table" || table.definition.partition === undefined;
 }
 
 function recreateRoutineDependents(

@@ -85,6 +85,7 @@ const EXPECTED = [
   ["replace-function", "expand"],
   ["create-trigger", "expand"],
   ["drop-trigger", "contract"],
+  ["replace-trigger", "expand"],
   ["create-event-trigger", "expand"],
   ["drop-event-trigger", "contract"],
   ["alter-event-trigger", "expand"],

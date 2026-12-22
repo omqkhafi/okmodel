@@ -150,7 +150,7 @@ test("overloads are distinct and a plan creates tables, then functions, then tri
   expect(sql.some((step) => step.includes("update of"))).toBe(true);
 });
 
-test("a rename recreates a function and a trigger whose body mentions the old name", () => {
+test("a rename recreates a function and replaces a trigger whose body mentions the old name", () => {
   const notes = table("notes", { id: t.identity(), title: t.text() });
   const length = fn("title_len", {
     returns: t.integer(),
@@ -237,7 +237,8 @@ test("a rename recreates a function and a trigger whose body mentions the old na
   expect(sql).toContain('length("heading")');
   expect(sql).toContain('drop function "public"."notes_title_len"');
   expect(sql).toContain('create function "public"."notes_heading_len"');
-  expect(sql).toContain('drop trigger "notes_guard"');
+  expect(sql).toContain('create or replace trigger "notes_guard"');
+  expect(sql).not.toContain('drop trigger "notes_guard"');
   expect(sql).toContain('OLD."heading" is not null');
 
   const posts = table("posts", { id: t.identity() }, { renamedFrom: "notes" });

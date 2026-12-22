@@ -295,6 +295,7 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
   "replace-function": /^create or replace (?:function|procedure)\b/,
   "create-trigger": /^create trigger\b/,
   "drop-trigger": /^drop trigger\b/,
+  "replace-trigger": /^create or replace trigger\b/,
   "create-event-trigger": /^create event trigger\b/,
   "drop-event-trigger": /^drop event trigger\b/,
   "alter-event-trigger": /^alter event trigger\b.*\b(?:enable|disable)\b/,
@@ -781,6 +782,11 @@ export type LogicalChange =
     }
   | {
       readonly op: "create-trigger";
+      readonly object: TriggerObject;
+      readonly schema: string;
+    }
+  | {
+      readonly op: "replace-trigger";
       readonly object: TriggerObject;
       readonly schema: string;
     }
