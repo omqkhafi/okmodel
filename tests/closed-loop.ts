@@ -531,7 +531,7 @@ export function missingExtension(out: string): string | undefined {
  *
  * @param home - Directory that holds the project and the pulled project
  */
-function linkPackage(home: string): void {
+export function linkPackage(home: string): void {
   const directory = join(home, "node_modules", "okmodel");
   mkdirSync(directory, { recursive: true });
   symlinkSync(join(root, "src"), join(directory, "src"));

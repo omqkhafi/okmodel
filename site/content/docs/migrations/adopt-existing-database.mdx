@@ -32,3 +32,26 @@ bunx okm migrate baseline --json
 `--dry-run` prints what would be recorded. `--json` puts the unmanaged list in envelope `data`. Running baseline again on the same mark prints `already baselined` and changes nothing.
 
 `baseline({ target })` from `okmodel/migrate` is the programmatic entry. `default` is the `database` target.
+
+## Adopt objects that already exist
+
+Someone made a column, a table, or an index with raw SQL, and the schema now declares the same object. `okm migrate apply` would stop with `already exists`. Which command records it depends on the history of the database.
+
+| The database | Command | What it records |
+| --- | --- | --- |
+| Has no OKModel history | `okm migrate baseline` | Every migration up to the head, as one mark. |
+| Has history, and a pending migration makes objects that exist | `okm migrate resolve <step> applied` | One pending step. |
+
+```sh
+bunx okm generate add_note
+bunx okm check
+bunx okm migrate status
+bunx okm migrate resolve 0002_add_note:0 applied
+bunx okm migrate apply
+```
+
+Run `resolve` once for each step that already exists, in order. A step whose earlier step is not recorded is refused. Nothing is run: the command writes the `okm_history` row, and moves `okm_meta` on the last step of a migration.
+
+The command records a step only when it can show the step is done. An index or a constraint is probed. Any other DDL step is compared with the catalog of its migration, the way baseline compares, so every object of that migration has to exist and match. A difference is [OKM1554](/docs/reference/errors#okm1554) and prints it. Objects that only a later migration names are left alone. A backfill or a raw step has nothing to compare and needs `--allow-unverified`. When only some objects of a migration exist, finish the others by hand first.
+
+A protected target needs `--allow-protected` for both commands.

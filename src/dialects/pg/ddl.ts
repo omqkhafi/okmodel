@@ -524,10 +524,15 @@ function policySql(object: PolicyObject, schema: string, verb: "create" | "alter
       ? `create policy ${name} on ${table} as ${definition.restrictive === true ? "restrictive" : "permissive"} for ${definition.command}`
       : `alter policy ${name} on ${table}`;
   const using = definition.checkOnly === true ? "" : ` using (${definition.expression})`;
+  // `ALTER POLICY` keeps a clause it does not name. A catalog leaves out a `WITH CHECK` that
+  // equals `USING`, so an alter writes it again, or the old check would stay.
+  const repeatsUsing =
+    definition.checkOnly === true ||
+    (verb === "alter" && (definition.command === "all" || definition.command === "update"));
   const check =
     definition.check !== undefined
       ? ` with check (${definition.check})`
-      : definition.checkOnly === true
+      : repeatsUsing
         ? ` with check (${definition.expression})`
         : "";
   return `${head}${roleClause(definition.roles)}${using}${check}`;

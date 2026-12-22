@@ -762,8 +762,9 @@ export async function introspectSchema(
     if (parent === undefined) continue;
     const command = policyCommand(text(row, "command"));
     if (command === undefined) continue;
-    const using = text(row, "using_expr");
-    const check = text(row, "check_expr");
+    // A subquery is pretty-printed across lines, like CASE in a check.
+    const using = flattenSqlWhitespace(text(row, "using_expr"));
+    const check = flattenSqlWhitespace(text(row, "check_expr"));
     const roles = text(row, "roles");
     const comment = text(row, "comment");
     const legacy =
@@ -1884,6 +1885,7 @@ async function reprintCheckOnce(
  * @param extensions - Extension type name to its schema
  * @param use - Receives the table name, without a schema
  * @param columnSql - The column definition. Defaults to name and stand-in type
+ * @param named - Quoted name for the table, in place of a random one
  * @returns Whatever `use` returns
  */
 async function onScratchTable<T>(
@@ -1895,8 +1897,9 @@ async function onScratchTable<T>(
   use: (table: string) => Promise<T>,
   columnSql: (column: ReprintCheckColumn, standIn: string) => string = (column, standIn) =>
     `${quoteIdent(column.name)} ${standIn}`,
+  named?: string,
 ): Promise<T> {
-  const table = scratchName(prefix);
+  const table = named ?? scratchName(prefix);
   const standIns = await createStandIns(
     runner,
     columns.map((column) => column.dataType),
@@ -1938,6 +1941,8 @@ async function onScratchTable<T>(
  * @param runner - Database connection
  * @param expression - `USING` or `WITH CHECK` text, without the keyword
  * @param kind - Which clause the text belongs to
+ * @param table - Name of the policy's table. The scratch table takes it, so a subquery that
+ * names the outer table (`docs.team`) reads back the way the live policy does
  * @param columns - Columns of the policy's table
  * @param types - Enums, composites, ranges, and domains the columns may name
  * @param extensions - Extension type name to the schema that owns it
@@ -1947,47 +1952,71 @@ export async function reprintPolicy(
   runner: CatalogQuery,
   expression: string,
   kind: "using" | "check",
+  table: string,
   columns: readonly ReprintCheckColumn[],
   types: readonly ReprintType[] = [],
   extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): Promise<string> {
-  try {
-    return await reprintUntilStable(expression, (current) =>
-      reprintPolicyOnce(runner, current, kind, columns, types, extensions),
+  const reprint = (standIns: readonly ReprintType[]): Promise<string> =>
+    reprintUntilStable(expression, (current) =>
+      reprintPolicyOnce(runner, current, kind, table, columns, standIns, extensions),
     );
+  try {
+    try {
+      return await reprint(types);
+    } catch (error) {
+      // A subquery compares a column with another table's column of the same enum or domain,
+      // and a stand-in is a different type. The installed types compare.
+      if (errorCode(error) !== "42883" || types.length === 0) throw error;
+      return await reprint([]);
+    }
   } catch (error) {
-    const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
+    const code = errorCode(error);
     if (code === "42P01" || code === "42883" || code === "42704") return expression;
     throw error;
   }
+}
+
+function errorCode(error: unknown): unknown {
+  return typeof error === "object" && error !== null && "code" in error ? error.code : "";
 }
 
 async function reprintPolicyOnce(
   runner: CatalogQuery,
   expression: string,
   kind: "using" | "check",
+  name: string,
   columns: readonly ReprintCheckColumn[],
   types: readonly ReprintType[],
   extensions: ExtensionTypes,
 ): Promise<string> {
   const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
-    reprintPolicyOnce(query, expression, kind, columns, types, next),
+    reprintPolicyOnce(query, expression, kind, name, columns, types, next),
   );
   if (redirected !== undefined) return redirected.value;
-  return await onScratchTable(runner, "okm_policy", columns, types, extensions, async (table) => {
-    const clause =
-      kind === "using"
-        ? `for select using (${expression})`
-        : `for insert with check (${expression})`;
-    await runner.query(`create policy okm_policy on pg_temp.${table} ${clause}`);
-    const rows = await runner.query(
-      `select coalesce(pg_get_expr(${kind === "using" ? "p.polqual" : "p.polwithcheck"}, p.polrelid), '') as definition
-       from pg_policy p
-       where p.polrelid = $1::regclass and p.polname = 'okm_policy'`,
-      [`pg_temp.${table}`],
-    );
-    return text(rows[0] ?? {}, "definition");
-  });
+  return await onScratchTable(
+    runner,
+    "okm_policy",
+    columns,
+    types,
+    extensions,
+    async (table) => {
+      const clause =
+        kind === "using"
+          ? `for select using (${expression})`
+          : `for insert with check (${expression})`;
+      await runner.query(`create policy okm_policy on pg_temp.${table} ${clause}`);
+      const rows = await runner.query(
+        `select coalesce(pg_get_expr(${kind === "using" ? "p.polqual" : "p.polwithcheck"}, p.polrelid), '') as definition
+         from pg_policy p
+         where p.polrelid = $1::regclass and p.polname = 'okm_policy'`,
+        [`pg_temp.${table}`],
+      );
+      return flattenSqlWhitespace(text(rows[0] ?? {}, "definition"));
+    },
+    undefined,
+    quoteIdent(name),
+  );
 }
 
 /**

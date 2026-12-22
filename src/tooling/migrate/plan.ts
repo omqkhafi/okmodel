@@ -10,6 +10,7 @@
  * with `-- backfill` naming the primary key (D195).
  */
 
+import { escapeRegExp } from "./escape-regexp.js";
 import { OkmError } from "../../contracts/error.js";
 import { prepareMigrationText } from "./text.js";
 import {
@@ -689,16 +690,30 @@ export function planMigration(
   const extensionDrops: CatalogObject[] = [];
   const replacementDrops: PlanStep[] = [];
   const reverse = [...uniqueBeforeForeignKey(creationOrder(renamed))].reverse();
+  // `SET EXPRESSION` waits for the columns the new expression reads, and the columns only the
+  // old one reads wait for it.
+  const rewrites = alters.filter(rewritesExpression);
+  const rewritten = new Set(rewrites.map((change) => change.after.identity.parent.name));
+  const lateColumnDrops: PlanStep[] = [];
+  // A policy that is altered still calls its old functions until the alter runs. Then the
+  // functions, what they read, and their types leave after the policies are replaced.
+  const held = releasesFunctions(policyAlters, beforeBy, dropKeys, createKeys);
+  const heldDrops: PlanStep[] = [];
+  const dropsInto = (object: CatalogObject): PlanStep[] =>
+    held && !createKeys.has(identityKey(object.identity)) ? heldDrops : steps;
   const emitDrop = (object: CatalogObject): void => {
     const key = identityKey(object.identity);
     if (!dropKeys.has(key) || deferred.has(key) || covered(object, droppedTables)) return;
     if (object.owner === "ignored" || dropKind(object) === undefined) return;
     if (object.kind === "table") {
-      steps.push(...take(dialect.lower({ op: "drop-table", object, schema })));
+      dropsInto(object).push(...take(dialect.lower({ op: "drop-table", object, schema })));
       return;
     }
     if (object.kind === "column") {
-      steps.push(...take(dialect.lower({ op: "drop-column", object, schema })));
+      const late = rewritten.has(object.identity.parent.name) && !createKeys.has(key);
+      (late ? lateColumnDrops : steps).push(
+        ...take(dialect.lower({ op: "drop-column", object, schema })),
+      );
       return;
     }
     if (object.kind === "constraint") {
@@ -723,7 +738,7 @@ export function planMigration(
       return;
     }
     if (object.kind === "function") {
-      steps.push(...take(dialect.lower({ op: "drop-function", object, schema })));
+      dropsInto(object).push(...take(dialect.lower({ op: "drop-function", object, schema })));
       return;
     }
     if (object.kind === "trigger") {
@@ -795,11 +810,11 @@ export function planMigration(
   }
   for (const object of typeDrops) {
     if (object.kind !== "type") continue;
-    steps.push(...take(dialect.lower({ op: "drop-type", object, schema })));
+    dropsInto(object).push(...take(dialect.lower({ op: "drop-type", object, schema })));
   }
   for (const object of extensionDrops) {
     if (object.kind !== "extension") continue;
-    steps.push(...take(dialect.lower({ op: "drop-extension", object, schema })));
+    dropsInto(object).push(...take(dialect.lower({ op: "drop-extension", object, schema })));
   }
   steps.push(...extensionAlterSteps(beforeBy, afterBy, dropKeys, dialect));
 
@@ -809,7 +824,7 @@ export function planMigration(
       ungenerateSteps(change.before, change.after, schema, request.columnFills ?? []),
     ),
   );
-  for (const change of alters) {
+  const alterColumn = (change: (typeof alters)[number]): void => {
     const aligned = alignedColumnType(change.before, change.after);
     steps.push(
       ...take(
@@ -822,7 +837,8 @@ export function planMigration(
         }),
       ),
     );
-  }
+  };
+  for (const change of alters) if (!rewrites.includes(change)) alterColumn(change);
 
   for (const change of converts) {
     steps.push(
@@ -898,6 +914,38 @@ export function planMigration(
     emitted.add(key);
     steps.push(...take(dialect.lower({ op: "create-type", object, schema })));
   }
+  const addPart = (
+    object: ColumnObject | ConstraintObject,
+    parent: string | undefined,
+    tableIsNew: boolean,
+  ): void => {
+    if (!tableIsNew && parent !== undefined && hasTable(renamed, parent)) {
+      const safe = stepsForExistingTable(object, schema, [renamed, request.after], batchSize);
+      if (safe !== undefined) {
+        pushSafe(steps, safe);
+        return;
+      }
+    }
+    steps.push(
+      ...take(
+        object.kind === "column"
+          ? dialect.lower({ op: "add-column", column: object, schema, tableIsNew })
+          : dialect.lower({ op: "add-constraint", constraint: object, schema, tableIsNew }),
+      ),
+    );
+  };
+  if (rewrites.length > 0) {
+    for (const object of creationOrder(request.after)) {
+      if (object.kind !== "column" || object.definition.generated !== undefined) continue;
+      const key = identityKey(object.identity);
+      const parent = object.identity.parent.name;
+      if (!rewritten.has(parent) || !createKeys.has(key) || deferred.has(key)) continue;
+      emitted.add(key);
+      addPart(object, parent, false);
+    }
+    for (const change of rewrites) alterColumn(change);
+    steps.push(...lateColumnDrops);
+  }
   for (const object of uniqueBeforeForeignKey(creationOrder(request.after))) {
     if (
       object.kind === "type" ||
@@ -947,20 +995,7 @@ export function planMigration(
       continue;
     }
     if (object.kind === "column" || object.kind === "constraint") {
-      if (!tableIsNew && parent !== undefined && hasTable(renamed, parent)) {
-        const safe = stepsForExistingTable(object, schema, [renamed, request.after], batchSize);
-        if (safe !== undefined) {
-          pushSafe(steps, safe);
-          continue;
-        }
-      }
-      steps.push(
-        ...take(
-          object.kind === "column"
-            ? dialect.lower({ op: "add-column", column: object, schema, tableIsNew })
-            : dialect.lower({ op: "add-constraint", constraint: object, schema, tableIsNew }),
-        ),
-      );
+      addPart(object, parent, tableIsNew);
       continue;
     }
     if (object.kind === "sequence") {
@@ -1082,6 +1117,7 @@ export function planMigration(
     emitted.add(key);
     steps.push(...take(dialect.lower({ op: "create-policy", object, schema })));
   }
+  steps.push(...heldDrops);
   for (const object of eventEnables) {
     steps.push(
       ...take(
@@ -2114,6 +2150,36 @@ function policyShapeSame(before: PolicyObject, after: PolicyObject): boolean {
   );
 }
 
+/**
+ * Whether an altered policy calls a function the plan drops for good.
+ *
+ * A catalog read from the database records no calls, so the text is searched too.
+ */
+function releasesFunctions(
+  altered: readonly PolicyObject[],
+  beforeBy: ReadonlyMap<string, CatalogObject>,
+  dropKeys: ReadonlySet<string>,
+  createKeys: ReadonlySet<string>,
+): boolean {
+  if (altered.length === 0) return false;
+  const dropped: string[] = [];
+  for (const key of dropKeys) {
+    const object = beforeBy.get(key);
+    if (object?.kind === "function" && !createKeys.has(key)) dropped.push(object.identity.name);
+  }
+  return altered.some((after) => {
+    const before = beforeBy.get(identityKey(after.identity));
+    if (before?.kind !== "policy") return false;
+    const { calls, expression, check } = before.definition;
+    const text = `${expression} ${check ?? ""}`;
+    return dropped.some(
+      (name) =>
+        calls?.some((call) => call.name === name) === true ||
+        new RegExp(`\\b${escapeRegExp(name)}"?\\s*\\(`).test(text),
+    );
+  });
+}
+
 /** A policy whose text calls a function. */
 function callsFunction(object: PolicyObject): boolean {
   return (object.definition.calls?.length ?? 0) > 0;
@@ -2940,6 +3006,16 @@ function columnNullable(source: Catalog, table: string, column: string): boolean
     }
   }
   return false;
+}
+
+/** A column alter that changes a generated expression in place. */
+function rewritesExpression(change: {
+  readonly before: ColumnObject;
+  readonly after: ColumnObject;
+}): boolean {
+  const left = change.before.definition.generated;
+  const right = change.after.definition.generated;
+  return left !== undefined && right !== undefined && left.expression !== right.expression;
 }
 
 function columnAlterable(

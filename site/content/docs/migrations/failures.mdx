@@ -200,7 +200,7 @@ There is no cleanup for a declared probe. A raw step has to be atomic. If a cras
 
 ## Resolve
 
-`okm migrate resolve <migration>:<step> applied` writes the history row and deletes the `okm_steps` row. When the kind has a probe, or the step declares one, a probe that says the step is not applied is [OKM1554](/docs/reference/errors#okm1554). When no probe exists, the command is [OKM1555](/docs/reference/errors#okm1555) until `--allow-unverified`.
+`okm migrate resolve <migration>:<step> applied` writes the history row and deletes the `okm_steps` row. A step that never ran can be recorded too, when the database [already has it](/docs/migrations/adopt-existing-database#adopt-objects-that-already-exist). When the kind has a probe, or the step declares one, a probe that says the step is not applied is [OKM1554](/docs/reference/errors#okm1554). When no probe exists, the command is [OKM1555](/docs/reference/errors#okm1555) until `--allow-unverified`.
 
 `okm migrate resolve <migration>:<step> retry` sets the row to `retry`. The next apply probes first when a probe exists, and otherwise runs the statement again.
 

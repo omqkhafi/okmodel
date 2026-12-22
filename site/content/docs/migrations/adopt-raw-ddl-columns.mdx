@@ -36,6 +36,4 @@ Baseline reads the database first. A column or index the trait does not declare 
 
 ## An app that already has history
 
-`okm check` passes as soon as the trait is declared. `okm generate` then writes a migration that adds the columns and the indexes, and `okm migrate apply` stops at the first column with `column ... already exists`. A column step shares the migration's transaction, so it rolls back and records nothing, and [`okm migrate resolve`](/docs/migrations/failures) takes only a step that has an `okm_steps` row. The index steps run outside the transaction, so they can have one. Until that step is recorded, `migrate apply` repeats it.
-
-Today no single command records that one migration as applied when earlier history exists. Write the add step by hand so it skips what exists, and run `okm migrate verify` on it. An index step that runs outside the transaction also needs a probe (OKM1557).
+`okm check` passes as soon as the trait is declared. `okm generate` then writes a migration that adds the columns and the indexes, and `okm migrate apply` would stop at the first column with `column ... already exists`. Record each of its steps with `okm migrate resolve <step> applied` instead, as in [adopt objects that already exist](/docs/migrations/adopt-existing-database#adopt-objects-that-already-exist). Then `okm migrate apply` has nothing left to do.

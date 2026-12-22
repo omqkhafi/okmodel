@@ -261,11 +261,24 @@ function reportJson(report: BaselineReport): Record<string, unknown> {
   };
 }
 
-async function compareLive(
+/**
+ * What would take the live database to `model`, and what the model does not name.
+ *
+ * @param url - Driver URL
+ * @param model - Catalog to compare against
+ * @param namespace - Catalog schema
+ * @param roles - The `roles` config
+ * @param history - Identity keys that change what counts as unmanaged. A key in `previous` that
+ * the model dropped is still a difference. A key in `later` belongs to a later migration and is
+ * left alone
+ * @returns The unmanaged objects and the plan lines of each difference
+ */
+export async function compareLive(
   url: string,
   model: Catalog,
   namespace: string,
   roles: RolesInput | undefined,
+  history?: { readonly previous: ReadonlySet<string>; readonly later: ReadonlySet<string> },
 ): Promise<{
   readonly unmanaged: readonly BaselineUnmanaged[];
   readonly mismatch: readonly string[];
@@ -297,9 +310,11 @@ async function compareLive(
       ),
     );
     const modelKeys = new Set(authorOnServer.objects.map((object) => identityKey(object.identity)));
-    const unmanagedObjects = live.objects.filter(
-      (object) => !modelKeys.has(identityKey(object.identity)) && isUnmanagedKind(object),
-    );
+    const unmanagedObjects = live.objects.filter((object) => {
+      const key = identityKey(object.identity);
+      if (history?.later.has(key) === true) return true;
+      return !modelKeys.has(key) && history?.previous.has(key) !== true && isUnmanagedKind(object);
+    });
     const unmanagedKeys = new Set(unmanagedObjects.map((object) => identityKey(object.identity)));
     const managedLive: Catalog = {
       version: live.version,

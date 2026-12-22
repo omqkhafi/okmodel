@@ -2,19 +2,21 @@
  * `okm migrate resolve`.
  *
  * Records a committed step a human finished, or marks it so the next apply
- * will try again. There is no skip. Only a step with an `okm_steps` row can
- * be resolved. The advisory lock is the same one apply holds.
+ * will try again. A step that never ran can be recorded when the database
+ * already has what it does. There is no skip. Only a step with an `okm_steps`
+ * row can be marked for retry. The advisory lock is the same one apply holds.
  */
 
 import { open } from "../../adapters/pg/postgresjs.js";
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
+import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { errorDoc } from "../errors/registry.js";
 import { tagOutcome } from "../cli/outcome.js";
 import { driverUrl } from "./driver-url.js";
 import { catalogNamespace } from "./export.js";
-import { loadMigrations } from "./files.js";
+import { loadMigrations, type StoredMigration } from "./files.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { ensureMigrationTables } from "./apply.js";
 import { driverLock, LOCK_COMMAND, lockDatabase, unlockDatabase } from "./database-lock.js";
@@ -25,7 +27,7 @@ import { resolvePooler } from "./pooler-probe.js";
 import { postgresStepEngine } from "./pg-probe.js";
 import { loadConfig } from "./project.js";
 import type { PlanStep } from "./plan.js";
-import { ledgerTables } from "./ledger.js";
+import { ledgerExists, ledgerTables } from "./ledger.js";
 import { postgresStepJournal } from "./step-journal.js";
 import { stepId, stepSqlHash, type CommittedStep } from "./step-engine.js";
 
@@ -77,7 +79,8 @@ export async function resolveProject(
   const config = await loadConfig(project);
   const target = selectTarget(config, flags.target);
   assertTargetPolicy(target, "history-repair", flags.allowProtected);
-  const migrations = loadMigrations(projectPath(cwd, config.migrations ?? "migrations"));
+  const directory = projectPath(cwd, config.migrations ?? "migrations");
+  const migrations = loadMigrations(directory);
   const migration = migrations.find((item) => item.id === parsed.migrationId);
   const planStep = migration?.steps[parsed.stepIndex];
   if (migration === undefined || planStep === undefined) {
@@ -96,6 +99,9 @@ export async function resolveProject(
     planStep,
     catalogHash: migration.catalogHash,
     finishes: parsed.stepIndex === migration.steps.length - 1,
+    directory,
+    migrations,
+    ...(config.roles !== undefined ? { roles: config.roles } : {}),
     action: flags.applied ? "applied" : "retry",
     acceptUnverified: flags.acceptUnverified,
   });
@@ -141,6 +147,9 @@ async function resolveOnTarget(input: {
   readonly finishes: boolean;
   readonly action: "applied" | "retry";
   readonly acceptUnverified: boolean;
+  readonly directory: string;
+  readonly migrations: readonly StoredMigration[];
+  readonly roles?: RolesInput;
 }): Promise<ResolveResult> {
   refusePooler(await resolvePooler(input.url, input.allowPooler), input.allowPooler);
   const pool = open({
@@ -164,21 +173,26 @@ async function resolveOnTarget(input: {
       await connection.execute(`set search_path to ${quoteIdent(input.searchPath)}`);
     }
     const schema = input.searchPath ?? "public";
-    await ensureMigrationTables((sql) => connection.execute(sql), schema);
     const id = stepId(input.migrationId, input.stepIndex);
-    const marker = await postgresStepJournal(connection, schema).read(
-      input.migrationId,
-      input.stepIndex,
-    );
-    if (marker === undefined) {
-      throw new OkmError("invalid", `Step ${id} has no okm_steps row.`, {
-        fix: {
-          summary:
-            "Resolve only a committed step that is in flight or broken. okm migrate status lists those rows.",
-        },
-      });
-    }
     const step = committed(input);
+    const present = await connection.execute(`select ${ledgerExists(ledgerTables(schema).steps)}`);
+    const marker = String(present.rows[0]?.[0]).startsWith("t")
+      ? await postgresStepJournal(connection, schema).read(input.migrationId, input.stepIndex)
+      : undefined;
+    if (marker === undefined) {
+      if (input.action === "retry") {
+        throw new OkmError("invalid", `Step ${id} has no okm_steps row.`, {
+          fix: {
+            summary:
+              "Retry only a committed step that is in flight or broken. okm migrate status lists those rows.",
+          },
+        });
+      }
+      const { adoptStep } = await import("./adopt-step.js");
+      await adoptStep(connection, { ...input, schema, step });
+      return { target: input.target, step: id, action: "applied", result: "recorded" };
+    }
+    await ensureMigrationTables((sql) => connection.execute(sql), schema);
     if (marker.sqlHash !== step.sqlHash) {
       throw new OkmError("OKM1556", `Step ${id} changed after it started.`, {
         fix: { summary: registryFix("OKM1556") },
