@@ -48,6 +48,9 @@ postgresTest(
       );
       await seed(other.url, `create table y (id int primary key);`);
       await cli(cwd, ["pull", "--target", "default"]);
+      // Before any command imports them: a later pull reads db/schema.ts, and a module this
+      // process already imported stays as it was.
+      useSourceImports(join(cwd, "db"));
       const recordPath = join(cwd, ".okm", "pull.json");
       const first = readFileSync(recordPath, "utf8");
       expect(first).toContain("o.id");
@@ -68,7 +71,6 @@ postgresTest(
       ]);
       expect(readFileSync(recordPath, "utf8")).toBe(first);
 
-      useSourceImports(join(cwd, "db"));
       const refused = await refusal(cwd, ["push", "--target", "default"]);
       expect(refused.code).toBe("OKM1897");
       expect(refused.message).toContain("o.id");
@@ -106,6 +108,7 @@ postgresTest(
       linkOkmodel(cwd);
       await seed(main.url, `create table z (id int primary key);`);
       await cli(cwd, ["pull", "--target", "default"]);
+      useSourceImports(join(cwd, "db"));
       const recordPath = join(cwd, ".okm", "pull.json");
       expect(readFileSync(recordPath, "utf8")).not.toContain("p.id");
       await seed(
