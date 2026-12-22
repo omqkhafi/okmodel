@@ -19,6 +19,11 @@ import type { StatementsReport } from "./bunsql-shared.js";
 
 /** Statement shapes one pool names. A statement past this stays unnamed (`cap`). */
 export const SHAPES = 512;
+/**
+ * Of those, the most that class raw and typed raw text may take. Raw text can be built from data,
+ * so it must not be able to push typed calls to `cap`. A raw shape past this is `raw-cap`.
+ */
+export const RAW_SHAPES = 128;
 /** Characters of statement text one named shape may have. A longer one stays unnamed (`oversize`). */
 export const TEXT = 16_384;
 

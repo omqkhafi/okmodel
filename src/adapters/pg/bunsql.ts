@@ -63,12 +63,11 @@ export type BunSqlConfig = DriverPoolConfig & {
   /**
    * The unnamed protocol (`prepare: false`). It is the default.
    *
-   * `named()` from `okmodel/pg/named` runs typed calls whose statement and result types are proven safe
-   * on a second Bun client opened with `prepare: true`. Every other call stays
-   * on the unnamed client. Bun.sql returns `int4`, `numeric`, `float4`,
-   * `float8`, `bool`, `bytea`, `timestamptz`, and `int4[]` cells in binary on a
-   * named statement and encodes a `jsonb` string parameter twice, so those
-   * calls are never named. The second client has its own pool: `named({ max })`
+   * `named()` from `okmodel/pg/named` runs key-based typed calls and raw statements on a second Bun
+   * client opened with `prepare: true`. Every other call stays on the unnamed client. The result
+   * cells Bun reads in binary there are turned back into text. A statement with a `json` or `jsonb`
+   * parameter it cannot cast stays unnamed, because Bun encodes that string twice. The second client
+   * has its own pool: `named({ max })`
    * sets its connections, and omitted means the smaller of `max` and 4. Bun opens
    * every connection of a client on first use. The named client opens on the
    * first named call, so a pool in named mode can hold `max` plus that many connections.

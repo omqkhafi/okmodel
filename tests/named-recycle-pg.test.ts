@@ -13,7 +13,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { OkmError } from "../src/contracts/error.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/bun.js";
 import { named } from "../src/runtime/pg/named.js";
@@ -81,17 +80,14 @@ function openApp(url: string) {
 
 postgresTest(
   gate,
-  "a type change outside this process leaves a warm named statement: the read falls back and the write fails",
+  "a type change outside this process leaves a warm named statement: the read and the write answer",
   () =>
     withWarmClient(async ({ admin, db }) => {
       await admin.unsafe("alter table pages alter column title type varchar(100)");
-      const before = (await db.statements()).routed.fallback;
       expect((await db.pages.one({ where: { id: "w0" } }))?.title).toBe("t");
-      expect((await db.statements()).routed.fallback).toBe(before + 1);
-      const failure = await Promise.resolve(db.pages.insert({ id: "x1", title: "t" })).catch(
-        (error: unknown) => error as OkmError,
-      );
-      expect((failure as OkmError).code).toBe("OKM1120");
+      await db.pages.insert({ id: "x1", title: "t" });
+      expect((await db.pages.one({ where: { id: "x1" } }))?.title).toBe("t");
+      expect((await db.statements()).breaker).toBe("closed");
     }),
   90_000,
 );
@@ -146,8 +142,7 @@ function writeSchema(cwd: string): void {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { OkmError } from "../src/contracts/error.js";
-import { schema, t, table } from ${pg};`,
+      `import { schema, t, table } from ${pg};`,
       `export const app = schema({ tables: [table("pages", { id: t.text().primaryKey(), title: t.text() })] });`,
       "",
     ].join("\n"),

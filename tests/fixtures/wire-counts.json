@@ -533,19 +533,14 @@
       "roundTrips": 1,
       "frontend": {
         "Bind": 1,
-        "Describe": 1,
         "Execute": 1,
-        "Parse": 1,
         "Sync": 1
       },
       "backend": {
         "BindComplete": 1,
         "CommandComplete": 1,
         "DataRow": 1,
-        "ParameterDescription": 1,
-        "ParseComplete": 1,
-        "ReadyForQuery": 1,
-        "RowDescription": 1
+        "ReadyForQuery": 1
       }
     }
   },

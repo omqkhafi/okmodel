@@ -19,6 +19,7 @@
  * here, before any SQL.
  */
 
+import type { NamedHint } from "../adapters/pg/bunsql-shared.js";
 import type { ExecuteOptions, ExecuteResult, WireValue } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import { rejected } from "../dialects/pg/misuse.js";
@@ -99,8 +100,18 @@ export async function runTypedRaw(
     );
   }
   const wire = encodeParams(bound.params, params);
+  // The lock holds the parameter types, so a named pool needs no describe.
+  const named: NamedHint | undefined =
+    live.n !== undefined && live.tx === undefined
+      ? {
+          text: statement.sql,
+          rows: true,
+          write: statement.kind === "write",
+          params: statement.params.map((param) => param.pgType),
+        }
+      : undefined;
   if (statement.kind === "write") {
-    const results = await executeWrite(live, statement, wire, reason);
+    const results = await executeWrite(live, statement, wire, reason, named);
     const decode = (): readonly unknown[] =>
       decodeRows(live, bound.columns, results[0]?.rows ?? []);
     if (live.q === undefined) return decode();
@@ -111,11 +122,11 @@ export async function runTypedRaw(
       live,
       statement.sql,
       wire,
-      () => executeRead(live, statement, wire),
+      () => executeRead(live, statement, wire, named),
       (rows) => decodeRows(live, bound.columns, rows),
     );
   }
-  const result = await executeRead(live, statement, wire);
+  const result = await executeRead(live, statement, wire, named);
   return decodeRows(live, bound.columns, result.rows);
 }
 
@@ -234,6 +245,7 @@ async function executeWrite(
   statement: RawLockStatement,
   params: readonly (string | null)[],
   reason: string | undefined,
+  named: NamedHint | undefined,
 ): Promise<readonly ExecuteResult[]> {
   const meta: WriteObserveMeta = {
     table: null,
@@ -248,7 +260,7 @@ async function executeWrite(
     return await runWrite(
       session,
       [{ text: statement.sql, params: params as readonly WireValue[] }],
-      { route: "primary" },
+      (named === undefined ? { route: "primary" } : { route: "primary", named }) as ExecuteOptions,
       undefined,
       [meta],
     );
@@ -284,8 +296,13 @@ export async function runClassWrite(
 ): Promise<ExecuteResult> {
   const live = session as Session;
   const timeout = live.timeouts?.statement;
-  const options: ExecuteOptions =
-    timeout === undefined ? { route: "primary" } : { route: "primary", timeout };
+  const named: NamedHint | undefined =
+    live.n !== undefined && live.tx === undefined ? { text, rows: true, write: true } : undefined;
+  const options = {
+    route: "primary",
+    ...(timeout === undefined ? {} : { timeout }),
+    ...(named === undefined ? {} : { named }),
+  } as ExecuteOptions;
   const watched = live.o !== undefined || live.q !== undefined;
   const observe: readonly WriteObserveMeta[] | undefined = watched
     ? [
@@ -409,10 +426,17 @@ async function executeRead(
   session: Session,
   statement: RawLockStatement,
   params: readonly (string | null)[],
+  named: NamedHint | undefined,
 ): Promise<ExecuteResult> {
   try {
     const timeout = session.timeouts?.statement;
-    const options: ExecuteOptions | undefined = timeout === undefined ? undefined : { timeout };
+    const options =
+      timeout === undefined && named === undefined
+        ? undefined
+        : ({
+            ...(timeout === undefined ? {} : { timeout }),
+            ...(named === undefined ? {} : { named }),
+          } as ExecuteOptions);
     const result = await session.pool.execute(
       statement.sql,
       params as readonly WireValue[],

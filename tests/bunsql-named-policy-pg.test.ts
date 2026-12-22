@@ -70,15 +70,14 @@ const alter = (b: Bench, change: string) =>
 
 postgresTest(
   gate,
-  "ALTER COLUMN TYPE text to int4: the row is right and the shape is demoted",
+  "ALTER COLUMN TYPE text to int4: the named statement answers with the new type",
   async () => {
     await warm(async (b) => {
       await alter(b, "alter column note type int4 using 0");
-      expect(await get(b)).toEqual({ id: "a", note: "0" });
-      expect((await report(b)).routed.fallback).toBe(1);
-      expect(await get(b)).toEqual({ id: "a", note: "0" });
+      // int4 arrives in binary on the named client, and the row holds its text.
+      for (let run = 0; run < 2; run += 1) expect(await get(b)).toEqual({ id: "a", note: "0" });
       const after = await report(b);
-      expect(after.unnamedBecause).toEqual({ demoted: 1 });
+      expect(after.unnamedBecause).toEqual({});
       expect(after.breaker).toBe("closed");
     });
   },
@@ -96,12 +95,12 @@ postgresTest(gate, "ALTER COLUMN TYPE int4 back to text: the row stays right", a
 
 postgresTest(
   gate,
-  "ALTER COLUMN TYPE text to varchar: the row is right and the call falls back once",
+  "ALTER COLUMN TYPE text to varchar: the row is right and the breaker stays closed",
   async () => {
     await warm(async (b) => {
       await alter(b, "alter column note type varchar");
       expect(await get(b)).toEqual({ id: "a", note: "x" });
-      expect((await report(b)).routed.fallback).toBe(1);
+      expect((await report(b)).breaker).toBe("closed");
     });
   },
 );
@@ -130,7 +129,7 @@ postgresTest(
         await tx.unsafe(`alter table ${b.schemaName}.kv alter column note type int4 using 5`);
       });
       expect(await get(b)).toEqual({ id: "a", note: "5" });
-      expect((await report(b)).routed.fallback).toBe(1);
+      expect((await report(b)).breaker).toBe("closed");
     });
   },
 );
@@ -169,7 +168,7 @@ const dealloc = async (b: Bench): Promise<void> => {
     `create function ${b.schemaName}.okm_dealloc(t text) returns text language plpgsql as $$ begin execute 'deallocate all'; return t; end $$`,
   );
   const text = "select okm_dealloc($1::text)";
-  await b.pool.execute(text, ["x"], { named: { text, columns: [25], write: false } } as never);
+  await b.pool.execute(text, ["x"], { named: { text, write: false } } as never);
 };
 
 postgresTest(
@@ -229,7 +228,7 @@ postgresTest(
     await warm(async (b) => {
       const text = "select note from kv where id = $1 and exists (select 1 from pg_sleep(0.4))";
       const slow = b.pool.execute(text, ["a"], {
-        named: { text, columns: [25], write: false },
+        named: { text, write: false },
       } as never);
       await Bun.sleep(100);
       const changed = alter(b, "alter column note type int4 using 9");
@@ -237,7 +236,7 @@ postgresTest(
       expect(answer.rows).toEqual([["x"]]);
       await changed;
       expect(await get(b)).toEqual({ id: "a", note: "9" });
-      expect((await report(b)).routed.fallback).toBe(1);
+      expect((await report(b)).breaker).toBe("closed");
     });
   },
 );
@@ -378,7 +377,7 @@ async function clocked<T>(
     random: () => 0.5,
   });
   const run = async (): Promise<unknown> => {
-    const via = named.route(text, ["x"], { text, columns: [25], write: false });
+    const via = named.route(text, ["x"], { text, write: false });
     return via === undefined ? undefined : await via(text, ["x"]);
   };
   try {
@@ -419,11 +418,7 @@ postgresTest(
       clock.at += 24 * 60 * MINUTE;
       expect(named.report().breaker).toBe("latched");
       expect(
-        named.route("select $1::text", ["x"], {
-          text: "select $1::text",
-          columns: [25],
-          write: false,
-        }),
+        named.route("select $1::text", ["x"], { text: "select $1::text", write: false }),
       ).toBeUndefined();
     });
   },
