@@ -375,7 +375,7 @@ export function send(
  *
  * @param client - The backend running the statement
  */
-function cancelBackend(client: PoolClient): void {
+export function cancelBackend(client: PoolClient): void {
   const pid = client.processID;
   const secret = client.secretKey;
   if (typeof pid !== "number" || typeof secret !== "number") return;

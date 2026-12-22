@@ -27,7 +27,7 @@ import {
   type PostgresJsConfig,
 } from "./postgresjs.js";
 import { OUTCOME_SQL, outcomeOf } from "./outcome.js";
-import { joinCommit, markDiscard } from "./reserved.js";
+import { joinCommit, joinUnit, markDiscard } from "./reserved.js";
 import { resultFrom, rowsFrom } from "./result.js";
 
 const RESET_ALL = "RESET ALL";
@@ -151,7 +151,93 @@ export async function checkout(
   markDiscard(connection, () => {
     session.cancel();
   });
+  joinUnit(
+    connection,
+    pool.searchPath,
+    (statements, options, failed, last) => {
+      cleaned = false;
+      remember(options?.timeout);
+      return guard(() =>
+        runCall(pool.isClosed(), options, (watch) =>
+          sendBatch(reserved, pool, session.retired, statements, watch, failed, last),
+        ),
+      );
+    },
+    cleared,
+  );
   return joinCommit(connection, joined.text, cleared);
+}
+
+/** The OID of `unknown`, so a parameter is not described before it is sent (`postgresjs.ts`). */
+const UNKNOWN = 705;
+
+/**
+ * Sends the statements with `sql.batch`: one round trip and one `Sync`, so the server skips
+ * everything after the first failure. Every statement is unnamed.
+ *
+ * @param sql - The reserved connection
+ * @param pool - Notices and counters
+ * @param retired - Connections the release closes because a cancel was sent to them
+ * @param statements - Statements in order
+ * @param watch - Deadline, when there is one
+ * @param failed - Receives the index of the statement the server refused
+ * @param last - The result that carries the unit's notices
+ * @returns One result per statement
+ */
+async function sendBatch(
+  sql: ReservedConnection,
+  pool: HeldPool,
+  retired: PgSession["retired"],
+  statements: readonly Statement[],
+  watch: Watch | undefined,
+  failed: ((index: number) => void) | undefined,
+  last: number,
+): Promise<readonly ExecuteResult[]> {
+  const start = pool.notices.start();
+  // The types know only the queries the builder returns, not their `raw()` form.
+  const pending = sql.batch(
+    statements.map(({ text, params }) =>
+      sql
+        .unsafe(
+          text,
+          (params ?? []).map((value) =>
+            value === null || typeof value === "string" ? sql.typed(value, UNKNOWN) : value,
+          ) as unknown as string[],
+          // Extended protocol for `begin` and `commit` too: a simple query would end the unit.
+          { simple: false, prepare: false },
+        )
+        .raw(),
+    ) as never,
+  ) as unknown as Canceller & Promise<unknown[]>;
+  const onAbort = (): void => {
+    const connection = (pending as { connection?: { close(): unknown } }).connection;
+    if (connection !== undefined) retired.add(connection);
+    pending.cancel();
+  };
+  pool.counters.reservedBusy += 1;
+  if (watch !== undefined) watch.signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    const values = await (watch === undefined ? pending : settleAfterCancel(pending, watch));
+    const why = watch?.reason();
+    if (watch !== undefined && why !== undefined) return await classify(why, watch);
+    const notices = pool.notices.since(start);
+    return values.map((value, at) => resultFrom(value, at === last ? notices : []));
+  } catch (error) {
+    const at: unknown = (error as { index?: unknown }).index;
+    if (typeof at === "number") {
+      failed?.(at);
+      const statement = statements[at];
+      if (statement !== undefined && !("query" in (error as object)))
+        Reflect.set(error as object, "query", statement.text);
+    }
+    if (watch !== undefined) return await classify(placed(error, sql), watch);
+    return await mapFailure(placed(error, sql)).then((mapped) => {
+      throw mapped;
+    });
+  } finally {
+    pool.counters.reservedBusy = Math.max(0, pool.counters.reservedBusy - 1);
+    watch?.signal.removeEventListener("abort", onAbort);
+  }
 }
 
 export async function describe(
@@ -450,7 +536,7 @@ export function watchQuery(
  */
 const CANCEL_GRACE_MS = 250;
 
-function settleAfterCancel(result: Promise<ExecuteResult>, watch: Watch): Promise<ExecuteResult> {
+function settleAfterCancel<T>(result: Promise<T>, watch: Watch): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const early = new Promise<never>((_, reject) => {
     const arm = (): void => {

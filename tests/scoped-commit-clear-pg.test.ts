@@ -3,8 +3,9 @@
  * (`decision:a-scoped-statement-commits-and-clears-in-one-message`).
  *
  * Real PostgreSQL on postgres.js, node-postgres and Bun.sql, and PGlite, which keeps one statement
- * per query. A scoped read, write and stream put `begin`, `set_config`, the statement, and one
- * message that commits and clears on the wire. A failure in each position leaves the connection
+ * per query. A scoped write and stream put `begin`, `set_config`, the statement, and one message
+ * that commits and clears on the wire. A scoped read is one round trip on postgres.js and
+ * node-postgres (`tests/read-unit-pg.test.ts`), and four on Bun.sql. A failure in each position leaves the connection
  * clean for its next user: no setting, no open transaction, no advisory lock, and the client's
  * startup `search_path`. Two tenants interleaved on a pool of one never see each other's rows.
  *
@@ -274,7 +275,7 @@ for (const driver of DRIVERS) {
 
   postgresTest(
     gate,
-    `${driver.name}: a scoped read, write and stream are four round trips and one commit message`,
+    `${driver.name}: the round trips of a scoped read, write and stream`,
     async () => {
       const database = await createIsolatedDatabase();
       const admin = openAdmin(database.url);
@@ -292,8 +293,10 @@ for (const driver of DRIVERS) {
           await run();
           return relay.count().roundTrips;
         };
+        // Bun.sql awaits each statement. The other two send the read unit in one.
+        const read = driver.name === "bun" ? 4 : 1;
         expect(await trips(() => scoped.execute("select id from notes where id = $1", ["1"]))).toBe(
-          4,
+          read,
         );
         expect(
           await trips(() => scoped.execute("update notes set body = $1 where id = $2", ["x", "1"])),
@@ -380,7 +383,7 @@ for (const [name, connect] of [
 ] as const) {
   postgresTest(
     gate,
-    `${name}: a scoped replica read is four round trips on the replica`,
+    `${name}: the round trips of a scoped replica read`,
     async () => {
       const admin = openAdmin(primaryUrl());
       const relay = await startWireCounter(replicaUrl("a"));
@@ -404,7 +407,7 @@ for (const [name, connect] of [
         expect((await read()).length).toBe(1);
         relay.reset();
         expect((await read()).length).toBe(1);
-        expect(relay.count().roundTrips).toBe(4);
+        expect(relay.count().roundTrips).toBe(name === "bun" ? 4 : 1);
       } finally {
         await db?.close();
         await relay.close();

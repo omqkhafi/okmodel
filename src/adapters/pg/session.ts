@@ -110,11 +110,33 @@ export class WireSession implements BatchSession {
     if (this.isClosed()) return rejectClosed();
     const refused = stale(watch);
     if (refused !== undefined) return refused;
+    return this.run(() => (via ?? this.send)(text, params), watch, text, resultFrom);
+  }
+
+  /**
+   * Sends one driver call and reads what it answers. {@link query} is one statement through it, and
+   * a unit of several statements (`pg-unit.ts`) is one call that answers with a list.
+   *
+   * @param send - Starts the driver call
+   * @param watch - Deadline, when there is one
+   * @param text - Statement text, recorded on an error that has none, and read for the depth
+   * @param read - Turns the driver's answer into the result
+   * @returns What `read` returns
+   */
+  run<T>(
+    send: () => WireQuery,
+    watch: Watch | undefined,
+    text: string,
+    read: (value: unknown, notices: readonly Notice[]) => T,
+  ): Promise<T> {
+    if (this.isClosed()) return rejectClosed();
+    const refused = stale(watch);
+    if (refused !== undefined) return refused;
     const start = this.notices.start();
     this.onEnter();
     let pending: WireQuery;
     try {
-      pending = (via ?? this.send)(text, params);
+      pending = send();
     } catch (error) {
       this.onLeave();
       return import("./session-extra.js").then((mod) => mod.rejectMapped(error, text));
@@ -124,7 +146,7 @@ export class WireSession implements BatchSession {
         (result) => {
           this.onLeave();
           this.note(text);
-          return resultFrom(result, this.notices.since(start));
+          return read(result, this.notices.since(start));
         },
         (error: unknown) => {
           this.onLeave();
@@ -132,7 +154,7 @@ export class WireSession implements BatchSession {
         },
       );
     }
-    return this.watched(pending, watch, start, text);
+    return this.watched(pending, watch, start, text, read);
   }
 
   /** @inheritdoc */
@@ -173,12 +195,13 @@ export class WireSession implements BatchSession {
     this.shared?.delete(pending);
   }
 
-  private watched(
+  private watched<T>(
     pending: WireQuery,
     watch: Watch,
     start: number,
     text: string,
-  ): Promise<ExecuteResult> {
+    read: (value: unknown, notices: readonly Notice[]) => T,
+  ): Promise<T> {
     this.track(pending);
     const onAbort = (): void => {
       pending.cancel?.();
@@ -204,7 +227,7 @@ export class WireSession implements BatchSession {
       text,
     };
     return import("./session-extra.js").then(
-      (mod) => mod.settleWatched(pending, watch, onAbort, ctx),
+      (mod) => mod.settleWatched(pending, watch, onAbort, ctx, read),
       (error: unknown) => {
         ctx.leave();
         ctx.untrack();

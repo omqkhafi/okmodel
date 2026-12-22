@@ -30,7 +30,7 @@ import {
 } from "../contracts/option.js";
 import type { QuerySchema, SchemaHook } from "../dialects/pg/model.js";
 import { createClient } from "./client.js";
-import { commitAndClear } from "./commit-clear.js";
+import { commitAndClear, readUnit } from "./commit-clear.js";
 import { forwardDiscard } from "./discard.js";
 import { poolConfig } from "./connect-options.js";
 import { startupSearchPath } from "./namespace.js";
@@ -1684,14 +1684,11 @@ async function readOnlyUnit(
     if (endpoint.pool.reserve === undefined) replicaReserve();
     const conn = await endpoint.pool.reserve();
     try {
-      await conn.execute("begin read only");
+      const statement = params === undefined ? { text } : { text, params };
       try {
-        await conn.execute(prelude.text, prelude.params);
-        const result = await conn.execute(text, params, strip(options));
-        await commitAndClear(conn);
-        return result;
+        const [result] = await readUnit(conn, [prelude], [statement], strip(options));
+        return result!;
       } catch (error) {
-        await conn.execute("rollback").catch(() => undefined);
         const { mapScopeError } = await import("./tenancy/scope-pool.js");
         throw mapScopeError(prelude, error);
       }

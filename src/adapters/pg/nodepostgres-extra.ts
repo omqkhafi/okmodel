@@ -13,6 +13,7 @@ import { rejectClosed } from "../failure.js";
 import { runCall, type Watch } from "./call.js";
 import {
   armDriverError,
+  cancelBackend,
   connectClient,
   logClientError,
   send,
@@ -21,7 +22,8 @@ import {
   type NodePostgresConfig,
 } from "./nodepostgres.js";
 import { OUTCOME_SQL, outcomeOf } from "./outcome.js";
-import { commitResetText, joinCommit, markDiscard, resetSession } from "./reserved.js";
+import { canSendUnit, sendUnit, unitResults } from "./pg-unit.js";
+import { commitResetText, joinCommit, joinUnit, markDiscard, resetSession } from "./reserved.js";
 import { cursorStream } from "./cursor.js";
 import { WireSession, type WireQuery } from "./session.js";
 
@@ -55,28 +57,28 @@ export async function checkout(held: HeldPool, ownsBatch = false): Promise<Drive
   };
   events.on("error", onError);
   const local = new Set<WireQuery>();
+  // node-postgres rejects a cut socket with a plain Error and no code.
+  // The client's `error` event has already set `lost`. The message is not read.
+  const guardLost = (pending: WireQuery): WireQuery => {
+    const guarded = pending.catch((error: unknown) => {
+      if (isConnectionLost(error) || lost || pgClosed(error)) {
+        lost = true;
+        // An ErrorResponse leaves `_queryable` true. The pool would reuse it.
+        Reflect.set(client, "_queryable", false);
+        if (isConnectionLost(error)) throw error;
+        throw Object.assign(new DriverError("CONNECTION_CLOSED", { cause: error }), {
+          code: "CONNECTION_CLOSED",
+        });
+      }
+      throw error;
+    }) as WireQuery;
+    guarded.cancel = () => {
+      pending.cancel?.();
+    };
+    return guarded;
+  };
   const session = new WireSession(
-    (text, params) => {
-      const pending = send(client, text, params, names, client);
-      // node-postgres rejects a cut socket with a plain Error and no code.
-      // The client's `error` event has already set `lost`. The message is not read.
-      const guarded = pending.catch((error: unknown) => {
-        if (isConnectionLost(error) || lost || pgClosed(error)) {
-          lost = true;
-          // An ErrorResponse leaves `_queryable` true. The pool would reuse it.
-          Reflect.set(client, "_queryable", false);
-          if (isConnectionLost(error)) throw error;
-          throw Object.assign(new DriverError("CONNECTION_CLOSED", { cause: error }), {
-            code: "CONNECTION_CLOSED",
-          });
-        }
-        throw error;
-      }) as WireQuery;
-      guarded.cancel = () => {
-        pending.cancel?.();
-      };
-      return guarded;
-    },
+    (text, params) => guardLost(send(client, text, params, names, client)),
     held.notices,
     isClosed,
     true,
@@ -141,6 +143,30 @@ export async function checkout(held: HeldPool, ownsBatch = false): Promise<Drive
   markDiscard(connection, () => {
     lost = true;
   });
+  if (canSendUnit(client)) {
+    joinUnit(
+      connection,
+      held.searchPath,
+      (statements, options, failed, last) => {
+        cleaned = false;
+        return guard(() =>
+          runCall(isClosed(), options, (watch) =>
+            session.run(
+              () => {
+                const pending = sendUnit(client, statements, failed);
+                pending.cancel = () => cancelBackend(client);
+                return guardLost(pending);
+              },
+              watch,
+              "begin",
+              (value, notices) => unitResults(value, notices, last),
+            ),
+          ),
+        );
+      },
+      cleared,
+    );
+  }
   return joinCommit(connection, joined.text, cleared);
 }
 

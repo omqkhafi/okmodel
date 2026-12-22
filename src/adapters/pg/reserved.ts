@@ -7,6 +7,7 @@
  */
 
 import { isConnectionLost } from "../../contracts/connection.js";
+import type { ExecuteOptions, ExecuteResult, Statement } from "../../contracts/driver.js";
 import { rejectClosed } from "../failure.js";
 
 const RESET_ALL = "RESET ALL";
@@ -81,6 +82,58 @@ export function joinCommit<T extends { execute(text: string): Promise<unknown> }
       const done = await connection.execute(text);
       cleared();
       return done;
+    },
+  });
+  return connection;
+}
+
+/**
+ * The key of the one-round-trip unit (`UnitRun` in `src/runtime/commit-clear.ts`).
+ *
+ * Not enumerable and not in `DriverConnection`, so a wrapper that copies a connection's members
+ * gets the statements one by one, as before.
+ */
+export const UNIT = Symbol.for("okmodel.unit");
+
+/**
+ * Gives a reserved connection a unit that runs its statements under one `Sync`.
+ *
+ * With `commit`, `COMMIT` and each release statement follow as statements of their own, never one
+ * multi-statement message. A failure skips the rest, `COMMIT` included: the caller rolls back and
+ * the release clears.
+ *
+ * @param connection - The connection `reserve()` returned
+ * @param searchPath - The path the client started with, when it has one
+ * @param send - Runs statements under one `Sync`, with the adapter's own guard, deadline, and error
+ *   mapping. `last` is the index of the caller's last statement, which carries the unit's notices
+ * @param cleared - Runs once the commit and the clear succeeded
+ * @returns The same connection
+ */
+export function joinUnit<T extends object>(
+  connection: T,
+  searchPath: string | undefined,
+  send: (
+    statements: readonly Statement[],
+    options: ExecuteOptions | undefined,
+    failed: ((index: number) => void) | undefined,
+    last: number,
+  ) => Promise<readonly ExecuteResult[]>,
+  cleared: () => void,
+): T {
+  Object.defineProperty(connection, UNIT, {
+    configurable: true,
+    value: async (
+      statements: readonly Statement[],
+      options: ExecuteOptions | undefined,
+      commit: boolean,
+      failed?: (index: number) => void,
+    ): Promise<readonly ExecuteResult[]> => {
+      const last = statements.length - 1;
+      if (!commit) return send(statements, options, failed, last);
+      const tail = ["COMMIT", ...releaseParts(searchPath)].map((text) => ({ text }));
+      const results = await send([...statements, ...tail], options, failed, last);
+      cleared();
+      return results.slice(0, statements.length);
     },
   });
   return connection;

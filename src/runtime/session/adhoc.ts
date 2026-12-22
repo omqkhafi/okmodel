@@ -10,11 +10,19 @@
  * This module is a lazy chunk. A client that never calls `adhoc` does not load it.
  */
 
-import type { DriverPool, WireValue } from "../../contracts/driver.js";
+import type {
+  DriverConnection,
+  DriverPool,
+  ExecuteOptions,
+  ExecuteResult,
+  Statement,
+  WireValue,
+} from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../contracts/option.js";
 import type { AdhocResult } from "../types.js";
 import { bare, settleCall, type Session } from "../client.js";
+import { unitRunner } from "../commit-clear.js";
 import { mapScopeError, preludeOf } from "../tenancy/scope-pool.js";
 import { ReadOnlyRoleError } from "./read-only-check.js";
 
@@ -75,29 +83,23 @@ export async function adhoc(
   );
   const conn = await inner.reserve!();
   try {
-    await conn.execute("begin read only", [], run);
-    try {
-      await conn.execute(prelude.text, prelude.params, run);
-    } catch (error) {
-      mapScopeError(prelude, error);
-    }
     const bound: readonly WireValue[] = ["true"];
-    await conn.execute(
-      `declare okm_adhoc no scroll cursor for select * from (\n${body}\n) okm_q where $1::boolean`,
-      bound,
-      run,
-    );
-    const fetched = await conn.execute(
-      `fetch forward ${String(limit + 1)} from okm_adhoc`,
-      [],
-      run,
-    );
-    // A result carries no column names. One all-null row of the same shape, as JSON, does.
-    const named = await conn.execute(
-      `select okm_k from (select row_to_json(okm_h.*) as okm_j from (select okm_q.* from (select 1) okm_one left join (\n${body}\n) okm_q on false) okm_h where $1::boolean) okm_r, json_object_keys(okm_r.okm_j) okm_k`,
-      bound,
-      run,
-    );
+    const statements: readonly Statement[] = [
+      { text: "begin read only" },
+      prelude,
+      {
+        text: `declare okm_adhoc no scroll cursor for select * from (\n${body}\n) okm_q where $1::boolean`,
+        params: bound,
+      },
+      { text: `fetch forward ${String(limit + 1)} from okm_adhoc` },
+      // A result carries no column names. One all-null row of the same shape, as JSON, does.
+      {
+        text: `select okm_k from (select row_to_json(okm_h.*) as okm_j from (select okm_q.* from (select 1) okm_one left join (\n${body}\n) okm_q on false) okm_h where $1::boolean) okm_r, json_object_keys(okm_r.okm_j) okm_k`,
+        params: bound,
+      },
+    ];
+    const [, , , fetched, named] = await send(conn, statements, prelude, run);
+    if (fetched === undefined || named === undefined) throw new Error("adhoc: a result is missing");
     return {
       columns: named.rows.map((row) => String(row[0])),
       rows: fetched.rows.slice(0, limit) as AdhocResult["rows"],
@@ -118,6 +120,37 @@ export async function adhoc(
     await conn.execute("rollback").catch(() => undefined);
     // Release sends RESET ALL and pg_advisory_unlock_all().
     await conn.release();
+  }
+}
+
+/**
+ * Runs the unit's statements, in one round trip where the driver can. A refused prelude maps as it
+ * does on every scoped unit. The caller rolls back.
+ */
+async function send(
+  conn: DriverConnection,
+  statements: readonly Statement[],
+  prelude: Statement,
+  options: ExecuteOptions | undefined,
+): Promise<readonly ExecuteResult[]> {
+  let failed = -1;
+  try {
+    const run = unitRunner(conn);
+    if (run !== undefined) {
+      return await run(statements, options, false, (index) => {
+        failed = index;
+      });
+    }
+    const results: ExecuteResult[] = [];
+    for (const [index, statement] of statements.entries()) {
+      failed = index;
+      results.push(await conn.execute(statement.text, statement.params, options));
+    }
+    return results;
+  } catch (error) {
+    // Index 1 is the prelude, after `begin read only`.
+    if (failed === 1) mapScopeError(prelude, error);
+    throw error;
   }
 }
 
