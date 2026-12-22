@@ -90,6 +90,10 @@ async function runningImage(docker: string): Promise<string | undefined> {
 /**
  * Reports whether `vector` can be created in the proof container.
  *
+ * The probe connects over TCP. While the image initializes it runs a temporary
+ * server on the Unix socket only, and a probe there passes before the published
+ * port answers, so the first connect from the host is reset.
+ *
  * @param docker - The `docker` command
  * @returns `true` when the extension is listed
  */
@@ -99,6 +103,8 @@ async function vectorReady(docker: string): Promise<boolean> {
     "exec",
     CONTAINER,
     "psql",
+    "-h",
+    "127.0.0.1",
     "-U",
     "okm",
     "-d",
