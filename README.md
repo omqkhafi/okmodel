@@ -22,7 +22,7 @@ OKModel turns SQL into TypeScript, with real tools that cover the whole data lay
 
 <!-- docs-constants -->
 
-okmodel 0.12.2. PostgreSQL 15 and later; tested on 15 to 19. 5 tested majors. 154 registry features.
+okmodel 0.12.3. PostgreSQL 15 and later; tested on 15 to 19. 5 tested majors. 154 registry features.
 <!-- /docs-constants -->
 
 <!-- docs-support -->
