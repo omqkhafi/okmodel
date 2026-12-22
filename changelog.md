@@ -14,6 +14,75 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+## v0.12.3 — 2026-12-22
+
+This release adds signed session context, a read-only client with `adhoc()`, a `namespace` option per table, and tenants on every feed change; named watches run behind poolers and on PGlite, a scoped read takes one round trip on postgres.js, node-postgres, and Neon WebSocket, and several isolation and correctness bugs are fixed, the 0.12.2 known limits included. It has breaking changes and needs a migration on upgrade. One floor moves: Bun 1.5.0 is the minimum (was 1.4.4). Node, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.2.
+
+### 💥 Breaking Changes
+
+- Bun 1.5.0 is the minimum and tested Bun (`engines.bun >=1.5.0`); `okmodel/pg/bun` refuses an older Bun with OKM1947 (#917).
+- Upgrade: run `okm generate` and apply the migration before the new application version starts. Depending on the schema it replaces generated RLS policies (#928), watch feed trigger and function bodies (#934, #943), and watch triggers (#946), adds `okm_feed_leases` (#941) and `okm_via_mark` triggers (#943), and adds grants (#931, #948). A `via()` change written by an old trigger has no tenant and reaches no scoped consumer; old feed rows are not migrated (#943). Rows that moved to another tenant through a `via()` parent before the upgrade are not repaired (#946).
+- Upgrade: a database with a watch feed needs `okm_feed_leases` before the new runtime runs a named watch. During a rolling deploy an old process and a new one can both deliver the same batch, because the new one does not read the old process's advisory lock. OKM1936 is removed (#941).
+- Upgrade: run `okm migrate apply` once, also when nothing is pending, to record the schema's tenancy. `okm_meta` now holds 2 rows (the second is `id = 'tenancy'`), so a query that assumes one row needs `where id = 'head'`. `catalogHash` changes for every schema with `watch.feed`, and no longer depends on table order (#947).
+- `FeedChange.tenant` is the scope object `db.for()` takes (`{ tenantId }`) instead of the stored string (#943).
+- On a schema with tenancy, class `raw(handle, Class, "read", …)` and `countOnly` need `trusted(client, reason)` or `unscoped(reason)`, like typed raw (OKM1702). Before, a subquery or join in the fragment read every tenant (#930).
+- A session with `role` runs every unit as that role, root-client calls on global tables included, where those calls ran as the login. A committing procedure can no longer run through such a client (OKM1551) (#948).
+- A committing procedure on a client that sets session settings or a tenant is refused with OKM1551 before anything is sent, where Postgres answered 2D000 (#948).
+- A 42501 refusal is a `forbidden` error (403) with a `privilege`, `policy`, or `returning` reason; its kind and code were `driver` (#920).
+- `connect()` refuses, with OKM1806, a connection whose `DateStyle`, `IntervalStyle`, or `extra_float_digits` would corrupt a date or time, interval, or real or double column in the schema, and names the fix (#923).
+- A logical-replication subscriber is unsupported: the client's first call is refused with OKM1957, writes included, and a topology replica that is a subscriber gets no reads (#952).
+- `memberOf` takes a `roles` key or a `pg_` role; a declared SQL name is OKM1910 (#931).
+- A trait's `sealed` keys are not in the insert and update types, and a `.generated()`, `indexes`, `checks`, `unique`, or `foreignKeys` callback that reads a column the table does not have is OKM1060 instead of printing `null` (#927).
+- `and([])` throws OKM1120 instead of printing invalid SQL (#918).
+- The public `SessionContext` type does not carry the internal `vetTrusted` and `openReadOnly` hooks (#952).
+
+### ♻️ Changed
+
+- Under `prepared: named()` on `okmodel/pg/bun`, class raw and typed raw statements run named, and typed calls are named whatever their column types are. A raw statement with a scalar `json` or `jsonb` parameter stays unnamed, and at most 128 of the 512 shapes are raw. `statements().unnamedBecause` drops `column-type` and `result-type` and adds `first-call`, `describing`, `parameter-type`, `describe-failed`, and `raw-cap`. In `iso` mode a BC `timestamptz` reads as UTC ISO text (#950).
+- A scoped read on postgres.js, node-postgres, and Neon WebSocket is sent as one unit, so under `prepared: named()` it runs unnamed and `statements()` does not count it, `timeout` and `signal` cover the whole unit, and a parameterless raw read refuses a second command in one text (42601) (#951).
+- Runtime SQL names every table with its schema, so the first `search_path` schema no longer has to be the namespace; OKM1804 is left for Neon over HTTP only (#934).
+- `okm migrate plan` and `okm generate` count the rows that would fail a new foreign key or check and list sample keys, and `okm migrate apply` counts again and stops before the first step (OKM1560, nothing changed). The NOT NULL check step is class `contract`, and the foreign key lock line names both tables (#925).
+- A role granted any privilege on an object also gets `USAGE` on the object's schema, `okm roles apply` keeps the `inherit`, `set`, and `admin` options of an existing membership in step, `okm roles status` lists them, and `okm check` warns OKM2133 (`inherited-privilege`) (#931).
+- `okm check` fails on a publication that includes an `okm_*` table (OKM1807), warns on a subscription that feeds the schema (OKM1808), and reports a disabled `okm_watch_*` trigger (#934).
+- A statement that touches no row no longer notifies, and a floor run is skipped when the database has not moved (`stats.skips` counts them), so work that becomes due without a write needs its own timer. A changed trigger plans as one `create or replace trigger` step (`replace-trigger`, `expand`). Moving a parent of a `via()` table to another tenant sends the old tenant a delete and the new tenant an update for each child (#946).
+
+### ✨ Added
+
+- Signed session context, `sessionSettings({ signed })`: RLS tenancy resists a raw `set` of tenant settings. `hatches` limits `unscoped()` and `trusted()` by caller kind (OKM1703), a table takes `unscoped: false`, and `rlsTenancy().tenant` prints the policy's getter (#928, #930). A signed session refuses, with OKM1710, an app role that can read or write `okm_session_keys`, a login with `role` that can read it, and a startup before `okm migrate apply`; `okm doctor --production` and `okm check` report it (#935, #948).
+- `connect({ readOnly })` opens a read-only client that works with a `BYPASSRLS` login through a view role, with `adhoc()` for typed-in SQL (OKM1711, OKM1712, OKM1713) (#948).
+- A `namespace` option on tables: one config and one ledger across schemas. `check`, `push`, `baseline`, `partitions`, the fleet, and `okm pull` read every declared namespace; a namespace that already holds `okm_meta` is refused with OKM1826 (#936, #940).
+- A named `watch` runs on PGlite, on `max: 1`, and behind transaction poolers, and holds no connection; a crashed consumer is replaced after 15 s (#941).
+- `watch` pushes behind Neon's pooled host and Supabase's transaction pooler with no `listen` option (#939).
+- Feed changes from `via()` tables and cascaded deletes carry their tenant, and row handlers get it as `ctx.tenant` (#943).
+- A `watch()` wake handler and `listen` receive `wake.cause`: `"start"`, `"notify"`, `"reconnect"`, or `"floor"` (#946).
+- `okm pull` writes `columnTenancy`, `compositeTenancy`, `global()` reasons, and `via()` for every tenant table, from the record in `okm_meta`; a role that cannot read it gets the OKM1825 notice with the grant (#945, #947, #952).
+- A policy `using` or `check` can call a function declared in `schema({ functions })` with a typed `fn()` call; an undeclared function is OKM1938 (#926).
+- `or([...])` in `okmodel/expr`, for policies and index predicates (#918).
+- `trait()` takes `indexes` and `meta` (#927).
+- `schemaTables(app)` and `filtersJsonSchema()` in `okmodel/validate` give schema facts without a live table (#913).
+- Errors from a failed call show your line first: on Node always, on Bun when `connect({ warnings })` is set, and for `watch`, `listen`, and `stream()` (#922, #952).
+
+### 🐛 Fixed
+
+- A scoped rows watch on a `via()` table no longer receives `delete` for another tenant's keys (#943).
+- Live reads on one client no longer share rows across different filters, session roles, or schemas, and a Date-only update is delivered; `bigint: "bigint"` live reads work (#912).
+- A database or role `DateStyle` no longer changes date and timestamp reads on postgres.js, node-postgres, or Neon WebSocket; `timestamptz` offsets with seconds decode, `searchPath` is kept when the URL has `?options=`, and a NULL array element decodes to `null` (#923).
+- An open Bun.sql transaction no longer fails with `08006` / OKM1401 when another pool connection closes, and a positive `timeout` cancels the running statement instead of failing with OKM1111 (#915).
+- Bun.sql `prepared: named()` checks the endpoint on the first named call and turns itself off, with one warning, behind a pooler that does not track statements; before, two processes could run each other's statement (#933).
+- On a topology client a watch no longer stays in poll when a standby refuses the delivery ping and `db.statements()` reports counters; views over unlogged tables are read on the primary at once, and a `notify: false` live read wakes on included tables that push (#924).
+- A node-postgres watch listener reconnect gives up after 5 s and retries (#952).
+- A generated expression is rewritten before the column it stops reading is dropped, `okm migrate resolve <step> applied` records a step whose DDL already exists, and `okm check` passes on a policy with a subquery (#944).
+- A switch between signed and unsigned session context replaces the policies before the getters are dropped, `WITH CHECK` included. A database that switched with an earlier build of this release keeps the old `WITH CHECK` on `app.tenant`; `okm check` reports it (#944).
+- `okm migrate verify` no longer fails with OKM1547 on a policy that calls a function in another schema, a function body change no longer recreates the policies that call it, and `fn({ namespace })` is honoured under a non-`public` namespace, which changes the catalog hash of such schemas (#926).
+- `validators(app)` reports `required` and null refusals for trait columns, follows `defaults: { bigint, numeric }`, reports `hasDefault` for trait defaults, and `filters()` refuses a hidden trait column (#913, #914).
+- A uuid decode error names the column and hides the value, and a non-string for a uuid column is OKM1210 naming the field (#921).
+
+### ⚡ Performance
+
+- A scoped read (RLS, session settings, signed context, session role, or `readOnly`) takes one round trip instead of four on postgres.js, node-postgres, and Neon WebSocket; Bun.sql and PGlite are unchanged (#951).
+- Generated RLS policies wrap the setting read in `(select …)`: a count of 10,000 of 100,000 rows went from 40.7 ms to 7.7 ms (#928).
+- `okid()` takes about 72 ns instead of about 494 ns (#929).
+
 ## v0.12.2 — 2026-12-18
 
 This patch release makes replica reads safe (a replica gets reads only while it is a proven standby of the primary, a failure only a replica has retries once on the primary, and unlogged tables are read on the primary), stops named prepared statements from colliding across processes behind PgBouncer, adds path-key route shapes to `validators()`, and cuts scoped calls from 5 to 4 round trips. No floor moves: Bun 1.4.4, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.1. Known limits: under a topology `db.statements()` shows zeros, and the watch delivery self-test `NOTIFY` and a view over an unlogged table try the replica first and then retry on the primary; both are planned for 0.12.3.
