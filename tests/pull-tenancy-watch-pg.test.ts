@@ -49,9 +49,11 @@ console.log(catalogHash(app.catalog));
 async function roundTrip(program: string, pullArgs?: readonly string[]): Promise<string> {
   const database = await createIsolatedDatabase();
   try {
-    const outcome = await closedLoop(program, database.url, {
-      ...(pullArgs === undefined ? {} : { pullArgs }),
-    });
+    const outcome = await closedLoop(
+      program,
+      database.url,
+      pullArgs === undefined ? {} : { pullArgs },
+    );
     if (outcome.kind !== "passed") throw new Error(JSON.stringify(outcome, null, 2));
     const text = Object.values(outcome.pulled).join("\n");
     const pulled = Object.fromEntries(
