@@ -118,6 +118,8 @@ export type LoopOptions = {
    * steps are left out: the grants are proved by the apply and by `check` on the project itself.
    */
   readonly roles?: boolean;
+  /** `false` leaves the pulled-project steps out, for a schema `pull` cannot write back. */
+  readonly pull?: boolean;
   /** Extra files written into the project beside `schema.ts`, by path. */
   readonly files?: Readonly<Record<string, string>>;
   /** A module `bun --preload` loads before every command. */
@@ -291,7 +293,7 @@ export async function closedLoop(
               run: (): Promise<Ran> => spawn(["bun", join(project, "script.ts")], project, url),
             },
           ]),
-      ...(options.roles === true
+      ...(options.roles === true || options.pull === false
         ? []
         : [
             { argv: [...STEPS[4], ...(options.pullArgs ?? [])], dir: pulled, label: "pull" },

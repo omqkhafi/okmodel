@@ -197,10 +197,78 @@ export function managedFeedObjects(namespace: Namespace, provenance: Provenance)
   ];
 }
 
+/** One join step of a `via()` path: a table, and the columns that match it to the step before. */
+export type ViaJoin = {
+  /** Schema-qualified parent, as {@link FEED_CHANGES_REF} is. */
+  readonly ref: string;
+  /** SQL column on the row before this step. */
+  readonly local: string;
+  /** SQL column on the parent. */
+  readonly remote: string;
+  /** Catalog type of the local column, which decides how a key value is printed. */
+  readonly type: string;
+};
+
+/** How a `via()` table finds the tenant of a row. */
+export type Via = {
+  readonly joins: readonly ViaJoin[];
+  /** Tenant columns of the table the path ends on. */
+  readonly tenant: readonly string[];
+  /** Where the first parent's delete rows are, and the key field they are matched on. */
+  readonly gone: { readonly rel: string; readonly field: string };
+};
+
+/** The joins from the row `alias` to the end of the path, and the tenant text they reach. */
+function joinPath(via: Via, alias: string, prefix: string): { joins: string[]; tenant: string } {
+  let from = alias;
+  const joins = via.joins.map((step, at) => {
+    const to = `${prefix}${String(at)}`;
+    const line = `    left join ${step.ref} ${to} on ${to}.${quoteIdent(step.remote)} = ${from}.${quoteIdent(step.local)}`;
+    from = to;
+    return line;
+  });
+  return { joins, tenant: tenantExpr(via.tenant, from) };
+}
+
+/**
+ * The same for an old row, which may have lost its parent in this statement.
+ *
+ * PostgreSQL fires a parent's statement trigger before the cascade's child trigger, so the
+ * parent's delete row of this transaction holds the tenant. The rows are read once, by `rel`
+ * and `xid`, and joined: never a subquery per row.
+ */
+function oldPath(via: Via, alias: string, prefix: string): { joins: string[]; tenant: string } {
+  const path = joinPath(via, alias, prefix);
+  const first = via.joins[0];
+  if (first === undefined) return path;
+  const field = `key ->> ${quoteLiteral(via.gone.field)}`;
+  const gone = `${prefix}gone`;
+  return {
+    joins: [
+      ...path.joins,
+      `    left join (`,
+      `      select distinct on (${field}) ${field} as parent_key, tenant from ${FEED_CHANGES_REF}`,
+      `      where rel = ${quoteLiteral(via.gone.rel)} and xid = pg_current_xact_id() and op = 'delete'`,
+      `      order by ${field}, seq desc`,
+      `    ) ${gone} on ${gone}.parent_key = (${keyText(`${alias}.${quoteIdent(first.local)}`, first.type)})`,
+    ],
+    tenant: `coalesce(${path.tenant}, ${gone}.tenant)`,
+  };
+}
+
+/** The tenant text and joins of the rows of one transition table. */
+function tenantOf(
+  input: { readonly tenant: readonly string[] | undefined; readonly via?: Via | undefined },
+  old: boolean,
+): { joins: string[]; tenant: string } {
+  if (input.via === undefined) return { joins: [], tenant: tenantExpr(input.tenant) };
+  return old ? oldPath(input.via, "o", "p") : joinPath(input.via, "o", "p");
+}
+
 /**
  * Function body that inserts change rows and, when `push` is set, notifies.
  *
- * Every `okm_*` table the body names is schema-qualified ({@link FEED_CHANGES_REF}).
+ * Every table the body names is schema-qualified ({@link FEED_CHANGES_REF}).
  *
  * Truncate has no transition table. It inserts one row and returns before any
  * read of `okm_new` or `okm_old` (transition tables take no schema). An update also writes a `delete` row for every
@@ -209,7 +277,10 @@ export function managedFeedObjects(namespace: Namespace, provenance: Provenance)
  * in the consumer's index. The test is an anti-join on the raw key columns, so
  * the planner hashes the new rows once.
  *
- * @param input - Table, channel, keys, tenant columns, and whether to notify
+ * A `via()` table has no tenant column, so its rows join the path, and an update that points a
+ * row at a parent of another tenant also writes a `delete` row for the old one.
+ *
+ * @param input - Table, channel, keys, tenant columns or path, and whether to notify
  * @returns The plpgsql body, without dollar quotes
  */
 export function feedFunctionBody(input: {
@@ -217,27 +288,63 @@ export function feedFunctionBody(input: {
   readonly channel: string;
   readonly keys: readonly FeedKey[];
   readonly tenant: readonly string[] | undefined;
+  readonly via?: Via | undefined;
   readonly push: boolean;
 }): string {
   const rel = quoteLiteral(input.rel);
   const channel = quoteLiteral(input.channel);
-  const key = keyExpr(input.keys);
-  const tenant = tenantExpr(input.tenant);
-  const insert = (op: string, from: string, where = ""): string =>
-    [
-      `    insert into ${FEED_CHANGES_REF} (xid, rel, op, key, tenant)`,
-      `    select pg_current_xact_id(), ${rel}, '${op}', ${key}, ${tenant}`,
-      `    from ${from}${where};`,
+  // A via table joins its path, so its columns are qualified. Every other body is unqualified.
+  const key = keyExpr(input.keys, input.via === undefined ? undefined : "o");
+  // A via table's wake reads the tenants off the rows it wrote, so the path is joined once.
+  const collect = input.push && input.via !== undefined;
+  const insert = (
+    op: string,
+    from: string,
+    path: { joins: string[]; tenant: string },
+    where = "",
+    indent = "    ",
+  ): string => {
+    if (input.via === undefined) {
+      const source = where === "" ? from : `${from} o ${where}`;
+      return [
+        `${indent}insert into ${FEED_CHANGES_REF} (xid, rel, op, key, tenant)`,
+        `${indent}select pg_current_xact_id(), ${rel}, '${op}', ${key}, ${path.tenant}`,
+        `${indent}from ${source};`,
+      ].join("\n");
+    }
+    const lines = [
+      `insert into ${FEED_CHANGES_REF} (xid, rel, op, key, tenant)`,
+      `select pg_current_xact_id(), ${rel}, '${op}', ${key}, ${path.tenant}`,
+      `from ${from} o`,
+      ...path.joins.map((line) => line.slice(4)),
+      ...(where === "" ? [] : [where]),
+    ];
+    const text = lines.map((line) => indent + line).join("\n");
+    if (!collect) return `${text};`;
+    return [
+      `${indent}with written as (`,
+      text,
+      `${indent}returning tenant`,
+      `${indent}) select touched || coalesce(array_agg(distinct tenant), '{}') into touched from written;`,
     ].join("\n");
+  };
   // A key in okm_old that okm_new lacks left the table: see decision:the-change-feed-and-close-tell-the-truth.
-  const vanished = ` where not exists (select 1 from okm_new n where ${sameKey(input.keys)})`;
-  const notify =
-    input.push && input.tenant !== undefined
-      ? tenantNotify(channel, input.tenant)
-      : input.push
-        ? [`  perform pg_notify(${channel}, '');`]
+  const vanished = `where not exists (select 1 from okm_new n where ${sameKey(input.keys)})`;
+  const moved = input.via === undefined ? [] : movedRows(input.via, input.keys, insert);
+  const notify = !input.push
+    ? []
+    : input.via !== undefined
+      ? collectedNotify(channel)
+      : input.tenant !== undefined
+        ? tenantNotify(channel, input.tenant)
+        : [`  perform pg_notify(${channel}, '');`];
+  const declared = !input.push
+    ? []
+    : input.via !== undefined
+      ? ["declare", "  tenants text;", "  touched text[] := '{}';"]
+      : input.tenant !== undefined
+        ? ["declare", "  tenants text;"]
         : [];
-  const declared = input.push && input.tenant !== undefined ? ["declare", "  tenants text;"] : [];
   const truncateNotify = input.push ? [`    perform pg_notify(${channel}, '');`] : [];
   return [
     ...declared,
@@ -249,17 +356,92 @@ export function feedFunctionBody(input: {
     "    return null;",
     "  end if;",
     "  if tg_op = 'INSERT' then",
-    insert("insert", "okm_new"),
+    insert("insert", "okm_new", tenantOf(input, false)),
     "  elsif tg_op = 'DELETE' then",
-    insert("delete", "okm_old"),
+    insert("delete", "okm_old", tenantOf(input, true)),
     "  else",
-    insert("update", "okm_new"),
-    insert("delete", "okm_old o", vanished),
+    ...moved,
+    insert("update", "okm_new", tenantOf(input, false)),
+    insert("delete", "okm_old", tenantOf(input, true), vanished),
     "  end if;",
     ...notify,
     "  return null;",
     "end",
   ].join("\n");
+}
+
+/**
+ * The `delete` rows of a `via()` update that changed tenant, written before the `update` rows.
+ *
+ * Nothing runs unless a row's parent column changed.
+ */
+function movedRows(
+  via: Via,
+  keys: readonly FeedKey[],
+  insert: (
+    op: string,
+    from: string,
+    path: { joins: string[]; tenant: string },
+    where: string,
+    indent: string,
+  ) => string,
+): string[] {
+  const first = via.joins[0];
+  if (first === undefined) return [];
+  const column = quoteIdent(first.local);
+  const changed = `n.${column} is distinct from o.${column}`;
+  const before = oldPath(via, "o", "p");
+  const after = joinPath(via, "n", "q");
+  return [
+    `    if exists (select 1 from okm_old o join okm_new n on ${sameKey(keys)} where ${changed}) then`,
+    insert(
+      "delete",
+      "okm_old",
+      {
+        joins: [`    join okm_new n on ${sameKey(keys)}`, ...before.joins, ...after.joins],
+        tenant: before.tenant,
+      },
+      `where ${changed} and ${before.tenant} is distinct from ${after.tenant}`,
+      "      ",
+    ),
+    "    end if;",
+  ];
+}
+
+/**
+ * The delete rows a table writes for the `via()` tables under it: see `markRel`.
+ *
+ * @param input - Marker name, the key fields children match on, and the table's tenant
+ * @returns The plpgsql body of an after-delete statement trigger
+ */
+export function markFunctionBody(input: {
+  readonly rel: string;
+  readonly keys: readonly FeedKey[];
+  readonly tenant: readonly string[] | undefined;
+  readonly via?: Via | undefined;
+}): string {
+  const path = tenantOf(input, true);
+  const keys = keyExpr(input.keys, "o");
+  return [
+    "begin",
+    `  insert into ${FEED_CHANGES_REF} (xid, rel, op, key, tenant)`,
+    `  select pg_current_xact_id(), ${quoteLiteral(input.rel)}, 'delete', ${keys}, ${path.tenant}`,
+    "  from okm_old o",
+    ...path.joins.map((line) => line.slice(2)),
+    "  ;",
+    "  return null;",
+    "end",
+  ].join("\n");
+}
+
+/** `''` wakes every listener, which is what a row with no resolved tenant needs. */
+function collectedNotify(channel: string): string[] {
+  return [
+    "  select case when bool_or(token is null) then '' else coalesce(json_agg(distinct token), '[]')::text end",
+    "    into tenants from unnest(touched) token;",
+    `  if octet_length(tenants) > ${String(WATCH_PAYLOAD_MAX)} then tenants := ''; end if;`,
+    `  perform pg_notify(${channel}, tenants);`,
+  ];
 }
 
 function tenantNotify(channel: string, columns: readonly string[]): string[] {
@@ -281,8 +463,12 @@ function tenantNotify(channel: string, columns: readonly string[]): string[] {
   ];
 }
 
-function keyExpr(keys: readonly FeedKey[]): string {
-  const parts = keys.flatMap((key) => [quoteLiteral(key.field), keyValue(key)]);
+function keyExpr(keys: readonly FeedKey[], alias?: string): string {
+  const prefix = alias === undefined ? "" : `${alias}.`;
+  const parts = keys.flatMap((key) => [
+    quoteLiteral(key.field),
+    keyValue(`${prefix}${quoteIdent(key.sql)}`, key.type),
+  ]);
   return `jsonb_build_object(${parts.join(", ")})`;
 }
 
@@ -297,11 +483,16 @@ function keyExpr(keys: readonly FeedKey[]): string {
  * `float4` and `float8`, which follow `lc_monetary`, `bytea_output`,
  * `IntervalStyle`, and `extra_float_digits`.
  */
-function keyValue(key: FeedKey): string {
-  const column = quoteIdent(key.sql);
-  if (!/^timestamptz|with time zone/.test(key.type)) return column;
+function keyValue(column: string, type: string): string {
+  if (!/^timestamptz|with time zone/.test(type)) return column;
   // to_char is null for an infinite value, which then keeps its own text.
   return `coalesce(to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), ${column}::text)`;
+}
+
+/** A column as `key ->> field` prints the value {@link keyValue} stored. */
+function keyText(column: string, type: string): string {
+  const value = keyValue(column, type);
+  return value === column ? `${column}::text` : value;
 }
 
 /** The join condition between `o` (old rows) and `n` (new rows) on every key column. */
@@ -309,7 +500,8 @@ function sameKey(keys: readonly FeedKey[]): string {
   return keys.map((key) => `n.${quoteIdent(key.sql)} = o.${quoteIdent(key.sql)}`).join(" and ");
 }
 
-function tenantExpr(columns: readonly string[] | undefined): string {
+function tenantExpr(columns: readonly string[] | undefined, alias?: string): string {
   if (columns === undefined || columns.length === 0) return "null";
-  return columns.map((name) => `${quoteIdent(name)}::text`).join(" || chr(31) || ");
+  const prefix = alias === undefined ? "" : `${alias}.`;
+  return columns.map((name) => `${prefix}${quoteIdent(name)}::text`).join(" || chr(31) || ");
 }

@@ -156,11 +156,16 @@ export function cliFences(text: string): CliFence[] {
  */
 export function pushableSchemas(
   text: string,
-): { title: string; body: string; roles: boolean }[] {
-  const samples: { title: string; body: string; roles: boolean }[] = [];
+): { title: string; body: string; roles: boolean; pull: boolean }[] {
+  const samples: { title: string; body: string; roles: boolean; pull: boolean }[] = [];
   for (const fence of handbookFences(text)) {
     if (!isCompleteSchema(fence.body)) continue;
-    samples.push({ title: fence.title, body: fence.body, roles: hasFlag(fence.meta, "roles") });
+    samples.push({
+      title: fence.title,
+      body: fence.body,
+      roles: hasFlag(fence.meta, "roles"),
+      pull: !hasFlag(fence.meta, "no-pull"),
+    });
   }
   return samples;
 }
@@ -224,6 +229,7 @@ export function hasRunFlag(meta: string): boolean {
  * Whether the fence info string has a bare flag of this name.
  *
  * `roles` on a program fence runs it with the docs roles, so its grants are applied.
+ * `no-pull` leaves the pulled-project steps out.
  *
  * @param meta - Text after the language on the opening line
  * @param flag - Flag name

@@ -26,6 +26,8 @@
  *
  * A program fence with a bare `roles` flag (```` ```ts title="x.ts" roles ````) runs with the docs roles
  * and its grants are applied; `pull` does not write grants, so the pulled-project steps are left out.
+ * A bare `no-pull` flag leaves them out for a schema `pull` cannot write back: it writes no
+ * tenancy, and the watch triggers of a tenant table store it.
  *
  * A shell fence titled `<name>.sh` whose lines are `okm` commands, and a text fence titled
  * `<name>.sh.out`, run in the project the nearest complete program above them applied; the
@@ -100,6 +102,7 @@ postgresTest(
       readonly title: string;
       readonly body: string;
       readonly roles: boolean;
+      readonly pull: boolean;
       readonly text: string;
     }[] = [];
     const fragments = new Map<string, number>();
@@ -153,6 +156,7 @@ postgresTest(
           sample.title,
           sample.body,
           String(sample.roles),
+          String(sample.pull),
           outputFence(sample.text, sample.title) ?? "",
           ...owned.flatMap((output) => [output.title, output.argv.join(" "), output.expected]),
         ]);
@@ -178,6 +182,7 @@ postgresTest(
               documented: (code) => sample.text.includes(code),
               capture: owned.map((output) => output.argv),
               ...(sample.roles ? { roles: true } : {}),
+              ...(sample.pull ? {} : { pull: false }),
               ...(runner === undefined ? {} : { script: runner }),
             });
           let outcome = await attempt(database.url);

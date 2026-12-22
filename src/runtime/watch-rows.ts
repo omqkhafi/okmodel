@@ -8,14 +8,15 @@
  *
  * Per key in a batch: gone is a `delete`. Otherwise `insert` when the batch holds an insert for
  * the key after the last truncate, else `update`; `upsert` takes both. A batch runs `truncate`,
- * then the rows, then the deletes. Everything here loads with the first named subscription and
+ * then the rows, then the deletes. A row handler gets the tenant of the key's last change in
+ * the batch. Everything here loads with the first named subscription and
  * not before.
  */
 
 import { OkmError } from "../contracts/error.js";
 import { tag } from "../dialects/pg/operators.js";
 import { runRead, type Session } from "./client.js";
-import type { FeedChange, FeedResync } from "./types.js";
+import type { FeedChange, FeedResync, FeedTenant } from "./types.js";
 
 /** How many keys one row read carries. Measured on PostgreSQL: 200 keys 5 ms, 1000 keys 40 ms. */
 const CHUNK = 200;
@@ -70,7 +71,12 @@ export type Env = {
   readonly end: (reason: OkmError) => void;
 };
 
-type Wanted = { readonly key: Key; readonly id: string; insert: boolean };
+type Wanted = {
+  readonly key: Key;
+  readonly id: string;
+  insert: boolean;
+  tenant: FeedTenant | undefined;
+};
 
 type Prepared = {
   readonly truncated: boolean;
@@ -109,6 +115,7 @@ export async function deliverBatch(
   const rows = call.rows;
   if (rows === undefined || seen.length === 0) return;
   const ctx = env.client === undefined ? {} : { tx: env.client };
+  const ctxOf = ({ tenant }: Wanted): object => (tenant === undefined ? ctx : { ...ctx, tenant });
   const shape = shapeOf(env);
   const batch = prepare(seen, shape);
   if (batch.truncated) {
@@ -123,10 +130,10 @@ export async function deliverBatch(
     const row = got.found.get(wanted.id);
     if (row === undefined) continue;
     const handler = rows.upsert ?? (wanted.insert ? rows.insert : rows.update);
-    if (handler !== undefined) await handler(row as never, ctx);
+    if (handler !== undefined) await handler(row as never, ctxOf(wanted));
   }
   if (rows.delete !== undefined) {
-    for (const wanted of got.gone) await rows.delete(wanted.key, ctx);
+    for (const wanted of got.gone) await rows.delete(wanted.key, ctxOf(wanted));
   }
 }
 
@@ -192,13 +199,15 @@ export async function scanSnapshot(
   if (op === undefined) return true;
   const shape = shapeOf(env);
   const read = readerFor(env);
+  const tenants = snapshotTenant(env);
   const order = Object.fromEntries(shape.seek.map((field) => [field, "asc"] as const));
   let after: Key | undefined;
   for (;;) {
     if (stop()) return false;
     const rows = (await read({
       where: after === undefined ? call.where : withWhere(call.where, past(shape.seek, after)),
-      select: shape.fields,
+      select: [...new Set([...shape.fields, ...tenants.select])],
+      ...(tenants.include === undefined ? {} : { include: tenants.include }),
       orderBy: order,
       limit: SCAN_PAGE,
     })) as readonly Row[];
@@ -207,11 +216,100 @@ export async function scanSnapshot(
     await deliverBatch(
       call,
       env,
-      keys.map((key) => ({ op, key })),
+      keys.map((key, at) => {
+        const tenant = tenants.of(rows[at] as Row);
+        return tenant === undefined ? { op, key } : { op, key, tenant };
+      }),
     );
     after = keys[keys.length - 1];
     if (rows.length < SCAN_PAGE) return true;
   }
+}
+
+/** How the snapshot scan learns the tenant of each row. */
+type SnapshotTenant = {
+  /** Tenant columns the scan selects beside the key. */
+  readonly select: readonly string[];
+  /** The `via()` path, as an include that reaches the tenant columns. */
+  readonly include: object | undefined;
+  readonly of: (row: Row) => FeedTenant | undefined;
+};
+
+/**
+ * A scoped client reads its own tenant only, so the scope is the answer. An unscoped one reads the
+ * tenant columns, along the path for a `via()` table.
+ */
+function snapshotTenant(env: Env): SnapshotTenant {
+  const none: SnapshotTenant = { select: [], include: undefined, of: () => undefined };
+  const fields = env.session.schema.model[env.table]?.watch?.tenant;
+  if (fields === undefined || fields.length === 0) return none;
+  const scope = env.session.scope;
+  if (scope !== undefined && !("unscoped" in scope)) {
+    const decode = tenantDecoder(env.session, env.table);
+    const wire = fields.map((field) => scope.values?.[field] ?? scope.value).join("\u001f");
+    const tenant = decode(wire);
+    return { ...none, of: () => tenant };
+  }
+  const steps = env.session.schema.tenancy?.pathOf?.(env.table) ?? [];
+  const names: string[] = [];
+  for (const step of steps) {
+    const model = env.session.schema.model[step.child];
+    const local = model?.columns.find((column) => column.field === step.localField)?.sql;
+    const relation = model?.relations.find(
+      (item) => item.kind === "one" && item.table === step.parent && item.local[0] === local,
+    );
+    if (relation === undefined) return none;
+    names.push(relation.name);
+  }
+  let include: object | undefined;
+  for (let at = names.length - 1; at >= 0; at -= 1) {
+    const select = include === undefined ? fields : [steps[at]?.remoteField];
+    include = { [names[at] as string]: { select, ...(include === undefined ? {} : { include }) } };
+  }
+  return {
+    select: names.length === 0 ? fields : [],
+    include,
+    of: (row) => {
+      let held: Row | null | undefined = row;
+      for (const name of names) held = held?.[name] as Row | null | undefined;
+      if (held === null || held === undefined) return undefined;
+      const tenant: Record<string, string | number> = {};
+      for (const field of fields) tenant[field] = held[field] as string | number;
+      return tenant;
+    },
+  };
+}
+
+/**
+ * Reads the stored tenant text back as the scope object: the key columns' codec, per field.
+ *
+ * The text is the key values joined with `chr(31)`, in key order. A `via()` table has no tenant
+ * column, so the codec is the one of the table its path ends on.
+ *
+ * @param session - Client session
+ * @param table - Table name
+ * @returns A decoder, which gives `undefined` for a table with no tenant
+ */
+export function tenantDecoder(
+  session: Session,
+  table: string,
+): (wire: string) => FeedTenant | undefined {
+  const fields = session.schema.model[table]?.watch?.tenant ?? [];
+  if (fields.length === 0) return () => undefined;
+  const owner = session.schema.tenancy?.pathOf?.(table)?.at(-1)?.parent ?? table;
+  const columns = session.schema.model[owner]?.columns ?? [];
+  const decoders = fields.map((field) => columns.find((column) => column.field === field)?.decode);
+  return (wire) => {
+    if (wire.length === 0) return undefined;
+    const parts = wire.split("\u001f");
+    const tenant: Record<string, string | number> = {};
+    fields.forEach((field, at) => {
+      const part = parts[at] ?? "";
+      const decode = decoders[at];
+      tenant[field] = (decode === undefined ? part : decode(part)) as string | number;
+    });
+    return tenant;
+  };
 }
 
 /** The op a snapshot row is delivered as, or `undefined` when no handler takes a row. */
@@ -235,8 +333,13 @@ function prepare(seen: readonly FeedChange[], shape: Shape): Prepared {
     if (change === undefined || change.op === "truncate") continue;
     const id = idOf(shape, change.key);
     const found = keys.get(id);
-    if (found === undefined) keys.set(id, { key: change.key, id, insert: change.op === "insert" });
-    else if (change.op === "insert") found.insert = true;
+    const { tenant } = change;
+    if (found === undefined) {
+      keys.set(id, { key: change.key, id, insert: change.op === "insert", tenant });
+      continue;
+    }
+    if (change.op === "insert") found.insert = true;
+    found.tenant = tenant;
   }
   return { truncated: cut >= 0, keys: [...keys.values()] };
 }
@@ -337,7 +440,10 @@ function shapeOf(env: Env): Shape {
     if (/^(timestamp|date$)/.test(column.dataType)) times.add(column.field);
   }
   const scope = env.session.scope;
-  const tenant = scope === undefined || "unscoped" in scope ? [] : (model?.watch?.tenant ?? []);
+  // A `via()` table has no tenant column: its `watch.tenant` names the path's end.
+  const column = env.session.schema.tenancy?.isPath?.(env.table) !== true;
+  const tenant =
+    column && scope !== undefined && !("unscoped" in scope) ? (model?.watch?.tenant ?? []) : [];
   const fields = model?.primary ?? [];
   return {
     fields,

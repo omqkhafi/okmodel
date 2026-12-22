@@ -230,11 +230,84 @@ export async function noted(url: string): Promise<void> {
 
 The handler transaction works on every target, a transaction pooler included.
 
+### Tenants
+
+On a schema with tenancy, a change carries the tenant of its row as the object `db.for()` takes: `{ tenantId: "acme" }`, or `{ orgId, region }` with composite tenancy, decoded the way the key column is. A function reads `change.tenant`, and a row handler reads it from its second argument, `(row, { tenant })` and `(key, { tenant })`, where it is the tenant of the key's last change in the batch. It is absent on a truncate, on a table with no tenancy or with `global()`, and on a `truncate` handler.
+
+A scoped consumer, `db.for({ tenantId })`, is delivered its own tenant's changes and the truncate. A row change with no tenant on a tenant table is never delivered to it. An unscoped consumer gets every change, and routes it by the tenant:
+
+```ts title="feed-tenant.ts" no-pull
+import { connect } from "okmodel/pg/postgresjs";
+import { one, schema, table, t } from "okmodel/pg";
+import { From, watch } from "okmodel/pg/watch";
+import { columnTenancy, via } from "okmodel/tenancy";
+
+const organizations = table("organizations", { id: t.integer().primaryKey() });
+const projects = table(
+  "projects",
+  {
+    id: t.integer().primaryKey(),
+    organizationId: t.integer().references("organizations", { onDelete: "cascade" }),
+  },
+  {
+    tenancy: via("organization"),
+    relations: { organization: one("organizations", "organizationId") },
+    watch: watch({ feed: { keep: "7d" } }),
+  },
+);
+
+export const app = schema({
+  casing: "snake",
+  tenancy: columnTenancy({ key: "tenantId", type: "text" }),
+  tables: [organizations, projects],
+});
+
+export async function routed(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const acme = db.for({ tenantId: "acme" });
+  const beta = db.for({ tenantId: "beta" });
+  await acme.organizations.insert({ id: 1 });
+  await beta.organizations.insert({ id: 2 });
+  await acme.projects.insert({ id: 10, organizationId: 1 });
+  await beta.projects.insert({ id: 20, organizationId: 2 });
+  const seen: string[] = [];
+  await using updates = db.unscoped("search index").projects.watch("cdc", { from: From.start, maxLag: "30s" }, (changes) => { // [!code focus]
+    for (const change of changes) seen.push(`${change.op} ${String(change.key.id)} ${change.tenant?.tenantId ?? "-"}`); // [!code focus]
+  }); // [!code focus]
+  const settle = async (count: number): Promise<void> => {
+    for (let attempt = 0; attempt < 100 && seen.length < count; attempt += 1) {
+      await updates.run();
+      if (seen.length < count) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+  await settle(2);
+  await db.unscoped("cleanup").organizations.delete({ where: { id: 1 } });
+  await settle(3);
+  console.log(seen.join("\n"));
+}
+```
+
+```text title="feed-tenant.out"
+insert 10 acme
+insert 20 beta
+delete 10 acme
+```
+
+A [`via()`](/docs/schema/tenancy) table has no tenant column, so its trigger joins the path, at most three to-one steps, when it writes the change and when it wakes. A scoped watcher of a `via()` table therefore wakes and reads for its own tenant only. An update that points a row at a parent of another tenant writes a `delete` for the old tenant and an `update` for the new one.
+
+A cascade deletes a parent before its children's triggers run. A child then takes the tenant from its parent's delete row in the same transaction, so deleting a tenant's root row tags every child below it. A fed table writes those rows already. Every other table a fed `via()` table's path goes through gets an `okm_via_mark` trigger, which writes marker rows that no consumer is delivered and that the `via()` table's `keep` prunes. A push-only `via()` table has no rows to fall back on, so a cascade wakes every watcher.
+
+What is not followed: moving a parent to another tenant writes nothing for the rows under it. The triggers run as the role that writes, so that role needs `select` on the parents of a `via()` table, and on `okm_changes` to update or delete its rows.
+
+The triggers arrive with the next migration, as function replacements and new triggers. Apply it before the new version of the application runs: a `via()` change written by the old trigger has no tenant, and a scoped consumer does not get it.
+
+`okm pull` does not write `tenancy`. In a pulled project, declare it again before the next `generate`, or the migration replaces these triggers with ones that store no tenant.
+
 ### One consumer per name
 
-The consumer that runs a name holds a row in `okm_feed_leases`, not a connection. A pass takes or renews it in the statement that reads the cursor, and renews it while the handler runs. The cursor moves only while that row still names the consumer, so a consumer that stalled and was replaced cannot move it. With `transaction: true` its handler writes roll back with it.
+The consumer that runs a name holds a row in `okm_feed_leases`, not a connection. A pass checks it in the statement that reads the cursor, and writes the row only to take it or when two thirds or less of its 15 seconds are left. It also renews it while the handler runs, and moving the cursor renews it. The cursor moves only while that row still names the consumer, so a consumer that stalled and was replaced cannot move it. With `transaction: true` its handler writes roll back with it.
 
-A second consumer of the name is a standby. `stop()` deletes the row, so the standby takes over at its next wake. After a crash it takes over 15 seconds after the last renewal, at its next wake. A consumer whose `maxLag` is longer than 15 seconds lets the row lapse between passes, so the name can move to another process from one pass to the next. An idle consumer writes nothing.
+A second consumer of the name is a standby. `stop()` deletes the row, so the standby takes over at its next wake. After a crash it takes over 15 seconds after the last renewal, at its next wake. A consumer whose `maxLag` is longer than 15 seconds lets the row lapse between passes, so the name can move to another process from one pass to the next. An idle consumer that runs often enough to keep the row writes it about once every 5 seconds and otherwise only reads it.
 
 No connection is held, so a named watch needs nothing from the pool beyond its own statements: it runs on PGlite, on `max: 1`, on Neon over HTTP without `transaction: true`, and behind a transaction pooler. With one connection and `transaction: true`, a renewal waits for the handler transaction, so a handler longer than 15 seconds can lose the name to a second process, and its writes roll back.
 
@@ -266,7 +339,7 @@ Every write the trigger sees is stored, whatever statement made it. On PostgreSQ
 
 A change is safe to read when its transaction id is below `pg_snapshot_xmin(pg_current_snapshot())`. The cursor is the pair `(xid, seq)`. A row that becomes visible later has an xid at or above that horizon, which is above every xid already delivered, so ordering by the pair does not leave it behind a higher sequence. A transaction that is still open holds the horizon back. `okm doctor` names that transaction: its pid, its xid, its state, and its age. It also prints each consumer's cursor, the head, the lag, and the lease (the holder, when it expires, and the epoch, which counts takeovers), and it says when a cursor is behind the retention floor. Close the transaction, or the feed waits.
 
-The stored tenant is the tenant key of the statement. A scoped watcher reads its own key and the truncate row. That filter is not a security boundary. Policies on the table still decide which rows a later `find` returns, and a scoped `read()` leaves the tenant key out of the `where`, because the scope sets it.
+The feed stores the tenant of each changed row. See [Tenants](#tenants).
 
 `{ notify: false, feed: { keep: "7d" } }` stores the feed and does not notify. `maxLag` still bounds the lag. `stop()`, `signal`, `await using`, `onError`, `state`, `stats`, and `run()` follow the same rules as a wake. `stop()` from inside the handler returns at once, and the lease row is deleted after the batch. `stop()` from outside waits for the handler, then deletes the row.
 

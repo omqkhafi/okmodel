@@ -2302,12 +2302,32 @@ export type WatchOptions = {
   readonly requirePush?: true;
 };
 
+/** A tenant scope by its key fields: what `for()` takes. */
+export type FeedTenant = Readonly<Record<string, string | number>>;
+
 /** One durable change. `key` uses the table's field names. `truncate` has an empty key. */
-export type FeedChange = {
+export type FeedChange<Tenant = FeedTenant> = {
   readonly op: "insert" | "update" | "delete" | "truncate";
   readonly key: Readonly<Record<string, unknown>>;
-  /** Tenant key of the statement. Absent on a truncate and on a table with no tenant column. */
-  readonly tenant?: string;
+  /**
+   * The row's tenant, as `db.for()` takes it: `db.for(change.tenant!)`. On a `via()` table it is
+   * the tenant the path ends at. Absent on a truncate and on a table with no tenant.
+   */
+  readonly tenant?: Tenant;
+};
+
+/** The tenant of one table's changes: `never` without tenancy and on a `global()` table. */
+type TenantOf<S extends QuerySchema, K extends keyof S["~byName"]> =
+  TenantKeyOf<S> extends never
+    ? never
+    : S["~byName"][K] extends { readonly "~global": string }
+      ? never
+      : { readonly [Key in TenantKeyOf<S>]: TenantValueOf<S> };
+
+/** What a row handler is given about the tenant. A `truncate` handler has none. */
+type NamedTenant<S extends QuerySchema, K extends keyof S["~byName"]> = {
+  /** The tenant of the key's last change in the batch. See {@link FeedChange.tenant}. */
+  readonly tenant?: TenantOf<S, K>;
 };
 
 /**
@@ -2368,20 +2388,29 @@ type NamedKey = Readonly<Record<string, unknown>>;
 type RowHandlers<S extends QuerySchema, K extends keyof S["~byName"], O> = (
   | {
       /** A row that was inserted, as it is now. */
-      readonly insert?: (row: NamedRow<S, K, O>, ctx: NamedCtx<S, O>) => unknown;
+      readonly insert?: (
+        row: NamedRow<S, K, O>,
+        ctx: NamedCtx<S, O> & NamedTenant<S, K>,
+      ) => unknown;
       /** A row that was updated, as it is now. */
-      readonly update?: (row: NamedRow<S, K, O>, ctx: NamedCtx<S, O>) => unknown;
+      readonly update?: (
+        row: NamedRow<S, K, O>,
+        ctx: NamedCtx<S, O> & NamedTenant<S, K>,
+      ) => unknown;
       readonly upsert?: never;
     }
   | {
       /** A row that was inserted or updated, as it is now. */
-      readonly upsert?: (row: NamedRow<S, K, O>, ctx: NamedCtx<S, O>) => unknown;
+      readonly upsert?: (
+        row: NamedRow<S, K, O>,
+        ctx: NamedCtx<S, O> & NamedTenant<S, K>,
+      ) => unknown;
       readonly insert?: never;
       readonly update?: never;
     }
 ) & {
   /** A key that is not found now. On a scoped or RLS client: not visible to this client. */
-  readonly delete?: (key: NamedKey, ctx: NamedCtx<S, O>) => unknown;
+  readonly delete?: (key: NamedKey, ctx: NamedCtx<S, O> & NamedTenant<S, K>) => unknown;
   /** The table was truncated. Runs before the rows of the same batch. */
   readonly truncate?: (ctx: NamedCtx<S, O>) => unknown;
 };
@@ -2432,12 +2461,15 @@ type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
    */
   watch(
     name: string,
-    handler: (changes: readonly FeedChange[], ctx: NamedFnCtx<S, K, unknown>) => unknown,
+    handler: (
+      changes: readonly FeedChange<TenantOf<S, K>>[],
+      ctx: NamedFnCtx<S, K, unknown>,
+    ) => unknown,
   ): WatchSubscription;
   watch<const O extends NamedFnOptions<S, K>>(
     name: string,
     options: O,
-    handler: (changes: readonly FeedChange[], ctx: NamedFnCtx<S, K, O>) => unknown,
+    handler: (changes: readonly FeedChange<TenantOf<S, K>>[], ctx: NamedFnCtx<S, K, O>) => unknown,
   ): WatchSubscription;
   /** Runs `handler` at start, on wake, after reconnect, and at least every `maxLag`. */
   watch(handler: () => unknown): WatchSubscription;

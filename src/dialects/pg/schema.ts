@@ -858,6 +858,9 @@ export function schema<const TTables extends readonly AnyTable[]>(
           ...(tenancy.isPath === undefined
             ? {}
             : { isPath: (table: string): boolean => tenancy.isPath?.(table) === true }),
+          ...(tenancy.pathOf === undefined
+            ? {}
+            : { pathOf: (table: string) => tenancy.pathOf?.(table) }),
         }),
   };
   const built = {
@@ -2314,9 +2317,9 @@ function watchModel(
   const tenancy = (
     item.options as { readonly tenancy?: { readonly kind?: string; readonly via?: string } }
   ).tenancy;
-  if (scopeFields === undefined || tenancy?.kind === "global" || tenancy?.via !== undefined) {
-    return { watch: base };
-  }
+  if (scopeFields === undefined || tenancy?.kind === "global") return { watch: base };
+  // A `via()` table has no tenant column: its tenant is the one its path ends at.
+  if (tenancy?.via !== undefined) return { watch: { ...base, tenant: scopeFields } };
   const tenant = scopeFields.filter((field) =>
     item.columns.some((column) => column.field === field),
   );

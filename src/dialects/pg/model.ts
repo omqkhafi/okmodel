@@ -339,7 +339,8 @@ export type TableModel = {
    *
    * Absent when the table does not set `watch`. `push` is false when the
    * table asked for the timer only. `tenant` is the tenant field names, in
-   * key order, when a scoped watcher should ignore other tenants.
+   * key order, when a scoped watcher should ignore other tenants. A `via()`
+   * table holds them too, and has no column of those names.
    */
   readonly watch?: {
     readonly push: boolean;

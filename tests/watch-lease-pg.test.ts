@@ -263,3 +263,41 @@ postgresTest(
     });
   },
 );
+
+postgresTest(gate, "a pass writes the lease row only to take it or near expiry", async () => {
+  await withDatabase(async (url, sql) => {
+    await using db = client(url, 2);
+    const seen: number[] = [];
+    await db.products.insert({ id: 1, name: "Lamp" });
+    const sub = collect(db, "search", seen);
+    await settle(sub, () => seen.length === 1);
+    const row = async (): Promise<{ xmin: string; left: number; epoch: string }> => {
+      const rows = await sql.unsafe(
+        `select xmin::text as xmin, extract(epoch from (until - clock_timestamp()))::float8 as left,
+           epoch::text as epoch from okm_feed_leases`,
+      );
+      return rows[0] as unknown as { xmin: string; left: number; epoch: string };
+    };
+    const held = await row();
+    for (let pass = 0; pass < 3; pass += 1) await sub.run();
+    expect((await row()).xmin).toBe(held.xmin);
+
+    // Two thirds or less left: the next pass renews, and the epoch stays.
+    await sql.unsafe(`update okm_feed_leases set until = clock_timestamp() + interval '9 seconds'`);
+    const short = await row();
+    await sub.run();
+    const renewed = await row();
+    expect(renewed.xmin).not.toBe(short.xmin);
+    expect(renewed.left).toBeGreaterThan(12);
+    expect(renewed.epoch).toBe("1");
+
+    // Another holder's expired row is taken over, and the epoch counts it.
+    await sql.unsafe(
+      `update okm_feed_leases set holder = gen_random_uuid(), until = clock_timestamp() - interval '1 second'`,
+    );
+    await db.products.insert({ id: 2, name: "Desk" });
+    await settle(sub, () => seen.length === 2);
+    expect((await row()).epoch).toBe("2");
+    await sub.stop();
+  });
+});

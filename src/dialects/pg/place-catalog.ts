@@ -18,7 +18,7 @@ import { identityKey, staticNamespace } from "../../contracts/catalog/identity.j
 import { declaredFunctions } from "./constraint-index.js";
 import { namesNamespace } from "./fn/call-mark.js";
 import { quoteIdent } from "./quote.js";
-import { FEED_CHANGES_REF } from "./watch-feed-ddl.js";
+import { isWatchFunctionName } from "./watch-path.js";
 import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import type {
   Catalog,
@@ -56,7 +56,7 @@ export function placeCatalog(
   const outside = outsideHomes(homes, namespace);
   let changed = false;
   const objects = source.objects.map((object) => {
-    const moved = relocateObject(object, homes, namespace, pinned);
+    const moved = watchBody(relocateObject(object, homes, namespace, pinned), homes);
     const next = qualifiedText(moved, referencedOutside(moved, homes, outside, namespace));
     if (next !== object) changed = true;
     return next;
@@ -315,6 +315,23 @@ function qualifiedText(object: CatalogObject, outside: ReadonlyMap<string, strin
   return object;
 }
 
+/**
+ * A watch function names `okm_changes` and the `via()` parents with their schema, as
+ * `"public".x`. Each moves to where that table is placed.
+ */
+function watchBody(object: CatalogObject, homes: ReadonlyMap<string, string>): CatalogObject {
+  if (object.kind !== "function" || !isWatchFunctionName(object.identity.name)) return object;
+  let body = object.definition.body;
+  for (const [name, home] of homes) {
+    body = body.replaceAll(
+      `"public".${quoteIdent(name)}`,
+      `${quoteIdent(home)}.${quoteIdent(name)}`,
+    );
+  }
+  if (body === object.definition.body) return object;
+  return { ...object, definition: { ...object.definition, body } };
+}
+
 function qualifyTables(text: string, outside: ReadonlyMap<string, string>): string {
   let result = text;
   for (const [name, home] of outside) {
@@ -440,19 +457,6 @@ function relocateObject(
         definition: { ...object.definition, body },
       } as CatalogObject;
     }
-  }
-  if (object.kind === "function" && object.definition.body.includes(FEED_CHANGES_REF)) {
-    // A feed function names `okm_changes` with its schema. The table moves with the catalog.
-    const body = object.definition.body.replaceAll(
-      FEED_CHANGES_REF,
-      `${quoteIdent(namespace)}.${quoteIdent("okm_changes")}`,
-    );
-    return {
-      ...object,
-      identity,
-      dependencies,
-      definition: { ...object.definition, body },
-    } as CatalogObject;
   }
   if (identity === object.identity && dependencies === object.dependencies) return object;
   return { ...object, identity, dependencies } as CatalogObject;

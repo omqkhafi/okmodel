@@ -2,7 +2,9 @@
  * Durable change feed for a named `watch(name, ...)`.
  *
  * The active consumer holds a row in `okm_feed_leases` (decision:feed-lease-is-a-fenced-row).
- * A pass takes or renews it in one statement on the server clock, and reads the cursor with it.
+ * A pass checks or takes it in one statement on the server clock, and reads the cursor with it.
+ * The row is written only to take it, or to renew it with two thirds or less of its time left
+ * (decision:a-pass-writes-the-lease-row-only-near-expiry).
  * The cursor moves only while the row still names this holder and epoch. No connection is held,
  * so one path serves every driver, pool size, and pooler. The read is the truth: only rows with
  * `xid` below the snapshot horizon are delivered, in `(xid, seq)` order. The cursor is that pair,
@@ -14,9 +16,16 @@ import type { DriverPool, ExecuteResult, WireValue } from "../contracts/driver.j
 import { OkmError } from "../contracts/error.js";
 import { qualifiedIdent, quoteLiteral } from "../dialects/pg/quote.js";
 import { parseKeep } from "../dialects/pg/watch-keep.js";
+import { markRel, pathLinks } from "../dialects/pg/watch-path.js";
 import type { Session } from "./client.js";
 import type { FeedChange, FeedResync } from "./types.js";
-import { deliverBatch, scanSnapshot, type Env, type NamedCall } from "./watch-rows.js";
+import {
+  deliverBatch,
+  scanSnapshot,
+  tenantDecoder,
+  type Env,
+  type NamedCall,
+} from "./watch-rows.js";
 
 const PAGE = 1_000;
 const MAX_PAGES = 20;
@@ -51,6 +60,11 @@ type Lease = {
   running: boolean;
   /** `stop()` came during the pass. The pass deletes the row when it ends. */
   released: boolean;
+  /**
+   * When this process last wrote `until`, on its own monotonic clock. A hint that picks the
+   * statement a pass starts with; the server's `until` is what is checked.
+   */
+  written: number;
 };
 
 /** What one pass holds: the lease row as this pass took it. */
@@ -59,6 +73,7 @@ type Held = {
   readonly name: string;
   readonly holder: string;
   readonly epoch: string;
+  readonly lease: Lease;
   /** A renewal found the row taken. */
   lost: boolean;
 };
@@ -97,14 +112,20 @@ export async function deliverFeed(input: FeedDelivery): Promise<void> {
   const slot = leases.get(key);
   if (slot !== undefined && slot.owner !== input.owner) return;
   const holder = slot?.holder ?? crypto.randomUUID();
-  const lease = slot ?? { owner: input.owner, holder, running: false, released: false };
+  const lease = slot ?? {
+    owner: input.owner,
+    holder,
+    running: false,
+    released: false,
+    written: Number.NEGATIVE_INFINITY,
+  };
   lease.running = true;
   let held: Held | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   try {
-    const taken = await takeLease(pool, feed, rel, name, holder);
+    const taken = await takeLease(pool, feed, rel, name, lease);
     if (taken === undefined) return;
-    held = { rel, name, holder, epoch: taken.epoch, lost: false };
+    held = { rel, name, holder, epoch: taken.epoch, lease, lost: false };
     leases.set(key, lease);
     timer = renewWhileRunning(pool, feed, held);
     await pass(input, feed, held, taken.cursor, keep.ms);
@@ -227,11 +248,6 @@ export async function feedDoctorText(pool: Pool, namespace = "public"): Promise<
   return `${lines.join("\n")}\n`;
 }
 
-/**
- * Takes or renews the lease and reads the cursor, in one statement on the server clock.
- *
- * @returns `undefined` when another live holder has the name
- */
 /** `rel/name` to its holder, expiry, and epoch. Empty before the lease table is migrated. */
 async function leaseLines(pool: Pool, feed: Feed): Promise<Map<string, string>> {
   const lines = new Map<string, string>();
@@ -257,28 +273,54 @@ async function leaseLines(pool: Pool, feed: Feed): Promise<Map<string, string>> 
   return lines;
 }
 
+/**
+ * Checks or takes the lease and reads the cursor, in one statement on the server clock.
+ *
+ * A holder that wrote the row less than a third of the lease ago only reads it: no write, so no
+ * commit to flush. The read still asks the server for more than two thirds left, and a row that
+ * does not have it, or is no longer this holder's, goes to the upsert. Taking, taking over, and
+ * renewing near expiry are the upsert. The fenced advance stays what decides.
+ *
+ * @returns `undefined` when another live holder has the name
+ */
 async function takeLease(
   pool: Pool,
   feed: Feed,
   rel: string,
   name: string,
-  holder: string,
+  lease: Lease,
 ): Promise<{ readonly epoch: string; readonly cursor: Mark | undefined } | undefined> {
-  const result = await pool.execute(
-    `with lease as (
-       insert into ${feed.leases} as l (rel, name, holder, until)
-       values ($1, $2, $3::uuid, clock_timestamp() + ($4::double precision * interval '1 millisecond'))
-       on conflict (rel, name) do update
-       set holder = excluded.holder, until = excluded.until,
-         epoch = l.epoch + (l.holder <> excluded.holder)::int
-       where l.holder = excluded.holder or l.until < clock_timestamp()
-       returning epoch
-     )
-     select lease.epoch::text, c.xid::text, c.seq::text
-     from lease left join ${feed.cursors} c on c.rel = $1 and c.name = $2`,
-    [rel, name, holder, String(feedLease.ttlMs)],
-  );
-  const row = result.rows[0];
+  const ttl = feedLease.ttlMs;
+  let row: readonly WireValue[] | undefined;
+  if (performance.now() - lease.written < ttl / 3) {
+    const fresh = await pool.execute(
+      `select l.epoch::text, c.xid::text, c.seq::text
+       from ${feed.leases} l left join ${feed.cursors} c on c.rel = l.rel and c.name = l.name
+       where l.rel = $1 and l.name = $2 and l.holder = $3::uuid
+         and l.until > clock_timestamp() + ($4::double precision * interval '1 millisecond')`,
+      [rel, name, lease.holder, String((ttl * 2) / 3)],
+    );
+    row = fresh.rows[0];
+  }
+  if (row === undefined) {
+    const at = performance.now();
+    const result = await pool.execute(
+      `with lease as (
+         insert into ${feed.leases} as l (rel, name, holder, until)
+         values ($1, $2, $3::uuid, clock_timestamp() + ($4::double precision * interval '1 millisecond'))
+         on conflict (rel, name) do update
+         set holder = excluded.holder, until = excluded.until,
+           epoch = l.epoch + (l.holder <> excluded.holder)::int
+         where l.holder = excluded.holder or l.until < clock_timestamp()
+         returning epoch
+       )
+       select lease.epoch::text, c.xid::text, c.seq::text
+       from lease left join ${feed.cursors} c on c.rel = $1 and c.name = $2`,
+      [rel, name, lease.holder, String(ttl)],
+    );
+    row = result.rows[0];
+    if (row !== undefined) lease.written = at;
+  }
   if (row === undefined) return undefined;
   const xid = text(row[1]);
   const seq = text(row[2]);
@@ -440,6 +482,7 @@ async function pass(
     input.token,
     input.stopped,
     exactColumns(input.session, input.table),
+    tenantDecoder(input.session, input.table),
   );
   const last = changes[changes.length - 1];
   if (last !== undefined) {
@@ -449,7 +492,9 @@ async function pass(
     });
     if (!moved) return;
   }
-  if (!input.stopped()) await prune(pool, feed, rel, keepMs);
+  if (!input.stopped()) {
+    await prune(pool, feed, rel, keepMs, markers(input.session, input.table));
+  }
 }
 
 /**
@@ -574,6 +619,7 @@ async function readAll(
   token: string | undefined,
   stopped: () => boolean,
   exact: readonly Exact[],
+  tenantOf: ReturnType<typeof tenantDecoder>,
 ): Promise<Stored[]> {
   const rows: Stored[] = [];
   let after = cursor;
@@ -585,7 +631,7 @@ async function readAll(
        from ${feed.changes}
        where rel = $1 and (xid, seq) > ($2::xid8, $3::bigint)
          and xid < pg_snapshot_xmin(pg_current_snapshot())
-         and ($4::text is null or tenant is null or tenant = $4)
+         and ($4::text is null or op = 'truncate' or tenant = $4)
        -- The casts are also named xid and seq. Qualify so the order is numeric.
        order by okm_changes.xid, okm_changes.seq
        limit ${String(PAGE)}`,
@@ -597,13 +643,13 @@ async function readAll(
       const xid = text(row[0]);
       const seq = text(row[1]);
       if (op === undefined || xid.length === 0 || seq.length === 0) continue;
-      const tenant = text(row[4]);
+      const tenant = tenantOf(text(row[4]));
       const stored: Stored = {
         xid,
         seq,
         op,
         key: readKey(row[3], exact, row),
-        ...(tenant.length > 0 ? { tenant } : {}),
+        ...(tenant !== undefined ? { tenant } : {}),
       };
       rows.push(stored);
       after = stored;
@@ -626,6 +672,7 @@ async function advance(
   from: Mark | undefined,
   to: Mark,
 ): Promise<boolean> {
+  const at = performance.now();
   const result = await pool.execute(
     `with held as (
        update ${feed.leases}
@@ -651,14 +698,44 @@ async function advance(
       String(feedLease.ttlMs),
     ],
   );
-  if (result.rows.length > 0) return true;
+  if (result.rows.length > 0) {
+    held.lease.written = at;
+    return true;
+  }
   held.lost = true;
   return false;
 }
 
-async function prune(pool: Pool, feed: Feed, rel: string, keepMs: number): Promise<void> {
+/** The marker names a `via()` table's tenants are resolved through, pruned with its feed. */
+function markers(session: Session, table: string): string[] {
+  const pathOf = (name: string) => session.schema.tenancy?.pathOf?.(name);
+  return pathLinks(table, pathOf).flatMap((link) => {
+    const parent = session.schema.model[link.parent];
+    if (parent === undefined) return [];
+    const fed = parent.watch?.feed !== undefined;
+    const found = markRel(parent.sql, fed, parent.primary, link.field);
+    return found.marker ? [found.rel] : [];
+  });
+}
+
+async function prune(
+  pool: Pool,
+  feed: Feed,
+  rel: string,
+  keepMs: number,
+  marks: readonly string[],
+): Promise<void> {
+  // A marker row has no consumer, so it moves no retention floor.
+  const marked =
+    marks.length === 0
+      ? ""
+      : `marked as (
+       delete from ${feed.changes}
+       where rel in (${marks.map((_, at) => `$${String(3 + at)}`).join(", ")})
+         and at < clock_timestamp() - ($2::double precision * interval '1 millisecond')
+     ), `;
   await pool.execute(
-    `with doomed as (
+    `with ${marked}doomed as (
        delete from ${feed.changes}
        where rel = $1
          and at < clock_timestamp() - ($2::double precision * interval '1 millisecond')
@@ -671,7 +748,7 @@ async function prune(pool: Pool, feed: Feed, rel: string, keepMs: number): Promi
      on conflict (rel) do update
      set xid = excluded.xid, seq = excluded.seq
      where (okm_feed_floor.xid, okm_feed_floor.seq) < (excluded.xid, excluded.seq)`,
-    [rel, String(keepMs)],
+    [rel, String(keepMs), ...marks],
   );
 }
 
