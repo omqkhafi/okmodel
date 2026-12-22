@@ -782,7 +782,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Read-only role can write",
     summary:
       "The startup check of a read-only client found a way to change data. The reason field says which: role-writable (the view role holds INSERT, UPDATE, DELETE, or TRUNCATE on a catalog table, or USAGE or UPDATE on a sequence of its schema), login-writable (the login holds one, directly, through PUBLIC, or inherited), or remote (the login can execute dblink or postgres_fdw functions, refused when adhoc() is called).",
-    fix: "Give the view role SELECT only. Grant a writing role to the login WITH INHERIT FALSE. Revoke EXECUTE on dblink and postgres_fdw functions from PUBLIC.",
+    fix: "Give the view role SELECT only. Grant a writing role to the login with no inheritance: grant <role> to <login> with inherit false, or on PostgreSQL 15 alter role <login> noinherit, then grant <role> to <login>. Revoke EXECUTE on dblink and postgres_fdw functions from PUBLIC.",
   },
   {
     code: "OKM1713",
@@ -1474,7 +1474,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Roles config",
     summary:
       "roles is missing, still uses a name string, names an unknown role, or a grant says all.",
-    fix: "Use roles: { migration: { name, env }, app: { name, env } }. okm roles apply --admin-env NAME creates the missing roles.",
+    fix: "Use roles: { migration: { name, env }, app: { name, env } }. okm roles apply --admin-env NAME creates the missing roles. For a SQL name in memberOf, write the roles key. inherit: false needs PostgreSQL 16; on 15 use alter role <login> noinherit, which stops the login inheriting from all its roles.",
     since: "0.10",
   },
   {
@@ -1513,7 +1513,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Role attribute",
     summary:
       "A managed role is a superuser, has CREATEROLE, has BYPASSRLS without a reason, owns a table, or membership options were asked on PostgreSQL 15. A CREATEROLE role that is not a superuser cannot alter a role it did not create.",
-    fix: "Leave the role as declared. Nothing was changed.",
+    fix: "Leave the role as declared. Nothing was changed. PostgreSQL 15 takes no inherit: false: declare the membership by name, then alter role <login> noinherit, which stops the login inheriting from all its roles.",
     since: "0.10",
   },
   {

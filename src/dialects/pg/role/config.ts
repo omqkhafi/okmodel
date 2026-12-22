@@ -5,6 +5,7 @@
 import { OkmError } from "../../../contracts/error.js";
 import { closedKeys, invalidOption, refuseOption, refuseValue } from "../../../contracts/option.js";
 import { nearestName } from "../../../contracts/nearest.js";
+import { quoteIdent } from "../quote.js";
 
 /** One membership. A string is the role name. Options need PostgreSQL 16. */
 export type RoleMembership =
@@ -81,9 +82,10 @@ const NOT_CONFIG = [
  * here and refused on PostgreSQL 15 before any SQL.
  *
  * @param input - `defineConfig({ roles })`
+ * @param major - Server major, when a target answered. It picks the OKM1910 fix for a SQL name
  * @returns Entries in key order, with `migration` and `app` first
  */
-export function normalizeRoles(input: RolesInput): readonly NormalizedRole[] {
+export function normalizeRoles(input: RolesInput, major?: number): readonly NormalizedRole[] {
   if (input === null || typeof input !== "object") {
     throw configError("roles needs migration and app entries.");
   }
@@ -135,7 +137,7 @@ export function normalizeRoles(input: RolesInput): readonly NormalizedRole[] {
     if (entry.memberOf === undefined) return entry;
     const memberOf = entry.memberOf.map((member): RoleMembership => {
       const given = typeof member === "string" ? member : member.role;
-      const resolved = resolveMember(entry.key, given, byKey, names);
+      const resolved = resolveMember(entry, given, byKey, names, major);
       return typeof member === "string" ? resolved : { ...member, role: resolved };
     });
     return { ...entry, memberOf };
@@ -149,10 +151,11 @@ export function normalizeRoles(input: RolesInput): readonly NormalizedRole[] {
  * is refused, because a role is named one way in the config: by its key.
  */
 function resolveMember(
-  owner: string,
+  owner: NormalizedRole,
   given: string,
   byKey: ReadonlyMap<string, NormalizedRole>,
   names: ReadonlyMap<string, string>,
+  major: number | undefined,
 ): string {
   const entry = byKey.get(given);
   if (entry !== undefined) return entry.name;
@@ -160,19 +163,27 @@ function resolveMember(
   if (key !== undefined) {
     throw new OkmError(
       "OKM1910",
-      `roles.${owner}.memberOf names ${given}, which is the SQL name of the roles key ${key}. memberOf takes the key.`,
-      {
-        fix: {
-          summary: `Write memberOf: ["${key}"] (or { role: "${key}", inherit: false }) instead of the SQL name.`,
-        },
-      },
+      `roles.${owner.key}.memberOf names ${given}, which is the SQL name of the roles key ${key}. memberOf takes the key.`,
+      { fix: { summary: sqlNameFix(key, owner.name, major) } },
     );
   }
   if (given.startsWith("pg_")) return given;
   const close = nearestName(given, [...byKey.keys()]);
   throw configError(
-    `roles.${owner}.memberOf names ${given}, which is not a roles key or a pg_ role. Declared: ${[...byKey.keys()].join(", ")}.${close === undefined ? "" : ` Did you mean ${close}?`}`,
+    `roles.${owner.key}.memberOf names ${given}, which is not a roles key or a pg_ role. Declared: ${[...byKey.keys()].join(", ")}.${close === undefined ? "" : ` Did you mean ${close}?`}`,
   );
+}
+
+/** `inherit: false` is a grant option from PostgreSQL 16. 15 has only the login's `NOINHERIT`. */
+function sqlNameFix(key: string, login: string, major: number | undefined): string {
+  const noInherit = `alter role ${quoteIdent(login)} noinherit`;
+  if (major === undefined) {
+    return `Write memberOf: ["${key}"] instead of the SQL name. To stop inheritance, use { role: "${key}", inherit: false } on PostgreSQL 16 and later, or run ${noInherit} on PostgreSQL 15 (the login then inherits from no role).`;
+  }
+  if (major >= 16) {
+    return `Write memberOf: ["${key}"] (or { role: "${key}", inherit: false }) instead of the SQL name.`;
+  }
+  return `Write memberOf: ["${key}"] instead of the SQL name. PostgreSQL 15 has no inherit option on a grant: to stop inheritance, run ${noInherit} (the login then inherits from no role).`;
 }
 
 function readEntry(value: unknown, key: string): RoleEntry {

@@ -136,12 +136,13 @@ function historyPresent(value: WireValue | undefined): boolean {
  *
  * @param url - Target URL
  * @param schema - Schema `describe` reads
+ * @returns The server major
  * @throws OkmError OKM1802 or OKM1803
  */
-export async function assertSchemaMajor(url: string, schema: RequirementsSchema): Promise<void> {
+export async function assertSchemaMajor(url: string, schema: RequirementsSchema): Promise<number> {
   const pool = open({ url: driverUrl(url), max: 1 });
   try {
-    await assertMajorAgainstPool(pool, schema);
+    return await assertMajorAgainstPool(pool, schema);
   } catch (error) {
     throw sessionFailure(error) ?? error;
   } finally {
@@ -196,12 +197,13 @@ export async function assertAgainstPool(
  *
  * @param pool - Pool or connection
  * @param schema - Catalog and declared floor the check reads
+ * @returns The server major
  * @throws OkmError OKM1802 or OKM1803
  */
 export async function assertMajorAgainstPool(
   pool: StatementRunner,
   schema: RequirementsSchema,
-): Promise<void> {
+): Promise<number> {
   const floor = schemaMinPostgres(schema.catalog, declaredFloor(schema.requires));
   const major = await serverMajor(pool);
   refuseMajor(
@@ -210,6 +212,7 @@ export async function assertMajorAgainstPool(
     schema.requires?.postgres !== undefined,
     firstVirtualColumn(schema.catalog),
   );
+  return major;
 }
 
 /**

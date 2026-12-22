@@ -128,6 +128,7 @@ import {
   type Finding,
 } from "./lint.js";
 import {
+  adviceForMajor,
   adviceRefusal,
   schemaAdvice,
   type IgnoreReport,
@@ -844,7 +845,10 @@ async function checkOpenedProject(
     applyRefusals?: readonly ApplyRefusalRecord[];
   },
 ): Promise<CheckProjectResult> {
-  const opened = await openProject(project);
+  const opened = await openProject(
+    project,
+    options?.lintOnly === true ? undefined : (config) => checkTargetMajor(config, flags),
+  );
   const { cwd } = opened;
   const emulation = featureNotes(opened.built.catalog);
   const targets = listTargets(opened.config);
@@ -877,13 +881,17 @@ async function checkOpenedProject(
     ...(await assertIndexImmutable(opened.built.catalog)),
     ...(await assertGeneratedImmutable(opened.built.catalog, targetUrl(opened.config, flags))),
   ];
-  const { advice, ignores } = schemaAdvice(
-    opened.built,
-    projectFilterUses(cwd, opened.config),
-    opened.config.warnings ?? {},
-    opened.config.roles,
-    unverified,
-  );
+  const uses = projectFilterUses(cwd, opened.config);
+  const advise = (noInherit?: ReadonlySet<string>): ReturnType<typeof schemaAdvice> =>
+    schemaAdvice(
+      opened.built,
+      uses,
+      opened.config.warnings ?? {},
+      opened.config.roles,
+      unverified,
+      noInherit,
+    );
+  let { advice, ignores } = advise();
   const refusal = adviceRefusal(advice);
   if (refusal !== undefined) throw refusal;
   const named = flags?.target;
@@ -944,7 +952,8 @@ async function checkOpenedProject(
   const { assertSchemaMajor, assertSchemaExtensions, noMetaComparisonNotice } =
     await import("./server-requirements.js");
   const directory = projectPath(cwd, opened.config.migrations ?? "migrations");
-  await assertSchemaMajor(target.url, opened.built);
+  const major = await assertSchemaMajor(target.url, opened.built);
+  advice = adviceForMajor(advice, major);
   const drift = await assertAuthorDrift(
     target.url,
     opened.built.catalog,
@@ -955,6 +964,12 @@ async function checkOpenedProject(
     undefined,
     catalogNamespace(opened.config),
   );
+  // PostgreSQL 15 reads the role attribute on every inheritance. From 16 each grant has its own option.
+  if (major < 16 && drift.noInherit.size > 0) {
+    const read = advise(drift.noInherit);
+    advice = adviceForMajor(read.advice, major);
+    ignores = read.ignores;
+  }
   await assertSchemaExtensions(
     target.url,
     opened.built,
@@ -1353,7 +1368,10 @@ async function sealCatalogs(
  * @param project - Project directory or {@link ProjectContext}
  * @returns The loaded project
  */
-export async function openProject(project: string | ProjectContext): Promise<{
+export async function openProject(
+  project: string | ProjectContext,
+  majorOf?: (config: MigrateConfig) => Promise<number | undefined>,
+): Promise<{
   readonly cwd: string;
   readonly config: MigrateConfig;
   readonly built: Built;
@@ -1361,7 +1379,7 @@ export async function openProject(project: string | ProjectContext): Promise<{
   readonly renames: readonly DeclaredRename[];
 }> {
   const { cwd } = asProject(project);
-  const config = await loadConfig(project);
+  const config = await loadConfig(project, majorOf);
   const built = await loadBuiltSchema(cwd, config);
   assertNotEnforcedDeclared(built.catalog, built.requires?.postgres);
   assertVirtualDeclared(built.catalog, built.requires?.postgres);
@@ -1795,7 +1813,10 @@ export async function exportProject(
  * @param project - Project directory or {@link ProjectContext}
  * @returns The config object
  */
-export async function loadConfig(project: string | ProjectContext): Promise<MigrateConfig> {
+export async function loadConfig(
+  project: string | ProjectContext,
+  majorOf?: (config: MigrateConfig) => Promise<number | undefined>,
+): Promise<MigrateConfig> {
   const resolved = asProject(project);
   if (resolved.ambiguous !== undefined) refuseAmbiguousConfigs(resolved.ambiguous);
   const { configPath } = resolved;
@@ -1826,10 +1847,57 @@ export async function loadConfig(project: string | ProjectContext): Promise<Migr
       (await import("../../dialects/pg/role/config.js")).normalizeRoles(config.roles);
     }
   } catch (error) {
-    if (error instanceof OkmError) throw tagOutcome(error, "usage");
-    throw error;
+    if (!(error instanceof OkmError)) throw error;
+    throw tagOutcome(await errorForMajor(error, config, majorOf), "usage");
   }
   return config;
+}
+
+/** The OKM1910 for `roles` again, with the fix for the major of the target `majorOf` reads. */
+async function errorForMajor(
+  error: OkmError,
+  config: MigrateConfig,
+  majorOf: ((config: MigrateConfig) => Promise<number | undefined>) | undefined,
+): Promise<OkmError> {
+  if (error.code !== "OKM1910" || config.roles === undefined || majorOf === undefined) return error;
+  const major = await majorOf(config);
+  if (major === undefined) return error;
+  const { normalizeRoles } = await import("../../dialects/pg/role/config.js");
+  try {
+    normalizeRoles(config.roles, major);
+  } catch (narrowed) {
+    if (narrowed instanceof OkmError) return narrowed;
+  }
+  return error;
+}
+
+/**
+ * Major of the one target `okm check` would compare with, for a config it refuses.
+ *
+ * @returns `undefined` with no target, several and no `--target`, a refused target, or no answer
+ */
+async function checkTargetMajor(
+  config: MigrateConfig,
+  flags: InvokeFlags | undefined,
+): Promise<number | undefined> {
+  try {
+    if (flags?.target === undefined && listTargets(config).length !== 1) return undefined;
+    const target = selectTarget(config, flags?.target);
+    assertTargetPolicy(target, "check", flags?.allowProtected ?? false);
+    const [{ open }, { serverMajor }] = await Promise.all([
+      import("../../adapters/pg/postgresjs.js"),
+      import("./server-requirements.js"),
+    ]);
+    const pool = open({ url: target.url, max: 1 });
+    try {
+      return (await serverMajor(pool)) || undefined;
+    } finally {
+      await pool.close().catch(() => undefined);
+    }
+  } catch {
+    // The config error is the report. Without an answer its fix names both majors.
+    return undefined;
+  }
 }
 
 /**

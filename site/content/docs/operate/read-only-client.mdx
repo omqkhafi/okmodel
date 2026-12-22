@@ -51,7 +51,9 @@ export async function browse(url: string, tenantId: string, userId: string) {
 
 1. Declare `roles.reporting`, so the schema grants it `SELECT` and, under a signed session, `EXECUTE` on the verifier and the getters.
 2. Grant it to the console login: `grant oke_viewer to console`.
-3. On PostgreSQL 16 and later, grant a writing role with no inheritance: `grant app to console with inherit false`. The login then holds no write it did not ask for.
+3. Grant a writing role with no inheritance. The login then holds no write it did not ask for.
+   - PostgreSQL 16 and later: `grant app to console with inherit false`.
+   - PostgreSQL 15: `alter role console noinherit`, then `grant app to console`. A grant takes no `inherit` option there, so the login inherits none of the roles it is a member of.
 4. Do not let the console login, or `PUBLIC`, read `okm_session_keys`.
 
 OKModel does not need `BYPASSRLS` on the login. It accepts it, because some consoles already have it for other tools.

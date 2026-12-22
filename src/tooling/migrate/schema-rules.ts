@@ -105,6 +105,7 @@ export function schemaAdvice(
   config: SchemaAdviceConfig,
   roles?: RolesInput,
   unverified: readonly Unverified[] = [],
+  noInherit?: ReadonlySet<string>,
 ): { readonly advice: readonly SchemaAdvice[]; readonly ignores: readonly IgnoreReport[] } {
   const groups = groupTables(input.catalog);
   const found = [
@@ -116,7 +117,7 @@ export function schemaAdvice(
     ...genericPlanTrap(groups, input, uses),
     ...nullableMatchSimple(input.catalog),
     ...policyFindings(input.catalog, roles),
-    ...inheritedPrivilegeFindings(input, roles),
+    ...inheritedPrivilegeFindings(input, roles, noInherit),
     ...procedureFindings(input.catalog, input.tenancy),
     ...seriesFindings(input.catalog),
     ...exclusionBounds(input.catalog),
@@ -154,6 +155,26 @@ export function schemaAdvice(
     return { ...base, status: used.has(entry) ? "applied" : "stale" };
   });
   return { advice, ignores };
+}
+
+const INHERITED_FIX_15 =
+  "PostgreSQL 15 has no inherit option on a grant. Drop the key from grants, or name the role plainly in memberOf, and run alter role <login> noinherit (the login then inherits from no role). This check then drops the finding.";
+const INHERITED_FIX_16 =
+  "Use memberOf { inherit: false } on the role, or drop the key from grants.";
+
+/**
+ * Narrows a fix that depends on the server major, once a target has answered.
+ *
+ * @param advice - Findings from {@link schemaAdvice}
+ * @param major - Server major of the target
+ * @returns The findings, with the OKM2133 fix for that major
+ */
+export function adviceForMajor(
+  advice: readonly SchemaAdvice[],
+  major: number,
+): readonly SchemaAdvice[] {
+  const fix = major >= 16 ? INHERITED_FIX_16 : INHERITED_FIX_15;
+  return advice.map((item) => (item.code === "OKM2133" ? { ...item, fix } : item));
 }
 
 /**
