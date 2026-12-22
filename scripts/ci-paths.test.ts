@@ -5,8 +5,10 @@
 import { expect, test } from "bun:test";
 
 import {
+  ciPlan,
   compositionRelevant,
   docsLoopRelevant,
+  floorsRelevant,
   examplesRelevant,
   lifecycleRelevant,
   postgres18Relevant,
@@ -136,4 +138,24 @@ test("a hot path of PERF.md selects its bench suites and nothing else does", () 
   expect(suitesFor(["PERF.md", "scripts/ci-paths.ts", "tests/package.entry-cost.test.ts"])).toEqual(
     [],
   );
+});
+
+test("the driver floors run only for what a driver depends on", () => {
+  for (const path of [
+    "src/adapters/pg/bunsql.ts",
+    "packages/harness/src/postgres.ts",
+    "package.json",
+    "bun.lock",
+    ".github/workflows/postgres-suite.yml",
+  ]) {
+    expect(floorsRelevant([path]), path).toBe(true);
+  }
+  expect(floorsRelevant(["src/runtime/client.ts", "src/dialects/pg/ddl.ts"])).toBe(false);
+  expect(floorsRelevant(["site/content/docs/schema/views.mdx"])).toBe(false);
+});
+
+test("the docs loop is limited to the changed pages only when nothing else can move it", () => {
+  const page = "site/content/docs/schema/views.mdx";
+  expect(ciPlan([page, "docs/github.md"]).docspages).toBe("schema/views.mdx");
+  expect(ciPlan([page, "src/runtime/client.ts"]).docspages).toBe("");
 });

@@ -4,6 +4,7 @@
  * Every Postgres file is on one shard, no file is on two, and no shard is empty. With `--against
  * <ref>` the layout in that git ref (its `scripts/ci-postgres-shards.ts`) is read as well, and the
  * two must hold the same set of files: a change to how files are dealt moves files, and loses none.
+ * A file excluded in this checkout (`scripts/postgres-exclusions.ts`) is left out of both.
  *
  *   bun ./scripts/ci-shard-proof.ts
  *   bun ./scripts/ci-shard-proof.ts --against origin/main
@@ -181,18 +182,29 @@ if (import.meta.main && flagValue("--changed") !== undefined) {
     `ok: ${String(all.length)} changed files against ${base}; two shards ${sizes(before)}, three shards ${sizes(after)}; each file on exactly one shard, none missing`,
   );
 } else if (import.meta.main) {
-  const { postgresShards, postgresTestFiles } = await import("./ci-postgres-shards.js");
+  const { postgresShards, postgresSuiteFiles } = await import("./ci-postgres-shards.js");
+  const { POSTGRES_EXCLUSIONS } = await import("./postgres-exclusions.js");
   const { discoverTestFiles } = await import("./postgres-suite.js");
   const { repoRoot } = await import("./root.js");
   const root = repoRoot();
   const discovered = discoverTestFiles(root);
-  const expected = postgresTestFiles(root, discovered);
+  const expected = postgresSuiteFiles(root, discovered);
   const layout = toLayout(postgresShards(root, discovered));
   const problems = [...layoutProblems(expected, layout)];
   let after = `${String(expected.length)} Postgres files on ${String(layout.size)} shards`;
   const ref = flagValue("--against");
   if (ref !== undefined) {
-    const old = await layoutAtRef(root, ref, discovered);
+    // The ref may have dealt a file that is excluded now. It is not a file that has to run.
+    const excluded = new Set(POSTGRES_EXCLUSIONS.map((item) => item.file));
+    const dealtAtRef = await layoutAtRef(root, ref, discovered);
+    const old =
+      dealtAtRef &&
+      new Map(
+        [...dealtAtRef].map(([shard, files]) => [
+          shard,
+          files.filter((file) => !excluded.has(file)),
+        ]),
+      );
     if (old === undefined) {
       console.error(`cannot read scripts/ci-postgres-shards.ts at ${ref}`);
       process.exit(1);

@@ -2,8 +2,10 @@ name: Postgres
 
 # Reusable suite. The caller job is named `suite`, so a run reads
 # `Postgres / suite / 18 / s3`. A pull request runs Postgres 18 when
-# the diff touches dialects, migrate, or runtime. Before release is manual and
-# passes every supported major. A release does the same. Each shard has its own
+# the diff touches dialects, adapters, migrate, or runtime, and the driver
+# floors when it touches what a driver depends on (scripts/ci-paths.ts), with
+# either input alone. The docs loop is not here: the caller runs it in shards.
+# Before release is manual and passes every supported major. A release does the same. Each shard has its own
 # topology. Which files a shard runs is decided by `scripts/ci-postgres-shards.ts`
 # from measured times, so the shard names carry no meaning. The `Plan` step
 # lists the shard's files with no timing, and says whether it needs `dist`.
@@ -24,6 +26,16 @@ on:
         required: false
         default: ""
         type: string
+      shards:
+        description: Whether the suite shards and the pooler job run
+        required: false
+        default: true
+        type: boolean
+      floors:
+        description: Whether the driver floor jobs run
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -32,6 +44,7 @@ permissions:
 jobs:
   suite:
     name: ${{ matrix.version }} / ${{ matrix.shard }}
+    if: inputs.shards
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -108,7 +121,7 @@ jobs:
     # A floor is `peerDependencies` in package.json; `tests/ci-driver-floor.test.ts`
     # holds this list equal to it.
     name: floor / ${{ matrix.driver }} ${{ matrix.version }}
-    if: contains(fromJSON(inputs.versions), '18')
+    if: inputs.floors && contains(fromJSON(inputs.versions), '18')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -150,6 +163,7 @@ jobs:
 
   pooler:
     name: pooler / ${{ matrix.version }}
+    if: inputs.shards
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

@@ -16,6 +16,7 @@ import {
   parsePostgresShard,
   postgresFileNeedsBuild,
   postgresShards,
+  postgresSuiteFiles,
   postgresTestFiles,
 } from "./ci-postgres-shards.js";
 import { readTimings } from "./ci-shard-timings.js";
@@ -51,9 +52,9 @@ function synthetic(): { files: string[]; timings: Map<string, number> } {
 test("every Postgres file is on exactly one shard, and every file is in a group or a shard", () => {
   const root = repoRoot();
   const files = discoverTestFiles(root);
-  const postgres = postgresTestFiles(root, files);
   const plan = postgresShards(root, files);
-  expect(layoutProblems(postgres, layoutOf(plan))).toEqual([]);
+  // An excluded file has its own job and is on no shard.
+  expect(layoutProblems(postgresSuiteFiles(root, files), layoutOf(plan))).toEqual([]);
   expect(plan.groups.map((group) => group.name)).toEqual([...POSTGRES_SHARDS]);
   const onShard = new Set(plan.groups.flatMap((group) => group.files));
   const grouped = new Set(ciTestGroups(root).flatMap((group) => group.files));

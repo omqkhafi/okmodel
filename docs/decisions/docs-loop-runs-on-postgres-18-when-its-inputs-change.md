@@ -1,6 +1,6 @@
 # docs-loop-runs-on-postgres-18-when-its-inputs-change — Docs loop runs on Postgres 18 when its inputs change
 
-- **Status:** accepted
+- **Status:** superseded by docs-loop-runs-in-three-jobs-outside-the-postgres-suite
 - **Area:** ci
 - **Supersedes:** none
 

@@ -34,6 +34,7 @@ import {
   readTimings,
   type Timings,
 } from "./ci-shard-timings.js";
+import { POSTGRES_EXCLUSIONS } from "./postgres-exclusions.js";
 
 /**
  * Shard names, in job order. The workflow matrix lists these same names. A name says nothing
@@ -318,10 +319,22 @@ export function assignPostgresShards(
  *
  * @param root - Repository root
  * @param discovered - Every discovered test file
- * @returns {@link assignPostgresShards} over the files that need Postgres, by the committed timings
+ * @returns {@link assignPostgresShards} over the {@link postgresSuiteFiles}, by the committed timings
  */
 export function postgresShards(root: string, discovered: readonly string[]): PostgresShardPlan {
-  return assignPostgresShards(postgresTestFiles(root, discovered), readTimings(root, "postgres"));
+  return assignPostgresShards(postgresSuiteFiles(root, discovered), readTimings(root, "postgres"));
+}
+
+/**
+ * The files the suite deals: they need Postgres and are not excluded.
+ *
+ * @param root - Repository root
+ * @param discovered - Every discovered test file
+ * @returns The files, in input order
+ */
+export function postgresSuiteFiles(root: string, discovered: readonly string[]): readonly string[] {
+  const excluded = new Set(POSTGRES_EXCLUSIONS.map((item) => item.file));
+  return postgresTestFiles(root, discovered).filter((file) => !excluded.has(file));
 }
 
 if (import.meta.main) {
@@ -333,7 +346,7 @@ if (import.meta.main) {
     );
     process.exit(1);
   }
-  const { discoverTestFiles, POSTGRES_EXCLUSIONS } = await import("./postgres-suite.js");
+  const { discoverTestFiles } = await import("./postgres-suite.js");
   const { repoRoot } = await import("./root.js");
   const root = repoRoot();
   const dealt = postgresShards(root, discoverTestFiles(root));
@@ -352,14 +365,9 @@ if (import.meta.main) {
   const text = `shard ${name}: ${String(group.files.length)} files, ${(group.milliseconds / 1000).toFixed(0)} s by the timings, needs dist: ${answer}\n`;
   process.stdout.write(text);
   if (output !== undefined && output !== "") appendFileSync(output, `needs_build=${answer}\n`);
-  // A file the suite excludes is dealt but never run, so it has no time to report.
-  const excluded = new Set(POSTGRES_EXCLUSIONS.map((item) => item.file));
   const missing = missingSummary(
     `suite / ${name}`,
-    missingTimings(
-      group.files.filter((file) => !excluded.has(file)),
-      readTimings(root, "postgres"),
-    ),
+    missingTimings(group.files, readTimings(root, "postgres")),
     dealt.weight,
   );
   if (missing !== "") process.stdout.write(missing);

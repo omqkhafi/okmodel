@@ -323,6 +323,46 @@ jobs:
       versions: '["15", "16", "17", "18", "19"]'
       dist_artifact: dist
 
+  # The suite leaves the docs loop out (scripts/postgres-exclusions.ts).
+  docsloop:
+    name: docs loop / ${{ matrix.version }} (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["15", "16", "17", "18", "19"]
+        shard: ["1/3", "2/3", "3/3"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup
+        uses: ./.github/actions/setup-bun
+
+      - name: Pull Postgres
+        run: docker pull "postgres:${POSTGRES_VERSION}"
+        env:
+          POSTGRES_VERSION: ${{ matrix.version }}
+
+      - name: Start Postgres
+        run: bun run db:up
+        env:
+          POSTGRES_VERSION: ${{ matrix.version }}
+
+      - name: Docs loop
+        run: bun test tests/docs-examples-pg.test.ts
+        env:
+          REQUIRE_DOCKER: "1"
+          POSTGRES_VERSION: ${{ matrix.version }}
+          OKM_DOCS_SHARD: ${{ matrix.shard }}
+
+      - name: Stop Postgres
+        if: always()
+        run: bun run db:down
+        env:
+          POSTGRES_VERSION: ${{ matrix.version }}
+
   lifecycle:
     name: lifecycle / ${{ matrix.version }}
     runs-on: ubuntu-24.04

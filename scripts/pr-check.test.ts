@@ -5,18 +5,21 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "bun:test";
 
 import {
+  SNAPSHOT_TESTS,
   STATIC_STEPS,
-  docsLoopPages,
+  changedTestFiles,
   failureAdvice,
   formatTimings,
   jobSteps,
+  jobsNotRun,
   localDiffPaths,
+  packagingChanged,
   pinnedBunRefusal,
   postgresJobs,
   prCheckSteps,
   runPrCheck,
 } from "./pr-check.js";
-import { ciPlan, diffPaths } from "./ci-paths.js";
+import { ciPlan, diffPaths, docsLoopPages } from "./ci-paths.js";
 import { repoRoot } from "./root.js";
 import { removeTempRepos, tempRepo, writeFiles } from "./temp-repo.js";
 
@@ -91,13 +94,17 @@ const SAMPLE_DIFFS = [
   ["scripts/pr-check.ts"],
 ] as const;
 
-function names(paths: readonly string[], postgres = true, suite = false): string[] {
+function names(
+  paths: readonly string[],
+  flags: { postgres?: boolean; full?: boolean; suite?: boolean } = {},
+): string[] {
   return prCheckSteps(repoRoot(), {
     plan: ciPlan(paths),
     base: "HEAD",
     paths,
-    postgres,
-    suite,
+    postgres: flags.postgres ?? true,
+    full: flags.full ?? false,
+    suite: flags.suite ?? false,
   }).map((step) => step.name);
 }
 
@@ -121,17 +128,29 @@ test("ci.yml plans with ci-paths, and every output it gates a job on is one ciPl
   expect(outputs).toEqual(keys);
 });
 
-test("every path-selected job has a local step or is named as not run", () => {
-  const gated = [...workflow.matchAll(/needs\.changes\.outputs\.(\w+) == 'true'\n/g)].map(
+test("every path-selected job has a local step under --full or is named as not run", () => {
+  const gated = [...workflow.matchAll(/needs\.changes\.outputs\.(\w+) == 'true'/g)].map(
     (m) => m[1] as string,
   );
   expect([...new Set(gated)].sort()).toEqual(
-    ["composition", "docsloop", "examples", "lifecycle", "pack", "postgres", "site"].sort(),
+    [
+      "composition",
+      "docsloop",
+      "examples",
+      "floors",
+      "lifecycle",
+      "pack",
+      "postgres",
+      "site",
+    ].sort(),
   );
-  const everything = names(["src/dialects/pg/table.ts", "src/runtime/client.ts"]);
+  const paths = ["src/dialects/pg/table.ts", "src/runtime/client.ts", "src/adapters/pg/bunsql.ts"];
+  const everything = names(paths, { full: true });
   for (const step of [
     "packed tarball",
+    "docs code",
     "generated",
+    "registry and snapshot tests",
     "changed tests",
     "site tests",
     "docs loop / 18",
@@ -141,10 +160,67 @@ test("every path-selected job has a local step or is named as not run", () => {
   ]) {
     expect(everything).toContain(step);
   }
+  expect(jobsNotRun(ciPlan(paths), { full: true, suite: false })).toEqual([
+    "suite / 18 (every shard, pooler / 18)",
+    "floor / *",
+  ]);
+});
+
+test("the default run leaves the broad steps to --full", () => {
+  const paths = ["src/runtime/client.ts", "src/dialects/pg/table.ts"];
+  const quick = names(paths);
+  for (const step of ["docs code", "generated", "registry and snapshot tests", "site tests"]) {
+    expect(quick).toContain(step);
+  }
+  for (const step of [
+    "packed tarball",
+    "changed tests",
+    "docs loop / 18",
+    "lifecycle / 18",
+    "composition / 18",
+    "examples / frameworks",
+  ]) {
+    expect(quick).not.toContain(step);
+  }
+  expect(jobsNotRun(ciPlan(paths), { full: false, suite: false })).toContain("lifecycle / 18");
+});
+
+test("the default run takes the changed test files and handbook pages", () => {
+  const paths = [
+    "tests/call-kinds.test.ts",
+    "tests/pull-pg.test.ts",
+    "tests/error.test.ts",
+    "tests/docs-examples-pg.test.ts",
+    "tests/deleted-long-ago.test.ts",
+  ];
+  expect(changedTestFiles(repoRoot(), paths)).toEqual({
+    plain: ["tests/call-kinds.test.ts"],
+    postgres: ["tests/pull-pg.test.ts"],
+  });
+  const steps = names([...paths, "site/content/docs/schema/views.mdx"]);
+  expect(steps).toContain("changed test files");
+  expect(steps).toContain("changed Postgres tests");
+  expect(steps).toContain("changed handbook pages");
+  expect(names(["docs/rules.md"]).some((name) => name.startsWith("db:up"))).toBe(false);
+  for (const file of SNAPSHOT_TESTS)
+    expect(() => readFileSync(join(repoRoot(), file))).not.toThrow();
+});
+
+test("the packed tarball is installed only when files, bin, or the wrappers change", () => {
+  const manifest = (extra: object): string =>
+    JSON.stringify({ files: ["dist"], bin: { okm: "okm.js" }, ...extra });
+  const root = tempRepo({ "package.json": manifest({}) });
+  const base = git(root, "rev-parse", "HEAD");
+  writeFiles(root, { "package.json": manifest({ version: "2.0.0" }) });
+  expect(packagingChanged(root, base, ["package.json"])).toBe(false);
+  writeFiles(root, { "package.json": manifest({ files: ["dist", "docs"] }) });
+  expect(packagingChanged(root, base, ["package.json"])).toBe(true);
+  expect(packagingChanged(root, base, ["scripts/write-bin-wrappers.ts"])).toBe(true);
+  expect(packagingChanged(root, base, ["src/runtime/client.ts"])).toBe(false);
 });
 
 test("steps run cheapest first and Postgres comes last", () => {
-  const order = names(["src/dialects/pg/table.ts"]);
+  const order = names(["src/dialects/pg/table.ts"], { full: true });
   const at = (name: string): number => order.indexOf(name);
   expect(at("size")).toBeLessThan(at("generated"));
   expect(at("generated")).toBeLessThan(at("changed tests"));
@@ -152,14 +228,14 @@ test("steps run cheapest first and Postgres comes last", () => {
   expect(at("site tests")).toBeLessThan(at("db:up 18"));
 });
 
-test("the suite replaces the docs loop only when asked, and no Docker drops every job", () => {
+test("the suite runs only when asked, and no Docker drops every Postgres step", () => {
   const paths = ["src/runtime/client.ts"];
-  expect(names(paths)).not.toContain("suite / 18");
-  expect(names(paths, true, true)).toContain("suite / 18");
-  expect(names(paths, true, true)).not.toContain("docs loop / 18");
-  expect(names(paths, false)).not.toContain("db:up 18");
+  expect(names(paths, { full: true })).not.toContain("suite / 18");
+  expect(names(paths, { full: true, suite: true })).toContain("suite / 18");
+  // The suite leaves the docs loop out, so the loop still runs beside it.
+  expect(names(paths, { full: true, suite: true })).toContain("docs loop / 18");
+  expect(names(paths, { full: true, postgres: false })).not.toContain("db:up 18");
   expect(postgresJobs(ciPlan(paths)).join("\n")).toContain("suite / 18");
-  expect(names(["docs/rules.md"]).some((name) => name.startsWith("db:up"))).toBe(false);
 });
 
 test("job commands and env come from ci.yml", () => {
@@ -167,6 +243,17 @@ test("job commands and env come from ci.yml", () => {
   expect(lifecycle?.run).toContain("tests/lifecycle/lifecycle-pg.test.ts");
   expect(lifecycle?.env.OKM_LIFECYCLE).toBe("1");
   expect(() => jobSteps(workflow, "no-such-job")).toThrow("no command");
+  const loop = prCheckSteps(repoRoot(), {
+    plan: ciPlan(["site/content/docs/schema/views.mdx"]),
+    base: "HEAD",
+    paths: ["site/content/docs/schema/views.mdx"],
+    postgres: true,
+    full: true,
+    suite: false,
+  }).find((step) => step.name === "docs loop / 18");
+  // The shard and page list of the CI job are runner expressions, not values.
+  expect(loop?.env?.OKM_DOCS_SHARD).toBeUndefined();
+  expect(loop?.env?.OKM_DOCS_PAGE).toBe("schema/views.mdx");
 });
 
 test("the docs loop is limited to changed pages unless something it runs changed", () => {
@@ -185,6 +272,7 @@ test("--title is passed to pr-lint", () => {
     paths: [],
     title: "nope",
     postgres: false,
+    full: false,
     suite: false,
   });
   expect(steps[0]?.argv).toContain("nope");
