@@ -414,7 +414,7 @@ for (const [name, open] of DRIVERS) {
           const sql = openPostgres(url);
           const rows = await sql<
             { pid: number }[]
-          >`select pid from pg_stat_activity where application_name = 'okm-listen'`;
+          >`select pid from pg_stat_activity where application_name = 'okm-listen' and datname = current_database()`;
           expect(rows.length).toBeGreaterThan(0);
           for (const row of rows)
             await sql.unsafe(`select pg_terminate_backend(${String(row.pid)})`);

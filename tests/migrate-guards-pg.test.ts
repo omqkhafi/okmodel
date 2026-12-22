@@ -577,7 +577,7 @@ postgresTest(
       holder.catch(() => undefined);
       const cancel = postgres(url, { max: 1 });
       await cancel.unsafe(
-        `select pg_cancel_backend(pid) from pg_stat_activity where application_name = 'okm apply' and pid <> pg_backend_pid()`,
+        `select pg_cancel_backend(pid) from pg_stat_activity where application_name = 'okm apply' and query like '%pg_sleep(30)%' and pid <> pg_backend_pid()`,
       );
       await cancel.end({ timeout: 5 });
       await holder.catch(() => undefined);

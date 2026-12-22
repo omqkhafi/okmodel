@@ -16,7 +16,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
+import { createIsolatedDatabase, withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { open as openPostgresJs } from "../src/adapters/pg/postgresjs.js";
 import { connect as connectPostgresJs } from "../src/runtime/pg/postgresjs.js";
@@ -279,7 +279,9 @@ postgresTest(
   gate,
   "node-postgres idle backend kill does not crash the process (B-44)",
   async () => {
-    const databaseUrl = primaryUrl();
+    // Its own database: the worker kills every idle okmodel backend in it.
+    const database = await createIsolatedDatabase();
+    const databaseUrl = database.url;
     const proc = Bun.spawn(["bun", "tests/pg-idle-kill.worker.ts", databaseUrl], {
       cwd: repoRoot(),
       stdout: "pipe",
@@ -309,6 +311,7 @@ postgresTest(
       expect(nodeChild.stdout?.toString() ?? "").toContain("idle-ok");
       expect(nodeChild.stdout?.toString() ?? "").toContain("crashes 0");
     }
+    await database.close();
   },
   60_000,
 );
