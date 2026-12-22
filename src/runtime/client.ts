@@ -142,6 +142,8 @@ export type Session = {
    * This is the URL the caller wrote. The socket opens {@link listenTls} when set.
    */
   readonly listenUrl?: string;
+  /** The caller passed `listen`. `watch` then opens it as written and derives nothing. */
+  readonly listenGiven?: true;
   /**
    * TLS for the listen socket.
    *
@@ -319,6 +321,7 @@ export function createClient<
     ...signerOf(options.session),
     ...namedOf(pool),
     ...(options.listenUrl !== undefined ? { listenUrl: options.listenUrl } : {}),
+    ...((options as { listen?: unknown }).listen !== undefined ? { listenGiven: true } : {}),
     ...(options.listenTls !== undefined ? { listenTls: options.listenTls } : {}),
     ...(options.targetUrl !== undefined ? { targetUrl: options.targetUrl } : {}),
     closing,

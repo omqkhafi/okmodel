@@ -154,7 +154,11 @@ export async function doctorProject(
     const url = opened.config.listen ?? target.url;
     try {
       const { watchDoctorText } = await import("./doctor-watch.js");
-      watch = await watchDoctorText(url, opened.config.namespace ?? "public");
+      watch = await watchDoctorText(
+        url,
+        opened.config.namespace ?? "public",
+        opened.config.listen !== undefined,
+      );
     } catch {
       watch = "watch: push does not work on this URL (the connection failed).\n";
     }

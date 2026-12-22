@@ -26,6 +26,7 @@ import { planMigration } from "../src/tooling/migrate/plan.js";
 import { watchDoctorText } from "../src/tooling/migrate/doctor-watch.js";
 import { From, watch } from "../src/runtime/pg/watch.js";
 import { partition } from "../src/dialects/pg/partition.js";
+import { repoRoot } from "../scripts/root.js";
 
 const gate = await loadPostgresGate();
 
@@ -768,6 +769,28 @@ postgresTest(
 
 postgresTest(
   gate,
+  "behind a transaction pooler watch polls and names listen, and with listen it pushes",
+  async () => {
+    await withFeed(app, async (_db, url) => {
+      const pooled = await bouncer("transaction", url);
+      try {
+        const alone = watchState(pooled.url);
+        expect(alone.state).toBe("poll");
+        expect(alone.warnings).toEqual([
+          'okmodel: watch is polling (the delivery self-test received nothing). Pass connect({ listen: "<session URL>" }).',
+        ]);
+        expect(watchState(pooled.url, url)).toEqual({ state: "push", warnings: [] });
+        expect(await watchDoctorText(pooled.url)).toContain("Set `listen` to a session URL.");
+      } finally {
+        await pooled.close();
+      }
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
   "two bouncers started together keep their own name and port",
   async () => {
     await withFeed(app, async (_db, url) => {
@@ -954,6 +977,22 @@ postgresTest(
   },
   30_000,
 );
+
+/** A watch in its own process, since the polling warning prints once per process. */
+function watchState(...urls: string[]): { state: string; warnings: string[] } {
+  const proc = Bun.spawnSync(["bun", "tests/watch-reason.worker.ts", "postgres.js", ...urls], {
+    cwd: repoRoot(),
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 30_000,
+  });
+  const out = proc.stdout.toString();
+  expect(proc.exitCode, `${out}${proc.stderr.toString()}`).toBe(0);
+  return JSON.parse(out.trim().split("\n").at(-1) ?? "{}") as {
+    state: string;
+    warnings: string[];
+  };
+}
 
 async function withFeed(
   built: { readonly catalog: Catalog },

@@ -492,7 +492,34 @@ Rely on the table, not on a wake. Write a handler that reads current state and c
 
 postgres.js, node-postgres, Bun.sql, and PGlite keep a listen connection. The opener runs `LISTEN`, and a `pg_notify` on that channel wakes the watch, so a change reaches the handler in milliseconds instead of at the next `maxLag`. Other drivers poll. On postgres.js, node-postgres, and Bun.sql the listen connection is a client of its own, opened from the listen URL, so it never takes a slot from the pool. A transaction pooler, a failed delivery self-test, and a dropped connection also poll. The library warns once: `okmodel: watch is polling (...)`. `until` still resolves from the table.
 
-Set `listen` to a direct Postgres URL when the application URL is pooled. Session-mode pooling can push. Transaction-mode pooling accepts the session and delivers nothing, so the self-test fails and the watch polls. `requirePush: true` fails on that URL.
+PGlite pushes, with nothing to set. Session-mode pooling can push. Transaction-mode pooling accepts the session and delivers nothing, so the watch needs a session connection for `LISTEN`.
+
+Neon and Supabase publish where that connection is, so it is found by itself when `listen` is absent. It keeps the user, password, database, and query of the URL you passed, and takes the same TLS settings:
+
+| The URL you pass | `LISTEN` goes to |
+| --- | --- |
+| Neon pooled host, `ep-cool-123-pooler.eu-central-1.aws.neon.tech` | `ep-cool-123.eu-central-1.aws.neon.tech` ([Neon](https://neon.com/docs/connect/connection-pooling)) |
+| Supabase pooler `*.pooler.supabase.com`, port 6543 | The same host, port 5432 ([Supavisor](https://supabase.com/docs/guides/troubleshooting/supavisor-faq-YyP5tI)) |
+
+The delivery self-test runs on that URL. When it passes, the watch pushes and says nothing. When it fails, the watch polls, and the warning names the URL it tried, with `***` for the password. The `okmodel/pg/neon` driver keeps no listen connection, so connect with postgres.js, node-postgres, or Bun.sql to get push on Neon.
+
+```ts
+import { schema } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+
+declare const poolerUrl: string;
+declare const directUrl: string;
+const app = schema({ casing: "snake", tables: [] });
+
+// Before 0.12.3, a Neon pooled URL polled every 30 s and warned.
+connect("postgres://u:p@ep-cool-123-pooler.eu-central-1.aws.neon.tech/app", { schema: app });
+// Now the same call listens on ep-cool-123.eu-central-1.aws.neon.tech, and state is "push".
+
+// Any other pooler: say where the session is.
+connect(poolerUrl, { schema: app, listen: directUrl });
+```
+
+Every other pooler, such as PgBouncer in transaction mode, needs `listen`: a direct or session-mode URL. An explicit `listen` is always used as written. When no session connection is reachable at all, set a short `maxLag` and let the watch poll. `requirePush: true` fails on a URL that cannot deliver.
 
 ```ts title="listen.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -616,7 +643,7 @@ create trigger "okm_watch_update" after update on "public"."orders" for each sta
 
 ## Check push with okm doctor
 
-`okm doctor` runs the delivery self-test against `listen` or the configured URL. The line is `watch: push works on this URL (...)` or `watch: push does not work on this URL (...)`. The host is not printed. At half of `pg_notification_queue_usage()` it also prints [OKM2212](/docs/reference/errors#okm2212). It also lists the watch triggers it finds on each table.
+`okm doctor` runs the delivery self-test against `listen`, or against the configured URL. For a Neon or Supabase pooler with no `listen` it tests the derived session URL and says so. A pooled URL that cannot deliver is told to set `listen`. The line is `watch: push works on this URL (...)` or `watch: push does not work on this URL (...)`. The host is not printed. At half of `pg_notification_queue_usage()` it also prints [OKM2212](/docs/reference/errors#okm2212). It also lists the watch triggers it finds on each table.
 
 ```sh title="doctor.sh"
 okm doctor
