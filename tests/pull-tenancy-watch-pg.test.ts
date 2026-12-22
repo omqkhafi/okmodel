@@ -12,7 +12,14 @@ import { dirname, join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
-import { closedLoop, linkPackage, withProject, type Project } from "./closed-loop.js";
+import {
+  closedLoop,
+  linkPackage,
+  withPulledProject,
+  seedRows,
+  withProject,
+  type Project,
+} from "./closed-loop.js";
 import { openPostgres } from "../packages/harness/src/postgres.js";
 
 const gate = await loadPostgresGate();
@@ -392,6 +399,43 @@ postgresTest(
         },
       );
     } finally {
+      await database.close();
+    }
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "a role that cannot select okm_meta gets an OKM1825 notice naming the grant",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const role = `okm_puller_${String(process.pid)}`;
+    try {
+      await withProject(
+        database.url,
+        { "schema.ts": UNWATCHED, "okmodel.config.ts": CONFIG },
+        async (project) => {
+          await ok(project, "push");
+          await seedRows(database.url, [
+            `create role ${role} login password 'okm'`,
+            `grant usage on schema public to ${role}`,
+            `grant select on accounts, entries, rates to ${role}`,
+          ]);
+        },
+      );
+      const url = new URL(database.url);
+      url.username = role;
+      url.password = "okm";
+      const pulled = await withPulledProject(url.href, (project) => Promise.resolve(project.pull));
+      expect(pulled.status).toBe(0);
+      expect(pulled.out).toContain("OKM1825");
+      expect(pulled.out).toContain(`GRANT SELECT ON "public"."okm_meta" TO "${role}"`);
+      expect(pulled.out).not.toContain("permission denied");
+    } finally {
+      await seedRows(database.url, [`drop owned by ${role}`, `drop role ${role}`]).catch(
+        () => undefined,
+      );
       await database.close();
     }
   },

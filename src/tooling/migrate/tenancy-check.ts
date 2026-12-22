@@ -33,7 +33,8 @@ export async function tenancyRecordNotes(
   try {
     const stored = await readTenancyRecord((text) => sql.unsafe(text), namespace);
     const declared = tenancyRecordOf(built);
-    if (stored.state === "none") return [];
+    // A role that cannot read the record has nothing to compare.
+    if (stored.state === "none" || stored.state === "denied") return [];
     if (stored.state === "record" && sameTenancyRecord(stored.record, declared)) return [];
     const state = stored.state === "missing" ? "is missing" : "differs from the schema";
     return [

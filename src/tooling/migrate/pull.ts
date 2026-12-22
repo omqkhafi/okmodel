@@ -135,7 +135,14 @@ export async function pullProject(
         ? [{ kind: "tenancy", count: 1, reason: reading.reason }]
         : []),
     ];
-    if (reading === undefined && (stored.state === "missing" || stored.state === "unreadable")) {
+    if (stored.state === "denied") {
+      cliNotice(
+        `notice: OKM1825: this role cannot read okm_meta, so tables are written without the recorded tenancy and global() reasons. ${stored.grant}.`,
+      );
+    } else if (
+      reading === undefined &&
+      (stored.state === "missing" || stored.state === "unreadable")
+    ) {
       cliNotice(noRecordNotice(stored.state, read.catalog));
     }
     const emitted = emitPull(
