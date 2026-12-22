@@ -107,17 +107,10 @@ type Counts = { runs: number; errors: number; wakes: number; queries: number };
 /** Which driver owns the listen socket: 1 postgres.js, 2 node-postgres, 3 PGlite, 4 Bun.sql. */
 type PushKind = 1 | 2 | 3 | 4;
 
-/**
- * What the delivery self-test found, and why.
- *
- * `silent` is a listen connection that opened and heard nothing back. A standby
- * refuses `LISTEN` and a lost socket throws instead, so only a transaction
- * pooler or a server that drops notifications is silent.
- */
+/** What the delivery self-test found, and why. */
 type Proof = {
   readonly ok: boolean;
   readonly reason: string;
-  readonly silent?: boolean;
 };
 
 type Hub = {
@@ -519,7 +512,6 @@ function openSubscription(
             owner: own,
             token,
             stopped: () => stopped,
-            hub,
             end: (reason) => {
               stampSite(reason, site);
               fatal = reason;
@@ -617,7 +609,7 @@ function openSubscription(
       }
     }
     // The running handler is the chain. Waiting for it here never returns.
-    // The feed lock is dropped now so a standby can take the name.
+    // The pass that is running deletes the lease row when it ends, so a standby can take the name.
     if (inside) {
       await releaseLease();
       return;
@@ -877,7 +869,6 @@ async function prove(hub: Hub, socket: ListenSocket): Promise<Proof> {
     return {
       ok,
       reason: ok ? "a private ping was delivered" : "the delivery self-test received nothing",
-      silent: !ok,
     };
   } finally {
     if (previous === undefined) hub.channels.delete(channel);

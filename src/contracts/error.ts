@@ -34,7 +34,8 @@ export type CatalogCode = (typeof CATALOG_CODES)[number];
  *
  * D130 and D132 record the codes. OKM1060 is an invalid column definition.
  * OKM1210 is a value a codec rejects. OKM1061 is retired: an option a
- * definition does not take is OKM1120.
+ * definition does not take is OKM1120. OKM1936 is retired: a named watch holds
+ * no connection, so its handler transaction runs behind a transaction pooler.
  */
 export const COLUMN_CODES = ["OKM1060", "OKM1210"] as const;
 

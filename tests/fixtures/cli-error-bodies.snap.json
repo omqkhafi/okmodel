@@ -1260,15 +1260,6 @@
     "docs": "docs/errors/OKM1935.md"
   },
   {
-    "code": "OKM1936",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "A watch feed handler asked for its transaction (transaction: true) on a target taken for a transaction pooler: a URL the pooler signal calls pooled, or a listen connection that opened and heard nothing in the delivery self-test. The cursor was not moved. A feed without that transaction still delivers changes.",
-    "fix": "Use a direct or session connection for the handler transaction, or omit transaction: true.",
-    "retryable": false,
-    "docs": "docs/errors/OKM1936.md"
-  },
-  {
     "code": "OKM1937",
     "kind": "invalid",
     "category": "input",
@@ -1470,7 +1461,7 @@
     "code": "OKM1807",
     "kind": "invalid",
     "category": "input",
-    "summary": "A publication lists an okm_* table of the catalog schema. okm_changes, okm_cursors, okm_feed_floor, and okm_meta belong to this database. A subscriber that receives them replays the wrong feed and the wrong catalog hash. okm check fails and does not change the publication.",
+    "summary": "A publication lists an okm_* table of the catalog schema. okm_changes, okm_cursors, okm_feed_floor, okm_feed_leases, and okm_meta belong to this database. A subscriber that receives them replays the wrong feed and the wrong catalog hash. okm check fails and does not change the publication.",
     "fix": "Remove the okm_* tables from the publication: alter publication <name> drop table <schema>.<table>. List the application tables instead of FOR ALL TABLES.",
     "retryable": false,
     "docs": "docs/errors/OKM1807.md"

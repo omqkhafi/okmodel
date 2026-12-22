@@ -2,7 +2,7 @@
  * One spelling per idea, and no silent no-op (decision:one-spelling-per-idea-and-no-silent-form).
  *
  * Planning refusals use a stub pool. PGlite covers the calls that need a server:
- * `returning`, stream `offset`, a named watch on a pool of one, and `named()`.
+ * `returning`, stream `offset`, and `named()`.
  */
 
 import { expect, test } from "bun:test";
@@ -184,7 +184,7 @@ test("listen refuses a transaction handle", async () => {
   expect(error.message).toContain("transaction");
 });
 
-test("PGlite: returning, stream offset, named watch, and named()", async () => {
+test("PGlite: returning, stream offset, and named()", async () => {
   const opened = await openPglite();
   try {
     await opened.execute("create table orgs (id text primary key)");
@@ -215,16 +215,6 @@ test("PGlite: returning, stream offset, named watch, and named()", async () => {
       for await (const row of db.notes.find(query).stream()) streamed.push(row.id);
       expect(streamed).toEqual(awaited);
       expect(awaited).toEqual(["b", "c"]);
-      const sub = db.notes.watch("audit", () => undefined);
-      const outcome = await Promise.race([
-        sub.run().then(
-          () => "ran",
-          (error: unknown) => error,
-        ),
-        new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 3_000)),
-      ]);
-      expect(outcome).toMatchObject({ code: "OKM1120" });
-      await sub.stop();
     } finally {
       await db.close();
     }
