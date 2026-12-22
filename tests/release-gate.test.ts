@@ -280,6 +280,30 @@ test("the site deploys only after a successful release of a stable tag", () => {
   expect(release).not.toContain("deploy-vercel");
 });
 
+// GitHub blocks `pull_request_target` in a public repository (2026-12-02). The
+// run ends in `startup_failure` with no job, which no workflow linter reports.
+test("no workflow uses pull_request_target, and a title edit starts CI", () => {
+  const folder = join(root, ".github/workflows");
+  for (const name of readdirSync(folder)) {
+    const yaml = readFileSync(join(folder, name), "utf8");
+    // The event as an `on:` key or list item. A comment may name it.
+    expect({
+      name,
+      blocked: /^[^#\n]*\bpull_request_target\b/m.test(yaml),
+    }).toEqual({ name, blocked: false });
+  }
+  const ci = readFileSync(join(folder, "ci.yml"), "utf8");
+  expect(ci).toContain("types: [opened, synchronize, reopened, edited]");
+  for (const [job, next, script] of [
+    ["  paths:\n", "  pull:\n", "bun ./scripts/pr-labels.ts"],
+    ["  pull:\n", "  suite:\n", "bun ./scripts/pr-lint.ts"],
+  ] as const) {
+    const body = ci.slice(ci.indexOf(job), ci.indexOf(next));
+    expect(body).toContain("github.event.action != 'edited' || github.event.changes.title");
+    expect(body).toContain(script);
+  }
+});
+
 test("workflows pin third-party actions and release waits for the matrix", () => {
   const workflows = readdirSync(join(root, ".github/workflows")).filter((name) =>
     name.endsWith(".yml"),
