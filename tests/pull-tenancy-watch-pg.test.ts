@@ -269,14 +269,17 @@ ${UNWATCHED.replace(
 const totals = view("account_totals", { tables: [accounts], tenancy: global("a count") }, (q) =>
   q.accounts.aggregate({ select: { n: { count: true } } }),
 );
+const all = view("account_all", { tables: [accounts], tenancy: global("support reads all") }, (q) =>
+  q.accounts.find({ select: ["id", "tenantId"] }),
+);
 
 export default schema({
-  views: [names, totals],`,
+  views: [names, totals, all],`,
 )}`;
 
 postgresTest(
   gate,
-  "a pulled view that hides the tenant key is written with global(), and check passes",
+  "a pulled view keeps its own global() reason, and check passes",
   async () => {
     const database = await createIsolatedDatabase();
     try {
@@ -284,9 +287,9 @@ postgresTest(
       if (outcome.kind !== "passed") throw new Error(JSON.stringify(outcome, null, 2));
       const schemaFile = outcome.pulled["schema.ts"] ?? "";
       expect(schemaFile).toContain("columnTenancy, global }");
-      expect(schemaFile.split("pulled: the view does not expose the tenant key").length - 1).toBe(
-        1,
-      );
+      expect(schemaFile).toContain(`tenancy: global("a count")`);
+      expect(schemaFile).toContain(`tenancy: global("support reads all")`);
+      expect(schemaFile).not.toContain("pulled: the view");
     } finally {
       await database.close();
     }

@@ -448,6 +448,7 @@ function declare<const Sources extends readonly Named[]>(
   const declaration = {
     name,
     "~kind": kind === "materialized" ? ("materialized" as const) : ("view" as const),
+    tenancy: options.tenancy,
     render,
     install(
       model: Parameters<ViewInstall>[0],

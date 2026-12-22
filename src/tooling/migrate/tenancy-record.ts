@@ -44,6 +44,8 @@ export type TenancyRecord = {
     readonly type: "uuid" | "text" | "integer" | "bigint";
     /** By SQL table name, which is unique in one schema. */
     readonly tables: Readonly<Record<string, RecordedTable>>;
+    /** The reason each `global()` view gave, by SQL view name. Absent when no view has one. */
+    readonly views?: Readonly<Record<string, string>>;
   } | null;
 };
 
@@ -51,7 +53,8 @@ export type TenancyRecord = {
  * What a database holds.
  *
  * `missing` is a database OKModel migrated (it has a head row) with no record. `none` has no
- * ledger this role can read. `unreadable` is a row this version cannot parse.
+ * ledger. `denied` has one this role cannot read, and `grant` is what would let it. `unreadable`
+ * is a row this version cannot parse.
  */
 export type StoredTenancy =
   | { readonly state: "record"; readonly record: TenancyRecord }
@@ -59,6 +62,16 @@ export type StoredTenancy =
   | { readonly state: "missing" | "none" | "unreadable" };
 
 const FACTORIES = { rls: "rlsTenancy", composite: "compositeTenancy" } as const;
+
+/** What a view declaration says about tenancy. */
+type DeclaredView = {
+  readonly name: string;
+  readonly tenancy?: { readonly kind?: string; readonly reason?: string };
+};
+
+function byName([left]: readonly [string, unknown], [right]: readonly [string, unknown]): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
 
 /**
  * The record a built schema declares.
@@ -110,7 +123,12 @@ export function tenancyRecordOf(built: BuiltSchema<readonly AnyTable[]>): Tenanc
       for (const field of fields) keys.set(field, sqlOf(table.name, field));
     }
   }
-  found.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  const views: [string, string][] = [];
+  for (const view of (built as { readonly views?: readonly DeclaredView[] }).views ?? []) {
+    if (view.tenancy?.kind === "global") views.push([view.name, view.tenancy.reason ?? ""]);
+  }
+  found.sort(byName);
+  views.sort(byName);
   return {
     version: 1,
     tenancy: {
@@ -118,6 +136,7 @@ export function tenancyRecordOf(built: BuiltSchema<readonly AnyTable[]>): Tenanc
       keys: fields.map((field) => keys.get(field) ?? field),
       type: tenancy.type,
       tables: Object.fromEntries(found),
+      ...(views.length === 0 ? {} : { views: Object.fromEntries(views) }),
     },
   };
 }

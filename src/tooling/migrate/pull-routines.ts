@@ -390,12 +390,14 @@ function viewsInDependencyOrder(
  * @param plan - Routines to write
  * @param verdicts - Scratch results, keyed by {@link identityKey}
  * @param tenantKey - SQL name of the first tenant key, when pull writes `tenancy`
+ * @param viewReasons - The reason each `global()` view recorded, by SQL name
  * @returns Imports, bindings, and the `schema()` lists
  */
 export function renderRoutines(
   plan: RoutinePlan,
   verdicts: ReadonlyMap<string, RoutineVerdict>,
   tenantKey?: string,
+  viewReasons?: ReadonlyMap<string, string>,
 ): RenderedRoutines {
   const imports: string[] = [];
   if (plan.functions.length > 0 || plan.triggers.length > 0 || plan.events.length > 0) {
@@ -454,7 +456,7 @@ export function renderRoutines(
         item.object.kind === "materializedView" ? "materializedView" : "view",
       ),
     );
-    lines.push(viewSource(item, plan.ranges, tenantKey));
+    lines.push(viewSource(item, plan.ranges, unscoped(item.object, tenantKey, viewReasons)));
     lines.push("");
   }
   imports.push(...typeImports(lines));
@@ -465,7 +467,9 @@ export function renderRoutines(
     triggers: [...plan.triggers, ...plan.events].map((item) => item.binding),
     views: plan.views.map((item) => item.binding),
     needsIndex: plan.views.some((item) => item.indexes.length > 0),
-    needsGlobal: plan.views.some((item) => hidesKey(item.object, tenantKey)),
+    needsGlobal: plan.views.some(
+      (item) => unscoped(item.object, tenantKey, viewReasons) !== undefined,
+    ),
   };
 }
 
@@ -719,15 +723,29 @@ function viewSecurityFields(object: ViewObject): readonly string[] {
 /** What a pulled view says when it cannot be filtered by the tenant. */
 const UNSCOPED_VIEW = "pulled: the view does not expose the tenant key";
 
-/** Whether the view has no column for the first tenant key, which is what `schema()` filters by. */
-function hidesKey(object: PlannedView["object"], key: string | undefined): boolean {
-  return key !== undefined && !object.definition.columns.some((column) => column.name === key);
+/**
+ * The reason a pulled view gives `global()`, or `undefined` when it is written scoped.
+ *
+ * A recorded reason is the view's own. Without one, a view with no column for the first tenant
+ * key, which is what `schema()` filters by, says pull could not scope it.
+ */
+function unscoped(
+  object: PlannedView["object"],
+  key: string | undefined,
+  reasons: ReadonlyMap<string, string> | undefined,
+): string | undefined {
+  if (key === undefined) return undefined;
+  const recorded = reasons?.get(object.identity.name);
+  if (recorded !== undefined) return recorded;
+  return object.definition.columns.some((column) => column.name === key)
+    ? undefined
+    : UNSCOPED_VIEW;
 }
 
 function viewSource(
   item: PlannedView,
   ranges: ReadonlyMap<string, RangeDef>,
-  tenantKey: string | undefined,
+  global: string | undefined,
 ): string {
   const definition = item.object.definition;
   const security =
@@ -749,7 +767,7 @@ function viewSource(
   const columnComments = definition.columns.filter((column) => column.comment !== undefined);
   const fields = [
     `tables: [${item.tables.join(", ")}]`,
-    hidesKey(item.object, tenantKey) ? `tenancy: global(${JSON.stringify(UNSCOPED_VIEW)})` : "",
+    global === undefined ? "" : `tenancy: global(${JSON.stringify(global)})`,
     ...security,
     commentField(item.object.comment),
     columnComments.length === 0
