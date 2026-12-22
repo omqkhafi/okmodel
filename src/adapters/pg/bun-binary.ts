@@ -46,15 +46,22 @@ export function toText(rows: unknown, columns: unknown): void {
   }
 }
 
-const viewOf = (cell: Uint8Array): DataView =>
-  new DataView(cell.buffer, cell.byteOffset, cell.byteLength);
+// Big-endian reads from the bytes themselves: a `DataView` per cell costs more than the read.
+const i32 = (cell: Uint8Array, at: number): number =>
+  ((cell[at] as number) << 24) |
+  ((cell[at + 1] as number) << 16) |
+  ((cell[at + 2] as number) << 8) |
+  (cell[at + 3] as number);
+const u16 = (cell: Uint8Array, at: number): number =>
+  ((cell[at] as number) << 8) | (cell[at + 1] as number);
+const i16 = (cell: Uint8Array, at: number): number => (u16(cell, at) << 16) >> 16;
 
 const bool: Decode = (cell) => (cell[0] === 0 ? "f" : "t");
 
 const bytea: Decode = (cell) =>
-  `\\x${Buffer.from(cell.buffer, cell.byteOffset, cell.byteLength).toString("hex")}`;
+  `\\x${(Buffer.isBuffer(cell) ? cell : Buffer.from(cell.buffer, cell.byteOffset, cell.byteLength)).toString("hex")}`;
 
-const int4: Decode = (cell) => String(viewOf(cell).getInt32(0));
+const int4: Decode = (cell) => String(i32(cell, 0));
 
 // ---- floats -------------------------------------------------------------------
 
@@ -121,11 +128,14 @@ function special(value: number): string | undefined {
   return undefined;
 }
 
-function float4Text(view: DataView, at: number): string {
-  const value = view.getFloat32(at);
+const scratch = new DataView(new ArrayBuffer(8));
+
+function float4Text(cell: Uint8Array, at: number): string {
+  const bits = i32(cell, at) >>> 0;
+  scratch.setUint32(0, bits);
+  const value = scratch.getFloat32(0);
   const word = special(value);
   if (word !== undefined) return word;
-  const bits = view.getUint32(at);
   const field = (bits >>> 23) & 0xff;
   const fraction = bits & 0x7fffff;
   const found = shortest(
@@ -144,12 +154,16 @@ function float4Text(view: DataView, at: number): string {
  */
 const EXACT_FROM = 2 ** 52;
 
-function float8Text(view: DataView): string {
-  const value = view.getFloat64(0);
+const float8: Decode = (cell) => {
+  scratch.setUint32(0, i32(cell, 0) >>> 0);
+  scratch.setUint32(4, i32(cell, 4) >>> 0);
+  const value = scratch.getFloat64(0);
+  const near = Math.abs(value);
+  // The common range: JS writes it in fixed notation with the same digits.
+  if (near >= 1e-4 && near < 1e15) return String(value);
   const word = special(value);
   if (word !== undefined) return word;
   const sign = value < 0 ? "-" : "";
-  const near = Math.abs(value);
   if (near < EXACT_FROM) {
     const scientific = near.toExponential();
     const at = scientific.indexOf("e");
@@ -160,12 +174,12 @@ function float8Text(view: DataView): string {
       15,
     );
   }
-  const bits = view.getBigUint64(0);
+  const bits = scratch.getBigUint64(0);
   const field = Number((bits >> 52n) & 0x7ffn);
   const fraction = bits & 0xfffffffffffffn;
   const found = shortest(fraction + (1n << 52n), field - 1075, fraction === 0n ? 1n : 2n, near);
   return trimmed(sign, found.digits, found.q, 15);
-}
+};
 
 function trimmed(sign: string, digits: string, q: number, limit: number): string {
   let end = digits.length;
@@ -173,12 +187,11 @@ function trimmed(sign: string, digits: string, q: number, limit: number): string
   return printed(sign, digits.slice(0, end), q + digits.length - 1, limit);
 }
 
-const float4: Decode = (cell) => float4Text(viewOf(cell), 0);
-const float8: Decode = (cell) => float8Text(viewOf(cell));
+const float4: Decode = (cell) => float4Text(cell, 0);
 
 // ---- dates and times ------------------------------------------------------------
 
-const DAY = 86_400_000_000n;
+const DAY_MICROS = 86_400_000_000;
 /** Days from 1970-01-01 to 2000-01-01, where Postgres counts from. */
 const EPOCH_DAYS = 10_957;
 
@@ -186,17 +199,20 @@ const two = (value: number): string => (value < 10 ? `0${String(value)}` : Strin
 
 /** `HH:MM:SS`, with the fraction trimmed of trailing zeros. `micros` is at most one day. */
 function clock(micros: number): string {
-  const fraction = micros % 1_000_000;
+  let fraction = micros % 1_000_000;
   const seconds = (micros - fraction) / 1_000_000;
   const text = `${two(Math.floor(seconds / 3600))}:${two(Math.floor(seconds / 60) % 60)}:${two(seconds % 60)}`;
   if (fraction === 0) return text;
-  return `${text}.${String(fraction + 1_000_000)
-    .slice(1)
-    .replace(/0+$/, "")}`;
+  let width = 6;
+  while (fraction % 10 === 0) {
+    fraction /= 10;
+    width -= 1;
+  }
+  return `${text}.${String(fraction).padStart(width, "0")}`;
 }
 
-/** Proleptic Gregorian date of a day count from 1970-01-01. */
-function civil(days: number): { readonly date: string; readonly era: string } {
+/** `YYYY-MM-DD time zone[ BC]` for a day count from 1970-01-01, on the proleptic Gregorian calendar. */
+function dated(days: number, time: string): string {
   const z = days + 719_468;
   const era = Math.floor(z / 146_097);
   const doe = z - era * 146_097;
@@ -210,27 +226,35 @@ function civil(days: number): { readonly date: string; readonly era: string } {
   const year = yoe + era * 400 + (month <= 2 ? 1 : 0);
   // Astronomical year 0 is 1 BC.
   const shown = year > 0 ? year : 1 - year;
-  return {
-    date: `${String(shown).padStart(4, "0")}-${two(month)}-${two(day)}`,
-    era: year > 0 ? "" : " BC",
-  };
+  const wide = shown > 999 ? String(shown) : String(shown).padStart(4, "0");
+  return `${wide}-${two(month)}-${two(day)} ${time}${year > 0 ? "" : " BC"}`;
 }
+
+/** Within 2^52 microseconds of 2000, about 140 years, the count is exact as a number. */
+const NEAR = 2 ** 20;
 
 function stamp(cell: Uint8Array, zone: string): string {
-  const micros = viewOf(cell).getBigInt64(0);
-  if (micros === 0x7fffffffffffffffn) return "infinity";
-  if (micros === -0x8000000000000000n) return "-infinity";
-  let days = micros / DAY;
-  let rest = micros - days * DAY;
+  const high = i32(cell, 0);
+  const low = i32(cell, 4) >>> 0;
+  if (high >= -NEAR && high < NEAR) {
+    const micros = high * 4_294_967_296 + low;
+    const days = Math.floor(micros / DAY_MICROS);
+    return dated(days + EPOCH_DAYS, `${clock(micros - days * DAY_MICROS)}${zone}`);
+  }
+  if (high === 0x7fffffff && low === 0xffffffff) return "infinity";
+  if (high === -0x80000000 && low === 0) return "-infinity";
+  const micros = (BigInt(high) << 32n) | BigInt(low);
+  const day = BigInt(DAY_MICROS);
+  let days = micros / day;
+  let rest = micros - days * day;
   if (rest < 0n) {
     days -= 1n;
-    rest += DAY;
+    rest += day;
   }
-  const found = civil(Number(days) + EPOCH_DAYS);
-  return `${found.date} ${clock(Number(rest))}${zone}${found.era}`;
+  return dated(Number(days) + EPOCH_DAYS, `${clock(Number(rest))}${zone}`);
 }
 
-const time: Decode = (cell) => clock(Number(viewOf(cell).getBigInt64(0)));
+const time: Decode = (cell) => clock(i32(cell, 0) * 4_294_967_296 + (i32(cell, 4) >>> 0));
 const timestamp: Decode = (cell) => stamp(cell, "");
 const timestamptz: Decode = (cell) => stamp(cell, "+00");
 
@@ -241,28 +265,31 @@ const NOT_A_NUMBER = 0xc000;
 const PLUS_INFINITY = 0xd000;
 const MINUS_INFINITY = 0xf000;
 
+/** One base 10000 digit as four characters. */
+const four = (value: number): string => String(value + 10_000).slice(1);
+
 const numeric: Decode = (cell) => {
-  const view = viewOf(cell);
-  const count = view.getUint16(0);
-  const weight = view.getInt16(2);
-  const sign = view.getUint16(4);
-  const scale = view.getUint16(6);
+  const count = u16(cell, 0);
+  const weight = i16(cell, 2);
+  const sign = u16(cell, 4);
+  const scale = u16(cell, 6);
   if (sign === NOT_A_NUMBER) return "NaN";
   if (sign === PLUS_INFINITY) return "Infinity";
   if (sign === MINUS_INFINITY) return "-Infinity";
-  // Base 10000 digits. A position outside the ones sent is zero.
-  const group = (index: number): number =>
-    index >= 0 && index < count ? view.getUint16(8 + index * 2) : 0;
-  const four = (value: number): string => String(value + 10_000).slice(1);
   let text = sign === NEGATIVE ? "-" : "";
+  // Base 10000 digits. A position outside the ones sent is zero.
   if (weight < 0) text += "0";
   else {
-    text += String(group(0));
-    for (let index = 1; index <= weight; index += 1) text += four(group(index));
+    text += String(count > 0 ? u16(cell, 8) : 0);
+    for (let index = 1; index <= weight; index += 1) {
+      text += four(index < count ? u16(cell, 8 + index * 2) : 0);
+    }
   }
   if (scale === 0) return text;
   let fraction = "";
-  for (let index = weight + 1; fraction.length < scale; index += 1) fraction += four(group(index));
+  for (let index = weight + 1; fraction.length < scale; index += 1) {
+    fraction += four(index >= 0 && index < count ? u16(cell, 8 + index * 2) : 0);
+  }
   return `${text}.${fraction.slice(0, scale)}`;
 };
 
@@ -272,17 +299,16 @@ const numeric: Decode = (cell) => {
  * A binary array: dimension count, a null flag, the element type, one length and lower bound per
  * dimension, then each element with its byte length (-1 is NULL).
  */
-function array(element: (view: DataView, at: number) => string): Decode {
+function array(element: (cell: Uint8Array, at: number) => string): Decode {
   return (cell) => {
-    const view = viewOf(cell);
-    const dimensions = view.getInt32(0);
+    const dimensions = i32(cell, 0);
     if (dimensions === 0) return "{}";
     const lengths: number[] = [];
     let bounds = "";
     let shifted = false;
     for (let index = 0; index < dimensions; index += 1) {
-      const length = view.getInt32(12 + index * 8);
-      const lower = view.getInt32(16 + index * 8);
+      const length = i32(cell, 12 + index * 8);
+      const lower = i32(cell, 16 + index * 8);
       lengths.push(length);
       if (lower !== 1) shifted = true;
       bounds += `[${String(lower)}:${String(lower + length - 1)}]`;
@@ -295,13 +321,13 @@ function array(element: (view: DataView, at: number) => string): Decode {
           items.push(level(depth + 1));
           continue;
         }
-        const size = view.getInt32(at);
+        const size = i32(cell, at);
         at += 4;
         if (size === -1) {
           items.push("NULL");
           continue;
         }
-        items.push(element(view, at));
+        items.push(element(cell, at));
         at += size;
       }
       return `{${items.join(",")}}`;
@@ -320,6 +346,6 @@ const DECODERS: ReadonlyMap<number, Decode> = new Map<number, Decode>([
   [1114, timestamp],
   [1184, timestamptz],
   [1700, numeric],
-  [1007, array((view, at) => String(view.getInt32(at)))],
+  [1007, array((cell, at) => String(i32(cell, at)))],
   [1021, array(float4Text)],
 ]);
