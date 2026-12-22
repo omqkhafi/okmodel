@@ -968,6 +968,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.12",
   },
   {
+    code: "OKM1957",
+    title: "Logical replication subscriber",
+    summary:
+      "The connected database is a logical-replication subscriber: pg_subscription has a row for it. OKModel does not support subscribers, so the first call of the client is refused. A topology replica that is a subscriber gets no reads, and a route to it is refused.",
+    fix: "Connect to the publisher or to a physical standby of it, or drop the subscription from this database.",
+    since: "0.12",
+  },
+  {
     code: "OKM1940",
     title: "Role missing",
     summary:

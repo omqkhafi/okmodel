@@ -14,6 +14,10 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+### 💥 Breaking Changes
+
+- Logical-replication subscribers are unsupported. A client connected to a database that has a row in `pg_subscription`, disabled ones included, refuses its first call, and so every read and write, with `OKM1957`. A topology replica that is a subscriber gets no reads, as before, and `route: "replica"` now answers `OKM1957` when it is the reason.
+
 ## v0.12.2 — 2026-12-18
 
 This patch release makes replica reads safe (a replica gets reads only while it is a proven standby of the primary, a failure only a replica has retries once on the primary, and unlogged tables are read on the primary), stops named prepared statements from colliding across processes behind PgBouncer, adds path-key route shapes to `validators()`, and cuts scoped calls from 5 to 4 round trips. No floor moves: Bun 1.4.4, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.1. Known limits: under a topology `db.statements()` shows zeros, and the watch delivery self-test `NOTIFY` and a view over an unlogged table try the replica first and then retry on the primary; both are planned for 0.12.3.

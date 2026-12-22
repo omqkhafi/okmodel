@@ -80,8 +80,11 @@ distTest(
       const found = checkEntryCost(dir, { runtimes: ["bun"] });
       expect(found.problems).toEqual([]);
       expect(found.drift.some((line) => line.includes(" gains 1 file"))).toBe(true);
+      // One line names every gone file, so another stale id may sort before this one.
       expect(
-        found.drift.some((line) => line.includes("no longer loads shared/not-a-real-file")),
+        found.drift.some(
+          (line) => line.includes("no longer loads") && line.includes("shared/not-a-real-file"),
+        ),
       ).toBe(true);
 
       const summary = entryCostSummary(dir).join("\n");
