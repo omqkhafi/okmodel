@@ -1,7 +1,8 @@
 /**
  * Proves a shard layout runs exactly the files it should.
  *
- * Every Postgres file is on one shard, no file is on two, and no shard is empty. With `--against
+ * Every Postgres file is on one shard, no file is on two, and no shard is empty. A shard's parallel
+ * batch and serial lane hold each of its files once, and every lane entry is a file the suite runs. With `--against
  * <ref>` the layout in that git ref (its `scripts/ci-postgres-shards.ts`) is read as well, and the
  * two must hold the same set of files: a change to how files are dealt moves files, and loses none.
  * The ref is read without the files it excluded. A file this checkout excludes since then is
@@ -22,6 +23,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { POSTGRES_SERIAL_LANE, splitSerialLane } from "./postgres-serial-lane.js";
 
 /** Shard name to the files it runs. */
 export type Layout = ReadonlyMap<string, readonly string[]>;
@@ -65,6 +68,30 @@ export function layoutDifference(left: Layout, right: Layout): readonly string[]
     ...[...a].filter((file) => !b.has(file)).map((file) => `${file} only in the first`),
     ...[...b].filter((file) => !a.has(file)).map((file) => `${file} only in the second`),
   ].sort();
+}
+
+/**
+ * What is wrong with the two runs each shard makes (`scripts/postgres-serial-lane.ts`).
+ *
+ * @param expected - Every file that has to run
+ * @param layout - Shard to files
+ * @returns One sentence per problem, empty when the split is exact
+ */
+export function laneProblems(expected: readonly string[], layout: Layout): readonly string[] {
+  const want = new Set(expected);
+  const lane = POSTGRES_SERIAL_LANE.map((item) => item.file);
+  const problems = lane
+    .filter((file) => !want.has(file))
+    .map((file) => `${file} is in the serial lane and is not a file that has to run`);
+  if (new Set(lane).size !== lane.length) problems.push("the serial lane names a file twice");
+  for (const [shard, files] of layout) {
+    const split = splitSerialLane(files);
+    const both = [...split.parallel, ...split.serial].sort();
+    if (both.join("\n") !== [...files].sort().join("\n")) {
+      problems.push(`shard ${shard}: the parallel batch and the lane are not its files`);
+    }
+  }
+  return problems;
 }
 
 type Dealt = readonly { readonly name: string; readonly files: readonly string[] }[];
@@ -212,7 +239,7 @@ if (import.meta.main && flagValue("--changed") !== undefined) {
   const discovered = discoverTestFiles(root);
   const expected = postgresSuiteFiles(root, discovered);
   const layout = toLayout(postgresShards(root, discovered));
-  const problems = [...layoutProblems(expected, layout)];
+  const problems = [...layoutProblems(expected, layout), ...laneProblems(expected, layout)];
   let after = `${String(expected.length)} Postgres files on ${String(layout.size)} shards`;
   const ref = flagValue("--against");
   if (ref !== undefined) {

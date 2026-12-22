@@ -69,7 +69,7 @@ postgresTest(
                 const first = await tx.notes.find({ limit: 5 });
                 expect(first.length).toBe(1);
                 await admin.unsafe(
-                  "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'okmodel' and state = 'idle in transaction' and pid <> pg_backend_pid()",
+                  `select pg_terminate_backend(pid) from pg_stat_activity where usename = '${role}' and application_name = 'okmodel' and state = 'idle in transaction' and pid <> pg_backend_pid()`,
                 );
                 await Bun.sleep(30);
                 await pool.execute("select 1").catch(() => undefined);

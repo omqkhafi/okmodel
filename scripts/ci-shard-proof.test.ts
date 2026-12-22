@@ -7,7 +7,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { layoutAtRef, layoutDifference, layoutProblems } from "./ci-shard-proof.js";
+import { layoutAtRef, layoutDifference, layoutProblems, laneProblems } from "./ci-shard-proof.js";
+import { POSTGRES_SERIAL_LANE } from "./postgres-serial-lane.js";
 
 test("a layout with each file once is exact", () => {
   const layout = new Map([
@@ -135,3 +136,12 @@ test("the layout at a ref resolves the sibling scripts the ref's file imports", 
     rmSync(repo, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("a serial lane entry that the suite does not run is a problem", () => {
+  const all = POSTGRES_SERIAL_LANE.map((item) => item.file);
+  expect(laneProblems(all, new Map([["s1", all]]))).toEqual([]);
+  const [first = "", ...rest] = all;
+  expect(laneProblems(rest, new Map([["s1", rest]]))).toEqual([
+    `${first} is in the serial lane and is not a file that has to run`,
+  ]);
+});

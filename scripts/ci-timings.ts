@@ -3,8 +3,10 @@
  *
  * The job runs `bun test --timings=<file> --update-timings`, which writes
  * `{ "version": 1, "files": { "<path>": <ms> } }` after the run. This script
- * reads that file and appends a table of the slowest files. It never fails
- * the job: a missing or unknown file is reported in the summary and exits 0.
+ * reads that file and appends a table of the slowest files. It also prints the
+ * file as one `okm-timings:` log line, which `scripts/ci-shard-timings.ts`
+ * reads back from a finished run. It never fails the job: a missing or unknown
+ * file is reported in the summary and exits 0.
  *
  *   bun ./scripts/ci-timings.ts <timings.json> "<job name>"
  *   bun ./scripts/ci-timings.ts missing <measured.json> <committed.json> "<job name>"
@@ -16,7 +18,13 @@
 
 import { appendFileSync, readFileSync } from "node:fs";
 
-import { medianWeight, missingSummary, missingTimings, parseTimings } from "./ci-shard-timings.js";
+import {
+  medianWeight,
+  missingSummary,
+  missingTimings,
+  parseTimings,
+  timingsLine,
+} from "./ci-shard-timings.js";
 
 /** How many files the summary lists. */
 export const SLOWEST_FILES = 15;
@@ -117,6 +125,20 @@ export function missingFromFiles(measuredPath: string, committedPath: string, jo
   }
 }
 
+/**
+ * Prints the measured file as the log line a refresh reads. A file that cannot be read prints
+ * nothing: the summary already says why.
+ *
+ * @param path - File written by `bun test --update-timings`
+ */
+function printTimings(path: string): void {
+  try {
+    process.stdout.write(`${timingsLine(readFileSync(path, "utf8"))}\n`);
+  } catch {
+    return;
+  }
+}
+
 function emit(markdown: string): void {
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (markdown !== "" && summary !== undefined && summary.length > 0) {
@@ -137,6 +159,7 @@ if (import.meta.main && process.argv[2] === "missing") {
     );
     process.exit(0);
   }
+  printTimings(measured);
   emit(missingFromFiles(measured, committed, job));
 } else if (import.meta.main) {
   const [path, job = "tests"] = process.argv.slice(2);
@@ -144,5 +167,6 @@ if (import.meta.main && process.argv[2] === "missing") {
     console.error('usage: bun ./scripts/ci-timings.ts <timings.json> "<job name>"');
     process.exit(0);
   }
+  printTimings(path);
   emit(summaryFromFile(path, job));
 }

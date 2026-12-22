@@ -198,8 +198,10 @@ jobs:
 
   test:
     # Bun deals the changed files to the shards by the committed per-file times
-    # (`tests/fixtures/ci-timings/changed.json`). The run measures this shard's
-    # files into a scratch copy, and the last step lists any file with no time.
+    # (`tests/fixtures/ci-timings/changed.json`), and runs each shard's files on
+    # one worker per core (`--parallel`), slowest first. The run measures this
+    # shard's files into a scratch copy, and the last step prints it for
+    # `scripts/ci-shard-timings.ts` and lists any file with no time.
     name: test / changed (${{ matrix.shard }})
     needs: build
     if: github.event.action != 'edited' || github.event.changes.title
@@ -227,7 +229,7 @@ jobs:
           git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}"
           merge="$(git merge-base HEAD "${{ github.event.pull_request.base.sha }}")"
           cp tests/fixtures/ci-timings/changed.json "$RUNNER_TEMP/changed-timings.json"
-          bun test --changed="$merge" --shard="${{ matrix.shard }}" --timings="$RUNNER_TEMP/changed-timings.json" --update-timings --pass-with-no-tests
+          bun test --changed="$merge" --parallel --shard="${{ matrix.shard }}" --timings="$RUNNER_TEMP/changed-timings.json" --update-timings --pass-with-no-tests
 
       # Once per run, on the first shard, so the other shards do not repeat it.
       - name: Cross-cutting tests

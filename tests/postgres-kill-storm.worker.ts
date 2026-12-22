@@ -20,7 +20,7 @@ process.on("unhandledRejection", (error: unknown) => {
   crashes.push(typeof query === "string" ? `${message}\n${query}` : message);
 });
 
-const url = primaryUrl();
+const url = process.argv[2] ?? primaryUrl();
 const pool = open({ url, max: 4 });
 const killer = postgres(url, { max: 1, fetch_types: false });
 let killing = true;
@@ -28,7 +28,7 @@ const kill = (async () => {
   while (killing) {
     await killer
       .unsafe(
-        "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'okmodel' and pid <> pg_backend_pid()",
+        "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'okmodel' and datname = current_database() and pid <> pg_backend_pid()",
       )
       .catch(() => undefined);
     await Bun.sleep(5);

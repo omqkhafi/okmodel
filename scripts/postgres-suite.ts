@@ -18,6 +18,11 @@
  * file that passed, so the full run stays the authority and a `--failed` pass says so.
  * With `CI` set nothing is recorded and `--failed` runs everything.
  *
+ * With `--shard`, the files run in two steps: `bun test --parallel=2` over every file that is not
+ * in the serial lane (`scripts/postgres-serial-lane.ts`), then the lane one file at a time. Both
+ * steps always run, so one failure does not hide the other step's. Without `--shard` the whole
+ * suite runs one file at a time.
+ *
  * While the files run, the primary's connection count is sampled every 2 s. The peak and
  * `max_connections` go to the job summary, and a peak at 70% of the limit or more prints a
  * warning. It never fails the run.
@@ -29,8 +34,14 @@ import { join, relative, sep } from "node:path";
 
 import { postgresVersionFromEnv, type PostgresVersion } from "../packages/harness/src/version.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
-import { parsePostgresShard, postgresShards, type PostgresShard } from "./ci-postgres-shards.js";
+import {
+  SHARD_WORKERS,
+  parsePostgresShard,
+  postgresShards,
+  type PostgresShard,
+} from "./ci-postgres-shards.js";
 import { POSTGRES_EXCLUSIONS, type PostgresExclusion } from "./postgres-exclusions.js";
+import { splitSerialLane } from "./postgres-serial-lane.js";
 import { repoRoot } from "./root.js";
 import {
   cachesOff,
@@ -204,6 +215,30 @@ async function preflightPostgres(files: number): Promise<void> {
   }
 }
 
+/** One `bun test` invocation of a run. */
+export type SuiteStep = {
+  /** Flags before the files. */
+  readonly flags: readonly string[];
+  /** Test files, repository-root paths. */
+  readonly files: readonly string[];
+};
+
+/**
+ * The `bun test` invocations for one run: the parallel batch and then the serial lane on a shard,
+ * or one serial run of everything. A step with no files is left out.
+ *
+ * @param files - Files to run
+ * @param sharded - Whether this is one CI shard
+ * @returns The steps, in order
+ */
+export function suiteSteps(files: readonly string[], sharded: boolean): readonly SuiteStep[] {
+  const split = sharded ? splitSerialLane(files) : { parallel: [], serial: files };
+  return [
+    { flags: [`--parallel=${String(SHARD_WORKERS)}`], files: split.parallel },
+    { flags: [], files: split.serial },
+  ].filter((step) => step.files.length > 0);
+}
+
 /**
  * Runs `bun test` on these files against the topology.
  *
@@ -211,7 +246,7 @@ async function preflightPostgres(files: number): Promise<void> {
  * @param files - Test files
  * @param env - Extra environment for the children
  * @param extra - Flags before the files
- * @param track - Whether to report which files failed. Off in CI, which runs `bun test` as it always did
+ * @param track - Whether to report which files failed. Off in CI
  * @returns The exit code and the files that failed, when tracked
  */
 async function runBunTest(
@@ -222,11 +257,12 @@ async function runBunTest(
   track: boolean,
 ): Promise<TestRun> {
   // CI names a fresh file here; Bun writes per-file durations to it after
-  // the run and `scripts/ci-timings.ts` lists the slowest in the summary.
+  // each step and `scripts/ci-timings.ts` reads it.
   const timings = process.env.OKM_TEST_TIMINGS;
   const flags =
     timings === undefined || timings === "" ? [] : [`--timings=${timings}`, "--update-timings"];
-  const args = [...flags, ...extra, ...files];
+  // `./` makes each argument a path. A bare one is a filter that could pull in a lane file.
+  const args = [...flags, ...extra, ...files.map((file) => `./${file}`)];
   const childEnv = { ...process.env, REQUIRE_DOCKER: "1", ...env };
   if (track) return runTracked(root, args, childEnv);
   const proc = Bun.spawn(["bun", "test", ...args], {
@@ -238,6 +274,36 @@ async function runBunTest(
   const code = await proc.exited;
   if (code === null) throw new Error("bun test did not exit");
   return { code, ran: [], failed: [] };
+}
+
+/**
+ * Runs every step, also after one fails, and reports them as one run.
+ *
+ * @param root - Repository root
+ * @param steps - From {@link suiteSteps}
+ * @param env - Extra environment for the children
+ * @param extra - Flags before each step's files. With `--bail` a failed step is the last one
+ * @param track - Whether to report which files failed
+ * @returns The first non-zero exit code, or 0, and the files of every step
+ */
+async function runSteps(
+  root: string,
+  steps: readonly SuiteStep[],
+  env: Readonly<Record<string, string | undefined>>,
+  extra: readonly string[],
+  track: boolean,
+): Promise<TestRun> {
+  let code = 0;
+  const ran: string[] = [];
+  const failed: string[] = [];
+  for (const step of steps) {
+    const run = await runBunTest(root, step.files, env, [...step.flags, ...extra], track);
+    if (code === 0) code = run.code;
+    ran.push(...run.ran);
+    failed.push(...run.failed);
+    if (run.code !== 0 && extra.includes("--bail")) break;
+  }
+  return { code, ran, failed };
 }
 
 /**
@@ -519,7 +585,13 @@ if (import.meta.main) {
   const first =
     toRun.length === 0
       ? { code: 0, ran: [], failed: [] }
-      : await runBunTest(root, toRun, childEnv, rerun ? ["--bail"] : [], track);
+      : await runSteps(
+          root,
+          suiteSteps(toRun, shard !== undefined),
+          childEnv,
+          rerun ? ["--bail"] : [],
+          track,
+        );
   let code = first.code;
   if (track) {
     writeState(path, {

@@ -46,6 +46,7 @@ const SUITE_DEFINITION: ReadonlySet<string> = new Set([
   ".github/workflows/postgres-suite.yml",
   "scripts/ci-postgres-shards.ts",
   "scripts/postgres-exclusions.ts",
+  "scripts/postgres-serial-lane.ts",
   "scripts/postgres-suite.ts",
 ]);
 

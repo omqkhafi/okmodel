@@ -166,6 +166,7 @@ test("a change to what defines the suite runs the suite", () => {
     ".github/workflows/postgres-suite.yml",
     "scripts/postgres-suite.ts",
     "scripts/postgres-exclusions.ts",
+    "scripts/postgres-serial-lane.ts",
     "scripts/ci-postgres-shards.ts",
   ]) {
     expect(postgres18Relevant([path]), path).toBe(true);

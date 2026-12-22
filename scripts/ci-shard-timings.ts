@@ -9,16 +9,19 @@
  * - `changed.json`: every file, measured with no database (a `test /` job). The `test / changed`
  *   shards pass it to `bun test --timings` so Bun balances `--shard` by it.
  *
- * A time comes from the log of a finished CI job: under GitHub Actions Bun opens one log group per
- * test file, so the gap between two group lines is that file's duration. It is the number Bun's own
- * `--update-timings` writes. A refresh takes the median over several runs.
+ * A time comes from Bun's own `--update-timings` JSON. A CI job runs `bun test` with it, and
+ * `scripts/ci-timings.ts` prints that file as one `okm-timings:` line in the job log, which a
+ * refresh reads. The gap between two log groups is not a duration: with `--parallel` several files
+ * run at once and their output arrives as each one ends. A refresh takes the median over several
+ * runs. A run from before the line was printed has no times in it.
  *
  *   bun ./scripts/ci-shard-timings.ts refresh postgres --run 47828537768 --run 47824288913
  *   bun ./scripts/ci-shard-timings.ts refresh changed --run <Before release run id>
  *   bun ./scripts/ci-shard-timings.ts refresh postgres job1.log job2.log
  *
  * `--run` reads the finished jobs of a run with `gh api` (`--repo owner/name` when the checkout has
- * no GitHub remote; `--version 18` picks the Postgres major). Plain arguments are saved job logs.
+ * no GitHub remote; `--version 18` picks the Postgres major). Plain arguments are saved job logs, or
+ * timings files a local `bun test --timings=<file> --update-timings` wrote (`*.json`).
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -95,38 +98,35 @@ export function formatTimings(timings: Timings): string {
   return `{\n  "version": 1,\n  "files": {\n${lines.join(",\n")}\n  }\n}\n`;
 }
 
+/** What starts the line a CI job prints its timings file on. */
+export const TIMINGS_LINE = "okm-timings: ";
+
 /**
- * Per-file durations in the log of one `bun test` run.
+ * The log line for a timings file's text.
  *
- * Bun prints `##[group]<file>:` for each file when it runs under GitHub Actions. The duration of a
- * file is the time to the next group line, and the last one of a run ends at its `Ran N tests across
- * M files` line, so a job that runs `bun test` twice is read as two runs. A run with no such summary
- * line has no usable last file, which is left out.
+ * @param text - JSON `bun test --update-timings` wrote
+ * @returns One line, without a newline
+ * @throws When the text is not Bun's timings format
+ */
+export function timingsLine(text: string): string {
+  parseTimings(text);
+  return `${TIMINGS_LINE}${JSON.stringify(JSON.parse(text))}`;
+}
+
+/**
+ * Per-file durations in a job log: every {@link TIMINGS_LINE} line.
  *
  * @param log - The text of a job log
- * @returns File to milliseconds. A file named twice keeps its longer time
+ * @returns File to milliseconds, empty when the log has no such line. A file named twice keeps its
+ * longer time
  */
 export function durationsFromLog(log: string): Map<string, number> {
   const durations = new Map<string, number>();
-  let open: { readonly file: string; readonly at: number } | undefined;
-  const close = (at: number): void => {
-    if (open === undefined || Number.isNaN(at) || Number.isNaN(open.at)) return;
-    const ms = Math.max(0, Math.round(at - open.at));
-    durations.set(open.file, Math.max(durations.get(open.file) ?? 0, ms));
-  };
-  for (const raw of log.split("\n")) {
-    const line = raw.replace(/^\uFEFF/, "").trimEnd();
-    const group = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) ##\[group\](\S+\.test\.[cm]?[jt]sx?):$/.exec(line);
-    if (group !== null) {
-      const at = Date.parse(group[1] ?? "");
-      close(at);
-      open = { file: group[2] ?? "", at };
-      continue;
-    }
-    const done = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) Ran \d+ tests? across \d+ files?\./.exec(line);
-    if (done !== null) {
-      close(Date.parse(done[1] ?? ""));
-      open = undefined;
+  for (const line of log.split("\n")) {
+    const json = /(?:^\uFEFF?|Z )okm-timings: (\{.*\})\s*$/.exec(line)?.[1];
+    if (json === undefined) continue;
+    for (const [file, ms] of parseTimings(json)) {
+      durations.set(file, Math.max(durations.get(file) ?? 0, ms));
     }
   }
   return durations;
@@ -281,9 +281,10 @@ if (import.meta.main) {
     if (flags.has(arg)) index += 1;
     else logs.push(arg);
   }
-  const samples: Map<string, number>[] = logs.map((path) =>
-    durationsFromLog(readFileSync(path, "utf8")),
-  );
+  const samples: ReadonlyMap<string, number>[] = logs.map((path) => {
+    const text = readFileSync(path, "utf8");
+    return path.endsWith(".json") ? parseTimings(text) : durationsFromLog(text);
+  });
   if (runs.length > 0) {
     const repo =
       optionValues(rest, "--repo")[0] ?? process.env.GITHUB_REPOSITORY ?? repoFromOrigin();
@@ -299,6 +300,10 @@ if (import.meta.main) {
   }
   if (samples.length === 0) {
     console.error("no job logs: pass --run <id> or log files");
+    process.exit(1);
+  }
+  if (samples.every((sample) => sample.size === 0)) {
+    console.error(`no ${TIMINGS_LINE.trim()} line in these logs: the runs are older than the line`);
     process.exit(1);
   }
   const next = refreshTimings(readTimings(root, kind), samples, (file) =>

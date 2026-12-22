@@ -28,7 +28,7 @@ try {
   await pool.execute("select 1");
   await new Promise((r) => setTimeout(r, 50));
   const rows = await admin.unsafe<{ pid: number }[]>(
-    "select pid from pg_stat_activity where application_name = 'okmodel' and state = 'idle' and pid <> pg_backend_pid()",
+    "select pid from pg_stat_activity where application_name = 'okmodel' and datname = current_database() and state = 'idle' and pid <> pg_backend_pid()",
   );
   for (const row of rows) {
     await admin.unsafe(`select pg_terminate_backend(${String(row.pid)})`);

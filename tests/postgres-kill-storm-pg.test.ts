@@ -7,7 +7,7 @@ import { expect } from "bun:test";
 
 import { open } from "../src/adapters/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import postgres from "postgres";
 
@@ -17,13 +17,15 @@ postgresTest(
   gate,
   "a backend kill before the first reserve still allows a reserve",
   async () => {
-    const url = primaryUrl();
+    // The kill is scoped to this database, so it ends no other file's backends.
+    const database = await createIsolatedDatabase();
+    const url = database.url;
     const pool = open({ url, max: 2 });
     const admin = postgres(url, { max: 1, fetch_types: false });
     try {
       await pool.execute("select 1");
       await admin.unsafe(
-        "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'okmodel' and pid <> pg_backend_pid()",
+        "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'okmodel' and datname = current_database() and pid <> pg_backend_pid()",
       );
       await Bun.sleep(50);
       const connection = await pool.reserve?.();
@@ -34,6 +36,7 @@ postgresTest(
     } finally {
       await admin.end({ timeout: 1 });
       await pool.close();
+      await database.close();
     }
   },
   20_000,
@@ -43,7 +46,8 @@ postgresTest(
   gate,
   "every in-flight call settles under a kill storm",
   async () => {
-    const proc = Bun.spawn(["bun", "tests/postgres-kill-storm.worker.ts"], {
+    const database = await createIsolatedDatabase();
+    const proc = Bun.spawn(["bun", "tests/postgres-kill-storm.worker.ts", database.url], {
       cwd: repoRoot(),
       stdout: "pipe",
       stderr: "pipe",
@@ -54,6 +58,7 @@ postgresTest(
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
+    await database.close();
     expect(code, stderr).toBe(0);
     const line = stdout.trim().split("\n").at(-1) ?? "";
     const report = JSON.parse(line) as {
