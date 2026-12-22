@@ -61,6 +61,9 @@ test("every code is an offline pair or needs a database", async () => {
     "OKM1707",
     "OKM1708",
     "OKM1710",
+    "OKM1711",
+    "OKM1712",
+    "OKM1713",
     "OKM1801",
     "OKM1802",
     "OKM1803",
@@ -171,12 +174,15 @@ test("one error object per code matches the errors schema", () => {
 });
 
 test("the index and ERROR_FIXES name the kind an OkmError carries, and the three write-truth codes are not retried", () => {
-  // The four codes that pass another kind than their code maps to.
+  // The codes that pass another kind than their code maps to.
   const passed = new Map([
     ["OKM1522", "conflict"],
     ["OKM1825", "forbidden"],
     ["OKM1850", "forbidden"],
     ["OKM1851", "forbidden"],
+    ["OKM1711", "forbidden"],
+    ["OKM1712", "forbidden"],
+    ["OKM1713", "forbidden"],
   ]);
   for (const row of errorCodeRows()) {
     const thrown = new OkmError(row.code, row.summary);

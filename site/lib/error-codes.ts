@@ -34,6 +34,9 @@ export function registryKind(code: string): string {
     case "OKM1825":
     case "OKM1850":
     case "OKM1851":
+    case "OKM1711":
+    case "OKM1712":
+    case "OKM1713":
       return "forbidden";
     default:
       return new OkmError(code, code).kind;

@@ -1,0 +1,144 @@
+/**
+ * `adhoc()` on a read-only client: one statement the operator typed.
+ *
+ * The statement is a subquery of a `NO SCROLL` cursor, declared with a bound parameter. The
+ * parameter forces the extended protocol, so the server parses one command and refuses a second
+ * one: with the simple protocol `select 1; commit; insert ...` would run all three. The unit is
+ * `READ ONLY`, runs as the session role with its settings, and ends in `ROLLBACK`.
+ * See decision:a-read-only-client-runs-every-unit-read-only.
+ *
+ * This module is a lazy chunk. A client that never calls `adhoc` does not load it.
+ */
+
+import type { DriverPool, WireValue } from "../../contracts/driver.js";
+import { OkmError } from "../../contracts/error.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
+import type { AdhocResult } from "../types.js";
+import { bare, settleCall, type Session } from "../client.js";
+import { mapScopeError, preludeOf } from "../tenancy/scope-pool.js";
+import { ReadOnlyRoleError } from "./read-only.js";
+
+const DEFAULT_LIMIT = 1000;
+const MAX_LIMIT = 100_000;
+
+/** `syntax_error`, `feature_not_supported`, and `read_only_sql_transaction`. */
+const REFUSED = new Set(["42601", "0A000", "25006"]);
+
+/**
+ * Runs one read statement and returns its cells as wire text.
+ *
+ * @param held - The client's session
+ * @param text - One `SELECT`, `WITH`, `VALUES`, or `TABLE` statement
+ * @param options - `{ limit }`, 1000 rows when absent
+ * @param required - Throws OKM1709 when the client skipped a required `with()`
+ * @returns Column names, rows, and whether the limit cut them
+ */
+export async function adhoc(
+  held: object,
+  text: unknown,
+  options: unknown,
+  required: (() => never) | undefined,
+): Promise<AdhocResult> {
+  const session = held as Session;
+  const readOnly = session.readOnly;
+  if (readOnly === undefined) {
+    throw new OkmError("OKM1120", "adhoc() needs a read-only client.", {
+      fix: { summary: "Pass readOnly to connect()." },
+    });
+  }
+  if (session.tx !== undefined) {
+    throw new OkmError("OKM1120", "adhoc() runs a unit of its own, not inside tx().", {
+      fix: { summary: "Call adhoc() on the client, outside the callback." },
+    });
+  }
+  const tenancy = session.schema.tenancy;
+  if (tenancy !== undefined && tenancy.strategy !== "rls") {
+    throw new OkmError("OKM1702", "adhoc() on a column tenancy would read every tenant.", {
+      fix: { summary: 'Use tenancy strategy "rls", so the database filters the statement.' },
+    });
+  }
+  const body = readText(text);
+  const limit = readLimit(options);
+  required?.();
+  await session.connected;
+  const inner = bare(session.pool) as DriverPool & { okmEnsure?: () => Promise<void> };
+  await inner.okmEnsure?.();
+  if (readOnly.remote()) throw new ReadOnlyRoleError("remote", "", "primary");
+  const timeout = session.timeouts?.statement;
+  const run = timeout === undefined ? undefined : { timeout };
+  const rls = tenancy !== undefined;
+  const prelude = preludeOf(
+    rls ? (session.scope as Parameters<typeof preludeOf>[0]) : undefined,
+    session.settings,
+    session.role,
+    session.signer,
+  );
+  const conn = await inner.reserve!();
+  try {
+    await conn.execute("begin read only", [], run);
+    try {
+      await conn.execute(prelude.text, prelude.params, run);
+    } catch (error) {
+      mapScopeError(prelude, error);
+    }
+    const bound: readonly WireValue[] = ["true"];
+    await conn.execute(
+      `declare okm_adhoc no scroll cursor for select * from (\n${body}\n) okm_q where $1::boolean`,
+      bound,
+      run,
+    );
+    const fetched = await conn.execute(
+      `fetch forward ${String(limit + 1)} from okm_adhoc`,
+      [],
+      run,
+    );
+    // A result carries no column names. One all-null row of the same shape, as JSON, does.
+    const named = await conn.execute(
+      `select okm_k from (select row_to_json(okm_h.*) as okm_j from (select okm_q.* from (select 1) okm_one left join (\n${body}\n) okm_q on false) okm_h where $1::boolean) okm_r, json_object_keys(okm_r.okm_j) okm_k`,
+      bound,
+      run,
+    );
+    return {
+      columns: named.rows.map((row) => String(row[0])),
+      rows: fetched.rows.slice(0, limit) as AdhocResult["rows"],
+      truncated: fetched.rows.length > limit,
+    };
+  } catch (error) {
+    const sqlstate = (error as { sqlstate?: unknown }).sqlstate;
+    if (typeof sqlstate === "string" && REFUSED.has(sqlstate)) {
+      throw new OkmError("OKM1713", "adhoc() refused the statement. Nothing was changed.", {
+        kind: "forbidden",
+        fields: { sqlstate },
+        cause: error,
+        fix: { summary: "Pass one SELECT, WITH, VALUES, or TABLE statement that only reads." },
+      });
+    }
+    return settleCall(session, error);
+  } finally {
+    await conn.execute("rollback").catch(() => undefined);
+    // Release sends RESET ALL and pg_advisory_unlock_all().
+    await conn.release();
+  }
+}
+
+/** The statement without its trailing semicolons, which a subquery cannot hold. */
+function readText(text: unknown): string {
+  if (typeof text !== "string" || text.trim() === "") {
+    refuseValue("adhoc()", "the statement", text, "Pass one SQL statement.");
+  }
+  return text.replace(/[\s;]+$/, "");
+}
+
+function readLimit(options: unknown): number {
+  if (options === undefined) return DEFAULT_LIMIT;
+  if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    refuseValue("adhoc()", "the options", options, "Pass { limit }.");
+  }
+  closedKeys("adhoc()", options, ["limit"]);
+  const limit = (options as { readonly limit?: unknown }).limit;
+  if (limit === undefined) return DEFAULT_LIMIT;
+  if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_LIMIT) {
+    refuseValue("adhoc()", "the option `limit`", limit, "Pass an integer from 1 to 100000.");
+  }
+  return limit as number;
+}

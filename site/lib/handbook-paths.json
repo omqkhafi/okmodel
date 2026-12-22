@@ -39,6 +39,7 @@
   "/docs/operate/production-checklist",
   "/docs/operate/protected-targets-and-roles",
   "/docs/operate/query-limits",
+  "/docs/operate/read-only-client",
   "/docs/operate/replicas-and-topology",
   "/docs/operate/session-and-pool",
   "/docs/operate/session-settings",

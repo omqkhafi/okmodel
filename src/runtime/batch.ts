@@ -41,6 +41,7 @@ export async function batch(
   replica: true | undefined,
 ): Promise<readonly unknown[]> {
   try {
+    if (session.readOnly !== undefined) throw session.readOnly.refused("batch");
     if (replica !== undefined) {
       throw new OkmError(
         "OKM1840",

@@ -84,6 +84,7 @@ export async function runProcedure(
   args: unknown,
   options: unknown,
 ): Promise<unknown> {
+  if (session.readOnly !== undefined) throw session.readOnly.refused("call");
   const routine = readSpec(spec);
   const call = readOptions(options);
   await session.connected;

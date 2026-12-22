@@ -214,6 +214,8 @@ export function preludeOf(
     pairs.push("unscoped" in tenant ? ["app.unscoped", "on"] : ["app.tenant", tenant.value]);
   }
   pairs.push(...(settings ?? []));
+  // A read-only client wraps a session that has nothing to set.
+  if (pairs.length === 0) return { text: "select 1" };
   const calls = pairs.map((_, at) => `set_config($${2 * at + 1}, $${2 * at + 2}, true)`);
   return { text: `select ${calls.join(", ")}`, params: pairs.flat() };
 }

@@ -771,6 +771,27 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "Revoke the grant or the membership the message names, so only the migration role reaches okm_session_keys. If the table is missing, apply the schema with okm migrate apply.",
   },
   {
+    code: "OKM1711",
+    title: "Read-only client",
+    summary:
+      "A client opened with connect({ readOnly }) was asked to write or to take SQL of its own: insert, update, upsert, delete, archive, restore, a write inside tx(), watch, listen, call(), batch(), raw, or trusted(). Nothing was sent. The operation field names the call.",
+    fix: "Write with a client opened without readOnly. For an ad hoc read, call adhoc() on the read-only client.",
+  },
+  {
+    code: "OKM1712",
+    title: "Read-only role can write",
+    summary:
+      "The startup check of a read-only client found a way to change data. The reason field says which: role-writable (the view role holds INSERT, UPDATE, DELETE, or TRUNCATE on a catalog table, or USAGE or UPDATE on a sequence of its schema), login-writable (the login holds one, directly, through PUBLIC, or inherited), or remote (the login can execute dblink or postgres_fdw functions, refused when adhoc() is called).",
+    fix: "Give the view role SELECT only. Grant a writing role to the login WITH INHERIT FALSE. Revoke EXECUTE on dblink and postgres_fdw functions from PUBLIC.",
+  },
+  {
+    code: "OKM1713",
+    title: "Ad hoc statement refused",
+    summary:
+      "The server refused an adhoc() statement: it was more than one command, it was not a query that fits a cursor, or it tried to write in a READ ONLY transaction. Nothing was changed.",
+    fix: "Pass one SELECT, WITH, VALUES, or TABLE statement that only reads.",
+  },
+  {
     code: "OKM1924",
     title: "Policy declaration",
     summary:

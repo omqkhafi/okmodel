@@ -53,6 +53,8 @@ type LaneSession = {
   readonly timeouts?: { readonly statement?: number };
   /** Set by `guarded()`. A raw call asks it first. */
   readonly guard?: CallGuard;
+  /** Set on a read-only client, which runs no raw text: it could set the role back. */
+  readonly readOnly?: { refused(operation: string): OkmError };
   /** From `hatches.trusted`. Throws OKM1703 for a caller that may not use `trusted()`. */
   readonly vetTrusted?: (settings: LaneSession["settings"]) => void;
   /** `db.with()` values as setting name and wire text. Absent on the root client. */
@@ -285,6 +287,8 @@ export function raw(
   third: unknown,
   fourth?: unknown,
 ): Promise<readonly unknown[] | CountRows> {
+  const readOnly = peekSession(handle)?.readOnly;
+  if (readOnly !== undefined) return Promise.reject(readOnly.refused("raw"));
   if (isCount(second)) {
     if (typeof third === "function" || isCount(third)) bothForms();
     return rawCount(handle, second, third, fourth);

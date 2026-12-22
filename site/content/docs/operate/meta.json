@@ -14,6 +14,7 @@
     "startup-check",
     "replicas-and-topology",
     "session-settings",
+    "read-only-client",
     "observability",
     "errors"
   ]

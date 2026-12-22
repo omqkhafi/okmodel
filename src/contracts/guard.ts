@@ -90,7 +90,7 @@ export function guarded(guard: CallGuard): ClientFeature {
 
 /** The kind of a call. A locking `find` takes row locks, so it writes. */
 function kindOf(method: string, first: unknown): CallKind {
-  if (method === "raw") return "raw";
+  if (method === "raw" || method === "adhoc") return "raw";
   const lock = (first as { readonly lock?: unknown } | null | undefined)?.lock;
   return READS.includes(` ${method} `) && (method !== "find" || lock === undefined)
     ? "read"
@@ -237,7 +237,7 @@ function guardClient(
 ): void {
   wrap(
     client,
-    ["batch", "notify", "advisoryLock", Symbol.for("okm.procedure"), LISTEN],
+    ["batch", "notify", "advisoryLock", "adhoc", Symbol.for("okm.procedure"), LISTEN],
     undefined,
     guard,
     refuse,

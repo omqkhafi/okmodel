@@ -253,10 +253,11 @@ function contributeRoles(
 }
 
 /**
- * EXECUTE on the signed-context getters for every declared role a policy names.
+ * EXECUTE on the signed-context getters for every declared role a policy names, and the reporting role.
  *
  * A getter runs as its caller, and the policy calls it, so a role in `to:` that cannot execute it
- * is refused before the policy reads a row. PUBLIC holds EXECUTE until a project revokes it. The
+ * is refused before the policy reads a row. The reporting role reads through the generated tenant
+ * policies, which name no role. PUBLIC holds EXECUTE until a project revokes it. The
  * namespace USAGE follows from the grant.
  */
 function noteSessionAccess(
@@ -271,6 +272,8 @@ function noteSessionAccess(
     }
     for (const role of object.definition.roles ?? []) named.add(role);
   }
+  const reporting = roles.find((entry) => entry.key === "reporting")?.name;
+  if (reporting !== undefined) named.add(reporting);
   const migration = roles.find((entry) => entry.key === "migration")?.name;
   const declared = roles
     .filter((entry) => named.has(entry.name) && entry.name !== migration)

@@ -3451,6 +3451,26 @@ type SessionMethods<C, S extends QuerySchema, Root extends boolean> = {
   with(
     values: SessionValues<SettingsOf<C>>,
   ): Root extends true ? Connected<S, C> : ScopedClient<S, C>;
+  /**
+   * Runs one read statement the operator typed, on a client opened with `connect({ readOnly })`.
+   *
+   * It runs `READ ONLY`, as the session role with the client's tenant and settings, and is rolled
+   * back. A second statement, and anything that writes, is OKM1713. Cells are the driver's text.
+   * `.sensitive()` is not applied to them. A client without `readOnly` is OKM1120.
+   *
+   * @param text - One `SELECT`, `WITH`, `VALUES`, or `TABLE` statement
+   * @param options - `limit` is the most rows returned, 1000 when absent
+   */
+  adhoc(text: string, options?: { readonly limit?: number }): Promise<AdhocResult>;
+};
+
+/** What `adhoc()` returns. */
+export type AdhocResult = {
+  readonly columns: readonly string[];
+  /** Each row in column order, as driver text. SQL `NULL` is `null`. */
+  readonly rows: readonly (readonly (string | null)[])[];
+  /** True when the statement had more rows than the limit. */
+  readonly truncated: boolean;
 };
 
 /** A client whose tables are already inside one tenant or an unscoped reason. */
@@ -3585,6 +3605,15 @@ export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limit
    * Adds `db.with()`. Postgres only.
    */
   readonly session?: C;
+  /**
+   * Opens a client that only reads. Needs `session`.
+   *
+   * Every unit is one `READ ONLY` transaction, and writes, raw SQL, `call()`, `listen`, and
+   * `watch` are refused before SQL (OKM1711). `true` is for a login that row-level security
+   * already binds. `{ role }` names the reporting role in SQL: this client uses it in place of the
+   * session's role, so the login may have `BYPASSRLS`. `adhoc()` is its one SQL path.
+   */
+  readonly readOnly?: boolean | { readonly role: string };
   /**
    * Build artifact. When set, its hash is the code's catalog hash.
    * The JSON is checked only when the database hash differs.
