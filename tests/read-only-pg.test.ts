@@ -65,6 +65,19 @@ function urlAs(base: string, user: string): string {
   return url.href;
 }
 
+/**
+ * The statements that stop and start the login inheriting the writing role. A membership takes the
+ * option from PostgreSQL 16. Before it, only the login's own INHERIT attribute does.
+ */
+async function inheritance(admin: any, n: Names): Promise<{ off: string; on: string }> {
+  const [row] = await admin.unsafe("select current_setting('server_version_num') as v");
+  if (Number(row.v) < 160_000) {
+    return { off: `alter role ${n.console} noinherit`, on: `alter role ${n.console} inherit` };
+  }
+  const grant = `grant ${n.app} to ${n.console} with inherit`;
+  return { off: `${grant} false`, on: `${grant} true` };
+}
+
 async function install(url: string, n: Names): Promise<void> {
   const admin = openPostgres(url);
   try {
@@ -93,7 +106,8 @@ async function install(url: string, n: Names): Promise<void> {
     await admin.unsafe(`grant select, insert, update, delete on docs, countries to ${n.app}`);
     await admin.unsafe(`grant select on docs, countries to ${n.report}`);
     await admin.unsafe(`grant ${n.report} to ${n.console}`);
-    await admin.unsafe(`grant ${n.app} to ${n.console} with inherit false`);
+    await admin.unsafe(`grant ${n.app} to ${n.console}`);
+    await admin.unsafe((await inheritance(admin, n)).off);
     await admin.unsafe(
       `insert into docs (id, "tenantId", status) values (1, '${A}', 'open'), (2, '${A}', 'sealed'), (3, '${B}', 'open'), (4, '${B}', 'sealed')`,
     );
@@ -345,11 +359,8 @@ postgresTest(
           `revoke truncate on docs from ${n.console}`,
           ["OKM1712", "login-writable"],
         );
-        await during(
-          `grant ${n.app} to ${n.console} with inherit true`,
-          `grant ${n.app} to ${n.console} with inherit false`,
-          ["OKM1712", "login-writable"],
-        );
+        const inherit = await inheritance(admin, n);
+        await during(inherit.on, inherit.off, ["OKM1712", "login-writable"]);
         await during(`alter role ${n.report} bypassrls`, `alter role ${n.report} nobypassrls`, [
           "OKM1707",
           "bypassrls",

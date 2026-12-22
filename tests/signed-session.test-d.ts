@@ -7,6 +7,11 @@ import { columnTenancy, rlsTenancy } from "../src/runtime/tenancy/index.js";
 
 const keys = ["k".repeat(40)];
 
+// The two refused `hatches` calls stay on one line each: TypeScript 6 reports a failed overload at the
+// call, TypeScript 7 at the property, and one line under `@ts-expect-error` covers both.
+const kind = { kind: { type: "text" } } as const;
+const signed = { keys };
+
 sessionSettings(
   { kind: { type: "text" }, scopes: { type: "text[]" } },
   { signed: { keys, maxAge: "30s" }, hatches: { by: "kind", unscoped: ["system"] } },
@@ -15,11 +20,8 @@ sessionSettings(
 // @ts-expect-error a signed setting has no name: it lives inside the context
 sessionSettings({ kind: { name: "app.kind", type: "text" } }, { signed: { keys } });
 
-sessionSettings(
-  // @ts-expect-error `by` names a declared setting
-  { kind: { type: "text" } },
-  { signed: { keys }, hatches: { by: "other", unscoped: ["a"] } },
-);
+// @ts-expect-error `by` names a declared setting
+sessionSettings(kind, { signed, hatches: { by: "other", unscoped: ["a"] } });
 
 sessionSettings(
   { kind: { type: "text" } },
@@ -31,11 +33,8 @@ sessionSettings(
   { hatches: { by: "kind", unscoped: ["a"], trusted: ["a", "b"] } },
 );
 
-sessionSettings(
-  // @ts-expect-error `trusted` is a list of kinds
-  { kind: { type: "text" } },
-  { signed: { keys }, hatches: { by: "kind", trusted: "a" } },
-);
+// @ts-expect-error `trusted` is a list of kinds
+sessionSettings(kind, { signed, hatches: { by: "kind", trusted: "a" } });
 
 const rls = rlsTenancy({ key: "tenantId", type: "uuid" });
 expectTypeOf(rls.tenant).not.toBeAny();
