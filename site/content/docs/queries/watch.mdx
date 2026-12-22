@@ -236,7 +236,7 @@ On a schema with tenancy, a change carries the tenant of its row as the object `
 
 A scoped consumer, `db.for({ tenantId })`, is delivered its own tenant's changes and the truncate. A row change with no tenant on a tenant table is never delivered to it. An unscoped consumer gets every change, and routes it by the tenant:
 
-```ts title="feed-tenant.ts" no-pull
+```ts title="feed-tenant.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { one, schema, table, t } from "okmodel/pg";
 import { From, watch } from "okmodel/pg/watch";
@@ -301,7 +301,7 @@ What is not followed: moving a parent to another tenant writes nothing for the r
 
 The triggers arrive with the next migration, as function replacements and new triggers. Apply it before the new version of the application runs: a `via()` change written by the old trigger has no tenant, and a scoped consumer does not get it.
 
-`okm pull` does not write `tenancy`. In a pulled project, declare it again before the next `generate`, or the migration replaces these triggers with ones that store no tenant.
+`okm pull` reads the tenant key and each `via()` path back from these triggers and writes `tenancy` for them. Column tenancy leaves nothing else in the database that names it, so a schema with no watched tenant table is pulled without `tenancy`: declare it again there. `rlsTenancy()` is read from its policies.
 
 ### One consumer per name
 

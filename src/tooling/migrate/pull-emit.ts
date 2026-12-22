@@ -107,8 +107,62 @@ export type PullEmission = {
   };
 };
 
-/** What a table pulled beside `rlsTenancy()` says about having no key. */
+/** What a table pulled beside tenancy says about having no key. */
 const GLOBAL_REASON = "pulled: the table has no tenant key column";
+
+/** What a pulled `.global()` index or unique says: the database holds it without the key. */
+const GLOBAL_SHAPE_REASON = "pulled: the database does not lead it with the tenant key";
+
+/** One relation a `via()` path walks, on the table that declares it. */
+type PathRelation = { readonly name: string; readonly parent: string; readonly local: string };
+
+/** The `via()` text of a table, and the relations it declares for its own and other paths. */
+type TablePath = { via?: string; readonly relations: PathRelation[] };
+
+/**
+ * Names the relations each pulled `via()` path walks, and writes each path with them.
+ *
+ * A relation is named for its foreign key without the `Id` ending, or for the parent when that
+ * name is taken. Two paths through one foreign key share the relation.
+ */
+function pathRelations(
+  tenancy: PulledTenancy | undefined,
+  tableExports: ReadonlyMap<string, string>,
+  byParent: ReadonlyMap<string, ParentBag>,
+  casing: Casing | undefined,
+): ReadonlyMap<string, TablePath> {
+  const found = new Map<string, TablePath>();
+  const of = (table: string): TablePath => {
+    const held = found.get(table) ?? { relations: [] };
+    found.set(table, held);
+    return held;
+  };
+  for (const [table, steps] of tenancy?.paths ?? []) {
+    const names = steps.map((step) => {
+      const relations = of(step.child).relations;
+      const held = relations.find(
+        (item) => item.local === step.local && item.parent === step.parent,
+      );
+      if (held !== undefined) return held.name;
+      const taken = new Set(
+        (byParent.get(step.child)?.columns ?? []).map((column) =>
+          declaredIdent(column.provenance.source, column.identity.name, casing).toLowerCase(),
+        ),
+      );
+      for (const item of relations) taken.add(item.name.toLowerCase());
+      const short = declaredIdent(undefined, step.local, casing).replace(/(?:_id|Id)$/, "");
+      const free = short.length > 0 && !taken.has(short.toLowerCase());
+      const name = freshIdent(
+        free ? short : (tableExports.get(step.parent) ?? exportNameOf(step.parent)),
+        taken,
+      );
+      relations.push({ name, parent: step.parent, local: step.local });
+      return name;
+    });
+    of(table).via = names.join(".");
+  }
+  return found;
+}
 
 /** A kind the catalog cannot store, counted for the report. */
 export type PullCount = {
@@ -217,7 +271,7 @@ export function emitPull(
   options?: {
     readonly importExt?: PullImportExt;
     readonly casing?: Casing;
-    /** The `rlsTenancy()` the catalog was found to carry. The tables in it are written without the key. */
+    /** The tenancy the catalog was found to carry. The tables in it are written without the key. */
     readonly tenancy?: PulledTenancy;
     /** Tables to write `namespace: "public"` on: the catalog schema is another one. */
     readonly inPublic?: ReadonlySet<string>;
@@ -260,6 +314,7 @@ export function emitPull(
   }
 
   const pulledColumns = pulledColumnNames(tables, byParent, enums, domains, composites, ranges);
+  const paths = pathRelations(options?.tenancy, tableExports, byParent, casing);
   for (const table of tables) {
     const exportName = tableExports.get(table.identity.name);
     if (exportName === undefined) continue;
@@ -285,6 +340,7 @@ export function emitPull(
       comments,
       review?.partitions?.get(table.identity.name),
       options?.inPublic?.has(table.identity.name) === true,
+      paths.get(table.identity.name),
     );
     if (planned === undefined) continue;
     if (planned.identitySequence !== undefined) identitySequences.add(planned.identitySequence);
@@ -545,6 +601,7 @@ function planTable(
   typeComment: ReadonlyMap<string, string> = new Map(),
   partitionFact?: PartitionFacts,
   inPublic = false,
+  path?: TablePath,
 ): PlannedTable | undefined {
   const bag = byParent.get(table.identity.name) ?? {
     columns: [],
@@ -557,10 +614,10 @@ function planTable(
   const fields = new Map<string, string>();
   const columnLines: string[] = [];
   const emitted = new Set<string>();
-  // The tenant key is no column of a tenant table here. A list holds it where `rlsTenancy` keeps the author's order.
-  const pulled = (name: string): boolean =>
-    emitted.has(name) ||
-    (tenancy?.tenantTables.has(table.identity.name) === true && name === tenancy.key);
+  // A tenant key is no column of a tenant table here. A list holds it where tenancy keeps the author's order.
+  const tenantKeys = tenancy?.tenantTables.has(table.identity.name) === true ? tenancy.keys : [];
+  const pulled = (name: string): boolean => emitted.has(name) || tenantKeys.includes(name);
+  for (const key of tenantKeys) fields.set(key, declaredIdent(undefined, key, casing));
   const primary = bag.constraints.find((item) => item.definition.constraintKind === "primaryKey");
   const primaryColumns = primary?.definition.columns ?? [];
   const identityColumn = identityPrimary(bag.columns, primaryColumns);
@@ -734,6 +791,13 @@ function planTable(
       continue;
     }
     if (kind === "unique") {
+      const unique = columnUnique(constraint, tenantKeys, tenancy);
+      const field = fields.get(constraint.definition.columns[0] ?? "") ?? "";
+      const at = columnLines.findIndex((line) => line.startsWith(`    ${jsKey(field)}: `));
+      if (unique !== undefined && at >= 0) {
+        columnLines[at] = (columnLines[at] ?? "").replace(/,$/, `${unique},`);
+        continue;
+      }
       const cols = constraint.definition.columns
         .map((name) => JSON.stringify(fields.get(name) ?? name))
         .join(", ");
@@ -770,19 +834,17 @@ function planTable(
       const local = constraint.definition.columns;
       const references = constraint.definition.references;
       const field = local[0] === undefined ? undefined : fields.get(local[0]);
-      const key =
-        tenancy?.tenantTables.has(table.identity.name) === true &&
-        references !== undefined &&
-        tenancy.tenantTables.has(references.parent.name)
-          ? tenancy.key
-          : undefined;
+      const widened =
+        references !== undefined && tenancy?.tenantTables.has(references.parent.name) === true
+          ? tenantKeys
+          : [];
       const named =
         local.length !== 1 ||
         references === undefined ||
         constraint.definition.deferrable ||
         references?.match === "full" ||
         references?.onDeleteColumns !== undefined ||
-        hasCustomForeignKeyName(constraint, key) ||
+        hasCustomForeignKeyName(constraint, widened) ||
         (field !== undefined && foreign.has(field));
       if (tenancy?.misplaced.has(label) === true) {
         skipped.push(
@@ -809,7 +871,7 @@ function planTable(
           );
           continue;
         }
-        if (!targetIsKey(byParent, references, key)) {
+        if (!targetIsKey(byParent, references, widened)) {
           skipped.push(
             skip(
               constraint,
@@ -821,7 +883,7 @@ function planTable(
           );
           continue;
         }
-        namedForeign.push(foreignKeyLine(constraint, fields, tableExports, key));
+        namedForeign.push(foreignKeyLine(constraint, fields, tableExports, widened));
         continue;
       }
       if (local.length !== 1 || local[0] === undefined || references === undefined) {
@@ -917,7 +979,11 @@ function planTable(
       );
       continue;
     }
-    const written = indexCall(index, fields);
+    const unscoped =
+      tenancy?.globalIndexes.has(label) === true
+        ? `.global(${JSON.stringify(GLOBAL_SHAPE_REASON)})`
+        : "";
+    const written = `${indexCall(index, fields)}${unscoped}`;
     if (written.includes("sql`")) needsSql = true;
     indexLines.push(`      ${written},`);
     needsIndex = true;
@@ -937,6 +1003,18 @@ function planTable(
   }
   if (watchLine !== undefined) options.push(watchLine);
   if (global) options.push(`    tenancy: global(${JSON.stringify(GLOBAL_REASON)}),`);
+  if (path?.via !== undefined) options.push(`    tenancy: via(${JSON.stringify(path.via)}),`);
+  if (path !== undefined && path.relations.length > 0) {
+    options.push("    relations: {");
+    for (const relation of path.relations) {
+      const parent = tableExports.get(relation.parent) ?? exportNameOf(relation.parent);
+      const local = fields.get(relation.local) ?? relation.local;
+      options.push(
+        `      ${jsKey(relation.name)}: one(${JSON.stringify(parent)}, ${JSON.stringify(local)}),`,
+      );
+    }
+    options.push("    },");
+  }
 
   for (const sequence of bag.sequences) {
     const owned =
@@ -964,12 +1042,16 @@ function planTable(
   const needsDeferrable =
     columnLines.some((line) => line.includes("Deferrable.")) ||
     options.some((line) => line.includes("Deferrable."));
-  const imports = importLine(needsTable, needsIndex, needsSql, needsDeferrable);
+  const relates = path !== undefined && path.relations.length > 0;
+  const imports = importLine(needsTable, needsIndex, needsSql, needsDeferrable, relates);
+  const tenancyNames = [...(global ? ["global"] : []), ...(path?.via !== undefined ? ["via"] : [])];
   const sequenceImport =
     (columnLines.some((line) => line.includes("sequence(") || line.includes("Moves.renumber"))
       ? `\nimport { ${columnLines.some((line) => line.includes("Moves.renumber")) ? "Moves, sequence" : "sequence"} } from "okmodel/seq";`
       : "") +
-    (global ? '\nimport { global } from "okmodel/tenancy";' : "") +
+    (tenancyNames.length > 0
+      ? `\nimport { ${tenancyNames.join(", ")} } from "okmodel/tenancy";`
+      : "") +
     typeImports(columnLines)
       .map((line) => `\n${line}`)
       .join("") +
@@ -1080,14 +1162,14 @@ function pulledColumnNames(
 function targetIsKey(
   byParent: ReadonlyMap<string, ParentBag>,
   references: NonNullable<ConstraintObject["definition"]["references"]>,
-  tenantKey: string | undefined,
+  tenantKeys: readonly string[],
 ): boolean {
   const bag = byParent.get(references.parent.name);
   if (bag === undefined) return false;
   // A tenant parent lists its key in a primary key or a unique, and `references` here does not.
   const bare = (columns: readonly string[]): string =>
     columns
-      .filter((name) => name !== tenantKey)
+      .filter((name) => !tenantKeys.includes(name))
       .sort()
       .join("\0");
   const wanted = bare(references.columns);
@@ -1236,14 +1318,13 @@ function foreignKeyLine(
   constraint: ConstraintObject,
   fields: ReadonlyMap<string, string>,
   tableExports: ReadonlyMap<string, string>,
-  tenantKey: string | undefined,
+  tenantKeys: readonly string[],
 ): string {
   const references = constraint.definition.references;
-  const widen = tenantKey === undefined ? [] : [JSON.stringify(tenantKey)];
-  const local = [
-    ...constraint.definition.columns.map((name) => JSON.stringify(fields.get(name) ?? name)),
-    ...widen,
-  ].join(", ");
+  const widen = tenantKeys.map((key) => JSON.stringify(key));
+  const local = [...constraint.definition.columns, ...tenantKeys]
+    .map((name) => JSON.stringify(fields.get(name) ?? name))
+    .join(", ");
   const remote = [
     ...(references?.columns ?? []).map((name) => JSON.stringify(name)),
     ...widen,
@@ -1380,19 +1461,16 @@ function customIndexName(index: IndexObject): string | undefined {
  * longer lists, so `tenantKey` is added to the columns the name is generated from.
  *
  * @param constraint - The foreign key as pulled, without the tenant key
- * @param tenantKey - The key `rlsTenancy` widens this foreign key with, when it does
+ * @param tenantKeys - The keys tenancy widens this foreign key with, empty when it does not
  */
 function hasCustomForeignKeyName(
   constraint: ConstraintObject,
-  tenantKey: string | undefined,
+  tenantKeys: readonly string[],
 ): boolean {
   const expected = deterministicName({
     parent: constraint.identity.parent.name,
     purpose: "foreignKey",
-    nameKey: [
-      ...constraint.definition.columns,
-      ...(tenantKey === undefined ? [] : [tenantKey]),
-    ].join("_"),
+    nameKey: [...constraint.definition.columns, ...tenantKeys].join("_"),
   });
   return constraint.identity.name !== expected;
 }
@@ -1547,7 +1625,7 @@ function schemaText(
   const lines = [`import { ${pgNames.join(", ")} } from "okmodel/pg";`];
   if (sequenceCalls.length > 0) lines.push('import { sequence } from "okmodel/seq";');
   if (needsSession) lines.push('import "okmodel/policy";');
-  if (tenancy !== undefined) lines.push('import { rlsTenancy } from "okmodel/tenancy";');
+  if (tenancy !== undefined) lines.push(`import { ${tenancy.factory} } from "okmodel/tenancy";`);
   if (extensions.length > 0) lines.push('import { extension } from "okmodel/ext";');
   for (const line of routines.imports) lines.push(line);
   const sorted = [...imports].sort((left, right) => compare(left.name, right.name));
@@ -1585,7 +1663,7 @@ ${extensions.map((call) => `    ${call},`).join("\n")}
     tenancy === undefined
       ? ""
       : `,
-  tenancy: rlsTenancy({ key: ${JSON.stringify(tenancy.key)}, type: ${JSON.stringify(tenancy.type)} })`;
+  tenancy: ${tenancy.factory}({ key: ${tenantKeyText(tenancy, casing)}, type: ${JSON.stringify(tenancy.type)} })`;
   const sequenceBlock =
     sequenceCalls.length === 0
       ? ""
@@ -1599,6 +1677,39 @@ export default schema({
   tables: [${tables}]${tenancyBlock}${casingBlock}${extensionBlock}${functionBlock}${triggerBlock}${viewBlock}${sequenceBlock},
 });
 `;
+}
+
+/**
+ * The `.unique()` a column of a tenant table declared, when the constraint is one.
+ *
+ * Tenancy widens it with the keys, or leaves it alone for `.unique({ global })`, and names it
+ * from the column either way. A `unique:` entry would take the SQL name as its own, which is a
+ * different catalog, so it is written back on the column.
+ *
+ * @returns The modifier, or `undefined` for a constraint a `unique:` entry writes
+ */
+function columnUnique(
+  constraint: ConstraintObject,
+  tenantKeys: readonly string[],
+  tenancy: PulledTenancy | undefined,
+): string | undefined {
+  const [column, ...rest] = constraint.definition.columns;
+  if (tenantKeys.length === 0 || column === undefined || rest.length > 0) return undefined;
+  const parent = constraint.identity.parent.name;
+  const global = tenancy?.globalUniques.has(`${parent}.${constraint.identity.name}`) === true;
+  const expected = deterministicName({
+    parent,
+    purpose: "unique",
+    nameKey: global ? column : [...tenantKeys, column].join("_"),
+  });
+  if (constraint.identity.name !== expected) return undefined;
+  return global ? `.unique({ global: ${JSON.stringify(GLOBAL_SHAPE_REASON)} })` : ".unique()";
+}
+
+/** The `key` argument: one field name, or the list `compositeTenancy()` takes. */
+function tenantKeyText(tenancy: PulledTenancy, casing: Casing | undefined): string {
+  const fields = tenancy.keys.map((key) => JSON.stringify(declaredIdent(undefined, key, casing)));
+  return tenancy.factory === "compositeTenancy" ? `[${fields.join(", ")}]` : fields.join("");
 }
 
 function extensionCalls(source: Catalog): string[] {
@@ -1621,9 +1732,11 @@ function importLine(
   needsIndex: boolean,
   needsSql: boolean,
   needsDeferrable: boolean,
+  needsOne: boolean,
 ): string {
   const names = ["t"];
   if (needsDeferrable) names.push("Deferrable");
+  if (needsOne) names.push("one");
   if (needsIndex) names.push("index");
   if (needsSql) names.push("sql");
   if (needsTable) names.push("table");
