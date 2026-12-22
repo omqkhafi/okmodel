@@ -10,7 +10,7 @@
  * as it is, because the text cannot be told from a hand-written setup.
  *
  * `columnTenancy`, `compositeTenancy`, and `via()` widen the same keys and write no policy.
- * They are read from the watch triggers, see `pull-tenancy-watch.ts`.
+ * They are read from the record in `okm_meta`, see `tenancy-record.ts`.
  *
  * The recognized catalog is the one the author wrote before `rewrite`: no key
  * column on a tenant table, and ordinary uniques, foreign keys, and indexes.
@@ -38,7 +38,8 @@ import type {
   ObjectIdentity,
   PolicyObject,
 } from "../../contracts/catalog/types.js";
-import { readWatchTenancy, type PulledStep } from "./pull-tenancy-watch.js";
+import { readRecordedTables } from "./pull-tenancy-record.js";
+import type { RecordedStep, TenancyRecord } from "./tenancy-record.js";
 
 /** The tenancy a database was found to carry. */
 export type PulledTenancy = {
@@ -51,8 +52,10 @@ export type PulledTenancy = {
   readonly tenantTables: ReadonlySet<string>;
   /** Tables with no key column and no tenant policy. */
   readonly globalTables: ReadonlySet<string>;
+  /** The reason each global table recorded. Empty without a record. */
+  readonly globalReasons: ReadonlyMap<string, string>;
   /** The path of each `via()` table. */
-  readonly paths: ReadonlyMap<string, readonly PulledStep[]>;
+  readonly paths: ReadonlyMap<string, readonly RecordedStep[]>;
   /** `table.constraint` of each foreign key between tenant tables that lists the key before its last column. */
   readonly misplaced: ReadonlySet<string>;
   /** `table.index` of each index on a tenant table that does not start with the key. */
@@ -145,6 +148,7 @@ function recognizeRlsTenancy(
     type,
     tenantTables,
     globalTables,
+    globalReasons: new Map(),
     paths: new Map(),
   });
 }
@@ -152,30 +156,40 @@ function recognizeRlsTenancy(
 /**
  * Finds the tenancy in `source` and removes what it added.
  *
- * Row-level security is read from its policies. A database with any generated policy that is not
- * that exact setup is left alone. Without one, the watch triggers are read.
+ * Row-level security is read from its policies, and only the `global()` reasons from the record.
+ * A database with any generated policy that is not that exact setup is left alone. Without one,
+ * the record says which tables the key covers.
  *
  * @param source - Introspected catalog
+ * @param record - What `okm_meta` holds, when it holds a record
  * @returns The reading, or `undefined` when nothing in the database names a tenant
  */
-export function recognizeTenancy(source: Catalog): TenancyReading | undefined {
+export function recognizeTenancy(
+  source: Catalog,
+  record?: TenancyRecord,
+): TenancyReading | undefined {
+  const recorded = record?.tenancy ?? undefined;
   const rls = recognizeRlsTenancy(source);
-  if (rls !== undefined) return rls;
+  if (rls !== undefined) {
+    const reasons = Object.entries(recorded?.tables ?? {}).flatMap(([table, entry]) =>
+      entry.kind === "global" ? [[table, entry.reason] as const] : [],
+    );
+    return { ...rls, tenancy: { ...rls.tenancy, globalReasons: new Map(reasons) } };
+  }
   if (source.objects.some((object) => object.kind === "policy" && isGeneratedPolicy(object))) {
     return undefined;
   }
-  const found = readWatchTenancy(source);
-  if (found === undefined || "reason" in found) return found;
-  const { keys, dataType, tenantTables, globalTables, paths } = found.tenancy;
-  const type = TYPES[dataType];
-  if (type === undefined) return { reason: `${dataType} is not a tenant key type` };
+  if (recorded === undefined) return undefined;
+  if (recorded.factory === "rlsTenancy") {
+    return { reason: "the record says rlsTenancy() and its policies are not in the database" };
+  }
+  const found = readRecordedTables(source, recorded);
+  if ("reason" in found) return found;
   return withoutTenancy(source, {
-    factory: keys.length === 1 ? "columnTenancy" : "compositeTenancy",
-    keys,
-    type,
-    tenantTables,
-    globalTables,
-    paths,
+    factory: recorded.factory,
+    keys: recorded.keys,
+    type: recorded.type,
+    ...found,
   });
 }
 

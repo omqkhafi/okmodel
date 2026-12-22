@@ -170,7 +170,7 @@ async function fingerprint(url: string): Promise<Fingerprint> {
     const counts = await sql<{ tasks: number; history: number; meta: string; digest: string }[]>`
       select (select count(*)::int from tasks) as tasks,
              (select count(*)::int from okm_history) as history,
-             (select catalog_hash from okm_meta) as meta,
+             (select catalog_hash from okm_meta where id = 'head') as meta,
              (select md5(string_agg(id::text || ':' || title, ',' order by id)) from tasks) as digest
     `;
     const row = counts[0];

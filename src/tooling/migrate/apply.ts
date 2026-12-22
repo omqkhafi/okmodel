@@ -116,6 +116,7 @@ import postgres from "postgres";
 import { refuseGeneratedRows } from "./generated-probe.js";
 import { refuseBlocking, weightedSteps } from "./weight.js";
 import { syncSessionKeys, type SessionKeyRow } from "./session-keys.js";
+import { headTenancyRecord, writeTenancyRecord, type TenancyRecord } from "./tenancy-record.js";
 
 /** One step with its index in the migration file. */
 export type IndexedStep = {
@@ -205,6 +206,12 @@ export type ApplyRequest = {
    * `push` omits this: its steps are not files.
    */
   readonly lintDirectory?: string;
+  /**
+   * The tenancy to record in `okm_meta` when the run finishes, for `okm pull`.
+   *
+   * Set only when the schema is the one the head snapshot was made from.
+   */
+  readonly tenancy?: TenancyRecord;
   /**
    * The other configured targets, which apply does not read.
    *
@@ -508,6 +515,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
             concreteSchema(request),
           );
     await syncSessionKeys(connection, concreteSchema(request), request.sessionKeys);
+    await recordTenancy(connection, concreteSchema(request), request.tenancy);
     await grantMetaReaders(
       connection,
       request.appRole,
@@ -714,6 +722,7 @@ async function runResolved(
       reference: built === undefined ? [] : readReference(built.tables, built.casing, head.catalog),
     },
     ...(built !== undefined ? { headHash: startupHash(built.catalog) } : {}),
+    ...tenancyField(built, config, head.catalogHash),
     ...(built?.session?.keys !== undefined ? { sessionKeys: built.session.keys() } : {}),
     ...(externalConfigured ? { restampHead: true } : {}),
     ...(config.roles !== undefined
@@ -805,6 +814,7 @@ export async function pushProjectResult(
     reference: head.reference,
     commentAuthority: head.previous,
     renames: head.renames,
+    tenancy: head.tenancy,
     catalogHash,
     ...(config.roles !== undefined
       ? {
@@ -865,6 +875,8 @@ type PushRequest = {
   readonly allowDataLoss?: boolean;
   /** When true, nothing is written: no schema, ledger table, step, or re-stamp. */
   readonly dryRun?: boolean;
+  /** The tenancy to record in `okm_meta` when the push succeeds, for `okm pull`. */
+  readonly tenancy?: TenancyRecord;
 };
 
 /**
@@ -1000,6 +1012,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     if (planSteps.length === 0) {
       if (dryRun) return { target: request.target, applied: [], planned: [] };
       await insertReference(connection, request.reference, request);
+      await recordTenancy(connection, schema, request.tenancy);
       const stamped = await restampHeadHash(
         connection,
         request,
@@ -1099,6 +1112,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       session,
     );
     await insertReference(connection, request.reference, request);
+    await recordTenancy(connection, schema, request.tenancy);
     await grantMetaReaders(
       connection,
       request.appRole,
@@ -1118,6 +1132,25 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     if (clean) await finishQuiet(() => connection.release());
     await finishQuiet(() => pool.close());
   }
+}
+
+function tenancyField(
+  built: Parameters<typeof headTenancyRecord>[0] | undefined,
+  config: Parameters<typeof headTenancyRecord>[1],
+  headHash: string,
+): { readonly tenancy?: TenancyRecord } {
+  const tenancy = built === undefined ? undefined : headTenancyRecord(built, config, headHash);
+  return tenancy === undefined ? {} : { tenancy };
+}
+
+/** Writes the tenancy row on the locked connection, when the run has a record to write. */
+async function recordTenancy(
+  connection: DriverConnection,
+  schema: string,
+  record: TenancyRecord | undefined,
+): Promise<void> {
+  if (record === undefined) return;
+  await writeTenancyRecord((sql, params) => connection.execute(sql, [...params]), schema, record);
 }
 
 /**
@@ -1860,6 +1893,7 @@ async function provisionEmpty(
         [mark, snapshot.catalogHash],
       );
       await connection.execute(headUpsertSql(ledger.meta), [snapshot.catalogHash, mark]);
+      await recordTenancy(connection, schema, request.tenancy);
       await connection.execute("commit");
     } catch (error) {
       await connection.execute("rollback").catch(() => undefined);

@@ -50,8 +50,9 @@ import { formatPlan, planMigration } from "./plan.js";
 import { assertTargetPolicy, selectTarget, type InvokeFlags } from "./policy.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
-import { loadConfig } from "./project.js";
+import { headTenancy, loadConfig } from "./project.js";
 import { baselineMark } from "./snapshot.js";
+import { writeTenancyRecord } from "./tenancy-record.js";
 
 /** One object present in the database and absent from the model. */
 export type BaselineUnmanaged = {
@@ -118,6 +119,7 @@ export async function runBaseline(
   const mark = baselineMark(head.id);
   const catalogHash = head.catalogHash;
   const model = startupCatalog(head.catalog);
+  const tenancy = await headTenancy(cwd, config, catalogHash);
   const namespace = catalogNamespace(config);
   const url = driverUrl(target.url, LOCK_COMMAND.baseline);
   const pool = open({
@@ -141,6 +143,9 @@ export async function runBaseline(
     if (existing !== undefined) {
       if (existing.migrationId === mark && existing.catalogHash === catalogHash) {
         const unmanaged = await listUnmanaged(url, model, namespace, config.roles);
+        if (flags.dryRun !== true && tenancy !== undefined) {
+          await writeTenancyRecord(recorder(connection), namespace, tenancy);
+        }
         return {
           target: target.name,
           migrationId: mark,
@@ -197,6 +202,9 @@ export async function runBaseline(
         [mark, catalogHash],
       );
       await connection.execute(headUpsertSql(ledger.meta), [catalogHash, mark]);
+      if (tenancy !== undefined) {
+        await writeTenancyRecord(recorder(connection), namespace, tenancy);
+      }
       await connection.execute("commit");
     } catch (error) {
       await connection.execute("rollback").catch(() => undefined);
@@ -453,6 +461,10 @@ async function readExisting(
   }
   // Empty bootstrap tables: treat as no history so baseline can write.
   return undefined;
+}
+
+function recorder(connection: DriverConnection) {
+  return (sql: string, params: readonly string[]) => connection.execute(sql, [...params]);
 }
 
 function wireTrue(value: string | boolean | null | undefined): boolean {

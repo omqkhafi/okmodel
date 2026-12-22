@@ -6,7 +6,8 @@
  * tests cover: each accepted form (the catalog hash and planned SQL are those of
  * 0.11; the three feed forms were recorded again when the lease table was added,
  * decision:feed-lease-is-a-fenced-row, and two of them when the triggers stopped
- * notifying for a statement that touched no row), the refusal of each old plain-data form, a value made in another
+ * notifying for a statement that touched no row, and their catalog hashes when the feed tables
+ * took the feed's own provenance, decision:table-tenancy-is-a-row-in-okm-meta), the refusal of each old plain-data form, a value made in another
  * module, and two apps in one process, one with a feature and one without.
  */
 

@@ -115,6 +115,8 @@ type RenderedRoutines = {
   readonly views: readonly string[];
   /** A materialized view index callback needs `index` from `okmodel/pg`. */
   readonly needsIndex: boolean;
+  /** A view is written with `global()`, which the schema file imports. */
+  readonly needsGlobal: boolean;
 };
 
 const BINDING_SEED = ["schema", "extension", "fn", "trigger", "view", "materializedView"];
@@ -387,11 +389,13 @@ function viewsInDependencyOrder(
  *
  * @param plan - Routines to write
  * @param verdicts - Scratch results, keyed by {@link identityKey}
+ * @param tenantKey - SQL name of the first tenant key, when pull writes `tenancy`
  * @returns Imports, bindings, and the `schema()` lists
  */
 export function renderRoutines(
   plan: RoutinePlan,
   verdicts: ReadonlyMap<string, RoutineVerdict>,
+  tenantKey?: string,
 ): RenderedRoutines {
   const imports: string[] = [];
   if (plan.functions.length > 0 || plan.triggers.length > 0 || plan.events.length > 0) {
@@ -450,7 +454,7 @@ export function renderRoutines(
         item.object.kind === "materializedView" ? "materializedView" : "view",
       ),
     );
-    lines.push(viewSource(item, plan.ranges));
+    lines.push(viewSource(item, plan.ranges, tenantKey));
     lines.push("");
   }
   imports.push(...typeImports(lines));
@@ -461,6 +465,7 @@ export function renderRoutines(
     triggers: [...plan.triggers, ...plan.events].map((item) => item.binding),
     views: plan.views.map((item) => item.binding),
     needsIndex: plan.views.some((item) => item.indexes.length > 0),
+    needsGlobal: plan.views.some((item) => hidesKey(item.object, tenantKey)),
   };
 }
 
@@ -711,7 +716,19 @@ function viewSecurityFields(object: ViewObject): readonly string[] {
     : [`security: { definer: "created without security options" }`, "barrier: false"];
 }
 
-function viewSource(item: PlannedView, ranges: ReadonlyMap<string, RangeDef>): string {
+/** What a pulled view says when it cannot be filtered by the tenant. */
+const UNSCOPED_VIEW = "pulled: the view does not expose the tenant key";
+
+/** Whether the view has no column for the first tenant key, which is what `schema()` filters by. */
+function hidesKey(object: PlannedView["object"], key: string | undefined): boolean {
+  return key !== undefined && !object.definition.columns.some((column) => column.name === key);
+}
+
+function viewSource(
+  item: PlannedView,
+  ranges: ReadonlyMap<string, RangeDef>,
+  tenantKey: string | undefined,
+): string {
   const definition = item.object.definition;
   const security =
     item.object.kind === "view"
@@ -732,6 +749,7 @@ function viewSource(item: PlannedView, ranges: ReadonlyMap<string, RangeDef>): s
   const columnComments = definition.columns.filter((column) => column.comment !== undefined);
   const fields = [
     `tables: [${item.tables.join(", ")}]`,
+    hidesKey(item.object, tenantKey) ? `tenancy: global(${JSON.stringify(UNSCOPED_VIEW)})` : "",
     ...security,
     commentField(item.object.comment),
     columnComments.length === 0

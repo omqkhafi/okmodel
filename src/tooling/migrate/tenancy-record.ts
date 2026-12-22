@@ -1,0 +1,203 @@
+/**
+ * The tenancy of each table, kept in the database for `okm pull`
+ * (`decision:table-tenancy-is-a-row-in-okm-meta`).
+ *
+ * Column tenancy leaves only ordinary columns and keys, so the database cannot say which tables
+ * it covered. `apply`, `push`, `baseline`, and `resolve` write what the schema declared into one
+ * row of `okm_meta`, id `tenancy`, as JSON in `catalog_hash`. The row is written for a schema
+ * without tenancy too, so a missing row means a database migrated before the row existed.
+ *
+ * The record names tables and columns by their SQL names and is not part of the catalog hash.
+ */
+
+import { startupHash } from "../../contracts/catalog/document.js";
+import type { AnyTable } from "../../dialects/pg/table.js";
+import type { BuiltSchema } from "../../dialects/pg/schema.js";
+import { qualify } from "../../dialects/pg/ddl.js";
+import { ledgerTables } from "./ledger.js";
+
+/** The `okm_meta` id of the record. */
+const RECORD_ID = "tenancy";
+
+/** One step of a `via()` path: `child.local` points at `parent.remote`. SQL names. */
+export type RecordedStep = {
+  readonly child: string;
+  readonly local: string;
+  readonly parent: string;
+  readonly remote: string;
+};
+
+/** What one table declared. */
+export type RecordedTable =
+  | { readonly kind: "tenant" }
+  | { readonly kind: "global"; readonly reason: string }
+  | { readonly kind: "via"; readonly steps: readonly RecordedStep[] };
+
+/** The stored record. `tenancy` is `null` for a schema without tenancy. */
+export type TenancyRecord = {
+  readonly version: 1;
+  readonly tenancy: {
+    readonly factory: "rlsTenancy" | "columnTenancy" | "compositeTenancy";
+    /** SQL names of the key columns, in key order. */
+    readonly keys: readonly string[];
+    readonly type: "uuid" | "text" | "integer" | "bigint";
+    /** By SQL table name, which is unique in one schema. */
+    readonly tables: Readonly<Record<string, RecordedTable>>;
+  } | null;
+};
+
+/**
+ * What a database holds.
+ *
+ * `missing` is a database OKModel migrated (it has a head row) with no record. `none` has no
+ * ledger this role can read. `unreadable` is a row this version cannot parse.
+ */
+export type StoredTenancy =
+  | { readonly state: "record"; readonly record: TenancyRecord }
+  | { readonly state: "missing" | "none" | "unreadable" };
+
+const FACTORIES = { rls: "rlsTenancy", composite: "compositeTenancy" } as const;
+
+/**
+ * The record a built schema declares.
+ *
+ * @param built - The schema `schema()` returned
+ * @returns The record, with tables in name order so the same schema gives the same text
+ */
+export function tenancyRecordOf(built: BuiltSchema<readonly AnyTable[]>): TenancyRecord {
+  const tenancy = built.tenancy;
+  if (tenancy === undefined) return { version: 1, tenancy: null };
+  const fields = tenancy.keys ?? [tenancy.key];
+  const model = built.model as unknown as Readonly<
+    Record<
+      string,
+      {
+        readonly sql: string;
+        readonly columns: readonly { readonly field: string; readonly sql: string }[];
+      }
+    >
+  >;
+  const sqlOf = (table: string, field: string): string =>
+    model[table]?.columns.find((column) => column.field === field)?.sql ?? field;
+  const found: [string, RecordedTable][] = [];
+  const keys = new Map<string, string>();
+  for (const table of built.tables) {
+    const name = model[table.name]?.sql;
+    if (name === undefined) continue;
+    const mark = (
+      table.options as { readonly tenancy?: { readonly kind?: string; readonly reason?: string } }
+    )?.tenancy;
+    const steps = tenancy.pathOf?.(table.name);
+    if (mark?.kind === "global") {
+      found.push([name, { kind: "global", reason: mark.reason ?? "" }]);
+    } else if (steps !== undefined && steps.length > 0) {
+      found.push([
+        name,
+        {
+          kind: "via",
+          steps: steps.map((step) => ({
+            child: model[step.child]?.sql ?? step.child,
+            local: sqlOf(step.child, step.localField),
+            parent: model[step.parent]?.sql ?? step.parent,
+            remote: sqlOf(step.parent, step.remoteField),
+          })),
+        },
+      ]);
+    } else {
+      found.push([name, { kind: "tenant" }]);
+      for (const field of fields) keys.set(field, sqlOf(table.name, field));
+    }
+  }
+  found.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  return {
+    version: 1,
+    tenancy: {
+      factory: FACTORIES[tenancy.strategy as keyof typeof FACTORIES] ?? "columnTenancy",
+      keys: fields.map((field) => keys.get(field) ?? field),
+      type: tenancy.type,
+      tables: Object.fromEntries(found),
+    },
+  };
+}
+
+/**
+ * The record to write for a database at the head snapshot.
+ *
+ * A schema edited and not yet generated is not what the database holds. With `external`
+ * configured the hash also moves with another catalog, which changes no table here.
+ *
+ * @param built - The schema the command loaded
+ * @param config - Project config
+ * @param headHash - Catalog hash of the head snapshot
+ * @returns The record, or `undefined` when the schema is not the head's
+ */
+export function headTenancyRecord(
+  built: BuiltSchema<readonly AnyTable[]>,
+  config: { readonly external?: readonly unknown[] },
+  headHash: string,
+): TenancyRecord | undefined {
+  const external = (config.external ?? []).length > 0;
+  if (!external && startupHash(built.catalog) !== headHash) return undefined;
+  return tenancyRecordOf(built);
+}
+
+/**
+ * Writes the record. A row that already holds the same text is left as it is.
+ *
+ * @param execute - Runs one statement with parameters on the writer's connection
+ * @param schema - Catalog schema that holds `okm_meta`
+ * @param record - What the schema declares
+ */
+export async function writeTenancyRecord(
+  execute: (sql: string, params: readonly string[]) => Promise<unknown>,
+  schema: string,
+  record: TenancyRecord,
+): Promise<void> {
+  await execute(
+    `insert into ${ledgerTables(schema).meta} as held (id, catalog_hash, migration_id) values ('${RECORD_ID}', $1, '${RECORD_ID}')
+       on conflict (id) do update set catalog_hash = excluded.catalog_hash where held.catalog_hash is distinct from excluded.catalog_hash`,
+    [JSON.stringify(record)],
+  );
+}
+
+/**
+ * Reads the record. Writes nothing and creates nothing.
+ *
+ * @param rows - Runs one query and returns its rows as objects
+ * @param schema - Catalog schema that holds `okm_meta`
+ * @returns The record, or why there is none
+ */
+export async function readTenancyRecord(
+  rows: (sql: string) => Promise<readonly Record<string, unknown>[]>,
+  schema: string,
+): Promise<StoredTenancy> {
+  const meta = qualify(schema, "okm_meta").replaceAll("'", "''");
+  const present = await rows(
+    `select case when to_regclass('${meta}') is null then false else has_table_privilege(to_regclass('${meta}'), 'select') end as readable`,
+  );
+  if (present[0]?.["readable"] !== true) return { state: "none" };
+  const found = await rows(
+    `select id, catalog_hash as value from ${qualify(schema, "okm_meta")} where id in ('head', '${RECORD_ID}')`,
+  );
+  const stored = found.find((row) => row["id"] === RECORD_ID)?.["value"];
+  if (typeof stored !== "string") {
+    return { state: found.length === 0 ? "none" : "missing" };
+  }
+  const record = parseRecord(stored);
+  return record === undefined ? { state: "unreadable" } : { state: "record", record };
+}
+
+/** Whether two records say the same thing. */
+export function sameTenancyRecord(left: TenancyRecord, right: TenancyRecord): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function parseRecord(text: string): TenancyRecord | undefined {
+  try {
+    const value = JSON.parse(text) as { version?: unknown; tenancy?: unknown };
+    if (value.version !== 1 || typeof value.tenancy !== "object") return undefined;
+    return value as TenancyRecord;
+  } catch {
+    return undefined;
+  }
+}

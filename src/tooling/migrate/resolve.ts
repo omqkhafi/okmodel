@@ -16,7 +16,7 @@ import { errorDoc } from "../errors/registry.js";
 import { tagOutcome } from "../cli/outcome.js";
 import { driverUrl } from "./driver-url.js";
 import { catalogNamespace } from "./export.js";
-import { loadMigrations, type StoredMigration } from "./files.js";
+import { loadHeadSnapshot, loadMigrations, type StoredMigration } from "./files.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { ensureMigrationTables } from "./apply.js";
 import { driverLock, LOCK_COMMAND, lockDatabase, unlockDatabase } from "./database-lock.js";
@@ -25,8 +25,9 @@ import { assertTargetPolicy, selectTarget, type InvokeFlags } from "./policy.js"
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 import { postgresStepEngine } from "./pg-probe.js";
-import { loadConfig } from "./project.js";
+import { headTenancy, loadConfig } from "./project.js";
 import type { PlanStep } from "./plan.js";
+import { writeTenancyRecord, type TenancyRecord } from "./tenancy-record.js";
 import { ledgerExists, ledgerTables } from "./ledger.js";
 import { postgresStepJournal } from "./step-journal.js";
 import { stepId, stepSqlHash, type CommittedStep } from "./step-engine.js";
@@ -89,7 +90,16 @@ export async function resolveProject(
     });
   }
   const namespace = catalogNamespace(config);
+  // The database is at the head only when this step is the last one of the last migration.
+  const head =
+    flags.applied &&
+    migrations.at(-1)?.id === migration.id &&
+    parsed.stepIndex === migration.steps.length - 1
+      ? loadHeadSnapshot(directory)
+      : undefined;
+  const tenancy = head === undefined ? undefined : await headTenancy(cwd, config, head.catalogHash);
   return resolveOnTarget({
+    ...(tenancy !== undefined ? { tenancy } : {}),
     url: target.url,
     target: target.name,
     allowPooler: flags.allowPooler || config.allowPooler === true,
@@ -150,6 +160,8 @@ async function resolveOnTarget(input: {
   readonly directory: string;
   readonly migrations: readonly StoredMigration[];
   readonly roles?: RolesInput;
+  /** Recorded after the step, when it brings the database to the head. */
+  readonly tenancy?: TenancyRecord;
 }): Promise<ResolveResult> {
   refusePooler(await resolvePooler(input.url, input.allowPooler), input.allowPooler);
   const pool = open({
@@ -190,6 +202,7 @@ async function resolveOnTarget(input: {
       }
       const { adoptStep } = await import("./adopt-step.js");
       await adoptStep(connection, { ...input, schema, step });
+      await record(connection, schema, input.tenancy);
       return { target: input.target, step: id, action: "applied", result: "recorded" };
     }
     await ensureMigrationTables((sql) => connection.execute(sql), schema);
@@ -206,6 +219,7 @@ async function resolveOnTarget(input: {
       return { target: input.target, step: id, action: "retry", result: "retry" };
     }
     await acceptApplied(connection, schema, step, input.planStep.probe, input.acceptUnverified);
+    await record(connection, schema, input.tenancy);
     return { target: input.target, step: id, action: "applied", result: "recorded" };
   } catch (error) {
     throw sessionFailure(error) ?? error;
@@ -216,6 +230,15 @@ async function resolveOnTarget(input: {
     await finishQuiet(() => connection.release());
     await finishQuiet(() => pool.close());
   }
+}
+
+async function record(
+  connection: DriverConnection,
+  schema: string,
+  tenancy: TenancyRecord | undefined,
+): Promise<void> {
+  if (tenancy === undefined) return;
+  await writeTenancyRecord((sql, params) => connection.execute(sql, [...params]), schema, tenancy);
 }
 
 async function acceptApplied(

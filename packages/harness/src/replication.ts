@@ -126,7 +126,8 @@ export async function withReplicationLock<T>(fn: () => Promise<T>): Promise<T> {
  * Stops or starts one replica container and waits until that is visible.
  *
  * Stop waits until the published port refuses connections. Start waits until
- * the server accepts connections and `pg_is_in_recovery()` is true.
+ * the standby serves that port and has replayed the primary's WAL position
+ * ({@link waitForStandby}).
  *
  * @param replica - Which replica
  * @param running - `false` stops the container, `true` starts it
@@ -149,22 +150,93 @@ export async function setReplicaContainer(replica: ReplicaName, running: boolean
     await waitUntil(async () => !(await postgresReachable(url)), `replica ${replica} did not stop`);
     return;
   }
-  await waitUntil(
-    async () => {
-      if (!(await postgresReachable(url))) return false;
-      const sql = openPostgres(url);
-      try {
-        const rows = await sql<{ recovering: boolean }[]>`select pg_is_in_recovery() as recovering`;
-        return rows[0]?.recovering === true;
-      } catch {
-        return false;
-      } finally {
-        await sql.end({ timeout: 5 });
+  await waitForStandby(replica, `replica ${replica} did not start`, 45_000);
+}
+
+/**
+ * Polls until a started replica is a standby that has caught up.
+ *
+ * Ready means the published port answers, `pg_is_in_recovery()` is true, and the
+ * replay LSN has reached the primary's flush LSN read when the wait began.
+ *
+ * `docker compose start` succeeds even when the server exits right after, and
+ * the topology has no restart policy. An exited container is started once more,
+ * with its log printed. The error names what the last probe saw.
+ *
+ * @param replica - Which replica
+ * @param message - Start of the error
+ * @param timeoutMs - How long to poll
+ */
+async function waitForStandby(
+  replica: ReplicaName,
+  message: string,
+  timeoutMs: number,
+): Promise<void> {
+  const service = replica === "a" ? "replica-a" : "replica-b";
+  const container = `okmodel-${service}-1`;
+  const target = await withPrimary((sql) =>
+    readLsn(sql, "select pg_current_wal_flush_lsn()::text as lsn"),
+  ).catch(() => undefined);
+  const deadline = Date.now() + timeoutMs;
+  let restarted = false;
+  let inspected = 0;
+  let nudged = 0;
+  let last = "no probe ran";
+  while (Date.now() < deadline) {
+    try {
+      const state = await withReplica(replica, async (sql) => {
+        const rows = await sql<{ recovering: boolean; lsn: string | null }[]>`
+          select pg_is_in_recovery() as recovering, pg_last_wal_replay_lsn()::text as lsn`;
+        return rows[0];
+      });
+      const lsn = state?.lsn ?? "";
+      const caughtUp = target === undefined || (lsn !== "" && compareLsn(lsn, target) >= 0);
+      if (state?.recovering === true && caughtUp) return;
+      last = `in recovery ${String(state?.recovering)}, replayed ${lsn} of ${String(target)}`;
+    } catch (error) {
+      last = String(error);
+    }
+    if (Date.now() - inspected > 1_000) {
+      inspected = Date.now();
+      const status = await docker(["inspect", "-f", "{{.State.Status}}", container]);
+      if (status === "exited" && !restarted) {
+        restarted = true;
+        console.warn(
+          `${container} exited after start, starting it again\n${await replicaLog(container)}`,
+        );
+        await compose(["start", service]);
       }
-    },
-    `replica ${replica} did not start`,
-    45_000,
+    }
+    // A standby can wait for the primary's next running-transactions record.
+    // A checkpoint writes one, and `pg_basebackup` waits for one too.
+    if (Date.now() - nudged > 2_000) {
+      nudged = Date.now();
+      await withPrimary((sql) => sql`checkpoint`).catch(() => undefined);
+    }
+    await pause(50);
+  }
+  const status = await docker(["inspect", "-f", "{{.State.Status}}", container]);
+  const ready = await docker(["exec", container, "pg_isready"]);
+  throw new Error(
+    `${message}: container ${status}, pg_isready "${ready}", last probe: ${last}\n` +
+      (await replicaLog(container)),
   );
+}
+
+/** Output of one `docker` command, trimmed. A failed command returns its message. */
+async function docker(args: readonly string[]): Promise<string> {
+  const proc = Bun.spawn(["docker", ...args], { stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+  ]);
+  await proc.exited;
+  return `${stdout}${stderr}`.trim();
+}
+
+/** The last lines the replica's server wrote. */
+function replicaLog(container: string): Promise<string> {
+  return docker(["logs", "--tail", "40", container]);
 }
 
 /**
@@ -203,28 +275,7 @@ export async function rebuildReplica(replica: ReplicaName): Promise<void> {
   const service = replica === "a" ? "replica-a" : "replica-b";
   await compose(["rm", "-sfv", service]);
   await compose(["up", "-d", service]);
-  let nudged = 0;
-  await waitUntil(
-    async () => {
-      // `pg_basebackup` waits for a spread checkpoint on the primary. Ask for one now.
-      if (Date.now() - nudged > 2_000) {
-        nudged = Date.now();
-        await withPrimary((sql) => sql`checkpoint`).catch(() => undefined);
-      }
-      if (!(await postgresReachable(replicaUrl(replica)))) return false;
-      const sql = openPostgres(replicaUrl(replica));
-      try {
-        const rows = await sql<{ recovering: boolean }[]>`select pg_is_in_recovery() as recovering`;
-        return rows[0]?.recovering === true;
-      } catch {
-        return false;
-      } finally {
-        await sql.end({ timeout: 5 });
-      }
-    },
-    `replica ${replica} did not come back as a standby`,
-    90_000,
-  );
+  await waitForStandby(replica, `replica ${replica} did not come back as a standby`, 90_000);
 }
 
 /** Runs `docker compose` for the topology and throws its stderr on a non-zero exit. */
