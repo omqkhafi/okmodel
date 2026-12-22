@@ -4,20 +4,16 @@
  * The value `named()` carries these functions, so the core never imports this
  * module. The default mode never loads it. A call gets a hint only when its plan cannot
  * change with the data: a key lookup, a one-row insert or upsert, or a write
- * by key. The adapter reads the hint, checks it against the result, and falls
- * back to the unnamed client when anything differs.
+ * by key. The adapter reads the hint and falls back to the unnamed client when the
+ * server refuses the named statement. Result types do not matter here: the adapter
+ * turns the cells Bun reads in binary back into text.
  */
 
-import {
-  PARAM_TYPES,
-  PROVEN_TEXT,
-  RESULT_OID,
-  type NamedHint,
-} from "../adapters/pg/bunsql-shared.js";
+import { PARAM_TYPES, type NamedHint } from "../adapters/pg/bunsql-shared.js";
 import type { ExecuteOptions } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import type { QuerySchema, TableModel } from "../dialects/pg/model.js";
-import type { Outputs, Plan, ReadCall } from "./plan.js";
+import type { Plan, ReadCall } from "./plan.js";
 import type { PreparedWrite } from "./write.js";
 
 /** A `$n::type` whose type is not one the adapter has proven. */
@@ -96,10 +92,8 @@ function readHint(schema: QuerySchema, call: ReadCall, plan: Plan): NamedHint {
   const unkeyed = keyed(schema, model, call.where);
   if (unkeyed !== undefined) return because(unkeyed);
   if (plan.outputs.includes.length > 0) return because("shape");
-  const columns = resultTypes(model, plan.outputs);
-  if (typeof columns === "string") return because(columns);
   if (OTHER_CAST.test(plan.text)) return because("parameter-type");
-  return { text: plan.text, columns, write: false };
+  return { text: plan.text, write: false };
 }
 
 function writeHint(
@@ -133,12 +127,10 @@ function writeHint(
     const unkeyed = keyed(schema, model, found);
     if (unkeyed !== undefined) return because(unkeyed);
   }
-  const columns = resultTypes(model, prepared.outputs);
-  if (typeof columns === "string") return because(columns);
   // A json string parameter is encoded twice when the server describes it as json. Describe it as text.
   const text = statement.text.replace(JSON_CAST, "$$$1::text::$2");
   if (OTHER_CAST.test(text)) return because("parameter-type");
-  return { text, columns, write: true };
+  return { text, write: true };
 }
 
 const TYPES_BY_LENGTH = [...PARAM_TYPES].sort((a, b) => b.length - a.length);
@@ -319,18 +311,6 @@ function keyed(schema: QuerySchema, model: TableModel, where: unknown): string |
   return model.uniques.some((list) => list.length > 0 && list.every((field) => have.has(field)))
     ? undefined
     : "not-unique";
-}
-
-/** The result OID of each selected column, or the reason one is not proven. */
-function resultTypes(model: TableModel, outputs: Outputs): readonly number[] | string {
-  const columns: number[] = [];
-  for (const out of outputs.fields) {
-    const column = model.columns.find((candidate) => candidate.field === out.key);
-    const oid = column === undefined ? undefined : RESULT_OID[column.dataType];
-    if (oid === undefined || !PROVEN_TEXT.includes(oid)) return "result-type";
-    columns[out.at] = oid;
-  }
-  return columns;
 }
 
 function because(reason: string): NamedHint {
