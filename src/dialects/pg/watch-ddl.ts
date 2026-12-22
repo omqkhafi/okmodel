@@ -24,7 +24,7 @@
 
 import { fitIdentifier } from "../../contracts/catalog/identifier.js";
 import { functionObject, triggerObject } from "../../contracts/catalog/routine.js";
-import type { CatalogObject, Provenance } from "../../contracts/catalog/types.js";
+import type { CatalogObject } from "../../contracts/catalog/types.js";
 import type { WatchFeature } from "../../contracts/feature.js";
 import type { CatalogCompileInput } from "./catalog-draft.js";
 import { qualifiedIdent, quoteIdent, quoteLiteral } from "./quote.js";
@@ -77,7 +77,7 @@ export function isWatchTriggerName(name: string): boolean {
  */
 export function watchObjects(input: CatalogCompileInput): CatalogObject[] {
   const objects: CatalogObject[] = [];
-  let feedProvenance: Provenance | undefined;
+  let fed = false;
   for (const item of input.prepared) {
     const declared = readWatch(item);
     if (declared === undefined || (declared.push === false && declared.keep === undefined))
@@ -92,8 +92,8 @@ export function watchObjects(input: CatalogCompileInput): CatalogObject[] {
     if (keep !== undefined && keys.length === 0) {
       definition(`Table ${item.tsName} watch.feed needs a primary key.`);
     }
-    if (keep !== undefined) feedProvenance ??= provenance;
     const feed = keep !== undefined;
+    fed ||= feed;
     objects.push(
       functionObject({
         namespace: item.parent.namespace,
@@ -175,10 +175,10 @@ export function watchObjects(input: CatalogCompileInput): CatalogObject[] {
       }),
     );
   }
-  if (feedProvenance !== undefined) {
+  if (fed) {
     objects.push(...markObjects(input));
     objects.push(...moveObjects(input));
-    objects.push(...managedFeedObjects(input.namespace, feedProvenance));
+    objects.push(...managedFeedObjects(input.namespace));
   }
   return objects;
 }

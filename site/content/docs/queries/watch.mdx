@@ -362,7 +362,7 @@ The triggers run as the role that writes, so that role needs `select` on the tab
 
 The triggers arrive with the next migration, as function replacements and new triggers. Apply it before the new version of the application runs: a `via()` change written by the old trigger has no tenant, and a scoped consumer does not get it.
 
-`okm pull` reads the tenant key and each `via()` path back from these triggers and writes `tenancy` for them. Column tenancy leaves nothing else in the database that names it, so a schema with no watched tenant table is pulled without `tenancy`: declare it again there. `rlsTenancy()` is read from its policies.
+`okm pull` writes `tenancy` back from the record `migrate apply` keeps in `okm_meta`, for watched and unwatched tables alike. `rlsTenancy()` is read from its policies.
 
 ### One consumer per name
 

@@ -62,7 +62,7 @@ async function stored(url: string): Promise<{ catalog_hash: string; migration_id
   const sql = openPostgres(url);
   try {
     return await sql<{ catalog_hash: string; migration_id: string }[]>`
-      select catalog_hash, migration_id from okm_meta
+      select catalog_hash, migration_id from okm_meta where id = 'head'
     `;
   } finally {
     await sql.end({ timeout: 5 });

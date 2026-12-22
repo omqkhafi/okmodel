@@ -1002,7 +1002,10 @@ function planTable(
     if (bag.policies.length > 0) needsSql = true;
   }
   if (watchLine !== undefined) options.push(watchLine);
-  if (global) options.push(`    tenancy: global(${JSON.stringify(GLOBAL_REASON)}),`);
+  if (global) {
+    const reason = tenancy?.globalReasons.get(table.identity.name) ?? GLOBAL_REASON;
+    options.push(`    tenancy: global(${JSON.stringify(reason)}),`);
+  }
   if (path?.via !== undefined) options.push(`    tenancy: via(${JSON.stringify(path.via)}),`);
   if (path !== undefined && path.relations.length > 0) {
     options.push("    relations: {");

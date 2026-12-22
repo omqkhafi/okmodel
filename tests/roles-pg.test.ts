@@ -768,7 +768,9 @@ async function targetAcl(sql: Sql): Promise<string> {
 }
 
 async function storedHashes(sql: Sql): Promise<{ meta: string; history: string[] }> {
-  const meta = await sql<{ catalog_hash: string }[]>`select catalog_hash from okm_meta`;
+  const meta = await sql<
+    { catalog_hash: string }[]
+  >`select catalog_hash from okm_meta where id = 'head'`;
   const history = await sql<{ catalog_hash: string }[]>`
     select catalog_hash from okm_history order by migration_id, step_index
   `;
@@ -776,7 +778,7 @@ async function storedHashes(sql: Sql): Promise<{ meta: string; history: string[]
 }
 
 async function stamp(sql: Sql, hash: string): Promise<void> {
-  await sql`update okm_meta set catalog_hash = ${hash}`;
+  await sql`update okm_meta set catalog_hash = ${hash} where id = 'head'`;
   await sql`update okm_history set catalog_hash = ${hash}`;
 }
 

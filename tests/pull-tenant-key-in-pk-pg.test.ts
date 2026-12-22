@@ -208,27 +208,27 @@ postgresTest(
 
 postgresTest(
   gate,
-  "columnTenancy: a tenant key in the middle of the key is not recognized and stays in the columns",
+  "columnTenancy: the tenant key in the middle of the primary key list is pulled in that order",
   async () => {
-    const source = await loop("columnTenancy", shape(["id", "orgId", "region"]));
-    expect(source).toMatch(/\borgId:/);
-    expect(source).toContain(`primaryKey: ["id", "orgId", "region"]`);
+    const list = ["id", "orgId", "region"];
+    holds(await loop("columnTenancy", shape(list)), list);
   },
   240_000,
 );
 
 postgresTest(
   gate,
-  "compositeTenancy: tenant keys in the middle of the key are not recognized and stay in the columns",
+  "compositeTenancy: tenant keys in the middle of the primary key list are pulled in that order",
   async () => {
+    const list = ["id", "orgId", "workspaceId", "region"];
     const source = await loop("compositeTenancy", {
       columns: PLAIN_COLUMNS,
-      primaryKey: ["id", "orgId", "workspaceId", "region"],
+      primaryKey: list,
       insert: `id, region, "orgId", "workspaceId"`,
       rows: [`(1, 'eu', 7, 1)`, `(2, 'us', 7, 2)`],
     });
-    expect(source).toMatch(/\borgId:/);
-    expect(source).toContain(`primaryKey: ["id", "orgId", "workspaceId", "region"]`);
+    holds(source, list);
+    expect(source).not.toMatch(/\bworkspaceId:/);
   },
   240_000,
 );

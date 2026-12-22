@@ -15,6 +15,7 @@ import { loadHeadSnapshot, loadMigrations } from "./files.js";
 import { assertTargetPolicy, selectTarget } from "./policy.js";
 import { loadBuiltSchema, loadConfig } from "./project.js";
 import { readReference } from "./reference.js";
+import { headTenancyRecord } from "./tenancy-record.js";
 import { otherMetaReaders } from "./ledger.js";
 
 /** Keys of {@link ProvisionOptions}. `project` is the old name of `cwd`. */
@@ -67,6 +68,7 @@ export async function provision(options: ProvisionOptions = {}): Promise<string>
     });
   }
   const built = await loadBuiltSchema(cwd, config);
+  const tenancy = headTenancyRecord(built, config, head.catalogHash);
   const { applyTarget, backfillTiming } = await import("./apply.js");
   const report = await applyTarget({
     url: selected.url,
@@ -77,6 +79,7 @@ export async function provision(options: ProvisionOptions = {}): Promise<string>
     migrations,
     ...(built.session?.keys !== undefined ? { sessionKeys: built.session.keys() } : {}),
     directoryComplete: true,
+    ...(tenancy === undefined ? {} : { tenancy }),
     snapshot: {
       catalog: head.catalog,
       migrationId: head.id,

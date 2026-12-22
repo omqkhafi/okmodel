@@ -74,10 +74,11 @@ export function feedKeepComment(text: string): string {
  * Tables, the identity sequence, the primary keys, and the read indexes.
  *
  * @param namespace - Schema namespace
- * @param provenance - Provenance of the table that opted in
  * @returns Catalog objects, in dependency order
  */
-export function managedFeedObjects(namespace: Namespace, provenance: Provenance): CatalogObject[] {
+export function managedFeedObjects(namespace: Namespace): CatalogObject[] {
+  // The feed's own, so the catalog hash does not depend on which fed table is listed first.
+  const provenance: Provenance = { origin: "trait", name: "watch.feed" };
   const changes = { namespace, name: CHANGES };
   const cursors = { namespace, name: CURSORS };
   const floor = { namespace, name: FLOOR };

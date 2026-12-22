@@ -56,6 +56,7 @@ import {
 } from "./pull-emit.js";
 import { partitionCounts, readPartitionFacts } from "./pull-partition.js";
 import { recognizeTenancy } from "./pull-tenancy.js";
+import { readTenancyRecord } from "./tenancy-record.js";
 import { writeUnpulled } from "./unpulled.js";
 import { verifyPulled } from "./pull-verify.js";
 import { loadBuiltSchema, loadConfig } from "./project.js";
@@ -117,7 +118,11 @@ export async function pullProject(
       base,
     );
     // Tenancy is written back as `tenancy`, so the files declare tables without its key.
-    const reading = recognizeTenancy(read.catalog);
+    const stored = await readTenancyRecord((text) => sql.unsafe(text), base);
+    const reading = recognizeTenancy(
+      read.catalog,
+      stored.state === "record" ? stored.record : undefined,
+    );
     const found = reading !== undefined && "tenancy" in reading ? reading : undefined;
     const declared = found?.catalog ?? read.catalog;
     const plan = planPullRoutines(declared, tableExportNames(declared, flags.casing));
@@ -130,6 +135,9 @@ export async function pullProject(
         ? [{ kind: "tenancy", count: 1, reason: reading.reason }]
         : []),
     ];
+    if (reading === undefined && (stored.state === "missing" || stored.state === "unreadable")) {
+      cliNotice(noRecordNotice(stored.state, read.catalog));
+    }
     const emitted = emitPull(
       declared,
       layout,
@@ -184,6 +192,19 @@ export async function pullProject(
   } finally {
     await finishQuiet(() => sql.end({ timeout: 5 }));
   }
+}
+
+/** The one line a database migrated before the tenancy record gets. */
+function noRecordNotice(state: "missing" | "unreadable", read: Catalog): string {
+  const tables = read.objects
+    .filter((object) => object.kind === "table")
+    .map((object) => object.identity.name)
+    .join(", ");
+  const why =
+    state === "missing"
+      ? "okm_meta has no tenancy record"
+      : "this okm cannot read the tenancy record in okm_meta";
+  return `notice: ${why}, so these tables are written without tenancy: ${tables}. okm migrate apply writes the record.`;
 }
 
 /**

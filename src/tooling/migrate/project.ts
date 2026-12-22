@@ -34,7 +34,7 @@ import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import { resolveRoleTokens } from "../../dialects/pg/event/tags.js";
 import { assertProjectWarnings } from "../../runtime/warnings/config.js";
 import { missingPostgres, tagOutcome } from "../cli/outcome.js";
-import { cliNote } from "../cli/notices.js";
+import { cliNote, cliNotice } from "../cli/notices.js";
 import { assertSupported, formatEmulation } from "../capabilities/check.js";
 import { POSTGRES_FEATURES } from "../capabilities/postgres.js";
 import { featuresUsed } from "../capabilities/used.js";
@@ -81,6 +81,7 @@ import { refuseAmbiguousConfigs } from "./discover.js";
 import { asProject, CONFIG_FILE, projectPath, type ProjectContext } from "./paths.js";
 import { importProjectFile } from "./project-import.js";
 import { readUnpulled, unpulledKeys } from "./unpulled.js";
+import { headTenancyRecord, tenancyRecordOf, type TenancyRecord } from "./tenancy-record.js";
 import { formatPlanJson, type WeightEstimate } from "./plan-json.js";
 import type { Fill, ProbeCount } from "./data-probe.js";
 import type { RowViolation } from "./row-violations.js";
@@ -975,7 +976,16 @@ async function checkOpenedProject(
   await assertSessionKeysOnTarget(target.url, opened.built.catalog);
   const replication = await liveReplication(target.url, catalogNamespace(opened.config));
   findings.push(...replication.findings);
-  const information = [...drift.information, ...partitionNotes, ...replication.information];
+  const { tenancyRecordNotes } = await import("./tenancy-check.js");
+  const recorded = drift.compared
+    ? await tenancyRecordNotes(target.url, opened.built, catalogNamespace(opened.config))
+    : [];
+  const information = [
+    ...drift.information,
+    ...recorded,
+    ...partitionNotes,
+    ...replication.information,
+  ];
   return finish({
     findings,
     ...(information.length > 0 ? { information } : {}),
@@ -1081,6 +1091,7 @@ export async function projectHead(project: string | ProjectContext): Promise<{
   readonly catalog: Catalog;
   readonly reference: readonly ReferenceTable[];
   readonly renames: readonly DeclaredRename[];
+  readonly tenancy: TenancyRecord;
 }> {
   const opened = await openProject(project);
   const { built } = opened;
@@ -1089,6 +1100,7 @@ export async function projectHead(project: string | ProjectContext): Promise<{
     catalog: built.catalog,
     reference: readReference(built.tables, built.casing, built.catalog),
     renames: opened.renames,
+    tenancy: tenancyRecordOf(built),
   };
 }
 
@@ -1729,6 +1741,32 @@ function writeNamespace(directory: string, namespace: string): void {
  */
 export async function loadBuiltSchema(cwd: string, config: MigrateConfig): Promise<Built> {
   return withRoles(await loadSchema(cwd, config.schema), config, cwd);
+}
+
+/**
+ * The tenancy `baseline` and `resolve` record, when the schema file still describes the head
+ * snapshot. Neither command needs the schema, so one that does not load is a notice and the next
+ * `migrate apply` writes the record.
+ *
+ * @param cwd - Project directory
+ * @param config - Project config
+ * @param headHash - Catalog hash of the head snapshot
+ * @returns The record, or `undefined`
+ */
+export async function headTenancy(
+  cwd: string,
+  config: MigrateConfig,
+  headHash: string,
+): Promise<TenancyRecord | undefined> {
+  try {
+    return headTenancyRecord(await loadBuiltSchema(cwd, config), config, headHash);
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    cliNotice(
+      `notice: tenancy was not recorded because the schema did not load. okm migrate apply records it. ${why}`,
+    );
+    return undefined;
+  }
 }
 
 /**
