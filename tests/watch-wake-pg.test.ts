@@ -86,6 +86,18 @@ async function idle(sub: Sub): Promise<void> {
   await until(() => sub.stats.skips >= 2, 20_000);
 }
 
+/**
+ * Waits for `count` skipped floor runs with no handler call among them. A write anywhere in the
+ * cluster moves the WAL and runs the floor once, so a call starts the window over.
+ */
+async function quiet(sub: Sub, count: number, calls: () => number): Promise<void> {
+  let from = { skips: sub.stats.skips, calls: calls() };
+  await until(() => {
+    if (calls() !== from.calls) from = { skips: sub.stats.skips, calls: calls() };
+    return sub.stats.skips >= from.skips + count;
+  }, 40_000);
+}
+
 const terminateListener = `select pg_terminate_backend(pid) from pg_stat_activity
   where datname = current_database() and pid <> pg_backend_pid() and query ilike '%listen%'`;
 
@@ -105,11 +117,7 @@ postgresTest(
       await sql.unsafe(`insert into orders values (1, 'open')`);
       await until(() => causes.includes("notify"));
 
-      await idle(sub);
-      const calls = causes.length;
-      const skips = sub.stats.skips;
-      await until(() => sub.stats.skips >= skips + 2, 20_000);
-      expect(causes.length).toBe(calls);
+      await quiet(sub, 2, () => causes.length);
 
       // A write while the socket is down is announced by nobody, and is not lost.
       causes.length = 0;
@@ -272,10 +280,7 @@ postgresTest(
       await idle(first);
       await idle(second);
       await idle(wake);
-      const calls = wakes;
-      const skips = wake.stats.skips;
-      await until(() => wake.stats.skips >= skips + 3, 20_000);
-      expect(wakes).toBe(calls);
+      await quiet(wake, 3, () => wakes);
       await Promise.all([first.stop(), second.stop(), wake.stop()]);
     });
   },
