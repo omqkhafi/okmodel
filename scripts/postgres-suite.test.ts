@@ -15,6 +15,7 @@ import {
   readSkipCount,
   rerunPlan,
   sampleConnections,
+  suiteSteps,
 } from "./postgres-suite.js";
 
 describe("R2 postgresReachable", () => {
@@ -142,4 +143,22 @@ describe("connection high-water mark", () => {
     const sampler = await sampleConnections("postgres://okm:okm@127.0.0.1:1/okm");
     expect(await sampler.stop()).toBeUndefined();
   }, 30_000);
+});
+
+describe("suiteSteps", () => {
+  const files = ["tests/a-pg.test.ts", "tests/replication.test.ts", "tests/b-pg.test.ts"];
+
+  test("a shard runs the batch in parallel and then the lane one file at a time", () => {
+    expect(suiteSteps(files, true)).toEqual([
+      { flags: ["--parallel=2"], files: ["tests/a-pg.test.ts", "tests/b-pg.test.ts"] },
+      { flags: [], files: ["tests/replication.test.ts"] },
+    ]);
+  });
+
+  test("a run that is not a shard is one serial step, and an empty step is left out", () => {
+    expect(suiteSteps(files, false)).toEqual([{ flags: [], files }]);
+    expect(suiteSteps(["tests/replication.test.ts"], true)).toEqual([
+      { flags: [], files: ["tests/replication.test.ts"] },
+    ]);
+  });
 });

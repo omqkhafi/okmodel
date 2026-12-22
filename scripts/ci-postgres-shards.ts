@@ -9,8 +9,10 @@
  * each with its own topology. Local `postgres-suite.ts` without `--shard`
  * still runs every file.
  *
- * Files are dealt by measured time: longest first, each to the shard with the
- * least time so far. The times are `tests/fixtures/ci-timings/postgres.json`
+ * Files are dealt by what they add to a shard's wall time, longest first, each
+ * to the shard with the least so far. A file of the parallel batch adds its
+ * measured time divided by the workers, and a file of the serial lane
+ * (`scripts/postgres-serial-lane.ts`) adds all of it. The times are `tests/fixtures/ci-timings/postgres.json`
  * (`scripts/ci-shard-timings.ts` refreshes them from CI runs). A file with no
  * time weighs the median of the others and is listed in the job summary.
  * Files that need `dist/` stay on {@link POSTGRES_BUILD_SHARD}, the one shard
@@ -35,12 +37,16 @@ import {
   type Timings,
 } from "./ci-shard-timings.js";
 import { POSTGRES_EXCLUSIONS } from "./postgres-exclusions.js";
+import { POSTGRES_SERIAL_LANE } from "./postgres-serial-lane.js";
 
 /**
  * Shard names, in job order. The workflow matrix lists these same names. A name says nothing
  * about the files on it: the deal changes when the timings do.
  */
 export const POSTGRES_SHARDS = ["s1", "s2", "s3", "s4", "s5", "s6"] as const;
+
+/** Worker processes a shard's parallel batch runs on. A CI runner has four cores. */
+export const SHARD_WORKERS = 2;
 
 /** One Postgres suite job. */
 export type PostgresShard = (typeof POSTGRES_SHARDS)[number];
@@ -83,7 +89,7 @@ export type PostgresShardGroup = {
   readonly files: readonly string[];
   /** True when this shard must run `bun run build` before the tests. */
   readonly needsBuild: boolean;
-  /** Milliseconds the timings say the shard takes, without the job's fixed cost. */
+  /** Milliseconds of wall time the timings say the shard takes, without the job's fixed cost. */
   readonly milliseconds: number;
 };
 
@@ -266,7 +272,7 @@ function toRootPath(path: string): string {
 /**
  * Deals every Postgres file to a shard.
  *
- * Files that need `dist/` go to {@link POSTGRES_BUILD_SHARD} first. The rest go longest first, each
+ * Files that need `dist/` go to {@link POSTGRES_BUILD_SHARD} first. The rest go costliest first, each
  * to the shard with the least time so far; a tie goes to the earlier shard, and files of equal
  * weight go in path order, so the deal is the same on every runner.
  *
@@ -280,11 +286,13 @@ export function assignPostgresShards(
 ): PostgresShardPlan {
   const weight = medianWeight(files, timings);
   const timeOf = (file: string): number => timings.get(file) ?? weight;
+  const lane = new Set(POSTGRES_SERIAL_LANE.map((item) => item.file));
+  const costOf = (file: string): number => timeOf(file) / (lane.has(file) ? 1 : SHARD_WORKERS);
   const buckets = POSTGRES_SHARDS.map(() => [] as string[]);
   const loads = POSTGRES_SHARDS.map(() => 0);
   const place = (file: string, index: number): void => {
     buckets[index]?.push(file);
-    loads[index] = (loads[index] ?? 0) + timeOf(file);
+    loads[index] = (loads[index] ?? 0) + costOf(file);
   };
   const build = POSTGRES_SHARDS.indexOf(POSTGRES_BUILD_SHARD);
   const rest: string[] = [];
@@ -293,7 +301,7 @@ export function assignPostgresShards(
     else rest.push(file);
   }
   rest.sort(
-    (left, right) => timeOf(right) - timeOf(left) || (left < right ? -1 : left > right ? 1 : 0),
+    (left, right) => costOf(right) - costOf(left) || (left < right ? -1 : left > right ? 1 : 0),
   );
   for (const file of rest) {
     let lightest = 0;

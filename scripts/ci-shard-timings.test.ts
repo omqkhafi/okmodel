@@ -16,43 +16,37 @@ import {
   parseTimings,
   readTimings,
   refreshTimings,
+  timingsLine,
   timingsPath,
 } from "./ci-shard-timings.js";
 import { discoverTestFiles } from "./postgres-suite.js";
 import { repoRoot } from "./root.js";
 
-const LOG = `﻿2026-12-07T13:15:00.0000000Z ##[group]Run bun ./scripts/postgres-suite.ts
-2026-12-07T13:15:01.0000000Z ##[endgroup]
+const measured = (files: Record<string, number>): string =>
+  `${JSON.stringify({ version: 1, files }, null, 2)}\n`;
+
+const LOG = `\uFEFF2026-12-07T13:15:00.0000000Z ##[group]Run bun ./scripts/ci-timings.ts
 2026-12-07T13:15:02.0000000Z ##[group]tests/a.test.ts:
-2026-12-07T13:15:02.5000000Z (pass) one [1.00ms]
-2026-12-07T13:15:12.2500000Z ##[endgroup]
-2026-12-07T13:15:12.2500000Z ##[group]tests/b-pg.test.ts:
-2026-12-07T13:15:12.3000000Z (pass) two [1.00ms]
-2026-12-07T13:15:15.2500000Z ##[endgroup]
-2026-12-07T13:15:15.2500000Z ##[group]packages/reference-app/test/c.test.ts:
-2026-12-07T13:15:15.3000000Z (pass) three [1.00ms]
-2026-12-07T13:15:16.0000000Z ##[endgroup]
-2026-12-07T13:15:16.0000000Z
-2026-12-07T13:15:17.0000000Z Ran 3 tests across 3 files. [14.00s]
+2026-12-07T13:15:03.0000000Z ##[endgroup]
+2026-12-07T13:15:17.0000000Z ${timingsLine(measured({ "tests/a.test.ts": 10250, "tests/b-pg.test.ts": 3000 }))}\r
 `;
 
-test("a job log gives each file the time to the next group, and the last to the summary line", () => {
+test("a job log gives the times of its timings line, and nothing from its log groups", () => {
   expect([...durationsFromLog(LOG)]).toEqual([
     ["tests/a.test.ts", 10250],
     ["tests/b-pg.test.ts", 3000],
-    ["packages/reference-app/test/c.test.ts", 1750],
   ]);
+  expect(durationsFromLog("2026-12-07T13:15:02.0000000Z ##[group]tests/a.test.ts:\n").size).toBe(0);
 });
 
-test("a log without the summary line leaves out the last file, and a log without files is empty", () => {
-  const cut = LOG.split("\n").slice(0, -2).join("\n");
-  expect([...durationsFromLog(cut).keys()]).toEqual(["tests/a.test.ts", "tests/b-pg.test.ts"]);
-  expect(durationsFromLog("nothing here\n").size).toBe(0);
-});
-
-test("a file that a log names twice keeps its longer time", () => {
-  const twice = `${LOG.replace("Ran 3", "Ran 4")}2026-12-07T13:15:18.0000000Z ##[group]tests/a.test.ts:\n`;
+test("a file that a log times twice keeps its longer time", () => {
+  const twice = `${LOG}${timingsLine(measured({ "tests/a.test.ts": 5 }))}\n`;
   expect(durationsFromLog(twice).get("tests/a.test.ts")).toBe(10250);
+});
+
+test("the timings line is one line, and only Bun's format makes one", () => {
+  expect(timingsLine(measured({ a: 1 }))).toBe('okm-timings: {"version":1,"files":{"a":1}}');
+  expect(() => timingsLine('{"version":2,"files":{}}')).toThrow(/version 1/);
 });
 
 test("median takes the middle, or the mean of the middle two", () => {

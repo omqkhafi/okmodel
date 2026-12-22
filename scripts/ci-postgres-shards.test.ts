@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import {
   POSTGRES_BUILD_SHARD,
   POSTGRES_SHARDS,
+  SHARD_WORKERS,
   assignPostgresShards,
   isPostgresShard,
   parsePostgresShard,
@@ -104,8 +105,10 @@ test("whatever the times, each file is dealt once and none is lost", () => {
 test("the deal is balanced: no shard runs longer than the mean plus its heaviest file", () => {
   const { files, timings } = synthetic();
   const plan = assignPostgresShards(files, timings);
-  const total = [...timings.values()].reduce((sum, ms) => sum + ms, 0);
-  const heaviest = Math.max(...timings.values());
+  // None of the synthetic names is in the serial lane but the reference-app one, which has no time.
+  const costs = [...timings.values()].map((ms) => ms / SHARD_WORKERS);
+  const total = costs.reduce((sum, ms) => sum + ms, 0);
+  const heaviest = Math.max(...costs);
   const mean = total / POSTGRES_SHARDS.length;
   for (const group of plan.groups) expect(group.milliseconds).toBeLessThanOrEqual(mean + heaviest);
   const real = repoRoot();
@@ -114,6 +117,16 @@ test("the deal is balanced: no shard runs longer than the mean plus its heaviest
   const known = readTimings(real, "postgres");
   const longest = Math.max(...known.values());
   expect(Math.max(...loads)).toBeLessThanOrEqual(Math.max(longest, (Math.min(...loads) * 5) / 4));
+});
+
+test("a serial lane file counts in full and a parallel one by its share of the workers", () => {
+  const lane = "tests/replication.test.ts";
+  const files = [lane, "tests/a-pg.test.ts"];
+  const plan = assignPostgresShards(files, new Map(files.map((file) => [file, 10_000])));
+  const load = (file: string): number | undefined =>
+    plan.groups.find((group) => group.files.includes(file))?.milliseconds;
+  expect(load(lane)).toBe(10_000);
+  expect(load("tests/a-pg.test.ts")).toBe(10_000 / SHARD_WORKERS);
 });
 
 test("a file with no timing weighs the median, is listed, and does not fail the deal", () => {
@@ -127,7 +140,8 @@ test("a file with no timing weighs the median, is listed, and does not fail the 
   expect(plan.missing).toEqual(["tests/new-pg.test.ts"]);
   expect(plan.weight).toBe(20_000);
   const holder = plan.groups.find((group) => group.files.includes("tests/new-pg.test.ts"));
-  expect(holder?.milliseconds).toBe(20_000);
+  // A file of the parallel batch adds its time divided by the workers.
+  expect(holder?.milliseconds).toBe(20_000 / SHARD_WORKERS);
   expect(assignPostgresShards(files, new Map()).missing).toEqual(files);
 });
 
