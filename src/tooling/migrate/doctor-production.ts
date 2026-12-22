@@ -745,7 +745,9 @@ async function readFacts(
     sessionLockMs: milliseconds(settings.rows, "lock_timeout"),
     sessionStatementMs: milliseconds(settings.rows, "statement_timeout"),
     serverMajor: major,
-    minimum: await refusal(() => assertMajorAgainstPool(runner, opened.built), input.target.url),
+    minimum: await refusal(async () => {
+      await assertMajorAgainstPool(runner, opened.built);
+    }, input.target.url),
     roleConfig: await roleConfigOf(runner, opened, input),
     extensions: await extensionFacts(runner, opened, input),
     sessionKeys: keyTable === undefined ? undefined : await readSessionKeyFacts(runner, keyTable),

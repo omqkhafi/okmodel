@@ -128,6 +128,7 @@ import {
   type Finding,
 } from "./lint.js";
 import {
+  adviceForMajor,
   adviceRefusal,
   schemaAdvice,
   type IgnoreReport,
@@ -887,10 +888,11 @@ async function checkOpenedProject(
   const refusal = adviceRefusal(advice);
   if (refusal !== undefined) throw refusal;
   const named = flags?.target;
+  let shown = advice;
   const finish = (result: Omit<CheckProjectResult, "allows">): CheckProjectResult => {
     const listed = {
       ...result,
-      ...(advice.length > 0 ? { advice } : {}),
+      ...(shown.length > 0 ? { advice: shown } : {}),
       ...(unverified.length > 0 ? { unverified } : {}),
       ...(ignores.length > 0 ? { ignores } : {}),
       ...(noted.applyNote !== undefined ? { applyNote: noted.applyNote } : {}),
@@ -944,7 +946,7 @@ async function checkOpenedProject(
   const { assertSchemaMajor, assertSchemaExtensions, noMetaComparisonNotice } =
     await import("./server-requirements.js");
   const directory = projectPath(cwd, opened.config.migrations ?? "migrations");
-  await assertSchemaMajor(target.url, opened.built);
+  shown = adviceForMajor(advice, await assertSchemaMajor(target.url, opened.built));
   const drift = await assertAuthorDrift(
     target.url,
     opened.built.catalog,

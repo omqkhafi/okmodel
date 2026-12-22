@@ -252,7 +252,7 @@ export function inheritedPrivilegeFindings(
         rule,
         table: sql,
         target: sql,
-        reason: `${entry.key} is a member of ${via.join(" and ")} and inherits ${privileges.join(", ")} on ${sql}; \`${list}\` does not remove it. Use memberOf { inherit: false }, or drop the key.`,
+        reason: `${entry.key} is a member of ${via.join(" and ")} and inherits ${privileges.join(", ")} on ${sql}; \`${list}\` does not remove it.`,
       });
     }
   }

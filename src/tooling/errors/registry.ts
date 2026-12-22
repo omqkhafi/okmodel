@@ -1513,7 +1513,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Role attribute",
     summary:
       "A managed role is a superuser, has CREATEROLE, has BYPASSRLS without a reason, owns a table, or membership options were asked on PostgreSQL 15. A CREATEROLE role that is not a superuser cannot alter a role it did not create.",
-    fix: "Leave the role as declared. Nothing was changed.",
+    fix: "Leave the role as declared. Nothing was changed. PostgreSQL 15 takes no inherit: false: declare the membership by name, then alter role <login> noinherit, which stops the login inheriting from all its roles.",
     since: "0.10",
   },
   {

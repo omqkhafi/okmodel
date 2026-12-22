@@ -614,22 +614,37 @@ function membershipSql(member: RoleMembership): string {
   return parts.length === 0 ? "" : ` with ${parts.join(", ")}`;
 }
 
+/**
+ * Refuses membership options before PostgreSQL 16.
+ *
+ * `inherit: false` is not applied there as `alter role ... noinherit`: that attribute covers every
+ * membership of the login, including ones the config leaves inheriting or does not declare. The
+ * refusal names it, and the operator decides.
+ */
 function assertMembershipVersion(roles: readonly NormalizedRole[], version: number): void {
   if (version >= 160000) return;
-  for (const role of roles) {
-    for (const member of role.memberOf ?? []) {
-      if (typeof member !== "string") {
-        throw new OkmError(
-          "OKM1914",
-          `roles.${role.key}.memberOf options need PostgreSQL 16. This server is older. Nothing was changed.`,
-          {
-            kind: "forbidden",
-            fix: { summary: "Use a role name, or run this on PostgreSQL 16 or later." },
-          },
-        );
-      }
-    }
-  }
+  const options = roles.flatMap((role) =>
+    (role.memberOf ?? []).flatMap((member) =>
+      typeof member === "string" ? [] : [{ role, member }],
+    ),
+  );
+  const found = options.find((item) => item.member.inherit === false) ?? options[0];
+  if (found === undefined) return;
+  const { role, member } = found;
+  const parent = roles.find((entry) => entry.name === member.role)?.key ?? member.role;
+  throw new OkmError(
+    "OKM1914",
+    `roles.${role.key}.memberOf options need PostgreSQL 16. This server is older. Nothing was changed.`,
+    {
+      kind: "forbidden",
+      fix: {
+        summary:
+          member.inherit === false
+            ? `PostgreSQL 15 takes no inherit option on a grant. Write the membership as "${parent}", run okm roles apply, then run alter role ${quoteIdent(role.name)} noinherit. That stops ${role.name} inheriting from every role it is a member of.`
+            : "Use a role name, or run this on PostgreSQL 16 or later.",
+      },
+    },
+  );
 }
 
 async function assertCanCreate(pool: DriverPool): Promise<void> {

@@ -156,6 +156,26 @@ export function schemaAdvice(
   return { advice, ignores };
 }
 
+const INHERITED_FIX_15 =
+  "PostgreSQL 15 has no inherit option on a grant. Drop the key from grants, or name the role plainly in memberOf, run alter role <login> noinherit (the login then inherits from no role), and add a warnings.ignore entry: this check does not read noinherit.";
+const INHERITED_FIX_16 =
+  "Use memberOf { inherit: false } on the role, or drop the key from grants.";
+
+/**
+ * Narrows a fix that depends on the server major, once a target has answered.
+ *
+ * @param advice - Findings from {@link schemaAdvice}
+ * @param major - Server major of the target
+ * @returns The findings, with the OKM2133 fix for that major
+ */
+export function adviceForMajor(
+  advice: readonly SchemaAdvice[],
+  major: number,
+): readonly SchemaAdvice[] {
+  const fix = major >= 16 ? INHERITED_FIX_16 : INHERITED_FIX_15;
+  return advice.map((item) => (item.code === "OKM2133" ? { ...item, fix } : item));
+}
+
 /**
  * The refusal for findings at level `error`.
  *

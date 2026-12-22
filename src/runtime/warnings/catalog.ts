@@ -576,13 +576,20 @@ export const WARNING_RULES: readonly WarningRule[] = [
     title: "Inherited privilege",
     summary:
       "A table names a role in grants, and that role is a member of another role (or of pg_read_all_data or pg_write_all_data) that holds a privilege on the table the role's own list leaves out. Membership is a floor: an empty or shorter list removes nothing.",
-    fix: "Use memberOf { inherit: false } on the role, or drop the key from grants.",
+    fix: "Drop the key from grants, or stop the inheritance: memberOf { inherit: false } on PostgreSQL 16 and later, alter role <login> noinherit on PostgreSQL 15.",
     defaultLevel: "warn",
     severity: "high",
     phase: "check",
     evidence: "static",
     safeAlternatives: [
-      alt("OKM2133", "Declare the membership with { role, inherit: false }."),
+      alt(
+        "OKM2133",
+        "On PostgreSQL 16 and later, declare the membership with { role, inherit: false }.",
+      ),
+      alt(
+        "OKM2133",
+        "On PostgreSQL 15, set alter role <login> noinherit by hand and ignore this finding.",
+      ),
       alt("OKM2133", "Drop the role from the table's grants, or drop the membership."),
     ],
     escapeHatches: [hatch("OKM2133")],

@@ -177,7 +177,7 @@ function findings(
 
 test("inherited-privilege fires for a member of a role, by key", () => {
   expect(findings({ app: "write", console: [] }, members)).toEqual([
-    "console is a member of app and inherits DELETE, INSERT, SELECT, UPDATE on oke_runs; `console: []` does not remove it. Use memberOf { inherit: false }, or drop the key.",
+    "console is a member of app and inherits DELETE, INSERT, SELECT, UPDATE on oke_runs; `console: []` does not remove it.",
   ]);
   expect(findings({ app: "write", console: ["select"] }, members)[0]).toContain(
     "inherits DELETE, INSERT, UPDATE on oke_runs",
