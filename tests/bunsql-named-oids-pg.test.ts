@@ -83,6 +83,9 @@ const SAMPLES: Readonly<Record<string, string>> = {
   regcollation: '"C"',
   pg_snapshot: "10:20:",
   xid8: "5",
+  // PostgreSQL 19.
+  oid8: "5",
+  regdatabase: "template1",
   int4range: "[1,5)",
   numrange: "[1,5)",
   tsrange: "[2026-01-01,2026-01-05)",
