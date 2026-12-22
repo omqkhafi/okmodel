@@ -1,35 +1,42 @@
 /**
- * What CI runs for this diff, in one command.
+ * The checks a pull request needs before it is pushed, in one command.
  *
  * The plan is `ciPlan` from `scripts/ci-paths.ts`, the function the `changes / filter` job runs,
- * over the diff since the merge-base with `origin/main`. The commands of the path-selected jobs
- * are read from `.github/workflows/ci.yml`. Steps run cheapest first (static gates, generated
- * files, changed tests, site, Postgres) and stop at the first failure. Each step's wall time is
- * printed last. A gate with a committed baseline prints the command that updates it, and nothing
- * is updated here except by the `generated` step.
+ * over the diff since the merge-base with `origin/main`. The default run is the fast part: the
+ * static gates, the build and what reads it, the cross-cutting tests, `docs code`, the generated
+ * files, the registry and snapshot tests, the test files the diff changes, and the handbook pages
+ * it changes. `--full` adds the rest of what CI runs: every test `bun test --changed` selects, the
+ * docs loop, lifecycle, composition, and the framework examples. The commands of those jobs are
+ * read from `.github/workflows/ci.yml`. Steps run cheapest first, Postgres last, and stop at the
+ * first failure. Each step's wall time is printed last. A gate with a committed baseline prints
+ * the command that updates it, and nothing is updated here except by the `generated` step.
  *
  * It refuses to start on a Bun that differs from `.bun-version`: a baseline regenerated on
  * another Bun has chunk hashes CI does not reproduce.
  *
  *   bun run pr:check --title "<PR title>"
- *   bun run pr:check --title "<PR title>" --suite    also run every Postgres file (over 20 min)
- *   bun run pr:check --title "<PR title>" --no-pg    skip the Postgres jobs on purpose
+ *   bun run pr:check --title "<PR title>" --full     also what CI runs for this diff
+ *   bun run pr:check --title "<PR title>" --suite    --full and every Postgres file (over 20 min)
+ *   bun run pr:check --title "<PR title>" --no-pg    skip the Postgres steps on purpose
  *
- * Without Docker the Postgres jobs are listed as SKIPPED and the exit code is 1 unless `--no-pg`
- * is passed. The full `suite / 18` job is not run by default: it takes longer than the rest put
- * together. It is listed as NOT RUN, and the pull request body names it.
+ * Without Docker the Postgres steps are SKIPPED and the exit code is 1 unless `--no-pg` is passed.
+ * Every job CI runs for the diff that this run did not is listed as NOT RUN, and the pull request
+ * body names it.
  */
 
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { dockerDaemonRunning } from "../packages/harness/src/docker-gate.js";
 import { postgresReachable } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
-import { ciPlan, type CiPlan } from "./ci-paths.js";
-import { docsLoopInputs } from "./docs-loop-cache.js";
+import { changedHandbookPages, ciPlan, docsLoopPages, type CiPlan } from "./ci-paths.js";
+import { postgresTestFiles } from "./ci-postgres-shards.js";
+import { ciTestGroups } from "./ci-test-groups.js";
+import { POSTGRES_EXCLUSIONS } from "./postgres-exclusions.js";
+import { discoverTestFiles } from "./postgres-suite.js";
 import { repoRoot } from "./root.js";
 import { bunPinRefusal, changedTestCommand, verifyFastBase } from "./verify-fast.js";
 
@@ -57,6 +64,8 @@ export interface PrCheckInput {
   readonly title?: string;
   /** Whether Postgres jobs can and should run. */
   readonly postgres: boolean;
+  /** Whether to run the broad steps: `--changed`, the docs loop, lifecycle, composition, examples. */
+  readonly full: boolean;
   /** Whether to run the whole Postgres suite. */
   readonly suite: boolean;
 }
@@ -149,46 +158,120 @@ export function jobSteps(workflow: string, job: string): readonly JobStep[] {
   return steps;
 }
 
-const HANDBOOK_PAGES = "site/content/docs/";
+/**
+ * Registry and snapshot tests: they fail on a change to code they do not import by name, and take
+ * seconds. This is the one list. The `-pg` file holds the CLI snapshot and needs a database, so it
+ * runs when the diff touches what `okm` prints. The API snapshot is in the cross-cutting group.
+ */
+export const SNAPSHOT_TESTS: readonly string[] = [
+  "tests/cli-output-pg.test.ts",
+  "tests/cli-output.test.ts",
+  "tests/error-pages.test.ts",
+  "tests/error.test.ts",
+  "tests/feature-values.test.ts",
+  "tests/plan-golden.test.ts",
+];
+
+const needsDatabase = (file: string): boolean => file.endsWith("-pg.test.ts");
 
 /**
- * The pages the docs loop can be limited to.
+ * The test files the default run takes from the diff.
+ *
+ * A file that another step already runs is left out, and so is a file the Postgres suite excludes:
+ * the docs loop, lifecycle, and composition run under `--full`.
  *
  * @param root - Repository root
- * @param paths - Changed paths
- * @returns Page paths for `OKM_DOCS_PAGE`, or undefined when the whole loop has to run: the
- *   loop, its harness, the fences code, or anything else the programs import changed
+ * @param paths - Changed paths. A deleted file is not a test file anymore
+ * @returns The files that need no database, and the files that need Postgres
  */
-export function docsLoopPages(
+export function changedTestFiles(
   root: string,
   paths: readonly string[],
-): readonly string[] | undefined {
-  const { directories, files } = docsLoopInputs(root);
-  const code = paths.some(
-    (path) =>
-      !path.startsWith(HANDBOOK_PAGES) &&
-      (files.includes(path) || directories.some((directory) => path.startsWith(`${directory}/`))),
-  );
-  if (code) return undefined;
-  const pages = paths
-    .filter((path) => path.startsWith(HANDBOOK_PAGES) && path.endsWith(".mdx"))
-    .map((path) => path.slice(HANDBOOK_PAGES.length));
-  return pages.length === 0 ? undefined : pages;
+): { readonly plain: readonly string[]; readonly postgres: readonly string[] } {
+  const elsewhere = new Set([
+    ...SNAPSHOT_TESTS,
+    ...POSTGRES_EXCLUSIONS.map((item) => item.file),
+    ...(ciTestGroups(root).find((group) => group.name === "package")?.files ?? []),
+  ]);
+  const changed = new Set(paths);
+  const files = discoverTestFiles(root).filter((file) => changed.has(file) && !elsewhere.has(file));
+  const postgres = new Set(postgresTestFiles(root, files));
+  return {
+    plain: files.filter((file) => !postgres.has(file)),
+    postgres: files.filter((file) => postgres.has(file)),
+  };
 }
 
 /**
- * The CI jobs this diff starts that need a database, with what `pr:check` calls them.
+ * Whether the diff changes what the tarball holds or how `okm` starts from it: `files` or `bin`
+ * in `package.json`, or the bin wrapper writer.
+ *
+ * @param root - Repository root
+ * @param base - The merge-base
+ * @param paths - Changed paths
+ * @returns True when the default run installs the packed tarball
+ */
+export function packagingChanged(root: string, base: string, paths: readonly string[]): boolean {
+  if (paths.includes("scripts/write-bin-wrappers.ts")) return true;
+  if (!paths.includes("package.json")) return false;
+  const shape = (text: string): string => {
+    const manifest = JSON.parse(text) as { files?: unknown; bin?: unknown };
+    return JSON.stringify([manifest.files, manifest.bin]);
+  };
+  const before = spawnSync("git", ["show", `${base}:package.json`], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (before.status !== 0) return true;
+  return shape(before.stdout) !== shape(readFileSync(join(root, "package.json"), "utf8"));
+}
+
+const SUITE_JOB = "suite / 18 (every shard, pooler / 18)";
+
+/**
+ * The jobs CI starts for this diff that need a database.
  *
  * @param plan - The plan for the diff
  * @returns Job names as CI shows them
  */
 export function postgresJobs(plan: CiPlan): readonly string[] {
   return [
-    ...(plan.postgres ? ["suite / 18 (every shard, floor / *, pooler / 18)"] : []),
-    ...(plan.docsloop ? ["docs loop / 18"] : []),
+    ...(plan.postgres ? [SUITE_JOB, "suite / 18 / docs (1/3 to 3/3)"] : []),
+    ...(plan.floors ? ["floor / *"] : []),
+    ...(plan.docsloop ? ["docs loop / 18 (1/3 to 3/3)"] : []),
     ...(plan.lifecycle ? ["lifecycle / 18"] : []),
     ...(plan.composition ? ["composition / 18"] : []),
     ...(plan.examples ? ["examples / frameworks"] : []),
+  ];
+}
+
+/** What a run did, for {@link jobsNotRun}. */
+export interface PrCheckRun {
+  readonly full: boolean;
+  readonly suite: boolean;
+  /** Whether the packed tarball step ran. */
+  readonly packed: boolean;
+  /** Whether the Postgres steps ran. */
+  readonly docker: boolean;
+}
+
+/**
+ * Every job CI runs for this diff that this run does not.
+ *
+ * @param plan - The plan for the diff
+ * @param run - What this run does
+ * @returns Job names. `floor / *` and `pooler / 18` never run here
+ */
+export function jobsNotRun(plan: CiPlan, run: PrCheckRun): readonly string[] {
+  return [
+    ...(run.full ? [] : ["test / changed (every file `bun test --changed` selects)"]),
+    ...(plan.pack && !run.packed ? ["package / contract (packed tarball)"] : []),
+    ...(plan.bench === "" ? [] : ["perf / bench"]),
+    ...postgresJobs(plan).flatMap((job) => {
+      if (job === "floor / *" || !run.docker) return [job];
+      if (job === SUITE_JOB) return run.suite ? ["pooler / 18"] : [job];
+      return run.full ? [] : [job];
+    }),
   ];
 }
 
@@ -207,9 +290,18 @@ function fromJob(
   return jobSteps(workflow, job).map((step) => ({
     name: label,
     argv: ["bash", "-c", step.run],
-    env: { ...step.env, ...extra },
+    // A `${{ … }}` value is the runner's: the shard and the page list are not set here.
+    env: {
+      ...Object.fromEntries(Object.entries(step.env).filter(([, value]) => !value.includes("${{"))),
+      ...extra,
+    },
   }));
 }
+
+const testFiles = (name: string, files: readonly string[], env: Record<string, string>) =>
+  files.length === 0
+    ? []
+    : [{ name, argv: ["bun", "test", ...files.map((file) => `./${file}`)], env }];
 
 /**
  * Every step for one diff, cheapest first.
@@ -219,7 +311,7 @@ function fromJob(
  * @returns The steps in run order
  */
 export function prCheckSteps(root: string, input: PrCheckInput): readonly PrCheckStep[] {
-  const { plan, base, paths, title } = input;
+  const { plan, base, paths, title, full } = input;
   const workflow = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
   const steps: PrCheckStep[] = [];
   if (title !== undefined) {
@@ -229,44 +321,68 @@ export function prCheckSteps(root: string, input: PrCheckInput): readonly PrChec
     name: "release flow",
     argv: ["bun", "./scripts/release-check.ts", "--base", base],
   });
-  if (plan.pack) {
+  if ((full && plan.pack) || packagingChanged(root, base, paths)) {
     steps.push({ name: "packed tarball", argv: ["bun", "./scripts/packed-check.ts"] });
   }
-  // `generated` runs a site script, so the site is installed even when `site` is off.
+  const changed = changedTestFiles(root, paths);
+  // `docs code` and `generated` run site scripts, so the site is installed even when `site` is off.
   steps.push(
     { name: "site install", argv: ["bun", "install", "--cwd", "site", "--frozen-lockfile"] },
+    { name: "docs code", argv: ["bun", "test", "./scripts/docs-code.site-test.ts"], cwd: "site" },
     { name: "generated", argv: ["bun", "./scripts/generated.ts"] },
-    {
-      name: "changed tests",
-      argv: changedTestCommand(base),
-      env: { ...NO_DATABASE, OKM_PROPERTY_SCALE: "0.25" },
-    },
+    ...testFiles(
+      "registry and snapshot tests",
+      SNAPSHOT_TESTS.filter((file) => !needsDatabase(file)),
+      { ...NO_DATABASE },
+    ),
+    ...(full
+      ? [
+          {
+            name: "changed tests",
+            argv: changedTestCommand(base),
+            env: { ...NO_DATABASE, OKM_PROPERTY_SCALE: "0.25" },
+          },
+        ]
+      : testFiles(
+          "changed test files",
+          // Without a database the other files still run, and their Postgres tests skip.
+          input.postgres ? changed.plain : [...changed.plain, ...changed.postgres],
+          { ...NO_DATABASE, OKM_PROPERTY_SCALE: "0.25" },
+        )),
   );
   if (plan.site) steps.push({ name: "site tests", argv: ["bun", "run", "test"], cwd: "site" });
   if (!input.postgres) return steps;
 
   const on18: PrCheckStep[] = [];
-  // The suite holds the docs loop. Without the suite the loop runs on its own.
-  const suite = plan.postgres && input.suite;
-  if (suite) {
+  const required = { REQUIRE_DOCKER: "1", POSTGRES_VERSION: "18" };
+  if (input.suite && plan.postgres) {
     on18.push({
       name: "suite / 18",
       argv: ["bun", "./scripts/postgres-suite.ts"],
-      env: { REQUIRE_DOCKER: "1", POSTGRES_VERSION: "18" },
+      env: required,
     });
-  } else if (plan.postgres || plan.docsloop) {
-    const pages = docsLoopPages(root, paths);
+  } else {
+    const cli = plan.site ? SNAPSHOT_TESTS.filter(needsDatabase) : [];
+    on18.push(...testFiles("changed Postgres tests", [...changed.postgres, ...cli], required));
+  }
+  const loop = full && (plan.postgres || plan.docsloop);
+  const pages = loop
+    ? docsLoopPages(root, paths)
+    : changedHandbookPages(paths).filter((page) =>
+        existsSync(join(root, "site/content/docs", page)),
+      );
+  if (loop || (pages !== undefined && pages.length > 0)) {
     on18.push(
-      ...fromJob(workflow, "docsloop", "docs loop / 18", {
+      ...fromJob(workflow, "docsloop", loop ? "docs loop / 18" : "changed handbook pages", {
         OKM_DOCS_CACHE: "0",
         ...(pages === undefined ? {} : { OKM_DOCS_PAGE: pages.join(",") }),
       }),
     );
   }
-  if (plan.lifecycle) on18.push(...fromJob(workflow, "lifecycle", "lifecycle / 18"));
-  if (plan.composition) on18.push(...fromJob(workflow, "composition", "composition / 18"));
+  if (full && plan.lifecycle) on18.push(...fromJob(workflow, "lifecycle", "lifecycle / 18"));
+  if (full && plan.composition) on18.push(...fromJob(workflow, "composition", "composition / 18"));
   if (on18.length > 0) steps.push(dbStep("up", "18"), ...on18);
-  if (plan.examples) {
+  if (full && plan.examples) {
     steps.push(
       dbStep("up", "17"),
       ...fromJob(workflow, "examples", "examples / frameworks").slice(-1),
@@ -390,6 +506,7 @@ async function main(argv: readonly string[]): Promise<number> {
     options: {
       title: { type: "string" },
       "no-pg": { type: "boolean", default: false },
+      full: { type: "boolean", default: false },
       suite: { type: "boolean", default: false },
     },
     strict: true,
@@ -403,22 +520,24 @@ async function main(argv: readonly string[]): Promise<number> {
   const base = verifyFastBase(root);
   const paths = localDiffPaths(root, base);
   const plan = ciPlan(paths);
-  const jobs = postgresJobs(plan);
-  const docker = !values["no-pg"] && jobs.length > 0 && (await dockerDaemonRunning());
+  const flags = { full: values.full || values.suite, suite: values.suite };
+  const input: PrCheckInput = {
+    plan,
+    base,
+    paths,
+    ...(values.title === undefined ? {} : { title: values.title }),
+    ...flags,
+    postgres: true,
+  };
+  const wantsDocker = prCheckSteps(root, input).some((step) => step.name.startsWith("db:up"));
+  const docker = wantsDocker && !values["no-pg"] && (await dockerDaemonRunning());
   console.log(`pr:check: ${String(paths.length)} changed path(s) since ${base.slice(0, 10)}`);
   console.log(
     `pr:check: plan ${Object.entries(plan)
       .map(([key, value]) => `${key}=${String(value)}`)
       .join(" ")}`,
   );
-  const steps = prCheckSteps(root, {
-    plan,
-    base,
-    paths,
-    ...(values.title === undefined ? {} : { title: values.title }),
-    postgres: docker,
-    suite: values.suite,
-  });
+  const steps = prCheckSteps(root, { ...input, postgres: docker });
   const wasUp = docker && (await postgresReachable(primaryUrl()));
   let code: number;
   try {
@@ -431,20 +550,27 @@ async function main(argv: readonly string[]): Promise<number> {
   if (values.title === undefined) {
     console.log('\npr:check: the PR title was not checked. Pass --title "<title>".');
   }
-  if (!docker) {
-    for (const job of jobs) console.log(`pr:check: SKIPPED ${job}. CI will still run it.`);
-    if (jobs.length > 0 && !values["no-pg"]) {
+  const skipped = wantsDocker && !docker;
+  const notRun = jobsNotRun(plan, {
+    ...flags,
+    packed: steps.some((step) => step.name === "packed tarball"),
+    docker,
+  });
+  for (const job of notRun) {
+    console.log(`pr:check: NOT RUN ${job}. CI will still run it. Name it in the PR body.`);
+  }
+  if (!flags.full) {
+    console.log("pr:check: the default run. --full adds what else CI runs for this diff.");
+  }
+  if (skipped) {
+    console.log("pr:check: SKIPPED the Postgres steps of this run.");
+    for (const file of changedTestFiles(root, paths).postgres) {
+      console.log(`pr:check: SKIPPED the Postgres tests of ${file}.`);
+    }
+    if (!values["no-pg"]) {
       console.error("pr:check: no Docker daemon. Pass --no-pg to skip these on purpose.");
       return 1;
     }
-  } else if (plan.postgres) {
-    const rest = "floor / * and pooler / 18";
-    console.log(
-      values.suite
-        ? `pr:check: NOT RUN ${rest}. CI will still run them.`
-        : `pr:check: NOT RUN suite / 18 (the Postgres files), ${rest}. CI will still run them. ` +
-            "Name them in the PR body, or run with --suite.",
-    );
   }
   if (code === 0) console.log("\npr:check: every step that ran passed");
   return code;

@@ -3,7 +3,8 @@
  *
  * Format, lint, typecheck, build, changed tests, the title lint, and the
  * size report must be `success`. The Postgres 18 suite must be
- * `success` when the diff touches dialects, adapters, runtime, or migrate. The lifecycle
+ * `success` when the diff touches dialects, adapters, runtime, or migrate, or a path that
+ * runs the driver floors (they are jobs of the suite workflow). The lifecycle
  * property must be `success` when the diff touches dialects, migrate, or
  * `tests/lifecycle`. The composition cases must be `success` when the diff
  * touches dialects, runtime, or `tests/composition`. The site tests must be
@@ -11,12 +12,12 @@
  * examples job must be `success` when the diff touches `examples/`,
  * `src/runtime/`, `src/dialects/`, or Frameworks handbook pages. The pack
  * contract must be `success` when the diff touches a packed path, `src/`,
- * `scripts/`, or `package.json`. The docs loop must be `success` when the diff
- * touches a handbook page or code the loop runs and the Postgres 18 suite does
- * not already hold it. Otherwise a skipped suite, lifecycle, composition, site,
+ * `scripts/`, or `package.json`. The three `docs loop / 18` jobs must be `success` when the
+ * diff touches a handbook page or code the loop runs and the Postgres 18 suite, which holds
+ * the loop, does not run. Otherwise a skipped suite, lifecycle, composition, site,
  * examples, pack, or docs loop job is a pass. A failure is not.
  *
- *   bun ./scripts/ci-gate.ts --postgres 0 --lifecycle 0 --composition 0 --site 0 --examples 0 --pack 0 --docsloop 0 lint=success suite=skipped lifecycle=skipped composition=skipped site=skipped examples=skipped pack=skipped docsloop=skipped
+ *   bun ./scripts/ci-gate.ts --postgres 0 --floors 0 --lifecycle 0 --composition 0 --site 0 --examples 0 --pack 0 --docsloop 0 lint=success suite=skipped lifecycle=skipped composition=skipped site=skipped examples=skipped pack=skipped docsloop=skipped
  */
 
 /** One job result the gate reads from `needs.<job>.result`. */
@@ -32,6 +33,8 @@ export type GateRequest = {
   readonly postgres: boolean;
   readonly lifecycle: boolean;
   readonly site: boolean;
+  /** Set when the path filter asked for the driver floor jobs, which the `suite` job holds. */
+  readonly floors?: boolean;
   /** Set when the path filter asked for the composition job. */
   readonly composition?: boolean;
   /** Set when the path filter asked for the framework examples job. */
@@ -45,7 +48,7 @@ export type GateRequest = {
 /**
  * Slices whose result is not allowed.
  *
- * `suite` may be `skipped` when Postgres 18 was not requested. `lifecycle` may
+ * `suite` may be `skipped` when neither Postgres 18 nor the driver floors were requested. `lifecycle` may
  * be `skipped` when the lifecycle property was not requested. `composition`
  * may be `skipped` when those cases were not requested. `site` may be
  * `skipped` when the site tests were not requested. `examples` may be
@@ -76,7 +79,7 @@ export function gateFailures(
 
 function skipAllowed(name: string, request: GateRequest): boolean {
   if (name === "paths") return true;
-  if (name === "suite") return !request.postgres;
+  if (name === "suite") return !request.postgres && request.floors !== true;
   if (name === "lifecycle") return !request.lifecycle;
   if (name === "composition") return request.composition !== true;
   if (name === "site") return !request.site;
@@ -87,7 +90,7 @@ function skipAllowed(name: string, request: GateRequest): boolean {
 }
 
 const USAGE =
-  "usage: bun ./scripts/ci-gate.ts --postgres <0|1> [--lifecycle <0|1>] [--composition <0|1>] [--site <0|1>] [--examples <0|1>] [--pack <0|1>] [--docsloop <0|1>] <name=result>...";
+  "usage: bun ./scripts/ci-gate.ts --postgres <0|1> [--floors <0|1>] [--lifecycle <0|1>] [--composition <0|1>] [--site <0|1>] [--examples <0|1>] [--pack <0|1>] [--docsloop <0|1>] <name=result>...";
 
 /**
  * Parses `name=result` arguments into slices.
@@ -136,6 +139,7 @@ if (import.meta.main) {
   try {
     request = {
       postgres: switchFlag("postgres", true),
+      floors: switchFlag("floors"),
       lifecycle: switchFlag("lifecycle"),
       composition: switchFlag("composition"),
       site: switchFlag("site"),

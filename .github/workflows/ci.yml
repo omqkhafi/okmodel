@@ -17,13 +17,19 @@ name: CI
 # package, quickstart, release gate, provenance, specifiers, testing). They
 # run on every pull request, because `--changed` skips them when a change
 # touches what they check without touching what they import.
-# Postgres 18 runs when the diff touches src/dialects, src/runtime, or
-# src/tooling/migrate. A label does not start it. The docs loop
-# (tests/docs-examples-pg.test.ts) is part of that suite. A diff that does not
-# start the suite but can change what a handbook program prints starts the loop
-# alone on Postgres 18: a page under site/content/docs/, the loop and what it
-# imports, packages/harness/, any other path under src/, package.json, or the
-# lockfile. scripts/ci-paths.ts holds the list. A title edit starts this
+# Postgres 18 runs when the diff touches src/dialects, src/adapters,
+# src/runtime, src/tooling/migrate, or what defines the suite
+# (postgres-suite.yml, scripts/postgres-suite.ts, scripts/postgres-exclusions.ts,
+# scripts/ci-postgres-shards.ts). A label does not start it. The driver floor
+# jobs of that workflow run only when the diff touches src/adapters,
+# packages/harness/, package.json, bun.lock, scripts/ci-driver-floor.ts, or
+# postgres-suite.yml. The docs loop (tests/docs-examples-pg.test.ts) runs in
+# three parts: inside the suite, or, for a diff that does not start the suite
+# but can change what a handbook program prints, as `docs loop / 18`: a page
+# under site/content/docs/, the loop and what it imports, packages/harness/,
+# any other path under src/, package.json, or the lockfile. When only pages
+# can change the result, only those pages run. scripts/ci-paths.ts holds the
+# lists. A title edit starts this
 # workflow again, because the title lint is part of the gate. A body edit
 # does not replace that result: the gate repeats the last conclusion for
 # the commit. Site tests run when the diff touches src/tooling or
@@ -58,12 +64,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       postgres: ${{ steps.plan.outputs.postgres }}
+      floors: ${{ steps.plan.outputs.floors }}
       lifecycle: ${{ steps.plan.outputs.lifecycle }}
       composition: ${{ steps.plan.outputs.composition }}
       site: ${{ steps.plan.outputs.site }}
       examples: ${{ steps.plan.outputs.examples }}
       pack: ${{ steps.plan.outputs.pack }}
       docsloop: ${{ steps.plan.outputs.docsloop }}
+      docspages: ${{ steps.plan.outputs.docspages }}
       bench: ${{ steps.plan.outputs.bench }}
     steps:
       - name: Checkout
@@ -364,7 +372,7 @@ jobs:
   suite:
     name: suite
     needs: [build, changes]
-    if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.postgres == 'true'
+    if: (github.event.action != 'edited' || github.event.changes.title) && (needs.changes.outputs.postgres == 'true' || needs.changes.outputs.floors == 'true')
     permissions:
       contents: read
       actions: read
@@ -372,13 +380,19 @@ jobs:
     with:
       versions: '["18"]'
       dist_artifact: dist
+      shards: ${{ needs.changes.outputs.postgres == 'true' }}
+      floors: ${{ needs.changes.outputs.floors == 'true' }}
 
   docsloop:
-    name: docs loop / 18
+    name: docs loop / 18 (${{ matrix.shard }})
     needs: [changes]
     if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.docsloop == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -401,6 +415,8 @@ jobs:
         env:
           REQUIRE_DOCKER: "1"
           POSTGRES_VERSION: "18"
+          OKM_DOCS_SHARD: ${{ matrix.shard }}
+          OKM_DOCS_PAGE: ${{ needs.changes.outputs.docspages }}
 
       - name: Stop Postgres
         if: always()
@@ -620,6 +636,7 @@ jobs:
         run: >
           bun ./scripts/ci-gate.ts
           --postgres ${{ needs.changes.outputs.postgres == 'true' && '1' || '0' }}
+          --floors ${{ needs.changes.outputs.floors == 'true' && '1' || '0' }}
           --lifecycle ${{ needs.changes.outputs.lifecycle == 'true' && '1' || '0' }}
           --composition ${{ needs.changes.outputs.composition == 'true' && '1' || '0' }}
           --site ${{ needs.changes.outputs.site == 'true' && '1' || '0' }}

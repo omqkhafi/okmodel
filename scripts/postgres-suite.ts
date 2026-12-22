@@ -2,8 +2,9 @@
  * Runs every test file against the Docker Postgres topology.
  *
  * The file list is discovered. `examples/` is not part of it: those tests run
- * in the frameworks job with that directory as cwd. `POSTGRES_EXCLUSIONS` is
- * the only place a discovered file may be left out, and each entry says why.
+ * in the frameworks job with that directory as cwd. `POSTGRES_EXCLUSIONS`
+ * (`scripts/postgres-exclusions.ts`) is the only place a discovered file may be
+ * left out, and each entry says why.
  * `POSTGRES_KNOWN_FAILURES` names a
  * file that fails on a major, with the reason. The suite still runs that file.
  * A known failure that starts passing fails the run.
@@ -29,6 +30,7 @@ import { join, relative, sep } from "node:path";
 import { postgresVersionFromEnv, type PostgresVersion } from "../packages/harness/src/version.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { parsePostgresShard, postgresShards, type PostgresShard } from "./ci-postgres-shards.js";
+import { POSTGRES_EXCLUSIONS, type PostgresExclusion } from "./postgres-exclusions.js";
 import { repoRoot } from "./root.js";
 import {
   cachesOff,
@@ -40,32 +42,7 @@ import {
   type TestRun,
 } from "./test-state.js";
 
-/** A test file the Docker run does not execute, and why. */
-export type PostgresExclusion = {
-  /** Path from the repository root, with `/` separators. */
-  readonly file: string;
-  /** Why this file cannot run against the topology. */
-  readonly reason: string;
-};
-
-/**
- * Files the Docker run does not execute.
- *
- * Every current test file can run on the topology, so this list is empty.
- * A new omission goes here with its reason. A path in this list is not run.
- */
-export const POSTGRES_EXCLUSIONS: readonly PostgresExclusion[] = [
-  {
-    file: "tests/lifecycle/lifecycle-pg.test.ts",
-    reason:
-      "Heavy generate/apply/push property; dedicated OKM_LIFECYCLE job on a pull request and on manual Before release",
-  },
-  {
-    file: "tests/composition/composition-pg.test.ts",
-    reason:
-      "Pairwise composition; dedicated OKM_COMPOSITION job on a pull request (Postgres 18) and on manual Before release (15–19)",
-  },
-];
+export { POSTGRES_EXCLUSIONS, type PostgresExclusion };
 
 /** A test file that fails on one or more majors, and why. */
 export type PostgresKnownFailure = {

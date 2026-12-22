@@ -429,6 +429,12 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   }
   expect(gateNeeds).not.toContain("tarball");
   expect(suite).toContain("fail-fast: false");
+  // The docs loop runs in the suite workflow, on every major a caller passes.
+  const docsJob = suite.slice(suite.indexOf("\n  docs:\n"), suite.indexOf("\n  floors:\n"));
+  expect(docsJob).toContain("version: ${{ fromJSON(inputs.versions) }}");
+  expect(docsJob).toContain('shard: ["1/3", "2/3", "3/3"]');
+  expect(docsJob).toContain("run: bun test tests/docs-examples-pg.test.ts");
+  expect(docsJob).toContain("OKM_DOCS_SHARD: ${{ matrix.shard }}");
   expect(suite).toContain("bun ./scripts/postgres-suite.ts --shard");
   expect(suite).toContain("bun ./scripts/pooler-proof.ts");
   expect(suite).toContain("docker pull");

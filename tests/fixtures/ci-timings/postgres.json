@@ -81,7 +81,6 @@
     "tests/describe-pg.test.ts": 232,
     "tests/describe-then-connect-pg.test.ts": 23,
     "tests/distinct-pg.test.ts": 4876,
-    "tests/docs-examples-pg.test.ts": 451254,
     "tests/docs-own.test.ts": 6774,
     "tests/doctor-pooler-pg.test.ts": 135,
     "tests/doctor-production-pg.test.ts": 6297,

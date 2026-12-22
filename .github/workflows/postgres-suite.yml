@@ -2,13 +2,17 @@ name: Postgres
 
 # Reusable suite. The caller job is named `suite`, so a run reads
 # `Postgres / suite / 18 / s3`. A pull request runs Postgres 18 when
-# the diff touches dialects, migrate, or runtime. Before release is manual and
-# passes every supported major. A release does the same. Each shard has its own
+# the diff touches dialects, adapters, migrate, or runtime, and the driver
+# floors when it touches what a driver depends on (scripts/ci-paths.ts), with
+# either input alone. Before release is manual and passes every supported major. A release does the same. Each shard has its own
 # topology. Which files a shard runs is decided by `scripts/ci-postgres-shards.ts`
 # from measured times, so the shard names carry no meaning. The `Plan` step
 # lists the shard's files with no timing, and says whether it needs `dist`.
 # A shard that has no files fails, and the matrix below lists every shard the
 # script can deal to (`scripts/ci-postgres-shards.test.ts` holds them equal).
+# The docs loop (tests/docs-examples-pg.test.ts) is not dealt to a shard: the
+# `docs` job runs it in three parts per major (OKM_DOCS_SHARD). A pull request
+# that does not start the suite runs the same parts as `docs loop / 18` in ci.yml.
 # The pooler proof is its own job, so apt-get is not on the suite path. That
 # job also starts a PgBouncer service container (transaction mode, pool size
 # 1) and runs the opt-in smoke test. `versions` is unchanged (D230).
@@ -24,6 +28,16 @@ on:
         required: false
         default: ""
         type: string
+      shards:
+        description: Whether the suite shards, the docs loop, and the pooler job run
+        required: false
+        default: true
+        type: boolean
+      floors:
+        description: Whether the driver floor jobs run
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -32,6 +46,7 @@ permissions:
 jobs:
   suite:
     name: ${{ matrix.version }} / ${{ matrix.shard }}
+    if: inputs.shards
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -96,6 +111,41 @@ jobs:
         env:
           POSTGRES_VERSION: ${{ matrix.version }}
 
+  docs:
+    name: ${{ matrix.version }} / docs ${{ matrix.shard }}
+    if: inputs.shards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(inputs.versions) }}
+        shard: ["1/3", "2/3", "3/3"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup
+        uses: ./.github/actions/setup-bun
+
+      - name: Start Postgres
+        uses: ./.github/actions/postgres-up
+        with:
+          version: ${{ matrix.version }}
+
+      - name: Docs loop
+        run: bun test tests/docs-examples-pg.test.ts
+        env:
+          REQUIRE_DOCKER: "1"
+          POSTGRES_VERSION: ${{ matrix.version }}
+          OKM_DOCS_SHARD: ${{ matrix.shard }}
+
+      - name: Stop Postgres
+        if: always()
+        run: bun run db:down
+        env:
+          POSTGRES_VERSION: ${{ matrix.version }}
+
   floors:
     # Each driver at its declared floor and at the newest release, on Postgres
     # 18 only. The version is installed in a scratch directory and linked over
@@ -108,7 +158,7 @@ jobs:
     # A floor is `peerDependencies` in package.json; `tests/ci-driver-floor.test.ts`
     # holds this list equal to it.
     name: floor / ${{ matrix.driver }} ${{ matrix.version }}
-    if: contains(fromJSON(inputs.versions), '18')
+    if: inputs.floors && contains(fromJSON(inputs.versions), '18')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -150,6 +200,7 @@ jobs:
 
   pooler:
     name: pooler / ${{ matrix.version }}
+    if: inputs.shards
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:

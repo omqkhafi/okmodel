@@ -3,10 +3,12 @@
  *
  *   bun ./scripts/ci-paths.ts --base <sha> --head <sha>
  *
- * Writes `postgres=`, `lifecycle=`, `composition=`, `site=`, `examples=`, `pack=`, and
- * `docsloop=` lines to `GITHUB_OUTPUT` when that file is set, and always prints the same lines.
- * `postgres` is true when the diff touches dialects, adapters, runtime, or migrate: the
- * pull request then runs Postgres 18. `lifecycle` is true when the diff
+ * Writes `postgres=`, `floors=`, `lifecycle=`, `composition=`, `site=`, `examples=`, `pack=`,
+ * `docsloop=`, and `docspages=` lines to `GITHUB_OUTPUT` when that file is set, and always prints the same lines.
+ * `postgres` is true when the diff touches dialects, adapters, runtime, migrate, or what defines
+ * the suite: the pull request then runs Postgres 18. `floors` is true when the diff touches
+ * `src/adapters`, `packages/harness/`, `package.json`, `bun.lock`, the floor script, or the
+ * suite workflow: the pull request then runs the driver floor jobs. `lifecycle` is true when the diff
  * touches dialects, migrate, or `tests/lifecycle`: the pull request then runs
  * the migration lifecycle property on Postgres 18. `site` is true when the
  * diff touches `src/tooling` or `src/dialects`: the pull request then runs the
@@ -21,8 +23,10 @@
  * packs, or `src/`, `scripts/`, `packages/harness/`, or `package.json`. The pull request then
  * runs the pack contract and the packed-tarball check.
  * `docsloop` is true when the diff touches what can change the output of a handbook program
- * and the Postgres 18 suite does not already run the loop. The pull request then runs the docs
- * loop on Postgres 18.
+ * and `postgres` is false. The pull request then runs the docs loop on Postgres 18; a suite run
+ * holds the loop itself.
+ * `docspages` is the comma-separated pages the loop is limited to, when only handbook pages can
+ * change its result. Empty means every page.
  * `bench` is the comma-separated ids of the `packages/bench` suites whose hot path the diff touches
  * (`scripts/perf-suites.ts`, `PERF.md`). Empty when it touches none. The `perf / bench` job runs
  * those suites, base and pull request on one runner, and reports to the job summary. It never
@@ -37,18 +41,28 @@ import { docsLoopInputs } from "./docs-loop-cache.js";
 import { suitesFor } from "./perf-suites.js";
 import { repoRoot } from "./root.js";
 
+/** Files that say what the suite runs. A change to one is proven by running it. */
+const SUITE_DEFINITION: ReadonlySet<string> = new Set([
+  ".github/workflows/postgres-suite.yml",
+  "scripts/ci-postgres-shards.ts",
+  "scripts/postgres-exclusions.ts",
+  "scripts/postgres-suite.ts",
+]);
+
 /**
  * Whether a pull request runs the Postgres 18 suite.
  *
- * The paths are `src/dialects`, `src/adapters`, `src/runtime`, and `src/tooling/migrate`.
+ * The paths are `src/dialects`, `src/adapters`, `src/runtime`, `src/tooling/migrate`, and the
+ * files that define the suite.
  * The suite is selected by path. A label does not start it.
  *
  * @param paths - Paths from the repository root
- * @returns True when any path is in those trees
+ * @returns True when any path is in those trees or files
  */
 export function postgres18Relevant(paths: readonly string[]): boolean {
   return paths.some(
     (path) =>
+      SUITE_DEFINITION.has(path) ||
       path === "src/dialects" ||
       path.startsWith("src/dialects/") ||
       path === "src/adapters" ||
@@ -57,6 +71,27 @@ export function postgres18Relevant(paths: readonly string[]): boolean {
       path.startsWith("src/runtime/") ||
       path === "src/tooling/migrate" ||
       path.startsWith("src/tooling/migrate/"),
+  );
+}
+
+/**
+ * Whether a pull request runs the driver floor jobs.
+ *
+ * A driver can break only through its adapter, the harness that runs its suites, the declared
+ * versions, or the job itself. Before release runs the floors whatever changed.
+ *
+ * @param paths - Paths from the repository root
+ * @returns True when the floor jobs must run
+ */
+export function floorsRelevant(paths: readonly string[]): boolean {
+  return paths.some(
+    (path) =>
+      path.startsWith("src/adapters/") ||
+      path.startsWith("packages/harness/") ||
+      path === "package.json" ||
+      path === "bun.lock" ||
+      path === "scripts/ci-driver-floor.ts" ||
+      path === ".github/workflows/postgres-suite.yml",
   );
 }
 
@@ -186,8 +221,7 @@ const HANDBOOK_PAGES = "site/content/docs/";
  * packages the programs import (all of `src/`), and through `packages/harness/`. The code paths
  * come from `docsLoopInputs`, the list the loop's result cache already hashes.
  *
- * A diff that starts the Postgres 18 suite does not start this job: the `tx` shard holds the loop
- * and runs it there.
+ * A diff that starts the Postgres 18 suite does not start this job: the suite holds the loop.
  *
  * @param paths - Paths from the repository root
  * @returns True when the loop is not already part of the suite and a path can change its result
@@ -201,6 +235,41 @@ export function docsLoopRelevant(paths: readonly string[]): boolean {
       files.includes(path) ||
       directories.some((directory) => path.startsWith(`${directory}/`)),
   );
+}
+
+/**
+ * The pages the docs loop can be limited to.
+ *
+ * @param root - Repository root
+ * @param paths - Changed paths
+ * @returns Page paths for `OKM_DOCS_PAGE`, or undefined when the whole loop has to run: the
+ *   loop, its harness, the fences code, or anything else the programs import changed
+ */
+export function docsLoopPages(
+  root: string,
+  paths: readonly string[],
+): readonly string[] | undefined {
+  const { directories, files } = docsLoopInputs(root);
+  const code = paths.some(
+    (path) =>
+      !path.startsWith(HANDBOOK_PAGES) &&
+      (files.includes(path) || directories.some((directory) => path.startsWith(`${directory}/`))),
+  );
+  if (code) return undefined;
+  const pages = changedHandbookPages(paths);
+  return pages.length === 0 ? undefined : pages;
+}
+
+/**
+ * The handbook pages in a diff.
+ *
+ * @param paths - Changed paths
+ * @returns Page paths from the handbook root
+ */
+export function changedHandbookPages(paths: readonly string[]): readonly string[] {
+  return paths
+    .filter((path) => path.startsWith(HANDBOOK_PAGES) && path.endsWith(".mdx"))
+    .map((path) => path.slice(HANDBOOK_PAGES.length));
 }
 
 /** Root names npm packs even when `files` does not list them. */
@@ -246,12 +315,15 @@ export function diffPaths(root: string, base: string, head: string): readonly st
 /** Which optional jobs a diff starts. The keys are the outputs of the `changes / filter` job. */
 export interface CiPlan {
   readonly postgres: boolean;
+  readonly floors: boolean;
   readonly lifecycle: boolean;
   readonly composition: boolean;
   readonly site: boolean;
   readonly examples: boolean;
   readonly pack: boolean;
   readonly docsloop: boolean;
+  /** Comma-separated pages for `OKM_DOCS_PAGE`. Empty runs every page. */
+  readonly docspages: string;
   /** Comma-separated bench suite ids. Report only, not part of the gate. */
   readonly bench: string;
 }
@@ -265,12 +337,14 @@ export interface CiPlan {
 export function ciPlan(paths: readonly string[]): CiPlan {
   return {
     postgres: postgres18Relevant(paths),
+    floors: floorsRelevant(paths),
     lifecycle: lifecycleRelevant(paths),
     composition: compositionRelevant(paths),
     site: siteTestsRelevant(paths),
     examples: examplesRelevant(paths),
     pack: packContractRelevant(paths),
     docsloop: docsLoopRelevant(paths),
+    docspages: docsLoopPages(repoRoot(), paths)?.join(",") ?? "",
     bench: suitesFor(paths).join(","),
   };
 }

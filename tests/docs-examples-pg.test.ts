@@ -15,6 +15,8 @@
  * `<program>.plan.out` shows `okm migrate plan` and one titled `<program>.check.out` shows
  * `okm check`, both run on the empty database before the first apply. Each is compared with the
  * real output. `OKM_DOCS_PAGE=schema/indexes.mdx,schema/views.mdx` runs only those pages.
+ * `OKM_DOCS_SHARD=1/3` runs every third program (`scripts/docs-shard.ts`), and the other tests of
+ * this file run on shard 1 only. Unset runs everything.
  *
  * A program that passed is not run again while nothing that can change its result has changed:
  * `scripts/docs-loop-cache.ts` keys a pass on the program, its output fences, the code, the server,
@@ -36,7 +38,7 @@
 
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -45,6 +47,14 @@ import { ensurePgvector, pgvectorImage } from "../packages/harness/src/pgvector-
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { postgresVersionFromEnv } from "../packages/harness/src/version.js";
 import { openDocsLoopCache } from "../scripts/docs-loop-cache.js";
+import {
+  docsPrograms,
+  handbookPages,
+  parseDocsPages,
+  parseDocsShard,
+  shardOf,
+  type DocsProgram,
+} from "../scripts/docs-shard.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
 import {
   capturedOutputs,
@@ -52,7 +62,6 @@ import {
   fragmentReason,
   handbookFences,
   orphanedOutputs,
-  pushableSchemas,
   rewritePackageImports,
   shownOutput,
 } from "../site/lib/handbook-fences.js";
@@ -64,6 +73,13 @@ const docs = join(root, "site/content/docs");
 const gate = await loadPostgresGate();
 
 const imports = packageSourceImports(root);
+const only = parseDocsPages(process.env.OKM_DOCS_PAGE);
+const shard = parseDocsShard(process.env.OKM_DOCS_SHARD);
+
+/** The tests that are not dealt by program. Only shard 1 runs them. */
+const wholeFileTest: typeof postgresTest = (...args) => {
+  if (shard === undefined || shard.index === 1) postgresTest(...args);
+};
 
 let pgvectorProof: ReturnType<typeof ensurePgvector> | undefined;
 
@@ -73,7 +89,7 @@ function pgvectorServer(): ReturnType<typeof ensurePgvector> {
   return pgvectorProof;
 }
 
-postgresTest(
+wholeFileTest(
   gate,
   "the learning path and the cheat sheet match the handbook output",
   async () => {
@@ -95,26 +111,18 @@ postgresTest(
     const extensions = new Map<string, number>();
     const unexpected: string[] = [];
     const refusals: string[] = [];
-    const samples: {
-      readonly rel: string;
-      readonly title: string;
-      readonly body: string;
-      readonly roles: boolean;
-      readonly text: string;
-    }[] = [];
     const fragments = new Map<string, number>();
-    const only = process.env.OKM_DOCS_PAGE?.split(",");
-    for (const file of schemaFiles()) {
-      if (only !== undefined && !only.some((page) => file.endsWith(`/${page}`))) continue;
+    for (const file of handbookPages(docs, only)) {
       const text = readFileSync(file, "utf8");
       const rel = file.slice(docs.length + 1);
-      for (const sample of pushableSchemas(text)) samples.push({ rel, ...sample, text });
       for (const title of orphanedOutputs(text)) unexpected.push(`${rel} ${title} has no program`);
       for (const fence of handbookFences(text)) {
         const reason = fragmentReason(fence.body);
         if (reason !== undefined) fragments.set(reason, (fragments.get(reason) ?? 0) + 1);
       }
     }
+    const samples = docsPrograms(docs, only);
+    const dealt = shardOf(samples, shard);
     const major = postgresVersionFromEnv();
     const cache = await openDocsLoopCache({
       root,
@@ -128,9 +136,9 @@ postgresTest(
         }
       },
     });
-    const idOf = (sample: (typeof samples)[number]): string => `${sample.rel}#${sample.title}`;
-    const rank = new Map(cache.arrange(samples.map(idOf)).map((id, index) => [id, index]));
-    const queue = samples
+    const idOf = (sample: DocsProgram): string => `${sample.rel}#${sample.title}`;
+    const rank = new Map(cache.arrange(dealt.map(idOf)).map((id, index) => [id, index]));
+    const queue = dealt
       .filter((sample) => rank.has(idOf(sample)))
       .sort((a, b) => (rank.get(idOf(a)) ?? 0) - (rank.get(idOf(b)) ?? 0));
     let passed = 0;
@@ -257,11 +265,14 @@ postgresTest(
     const skipped = (counts: ReadonlyMap<string, number>): string =>
       [...counts.entries()].map(([name, count]) => `${name}=${String(count)}`).join(", ") || "none";
     // Pruning needs every page: a run of some pages must keep what it did not look at.
-    cache.finish(only === undefined && !cache.failedOnly ? new Set(samples.map(idOf)) : undefined);
+    const full = only === undefined && shard === undefined;
+    cache.finish(full && !cache.failedOnly ? new Set(samples.map(idOf)) : undefined);
     console.log(
-      `docs schema examples: closed loop on ${String(queue.length)} of ${String(samples.length)} complete programs${cache.failedOnly ? " (only the programs that failed last time)" : ""}: passed ${String(passed)} failed ${String(failures)} (exported function run ${String(ran)}, output compared ${String(compared)}, plan and check output compared ${String(shown)}) passed on the pgvector image ${String(onPgvector)} cached ${String(cached)}${cache.enabled ? "" : " (cache off)"} refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
+      `docs schema examples${shard === undefined ? "" : ` shard ${String(shard.index)}/${String(shard.count)}`}: closed loop on ${String(queue.length)} of ${String(samples.length)} complete programs${cache.failedOnly ? " (only the programs that failed last time)" : ""}: passed ${String(passed)} failed ${String(failures)} (exported function run ${String(ran)}, output compared ${String(compared)}, plan and check output compared ${String(shown)}) passed on the pgvector image ${String(onPgvector)} cached ${String(cached)}${cache.enabled ? "" : " (cache off)"} refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
     );
     expect(unexpected).toEqual([]);
+    // Only a full run has a floor: a few pages, or a third of them, can have no program.
+    if (!full) return;
     expect(samples.length).toBeGreaterThan(0);
     if (!cache.failedOnly) expect(passed + cached).toBeGreaterThan(5);
   },
@@ -273,15 +284,13 @@ const TRIVIAL_SCHEMA = `import { schema, table, t } from "okmodel/pg";
 export default schema({ tables: [table("notes", { id: t.identity() })] });
 `;
 
-postgresTest(
+wholeFileTest(
   gate,
   "every command fence with an output runs against the program above it and prints that output",
   async () => {
-    const only = process.env.OKM_DOCS_PAGE?.split(",");
     const problems: string[] = [];
     let ran = 0;
-    for (const file of schemaFiles()) {
-      if (only !== undefined && !only.some((page) => file.endsWith(`/${page}`))) continue;
+    for (const file of handbookPages(docs, only)) {
       const text = readFileSync(file, "utf8");
       const rel = file.slice(docs.length + 1);
       for (const fence of cliFences(text)) {
@@ -321,15 +330,13 @@ postgresTest(
   600_000,
 );
 
-postgresTest(
+wholeFileTest(
   gate,
   "every defineConfig snippet on a handbook page loads, and prints what the page shows",
   async () => {
-    const only = process.env.OKM_DOCS_PAGE?.split(",");
     const problems: string[] = [];
     let loaded = 0;
-    for (const file of schemaFiles()) {
-      if (only !== undefined && !only.some((page) => file.endsWith(`/${page}`))) continue;
+    for (const file of handbookPages(docs, only)) {
       const text = readFileSync(file, "utf8");
       const rel = file.slice(docs.length + 1);
       for (const fence of handbookFences(text)) {
@@ -365,7 +372,7 @@ postgresTest(
   600_000,
 );
 
-postgresTest(
+wholeFileTest(
   gate,
   "okm push of the bookings guide schema, whose exclusions have a where, applies on an empty database and the second push finds no changes",
   async () => {
@@ -487,22 +494,6 @@ async function runProduction(page: string): Promise<void> {
     rmSync(cwd, { recursive: true, force: true });
     await database.close();
   }
-}
-
-/**
- * Schema handbook files.
- */
-function schemaFiles(): string[] {
-  const found: string[] = [];
-  const walk = (dir: string): void => {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name);
-      if (statSync(path).isDirectory()) walk(path);
-      else if (name.endsWith(".mdx")) found.push(path);
-    }
-  };
-  walk(docs);
-  return found;
 }
 
 /**

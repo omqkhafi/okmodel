@@ -277,3 +277,16 @@ test("a pull request that does not ask for the docs loop allows a skipped job an
     ),
   ).toEqual(["docsloop"]);
 });
+
+test("floors alone ask for the suite job, and the suite holds its own docs loop", () => {
+  const skipped = [
+    ...READY,
+    { name: "suite", result: "skipped" },
+    { name: "docsloop", result: "skipped" },
+  ];
+  const names = (request: { postgres: boolean; floors?: boolean }): readonly string[] =>
+    gateFailures(skipped, { lifecycle: false, site: false, ...request }).map((slice) => slice.name);
+  expect(names({ postgres: true })).toEqual(["suite"]);
+  expect(names({ postgres: false, floors: true })).toEqual(["suite"]);
+  expect(names({ postgres: false })).toEqual([]);
+});
