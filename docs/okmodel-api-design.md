@@ -153,7 +153,7 @@ await connect(topology({ primary: url, replicas: [r1, r2] }), { schema: appSchem
 connect(url, { schema: appSchema, tenancy: { registry } });                  // tenant registry, section 9.1 (M5)
 ```
 
-- On connect: the server is PostgreSQL 15 or newer (OKM1803). PostgreSQL 15 and later; tested on 15 to 19. `minPostgres` is any integer 15 or higher, and the server must satisfy that major (OKM1802). Omitted means 15. `requires: { postgres: ">=17" }` is the same floor and is deprecated. A newer major is accepted and is untested until it appears in the tested list. Dialect match is OKM1801.
+- On connect: the server is PostgreSQL 15 or newer (OKM1803). PostgreSQL 15 and later; tested on 15 to 19. `minPostgres` is any integer 15 or higher, and the server must satisfy that major (OKM1802). Omitted means 15. `requires: { postgres: ">=17" }` is the same floor and is deprecated. A newer major is accepted and is untested until it appears in the tested list. Dialect match is OKM1801. A database with a row in `pg_subscription` is a logical-replication subscriber, which is not supported: the first call is OKM1957 (`decision:logical-replication-subscribers-are-refused-at-connect`). <!-- proof: tests/subscriber-pg.test.ts -->
 - There is no user-facing schema or edition version. The package version is the contract: features exist or not by release, and default changes ship with a later release. `okm upgrade` is unbuilt. There is no such command. The catalog format version is internal and lives in `okm.lock.json`.
 - Each `connect()` returns a client typed by its own schema, independent of `Register`.
 
@@ -1656,6 +1656,7 @@ test("today view runs one query", async () => {
 | Schema/driver dialect mismatch | types | OKM1801 |
 | Server does not satisfy `minPostgres` | connect | OKM1802 |
 | Server is older than PostgreSQL 15 | connect | OKM1803 |
+| The database is a logical-replication subscriber (unsupported) | connect, or `route: "replica"` when the replica is one | OKM1957 |
 | Extension builder used but not declared | build | OKM1810 |
 | Declared extension unavailable on the server | plan / `okm doctor` | OKM1811 |
 | Feature not in the declared versions | build | OKM1812 |

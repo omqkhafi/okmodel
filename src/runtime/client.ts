@@ -1444,9 +1444,18 @@ function streamLazy(
   view: ArchiveView | undefined,
   batch: object | undefined,
 ): AsyncIterable<unknown> {
+  // Capture here: inside the generator the caller's frame is gone. Every batch warns at this
+  // line, and on Bun a failure reads its frames from it.
+  if (session.w) mods = { ...mods, at: new Error() };
+  const site = V8 ? undefined : mods.at;
   return (async function* () {
     const { streamRows } = await import("./read-stream.js");
-    yield* streamRows(session, call, mods, view, batch, (error) => logged(session, error));
+    try {
+      yield* streamRows(session, call, mods, view, batch, (error) => logged(session, error));
+    } catch (error) {
+      if (site !== undefined) stampSite(error, site);
+      throw error;
+    }
   })();
 }
 

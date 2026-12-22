@@ -7,7 +7,11 @@ import { expectTypeOf } from "expect-type";
 
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
-import { sessionSettings, type SessionValues } from "../src/runtime/session/index.js";
+import {
+  sessionSettings,
+  type SessionContext,
+  type SessionValues,
+} from "../src/runtime/session/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 
 const ctx = sessionSettings({
@@ -61,3 +65,7 @@ expectTypeOf<WithSession["with"]>().toBeCallableWith({ userId: 1 });
 expectTypeOf<WithSession["with"]>().toBeCallableWith({ userId: "a", level: "1" });
 expectTypeOf<WithSession["with"]>().toBeCallableWith({ userId: "a" });
 expectTypeOf<WithSession["with"]>().toBeCallableWith({ userId: "a", admin: true, level: 2 });
+
+// The hooks `connect` and `trusted()` read at runtime are not part of the public type.
+expectTypeOf<Extract<keyof SessionContext, "vetTrusted" | "openReadOnly">>().toEqualTypeOf<never>();
+expectTypeOf<Extract<keyof SessionContext, symbol>>().toEqualTypeOf<never>();

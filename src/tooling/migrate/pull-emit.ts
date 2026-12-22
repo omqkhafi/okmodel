@@ -403,6 +403,7 @@ export function emitPull(
     plan,
     new Map(verdictList.map((item) => [item.key, item])),
     options?.tenancy?.keys[0],
+    options?.tenancy?.viewReasons,
   );
   const needsSession = files.some(
     (file) => file.text.includes("policies:") || file.text.includes("rls:"),

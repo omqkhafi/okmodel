@@ -30,13 +30,45 @@ import type { CatalogArtifact } from "./types.js";
 const decodeSettings =
   "current_setting('DateStyle'), current_setting('IntervalStyle'), current_setting('extra_float_digits')";
 
+// Logical-replication subscribers are not supported
+// (decision:logical-replication-subscribers-are-refused-at-connect).
+
 /**
- * Version, dialect, the `okm_meta` hash, and the decode settings in one round trip.
+ * Whether the connected database holds a logical-replication subscription.
+ *
+ * Every role may read `subdbid`. A subscription of another database of the cluster does not count.
+ */
+export const subscribedSql =
+  "exists (select 1 from pg_catalog.pg_subscription where subdbid = (select oid from pg_catalog.pg_database where datname = current_database()))";
+
+/**
+ * Throws OKM1957 for a subscriber.
+ *
+ * @param http - Status overrides from `connect`
+ * @throws OkmError OKM1957
+ */
+export function refuseSubscriber(http?: ErrorStatuses): never {
+  throw new OkmError(
+    "OKM1957",
+    "This database is a logical-replication subscriber, which OKModel does not support.",
+    {
+      ...(http === undefined ? {} : { http }),
+      fix: {
+        summary:
+          "Connect to the publisher or to a physical standby of it, or drop the subscription from this database.",
+      },
+    },
+  );
+}
+
+/**
+ * Version, dialect, the `okm_meta` hash, the decode settings, and whether the database is a
+ * logical subscriber, in one round trip.
  *
  * The hash subquery is a string so a database with no `okm_meta` still plans.
  * A null hash skips the compatibility check.
  */
-export const versionQuery = `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from "public".okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('"public".okm_meta') is not null), ${decodeSettings}`;
+export const versionQuery = `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from "public".okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('"public".okm_meta') is not null), ${decodeSettings}, ${subscribedSql}`;
 
 const historyQuery = `select migration_id, class, catalog_hash from "public".okm_history ${historyOrder}`;
 
@@ -55,7 +87,7 @@ export function versionSql(namespace: string): string {
   if (namespace === "public") return versionQuery;
   const relation = qualified("okm_meta", namespace);
   const inner = quoteLiteral(`select catalog_hash from ${relation} where id = 'head'`);
-  return `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml(${inner}, true, false, '')))[1]::text where to_regclass(${quoteLiteral(relation)}) is not null), ${decodeSettings}`;
+  return `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml(${inner}, true, false, '')))[1]::text where to_regclass(${quoteLiteral(relation)}) is not null), ${decodeSettings}, ${subscribedSql}`;
 }
 
 /**
@@ -203,6 +235,7 @@ export async function acceptServer(
       }),
     );
   }
+  if (rows[0]?.[6] === "t") refuseSubscriber(http);
   assertDecodeSettings(schema, rows[0]?.[3], rows[0]?.[4], rows[0]?.[5], http);
   const recorded = rows[0]?.[2];
   if (recorded === null || recorded === undefined || recorded.length === 0) {

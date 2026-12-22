@@ -82,7 +82,7 @@ function run(runtime: "node" | "bun", warn: boolean): Stacks {
 const frames = (stack: string[] | undefined): string[] =>
   (stack ?? []).filter((line) => /^\s+at /.test(line));
 
-const SHAPES = ["await", "then", "all", "return", "write"] as const;
+const SHAPES = ["await", "then", "all", "return", "write", "aggregate", "sync", "stream"] as const;
 
 test("Node: the first frame is the caller's file, with no warnings and no capture at the call", () => {
   const stacks = run("node", false);

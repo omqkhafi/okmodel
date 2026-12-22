@@ -875,6 +875,8 @@ export function schema<const TTables extends readonly AnyTable[]>(
     tables: config.tables,
     model,
     computed: config.computed,
+    // Read by the tenancy record, which keeps each `global()` view's reason.
+    ...(config.views === undefined ? {} : { views: config.views }),
     ...(schemaTraits !== undefined && schemaTraits.length > 0 ? { traits: schemaTraits } : {}),
     ...(tenancy !== undefined ? { tenancy } : {}),
     ...(config.session !== undefined ? { session: config.session } : {}),

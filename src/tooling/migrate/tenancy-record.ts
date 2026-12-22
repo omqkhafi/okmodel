@@ -14,6 +14,7 @@ import { startupHash } from "../../contracts/catalog/document.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { BuiltSchema } from "../../dialects/pg/schema.js";
 import { qualify } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { ledgerTables } from "./ledger.js";
 
 /** The `okm_meta` id of the record. */
@@ -43,6 +44,8 @@ export type TenancyRecord = {
     readonly type: "uuid" | "text" | "integer" | "bigint";
     /** By SQL table name, which is unique in one schema. */
     readonly tables: Readonly<Record<string, RecordedTable>>;
+    /** The reason each `global()` view gave, by SQL view name. Absent when no view has one. */
+    readonly views?: Readonly<Record<string, string>>;
   } | null;
 };
 
@@ -50,13 +53,25 @@ export type TenancyRecord = {
  * What a database holds.
  *
  * `missing` is a database OKModel migrated (it has a head row) with no record. `none` has no
- * ledger this role can read. `unreadable` is a row this version cannot parse.
+ * ledger. `denied` has one this role cannot read, and `grant` is what would let it. `unreadable`
+ * is a row this version cannot parse.
  */
 export type StoredTenancy =
   | { readonly state: "record"; readonly record: TenancyRecord }
+  | { readonly state: "denied"; readonly grant: string }
   | { readonly state: "missing" | "none" | "unreadable" };
 
 const FACTORIES = { rls: "rlsTenancy", composite: "compositeTenancy" } as const;
+
+/** What a view declaration says about tenancy. */
+type DeclaredView = {
+  readonly name: string;
+  readonly tenancy?: { readonly kind?: string; readonly reason?: string };
+};
+
+function byName([left]: readonly [string, unknown], [right]: readonly [string, unknown]): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
 
 /**
  * The record a built schema declares.
@@ -108,7 +123,12 @@ export function tenancyRecordOf(built: BuiltSchema<readonly AnyTable[]>): Tenanc
       for (const field of fields) keys.set(field, sqlOf(table.name, field));
     }
   }
-  found.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  const views: [string, string][] = [];
+  for (const view of (built as { readonly views?: readonly DeclaredView[] }).views ?? []) {
+    if (view.tenancy?.kind === "global") views.push([view.name, view.tenancy.reason ?? ""]);
+  }
+  found.sort(byName);
+  views.sort(byName);
   return {
     version: 1,
     tenancy: {
@@ -116,6 +136,7 @@ export function tenancyRecordOf(built: BuiltSchema<readonly AnyTable[]>): Tenanc
       keys: fields.map((field) => keys.get(field) ?? field),
       type: tenancy.type,
       tables: Object.fromEntries(found),
+      ...(views.length === 0 ? {} : { views: Object.fromEntries(views) }),
     },
   };
 }
@@ -171,11 +192,26 @@ export async function readTenancyRecord(
   rows: (sql: string) => Promise<readonly Record<string, unknown>[]>,
   schema: string,
 ): Promise<StoredTenancy> {
-  const meta = qualify(schema, "okm_meta").replaceAll("'", "''");
-  const present = await rows(
-    `select case when to_regclass('${meta}') is null then false else has_table_privilege(to_regclass('${meta}'), 'select') end as readable`,
-  );
-  if (present[0]?.["readable"] !== true) return { state: "none" };
+  const literal = (text: string): string => `'${text.replaceAll("'", "''")}'`;
+  // By catalog rows, not `to_regclass`, which raises on a schema the role has no USAGE on.
+  const present = (
+    await rows(
+      `select current_user as role, has_schema_privilege(n.oid, 'usage') as usage, has_table_privilege(c.oid, 'select') as readable
+       from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = ${literal(schema)} and c.relname = 'okm_meta'`,
+    )
+  )[0];
+  if (present === undefined) return { state: "none" };
+  const usage = present["usage"] === true;
+  const readable = present["readable"] === true;
+  if (!usage || !readable) {
+    const role = quoteIdent(String(present["role"]));
+    const grants = [
+      ...(usage ? [] : [`GRANT USAGE ON SCHEMA ${quoteIdent(schema)} TO ${role}`]),
+      ...(readable ? [] : [`GRANT SELECT ON ${qualify(schema, "okm_meta")} TO ${role}`]),
+    ];
+    return { state: "denied", grant: grants.join("; ") };
+  }
   const found = await rows(
     `select id, catalog_hash as value from ${qualify(schema, "okm_meta")} where id in ('head', '${RECORD_ID}')`,
   );

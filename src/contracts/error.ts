@@ -71,7 +71,8 @@ export type QueryCode =
   | "OKM1803"
   | "OKM1804"
   | "OKM1806"
-  | "OKM1843";
+  | "OKM1843"
+  | "OKM1957";
 
 /**
  * Error kinds, in category order.

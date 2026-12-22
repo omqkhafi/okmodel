@@ -54,6 +54,8 @@ export type PulledTenancy = {
   readonly globalTables: ReadonlySet<string>;
   /** The reason each global table recorded. Empty without a record. */
   readonly globalReasons: ReadonlyMap<string, string>;
+  /** The reason each `global()` view recorded. Absent without a record. */
+  readonly viewReasons?: ReadonlyMap<string, string>;
   /** The path of each `via()` table. */
   readonly paths: ReadonlyMap<string, readonly RecordedStep[]>;
   /** `table.constraint` of each foreign key between tenant tables that lists the key before its last column. */
@@ -153,6 +155,10 @@ function recognizeRlsTenancy(
   });
 }
 
+function viewReasons(recorded: TenancyRecord["tenancy"] | undefined): ReadonlyMap<string, string> {
+  return new Map(Object.entries(recorded?.views ?? {}));
+}
+
 /**
  * Finds the tenancy in `source` and removes what it added.
  *
@@ -174,7 +180,14 @@ export function recognizeTenancy(
     const reasons = Object.entries(recorded?.tables ?? {}).flatMap(([table, entry]) =>
       entry.kind === "global" ? [[table, entry.reason] as const] : [],
     );
-    return { ...rls, tenancy: { ...rls.tenancy, globalReasons: new Map(reasons) } };
+    return {
+      ...rls,
+      tenancy: {
+        ...rls.tenancy,
+        globalReasons: new Map(reasons),
+        viewReasons: viewReasons(recorded),
+      },
+    };
   }
   if (source.objects.some((object) => object.kind === "policy" && isGeneratedPolicy(object))) {
     return undefined;
@@ -189,6 +202,7 @@ export function recognizeTenancy(
     factory: recorded.factory,
     keys: recorded.keys,
     type: recorded.type,
+    viewReasons: viewReasons(recorded),
     ...found,
   });
 }

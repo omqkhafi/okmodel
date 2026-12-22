@@ -14,7 +14,7 @@ import { buildProject } from "../src/tooling/migrate/project.js";
 import { repoRoot } from "../scripts/root.js";
 
 const PUBLIC_QUERY =
-  "select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from \"public\".okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('\"public\".okm_meta') is not null), current_setting('DateStyle'), current_setting('IntervalStyle'), current_setting('extra_float_digits')";
+  "select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from \"public\".okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('\"public\".okm_meta') is not null), current_setting('DateStyle'), current_setting('IntervalStyle'), current_setting('extra_float_digits'), exists (select 1 from pg_catalog.pg_subscription where subdbid = (select oid from pg_catalog.pg_database where datname = current_database()))";
 
 const ORDER =
   "order by regexp_replace(migration_id, '^(provisioned|baselined)@', ''), step_index, migration_id";

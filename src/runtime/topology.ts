@@ -35,6 +35,7 @@ import { forwardDiscard } from "./discard.js";
 import { poolConfig } from "./connect-options.js";
 import { startupSearchPath } from "./namespace.js";
 import { servedBy } from "./served-by.js";
+import { refuseSubscriber, subscribedSql } from "./server-check.js";
 import type { ConnectOptions, Connected } from "./types.js";
 
 /** Most statements remembered as refused by a standby. The oldest is dropped first. */
@@ -362,6 +363,8 @@ type Endpoint = {
   standby: boolean;
   /** Its `system_identifier` differs from the primary's. It gets no reads. */
   foreign: boolean;
+  /** It is another cluster with a logical subscription. `route: "replica"` says so (OKM1957). */
+  subscriber: boolean;
   /** The identity check ran since this endpoint's circuit last closed. */
   checked: boolean;
   /** Warnings already printed for this endpoint. Each prints once. */
@@ -1087,6 +1090,7 @@ async function openEndpoint(
     latencyMs: null,
     standby: true,
     foreign: false,
+    subscriber: false,
     checked: false,
     warned: { foreign: false, grant: false },
     sampleSeq: 0,
@@ -1235,12 +1239,20 @@ async function proveIdentity(handle: Handle, endpoint: Endpoint): Promise<void> 
   endpoint.checked = true;
   if (own === undefined || main === undefined) return;
   endpoint.foreign = own !== main;
+  endpoint.subscriber = endpoint.foreign && (await readSubscribed(endpoint));
   if (endpoint.foreign && !endpoint.warned.foreign) {
     endpoint.warned.foreign = true;
     console.warn(
-      `okmodel: replica "${endpoint.name}" is not a standby of the primary (its system_identifier differs). It gets no reads.`,
+      endpoint.subscriber
+        ? `okmodel: OKM1957: replica "${endpoint.name}" is a logical-replication subscriber, which is not supported. It gets no reads.`
+        : `okmodel: replica "${endpoint.name}" is not a standby of the primary (its system_identifier differs). It gets no reads.`,
     );
   }
+}
+
+async function readSubscribed(endpoint: Endpoint): Promise<boolean> {
+  const result = await endpoint.pool.execute(`select ${subscribedSql}`, undefined, PROBE);
+  return result.rows[0]?.[0] === "t";
 }
 
 async function readIdentity(endpoint: Endpoint): Promise<string | undefined> {
@@ -1809,7 +1821,7 @@ async function choose(handle: Handle, text: string, route: string | undefined): 
   }
   if (route === "primary") return { endpoint: primary, op, reason: "constraint:primary" };
   if (handle.positionUnknown && handle.consistency === "session" && handle.hasReplicas) {
-    if (route === "replica") noReplica();
+    if (route === "replica") noReplica(handle);
     if (handle.fallback === "error") fallbackRefused("position-unknown");
     return { endpoint: primary, op, reason: "fallback:position-unknown" };
   }
@@ -1833,7 +1845,7 @@ async function choose(handle: Handle, text: string, route: string | undefined): 
       ...(explicit ? {} : { text }),
     };
   }
-  if (explicit) noReplica();
+  if (explicit) noReplica(handle);
   if (handle.fallback === "error") fallbackRefused(gated.miss);
   return { endpoint: primary, op, reason: `fallback:${gated.miss}` };
 }
@@ -2902,7 +2914,8 @@ function replicaRefused(): never {
 }
 
 /** OKM1843. `route: "replica"` does not read the primary. */
-function noReplica(): never {
+function noReplica(handle: Handle): never {
+  if (handle.endpoints.some((endpoint) => endpoint.subscriber)) refuseSubscriber();
   throw new OkmError("OKM1843", "No replica is eligible. This call does not read the primary.", {
     fix: {
       summary: "Configure a replica or drop the route. This call does not read the primary.",
