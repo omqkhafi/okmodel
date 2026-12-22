@@ -40,6 +40,7 @@ export async function openPgListen(
       connectionString: string;
       application_name: string;
       ssl?: unknown;
+      connectionTimeoutMillis: number;
     }) => PgClient;
   };
   const { startupClient } = await import("../adapters/pg/startup-client.js");
@@ -47,6 +48,9 @@ export async function openPgListen(
   const client = new Client({
     connectionString: url,
     application_name: "okm-listen",
+    // node-postgres waits forever by default. A reconnect on a dead link has to give up and
+    // try again, as the postgres.js and Bun.sql listeners do.
+    connectionTimeoutMillis: 5_000,
     ...(tls?.ssl !== undefined ? { ssl: tls.ssl } : {}),
   });
   let lost = false;

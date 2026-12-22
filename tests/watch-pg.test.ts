@@ -974,6 +974,8 @@ async function blackhole(open: typeof connect): Promise<void> {
     proxy.freeze();
     await waitFor(() => sub.state === "poll", 50_000);
     const mid = calls;
+    // Stay dark past the first reconnect, so that one is made on a dead link and has to give up.
+    await sleep(1_000);
     proxy.resume();
     await waitFor(() => sub.state === "push" && calls > mid, 15_000);
     await sub.stop();
