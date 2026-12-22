@@ -550,12 +550,13 @@ export async function sealPolicies(runner: CatalogQuery, source: Catalog): Promi
       objects.push(object);
       continue;
     }
-    const columns = columnsByTable.get(object.identity.parent.name) ?? [];
+    const table = object.identity.parent.name;
+    const columns = columnsByTable.get(table) ?? [];
     const { expression, check, checkOnly } = object.definition;
     const printed = async (text: string | undefined, kind: "using" | "check") =>
       text === undefined || text.length === 0
         ? text
-        : await reprintPolicy(runner, text, kind, columns, types, extensions);
+        : await reprintPolicy(runner, text, kind, table, columns, types, extensions);
     const nextExpression =
       (await printed(expression, checkOnly === true ? "check" : "using")) ?? expression;
     const nextCheck = await printed(check, "check");

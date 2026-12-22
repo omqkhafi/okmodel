@@ -631,7 +631,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
   {
     code: "OKM1554",
     title: "Step is not applied",
-    summary: "Resolve refused to record the step because the probe says it is not applied.",
+    summary: "Resolve refused to record the step because the database does not show it applied.",
     fix: "Finish the change in the database, or mark the step for another attempt.",
   },
   {

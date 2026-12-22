@@ -377,7 +377,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1551" />[`OKM1551`](#okm1551) | `invalid` | A step contains COMMIT, ROLLBACK, or other transaction control, including inside a DO body. A function or procedure body is not this. | `docs/errors/OKM1551.md` |
 | <a id="okm1552" />[`OKM1552`](#okm1552) | `invalid` | A domain check or a LANGUAGE sql function body is stored differently from the text in the migration catalog. | `docs/errors/OKM1552.md` |
 | <a id="okm1553" />[`OKM1553`](#okm1553) | `invalid` | A committed step failed and the probe cannot tell whether it is applied. Apply leaves it until someone decides. | `docs/errors/OKM1553.md` |
-| <a id="okm1554" />[`OKM1554`](#okm1554) | `invalid` | Resolve refused to record the step because the probe says it is not applied. | `docs/errors/OKM1554.md` |
+| <a id="okm1554" />[`OKM1554`](#okm1554) | `invalid` | Resolve refused to record the step because the database does not show it applied. | `docs/errors/OKM1554.md` |
 | <a id="okm1555" />[`OKM1555`](#okm1555) | `invalid` | Resolve refused to record the step because this kind has no probe. | `docs/errors/OKM1555.md` |
 | <a id="okm1556" />[`OKM1556`](#okm1556) | `invalid` | The migration file's statement changed after the committed step started. | `docs/errors/OKM1556.md` |
 | <a id="okm1557" />[`OKM1557`](#okm1557) | `invalid` | A committed step has no built-in probe and no declared probe, so a failure cannot tell whether the change is already in place. | `docs/errors/OKM1557.md` |
