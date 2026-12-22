@@ -281,7 +281,7 @@ function importExtValue(value: string): PullImportExt {
  * `okm_meta` is another catalog's. With no ledger this returns nothing.
  */
 const OWNED_SCHEMAS = `
-  select distinct n.nspname as name
+  select n.nspname as name, c.relname as relation
   from pg_class meta
   join pg_class c on c.relowner = meta.relowner and c.relkind in ('r', 'p')
   join pg_namespace n on n.oid = c.relnamespace
@@ -290,7 +290,7 @@ const OWNED_SCHEMAS = `
     and c.relname !~ '^okm_'
     and not exists (select 1 from pg_class other where other.relnamespace = n.oid and other.relname = 'okm_meta' and other.oid <> meta.oid)
     and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
-  order by 1
+  order by 1, 2
 `;
 
 /** The namespaces `okm pull` reads when `--namespace` names none. */
@@ -313,7 +313,28 @@ async function defaultSchemas(
   const rows = await query.query(
     OWNED_SCHEMAS.replace("$1", quoteLiteral(qualify(base, "okm_meta"))),
   );
-  return [base, ...rows.map((row) => String(row.name))];
+  return [base, ...distinctlyNamed(rows, base)];
+}
+
+/**
+ * The namespaces that can be in the base catalog. A catalog holds one table of a name, so a
+ * namespace that repeats one of another is left out, with a notice.
+ */
+function distinctlyNamed(rows: readonly Record<string, unknown>[], base: string): string[] {
+  const holders = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const relation = String(row.relation);
+    holders.set(relation, (holders.get(relation) ?? new Set()).add(String(row.name)));
+  }
+  const repeated = new Set([...holders.values()].flatMap((in_) => (in_.size > 1 ? [...in_] : [])));
+  repeated.delete(base);
+  if (repeated.size > 0) {
+    cliNotice(
+      `notice: pull left out ${[...repeated].join(", ")}: a table name there is in another namespace too. Pass --namespace to choose.`,
+    );
+  }
+  const names = new Set(rows.map((row) => String(row.name)));
+  return [...names].filter((name) => name !== base && !repeated.has(name));
 }
 
 async function readCatalog(

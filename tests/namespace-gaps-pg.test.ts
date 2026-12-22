@@ -165,11 +165,15 @@ postgresTest(
       await query(url, "create schema elsewhere");
       await query(url, "create table elsewhere.theirs (id int primary key)");
       await query(url, "alter table elsewhere.theirs owner to ns_other");
+      // A schema that repeats a table name cannot be in the same catalog.
+      await query(url, "create schema copy");
+      await query(url, "create table copy.accounts (like public.accounts)");
       await withPulledProject(url, (pulled) => {
         const text = Object.values(pulled.pull.files).join("\n");
         expect(pulled.pull.status).toBe(0);
         expect(text).toContain(`namespace: "oke_console"`);
         expect(text).not.toContain("theirs");
+        expect(pulled.pull.out).toContain("notice: pull left out copy:");
         return Promise.resolve();
       });
 
