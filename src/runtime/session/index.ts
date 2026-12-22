@@ -173,16 +173,12 @@ export type SessionContext<M extends AnySettingMap = AnySettingMap> = SchemaSess
   readonly handles: SessionHandles<M>;
   /** SQL role name for `SET LOCAL ROLE`, when `role` was set. */
   readonly role?: string;
-  /** Builds the state of a client opened with `connect({ readOnly })`. */
-  readonly openReadOnly: typeof openReadOnly;
   /** The `signed` option after it was read. */
   readonly signed?: SignedConfig;
   /** Signs each unit's context. Present when `signed` was set. */
   readonly signer?: () => Signer;
   /** The key table rows `okm migrate apply` writes. Present when `signed` was set. */
   readonly keys?: () => readonly KeyRow[];
-  /** Throws OKM1703 when the settings are not of a kind that may use `trusted()`. Present when `hatches.trusted` was set. */
-  readonly vetTrusted?: (settings: Pairs | undefined) => void;
 };
 
 type Entry = {
