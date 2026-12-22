@@ -1,12 +1,14 @@
 name: PR meta
 
-# A title edit re-checks the title and refreshes labels. A code push is the
-# CI workflow, not this one. pull_request_target runs this file from the
-# default branch. Pull request code is never checked out and never executed.
+# A manual re-run of the title lint and the title labels for one pull request.
+# A title edit does not start this file: CI runs on `pull_request: edited` and
+# its `lint / pull request` and `label / paths` jobs do the same work.
+# This file used `pull_request_target`. Since 2026-12-02 GitHub blocks that
+# event in a public repository unless an Actions event policy allows it, and
+# the run ends in `startup_failure` with no job
+# (decision:no-workflow-uses-pull-request-target).
+# Pull request code is never checked out and never executed.
 on:
-  pull_request_target:
-    types:
-      - edited
   workflow_dispatch:
     inputs:
       pr:
@@ -17,7 +19,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: pr-meta-${{ github.event.pull_request.number || inputs.pr }}
+  group: pr-meta-${{ inputs.pr }}
   cancel-in-progress: false
 
 jobs:
@@ -28,14 +30,13 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - name: Checkout base
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           persist-credentials: false
 
-      # The checkout above is the base. A fork must not choose the Bun that
-      # runs with the write token. An empty pin is a failure, not "latest".
+      # The checkout is the dispatched ref, never the pull request. An empty
+      # pin is a failure, not "latest".
       - name: Require pinned Bun
         run: |
           set -euo pipefail
@@ -52,15 +53,14 @@ jobs:
 
       - name: Lint pull request
         env:
-          PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr || github.event.pull_request.number }}
+          PR_NUMBER: ${{ inputs.pr }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bun ./scripts/pr-lint.ts --pr "$PR_NUMBER"
 
       - name: Label by title
         env:
-          PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr || github.event.pull_request.number }}
-          OKM_PR_TITLE: ${{ github.event.pull_request.title || '' }}
+          PR_NUMBER: ${{ inputs.pr }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: bun ./scripts/pr-labels.ts --pr "$PR_NUMBER"
