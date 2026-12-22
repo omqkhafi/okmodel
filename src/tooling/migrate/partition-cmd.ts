@@ -9,7 +9,8 @@ import type { TableObject } from "../../contracts/catalog/types.js";
 import type { ParsedCli } from "../cli/parse.js";
 import { DEFAULT_LOCK_MS } from "./apply.js";
 import { DEFAULT_LOCK_WAIT_MS } from "./lock-wait.js";
-import { loadConfig, loadSchema } from "./project.js";
+import { loadConfig, loadBuiltSchema } from "./project.js";
+import { tableSchema } from "./namespaces.js";
 import { assertTargetPolicy, selectTarget } from "./policy.js";
 import type { ProjectContext } from "./paths.js";
 import { describePartitions, maintainPartitions } from "./partition-maintain.js";
@@ -44,8 +45,9 @@ export async function partitionsCommand(
     parsed.allowProtected,
   );
   const name = parsed.operands[0] ?? "";
-  const schema = await loadSchema(cwd, config.schema);
-  const table = findTable(schema.catalog.objects, name);
+  // Placed, so a table with `namespace` says which schema its partitions are in.
+  const built = await loadBuiltSchema(cwd, config);
+  const table = findTable(built.catalog.objects, name);
   if (table === undefined) {
     throw new OkmError("OKM1932", `Table ${name} is not declared.`, {
       fix: { summary: "Pass the table name from schema()." },
@@ -56,7 +58,7 @@ export async function partitionsCommand(
     const result = await maintainPartitions({
       url: target.url,
       schema: namespace,
-      catalog: schema.catalog,
+      catalog: built.catalog,
       table,
       dryRun: parsed.dryRun,
       allowProtected: parsed.allowProtected,
@@ -72,7 +74,11 @@ export async function partitionsCommand(
     human(text);
     return { text, data, warnings: [], outFile: null };
   }
-  const report = await describePartitions(target.url, namespace, table);
+  const report = await describePartitions(
+    target.url,
+    tableSchema(built.catalog, table, namespace),
+    table,
+  );
   const text = `${JSON.stringify(report, null, 2)}\n`;
   human(text);
   return { text, data: report, warnings: [], outFile: null };

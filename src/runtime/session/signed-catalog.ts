@@ -21,8 +21,6 @@ import {
 export const VERIFIER = "okm_ctx";
 /** The table of keys. */
 export const KEY_TABLE = "okm_session_keys";
-/** The table, schema-qualified and quoted, the way `to_regclass` resolves it without the search path. */
-export const KEY_TABLE_REF = `"public"."${KEY_TABLE}"`;
 
 const provenance: Provenance = { origin: "trait", name: SESSION_PROVENANCE };
 const ns = staticNamespace("public");

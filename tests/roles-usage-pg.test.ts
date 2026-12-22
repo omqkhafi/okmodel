@@ -24,7 +24,7 @@ import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/po
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 import { assertAuthorDrift } from "../src/tooling/migrate/drift.js";
 import type { MigrateConfig } from "../src/tooling/migrate/config.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { sessionKeySql } from "../src/tooling/migrate/session-keys.js";
 import { applyRoles, roleStatus } from "../src/tooling/migrate/roles-cmd.js";

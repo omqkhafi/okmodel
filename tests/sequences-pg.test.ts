@@ -17,7 +17,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { loadStringsOff, stringsTest } from "../packages/harness/src/strings-off.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { sealAuthored } from "../src/tooling/migrate/drift.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { readOnly } from "../src/tooling/migrate/doctor-production.js";
 import { sequenceFindings } from "../src/tooling/migrate/series-doctor.js";

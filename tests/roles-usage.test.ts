@@ -12,7 +12,7 @@ import { schema, table, t } from "../src/dialects/pg/index.js";
 import { attachRoles, type RolesInput } from "../src/dialects/pg/role/index.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
 import { global, rlsTenancy } from "../src/runtime/tenancy/index.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import { schemaAdvice } from "../src/tooling/migrate/schema-rules.js";
 
 const roles: RolesInput = {

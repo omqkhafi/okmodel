@@ -18,12 +18,13 @@ import {
 } from "../../contracts/connection.js";
 import { OkmError } from "../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../contracts/option.js";
-import { quoteIdent } from "../../dialects/pg/quote.js";
+import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { tagOutcome } from "../cli/outcome.js";
 import { driverUrl } from "./driver-url.js";
 import { applyDirect } from "./apply.js";
 import { catalogNamespace } from "./export.js";
+import { catalogNamespaces } from "./namespaces.js";
 import { loadMigrations, type StoredMigration } from "./files.js";
 import {
   FLEET_CANARY,
@@ -614,8 +615,7 @@ async function readConnected(
         `select c.relname, c.reltuples::float8::text
        from pg_class c
        join pg_namespace n on n.oid = c.relnamespace
-       where n.nspname = $1 and c.relkind in ('r', 'p')`,
-        [loaded.namespace],
+       where n.nspname in (${declaredSchemas(loaded).map(quoteLiteral).join(", ")}) and c.relkind in ('r', 'p')`,
       ),
     );
     const rows: Record<string, number> = {};
@@ -629,10 +629,7 @@ async function readConnected(
     let state = stateOf(described.state, inspected.steps, behind);
     if (drift && (state === "current" || state === "behind" || state === "failed")) {
       const catalog = catalogAt(loaded, described.version);
-      if (
-        catalog !== undefined &&
-        (await isDrifted(target.url, catalog, loaded.roles, allowPooler))
-      ) {
+      if (catalog !== undefined && (await isDrifted(target.url, catalog, loaded, allowPooler))) {
         state = "drifted";
       }
     }
@@ -657,7 +654,7 @@ async function readConnected(
 async function isDrifted(
   url: string,
   catalog: Catalog,
-  roles: RolesInput | undefined,
+  loaded: Loaded,
   allowPooler: boolean,
 ): Promise<boolean> {
   const { assertAuthorDrift } = await import("./drift.js");
@@ -665,11 +662,13 @@ async function isDrifted(
     await assertAuthorDrift(
       url,
       catalog,
-      roles,
+      loaded.roles,
       allowPooler,
       undefined,
       undefined,
       CONNECT_SECONDS,
+      // The catalog schema. Read off the catalog, a table with `namespace` could answer for it.
+      loaded.namespace,
     );
     return false;
   } catch (error) {
@@ -686,6 +685,13 @@ function catalogAt(loaded: Loaded, version: string): Catalog | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The namespaces the newest migration's catalog declares, the catalog schema first. */
+function declaredSchemas(loaded: Loaded): readonly string[] {
+  const head = loaded.migrations.at(-1);
+  const catalog = head === undefined ? undefined : catalogAt(loaded, head.id);
+  return catalog === undefined ? [loaded.namespace] : catalogNamespaces(catalog, loaded.namespace);
 }
 
 function stateOf(

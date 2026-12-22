@@ -179,7 +179,7 @@ export async function replayCheckHistory(
       // stores them so a non-canonical author spelling is not OKM1547 when
       // generate is empty (B-37, D128). The live catalog is sealed too: author
       // SQL stores the first printer pass, and that pass is not always stable.
-      const stored = retargetPolicies(migration.catalog, scratch, logical);
+      const stored = retargetStoredText(migration.catalog, scratch, logical);
       const sealed = withoutEventTriggers(await sealAuthored(runner, stored));
       const sealedLive = await sealStoredChecks(runner, withoutEventTriggers(live));
       // A comment the previous snapshot did not record is unmanaged (D345).
@@ -372,18 +372,19 @@ function retargetText(
 }
 
 /**
- * The catalog with each policy's text aimed at the scratch schemas.
+ * The catalog with each policy's and view's text aimed at the scratch schemas.
  *
  * A policy that calls `"oke"."f"()` is stored with that name. The replay creates the function
  * in a scratch schema, so the stored text has to name the scratch one or the server cannot
- * reprint it, and the comparison reads that as drift (OKM1547).
+ * reprint it, and the comparison reads that as drift (OKM1547). A view or policy that reads a
+ * table with its own `namespace` names that schema the same way.
  *
  * @param source - Catalog of the migration
  * @param scratch - Scratch schema of the replay
  * @param logical - Namespace the catalog stores
  * @returns `source` when no policy names a schema
  */
-function retargetPolicies(source: Catalog, scratch: string, logical: string): Catalog {
+function retargetStoredText(source: Catalog, scratch: string, logical: string): Catalog {
   const routines = scratchRoutineSchemas(source, scratch, logical);
   let changed = false;
   const objects = source.objects.map((object) => {
@@ -397,6 +398,13 @@ function retargetPolicies(source: Catalog, scratch: string, logical: string): Ca
       if (body === object.definition.body) return object;
       changed = true;
       return { ...object, definition: { ...object.definition, body } } as CatalogObject;
+    }
+    if (object.kind === "view" || object.kind === "materializedView") {
+      const { query } = object.definition;
+      const next = retargetText(query, scratch, logical, routines, true);
+      if (next === query) return object;
+      changed = true;
+      return { ...object, definition: { ...object.definition, query: next } } as CatalogObject;
     }
     if (object.kind !== "policy") return object;
     const { expression, check } = object.definition;

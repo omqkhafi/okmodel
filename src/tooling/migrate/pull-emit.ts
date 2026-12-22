@@ -218,6 +218,8 @@ export function emitPull(
     readonly casing?: Casing;
     /** The `rlsTenancy()` the catalog was found to carry. The tables in it are written without the key. */
     readonly tenancy?: PulledTenancy;
+    /** Tables to write `namespace: "public"` on: the catalog schema is another one. */
+    readonly inPublic?: ReadonlySet<string>;
     /** `as` for a bigint column, by `table.column`. A source that knows the JavaScript type says it. */
     readonly bigintAs?: ReadonlyMap<string, "number" | "bigint">;
   },
@@ -281,6 +283,7 @@ export function emitPull(
       options?.bigintAs,
       comments,
       review?.partitions?.get(table.identity.name),
+      options?.inPublic?.has(table.identity.name) === true,
     );
     if (planned === undefined) continue;
     if (planned.identitySequence !== undefined) identitySequences.add(planned.identitySequence);
@@ -540,6 +543,7 @@ function planTable(
   bigintAs: ReadonlyMap<string, "number" | "bigint"> = new Map(),
   typeComment: ReadonlyMap<string, string> = new Map(),
   partitionFact?: PartitionFacts,
+  inPublic = false,
 ): PlannedTable | undefined {
   const bag = byParent.get(table.identity.name) ?? {
     columns: [],
@@ -631,7 +635,9 @@ function planTable(
     if (casing !== undefined) renames.push(table.identity.name);
     options.push(`    sqlName: ${JSON.stringify(table.identity.name)},`);
   }
-  if (table.identity.namespace.form === "static" && table.identity.namespace.name !== "public") {
+  const elsewhere =
+    table.identity.namespace.form === "static" && table.identity.namespace.name !== "public";
+  if (table.identity.namespace.form === "static" && (elsewhere || inPublic)) {
     // Pull folds the catalog schema into `public`, so a table left in another schema was kept there.
     options.push(`    namespace: ${JSON.stringify(table.identity.namespace.name)},`);
   }

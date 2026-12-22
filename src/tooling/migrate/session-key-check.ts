@@ -13,37 +13,44 @@ import {
   sessionKeyFacts,
   sessionKeyReason,
   SESSION_KEY_COLUMNS,
-  SESSION_KEY_JOIN,
+  sessionKeyJoin,
   type SessionKeyFacts,
+  keyTableRef,
 } from "../../runtime/session/key-guard.js";
 import { KEY_TABLE } from "../../runtime/session/signed-catalog.js";
 import type { StatementRunner } from "./server-requirements.js";
 
 /**
- * Whether the schema is a signed session: its catalog holds the key table.
+ * The key table of a signed session, where the catalog places it.
  *
- * @param catalog - The built schema's catalog
+ * @param catalog - The built schema's catalog, placed
+ * @returns The quoted name, or `undefined` for a schema that is not a signed session
  */
-export function isSignedCatalog(catalog: Catalog): boolean {
-  return catalog.objects.some(
-    (object) => object.kind === "table" && object.identity.name === KEY_TABLE,
-  );
+export function signedKeyTable(catalog: Catalog): string | undefined {
+  for (const object of catalog.objects) {
+    if (object.kind !== "table" || object.identity.name !== KEY_TABLE) continue;
+    const namespace = object.identity.namespace;
+    if (namespace.form === "static") return keyTableRef(namespace.name);
+  }
+  return undefined;
 }
 
 /**
  * Reads the key table facts for the login role of this connection.
  *
  * @param runner - Any connection to the target
+ * @param table - From {@link signedKeyTable}
  * @returns The facts, or `undefined` when the role is not visible in `pg_roles`
  */
 export async function readSessionKeyFacts(
   runner: StatementRunner,
+  table: string,
 ): Promise<SessionKeyFacts | undefined> {
   const result = await runner.execute(
-    `select true::text${SESSION_KEY_COLUMNS} from pg_roles r${SESSION_KEY_JOIN} where r.rolname = session_user`,
+    `select true::text${SESSION_KEY_COLUMNS} from pg_roles r${sessionKeyJoin(table)} where r.rolname = session_user`,
   );
   const row = result.rows[0] as readonly (string | null)[] | undefined;
-  return row === undefined ? undefined : sessionKeyFacts(row, 1);
+  return row === undefined ? undefined : sessionKeyFacts(row, 1, table);
 }
 
 /**

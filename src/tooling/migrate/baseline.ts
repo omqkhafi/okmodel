@@ -20,7 +20,7 @@ import { attachCliDetail } from "../errors/shape.js";
 import { untrustedText } from "../untrusted.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { introspectNamespaces } from "../../dialects/pg/introspect.js";
-import { outsideSchemas } from "./namespaces.js";
+import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { createSchemaIfMissing, ensureMigrationTables, enterCatalogSchema } from "./apply.js";
@@ -309,7 +309,7 @@ async function compareLive(
         return !childOfUnmanaged(object, unmanagedKeys);
       }),
     };
-    const invalid = await invalidIndexReport(runner, namespace);
+    const invalid = await invalidIndexReport(runner, catalogNamespaces(model, namespace));
     const sealedLive = await sealStoredChecks(runner, managedLive);
     // A comment the model did not record is unmanaged (D345).
     const plan = planMigration({

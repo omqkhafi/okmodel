@@ -38,6 +38,9 @@ import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
+import { qualify } from "../../dialects/pg/ddl.js";
+import { quoteLiteral } from "../../dialects/pg/quote.js";
+import { catalogNamespaces } from "./namespaces.js";
 import { assertTargetPolicy, listTargets, selectTarget } from "./policy.js";
 import {
   emitPull,
@@ -55,7 +58,8 @@ import { partitionCounts, readPartitionFacts } from "./pull-partition.js";
 import { recognizeRlsTenancy } from "./pull-tenancy.js";
 import { writeUnpulled } from "./unpulled.js";
 import { verifyPulled } from "./pull-verify.js";
-import { loadConfig } from "./project.js";
+import { loadBuiltSchema, loadConfig } from "./project.js";
+import type { MigrateConfig } from "./config.js";
 
 /** What `okm pull` prints, and the objects the files leave out. */
 export type PullResult = {
@@ -68,9 +72,10 @@ export type PullResult = {
 /**
  * Introspects the selected namespaces and writes the schema source.
  *
- * The default namespace is the configured one, `public` when the config sets none, the
- * namespace the ledger and every object live in whatever search path the session has.
- * `--namespace` selects others and may be repeated. `--out` is the directory that receives `schema.ts` and
+ * Without `--namespace` pull reads every namespace the schema file declares, and the
+ * configured one (`public` when the config sets none), which holds the ledger. With no schema
+ * file to declare them it reads the configured one and every namespace that holds a table the
+ * ledger's owner owns. `--namespace` selects instead and may be repeated. `--out` is the directory that receives `schema.ts` and
  * `tables/`. Without it, the project's schema path and tables directory are
  * used. A tables directory that the config omits is `tables` beside the
  * schema file. `.okm/pull.json` is written at the project root for that pull.
@@ -104,11 +109,13 @@ export async function pullProject(
     // Inside the try, so an unreachable target is the same refusal it was before the probe.
     const allowPooler = flags.allowPooler || config.allowPooler === true;
     refusePooler(await resolvePooler(target.url, allowPooler), allowPooler);
+    const query = queryOf(sql);
+    const base = catalogNamespace(config);
     const read = await readCatalog(
       sql,
-      flags.schemas.length > 0 ? flags.schemas : [catalogNamespace(config)],
+      flags.schemas.length > 0 ? flags.schemas : await defaultSchemas(cwd, config, query),
+      base,
     );
-    const query = queryOf(sql);
     // `rlsTenancy()` is written back as `tenancy`, so the files declare tables without its key.
     const found = recognizeRlsTenancy(read.catalog);
     const declared = found?.catalog ?? read.catalog;
@@ -125,6 +132,7 @@ export async function pullProject(
       { plan, verdicts, unexpressed, partitions },
       {
         importExt: flags.importExt,
+        ...(read.inPublic.size === 0 ? {} : { inPublic: read.inPublic }),
         ...(found === undefined ? {} : { tenancy: found.tenancy }),
         ...(flags.casing === undefined ? {} : { casing: flags.casing }),
       },
@@ -266,10 +274,75 @@ function importExtValue(value: string): PullImportExt {
   });
 }
 
+/**
+ * Namespaces that hold a table of the role that owns the ledger: what okm made there.
+ *
+ * Schemas of other software (`auth`, `storage`) have other owners. A namespace with its own
+ * `okm_meta` is another catalog's. With no ledger this returns nothing.
+ */
+const OWNED_SCHEMAS = `
+  select n.nspname as name, c.relname as relation
+  from pg_class meta
+  join pg_class c on c.relowner = meta.relowner and c.relkind in ('r', 'p')
+  join pg_namespace n on n.oid = c.relnamespace
+  where meta.oid = to_regclass($1)
+    and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+    and c.relname !~ '^okm_'
+    and not exists (select 1 from pg_class other where other.relnamespace = n.oid and other.relname = 'okm_meta' and other.oid <> meta.oid)
+    and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
+  order by 1, 2
+`;
+
+/** The namespaces `okm pull` reads when `--namespace` names none. */
+async function defaultSchemas(
+  cwd: string,
+  config: MigrateConfig,
+  query: CatalogQuery,
+): Promise<readonly string[]> {
+  const base = catalogNamespace(config);
+  if (existsSync(projectPath(cwd, config.schema))) {
+    try {
+      return catalogNamespaces((await loadBuiltSchema(cwd, config)).catalog, base);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      cliNotice(
+        `notice: ${config.schema} did not load, so pull reads the namespaces the database shows. ${why}`,
+      );
+    }
+  }
+  const rows = await query.query(
+    OWNED_SCHEMAS.replace("$1", quoteLiteral(qualify(base, "okm_meta"))),
+  );
+  return [base, ...distinctlyNamed(rows, base)];
+}
+
+/**
+ * The namespaces that can be in the base catalog. A catalog holds one table of a name, so a
+ * namespace that repeats one of another is left out, with a notice.
+ */
+function distinctlyNamed(rows: readonly Record<string, unknown>[], base: string): string[] {
+  const holders = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const relation = String(row.relation);
+    holders.set(relation, (holders.get(relation) ?? new Set()).add(String(row.name)));
+  }
+  const repeated = new Set([...holders.values()].flatMap((in_) => (in_.size > 1 ? [...in_] : [])));
+  repeated.delete(base);
+  if (repeated.size > 0) {
+    cliNotice(
+      `notice: pull left out ${[...repeated].join(", ")}: a table name there is in another namespace too. Pass --namespace to choose.`,
+    );
+  }
+  const names = new Set(rows.map((row) => String(row.name)));
+  return [...names].filter((name) => name !== base && !repeated.has(name));
+}
+
 async function readCatalog(
   sql: Sql,
   requested: readonly string[],
+  base: string,
 ): Promise<{
+  readonly inPublic: ReadonlySet<string>;
   readonly catalog: Catalog;
   readonly schemas: readonly string[];
   readonly outside: readonly PullSkip[];
@@ -285,8 +358,9 @@ async function readCatalog(
       const live = await introspectSchema(queryOf(sql), name, name, { reserved, notPulled });
       parts.push({ schema: name, objects: live.objects });
     }
-    const merged = mergePulledSchemas(parts);
+    const merged = mergePulledSchemas(parts, base);
     return {
+      inPublic: merged.inPublic,
       catalog: omitManagedObjects(merged.catalog),
       schemas: chosen,
       outside: [
@@ -309,14 +383,22 @@ async function readCatalog(
  */
 function mergePulledSchemas(
   parts: readonly { schema: string; objects: readonly CatalogObject[] }[],
+  configured: string,
 ): {
+  /** Tables kept in `public` beside another catalog schema. Their files have to say so. */
+  readonly inPublic: ReadonlySet<string>;
   readonly catalog: Catalog;
   readonly outside: readonly PullSkip[];
 } {
   const selected = new Set(parts.map((part) => part.schema));
-  // The catalog schema is `public` when it is selected, and else the first schema chosen. A table
-  // in any other selected schema keeps that schema as its `namespace` option.
-  const base = selected.has("public") ? "public" : (parts[0]?.schema ?? "public");
+  // The catalog schema is the configured one when it is selected, then `public`, and else the
+  // first schema chosen. A table in any other selected schema keeps that schema as its
+  // `namespace` option.
+  const base = selected.has(configured)
+    ? configured
+    : selected.has("public")
+      ? "public"
+      : (parts[0]?.schema ?? "public");
   const kept = new Set([...selected].filter((name) => name !== base));
   const tables = new Map<string, string[]>();
   for (const part of parts) {
@@ -370,7 +452,11 @@ function mergePulledSchemas(
       objects.push(keepHome ? object : rewriteSchema(object, selected, kept));
     }
   }
-  return { catalog: adoptCatalog(objects), outside };
+  const inPublic = new Set<string>();
+  if (base !== "public") {
+    for (const [name, schemas] of tables) if (schemas[0] === "public") inPublic.add(name);
+  }
+  return { inPublic, catalog: adoptCatalog(objects), outside };
 }
 
 function selectedTarget(

@@ -38,7 +38,7 @@ import {
   registryProblems,
 } from "../src/tooling/capabilities/index.js";
 import { featuresUsed } from "../src/tooling/capabilities/used.js";
-import { placeCatalog } from "../src/tooling/migrate/place.js";
+import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import { planMigration, planStatements } from "../src/tooling/migrate/plan.js";
 
 const closed = closedRegistry();
