@@ -193,16 +193,9 @@ export default schema({ tenancy: ${tenant.tenancy}, tables: [notes] });
         expect(stored.identity).toEqual(["id"]);
         const file = pulledTable(outcome, "notes");
         expect(file).toContain("id: t.identity(),");
-        if (tenant.title === "rlsTenancy") {
-          // Pull recognises this tenancy and writes the table as the author wrote it.
-          expect(file).not.toContain("primaryKey");
-          expect(Object.values(outcome.pulled).join("\n")).toContain("rlsTenancy");
-        } else {
-          // Pull does not recognise column or composite tenancy, so the key columns are written out.
-          expect(file).toContain(
-            `primaryKey: ["id", ${tenant.keys.map((key) => `"${key}"`).join(", ")}],`,
-          );
-        }
+        // Pull writes the tenancy back, so the table is written as the author wrote it.
+        expect(file).not.toContain("primaryKey");
+        expect(Object.values(outcome.pulled).join("\n")).toContain(`tenancy: ${tenant.title}(`);
       } finally {
         await database.close();
       }

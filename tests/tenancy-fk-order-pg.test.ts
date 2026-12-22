@@ -145,15 +145,9 @@ for (const variant of VARIANTS) {
             await sql.end({ timeout: 5 });
           }
           const files = Object.values(outcome.pulled).join("\n");
-          if (variant.title === "rlsTenancy") {
-            // Pull writes `rlsTenancy` back, and the foreign key is the one the author wrote.
-            expect(files).toContain("rlsTenancy");
-            expect(files).toContain('.references("zaccounts", { columns: ["code"] })');
-          } else {
-            // The other two are written with the key columns the tenancy added.
-            expect(files).toMatch(/references: \{ table: "zaccounts", columns: \[[^\]]*"code"/);
-            for (const key of variant.keys) expect(files).toContain(`"${key}"`);
-          }
+          // Pull writes the tenancy back, and the foreign key is the one the author wrote.
+          expect(files).toContain(`tenancy: ${variant.title}(`);
+          expect(files).toContain('.references("zaccounts", { columns: ["code"] })');
         } finally {
           await database.close();
         }

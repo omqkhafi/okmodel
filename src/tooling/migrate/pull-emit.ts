@@ -399,7 +399,11 @@ export function emitPull(
     );
   }
   const verdictList = review?.verdicts ?? [];
-  const routines = renderRoutines(plan, new Map(verdictList.map((item) => [item.key, item])));
+  const routines = renderRoutines(
+    plan,
+    new Map(verdictList.map((item) => [item.key, item])),
+    options?.tenancy?.keys[0],
+  );
   const needsSession = files.some(
     (file) => file.text.includes("policies:") || file.text.includes("rls:"),
   );
@@ -1613,6 +1617,7 @@ function schemaText(
     readonly triggers: readonly string[];
     readonly views: readonly string[];
     readonly needsIndex: boolean;
+    readonly needsGlobal: boolean;
   },
   importExt: PullImportExt,
   casing: Casing | undefined,
@@ -1628,7 +1633,10 @@ function schemaText(
   const lines = [`import { ${pgNames.join(", ")} } from "okmodel/pg";`];
   if (sequenceCalls.length > 0) lines.push('import { sequence } from "okmodel/seq";');
   if (needsSession) lines.push('import "okmodel/policy";');
-  if (tenancy !== undefined) lines.push(`import { ${tenancy.factory} } from "okmodel/tenancy";`);
+  if (tenancy !== undefined) {
+    const names = [tenancy.factory, ...(routines.needsGlobal ? ["global"] : [])];
+    lines.push(`import { ${names.join(", ")} } from "okmodel/tenancy";`);
+  }
   if (extensions.length > 0) lines.push('import { extension } from "okmodel/ext";');
   for (const line of routines.imports) lines.push(line);
   const sorted = [...imports].sort((left, right) => compare(left.name, right.name));

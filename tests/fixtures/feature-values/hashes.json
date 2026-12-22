@@ -4,15 +4,15 @@
     "plan": "b46e21088bc6fc4a5a6da39dc60cd6b95311193ede67c7013d823580c78fc5e5"
   },
   "watch feed keep 7d": {
-    "catalog": "d1e6f060444a9bef141cb9dd2b0c82d1a1e1f2690b7929fe92d1871abf3ee071",
+    "catalog": "a9dc085b8ab0a0ba319c7f2bc0b43c2546fe0cbb4a8b165233612cf8d591f683",
     "plan": "a002f998d8d5e3e560533161859d47cef8553df3db01c5a5f6ecdf840ea386f6"
   },
   "watch push false and feed keep 12h": {
-    "catalog": "39f75c98bf6bb24d89a27f9e35e8c1e94587ea79150106534b3d246fbb605cd3",
+    "catalog": "89fb89eb3f1aa94c69508d451038f75a3c88a269170009c0689fbcc375585e9a",
     "plan": "17d3a3e616aaa55df5260d96e9066d5680914e99e3050135634800647ff6a503"
   },
   "watch feed keep in milliseconds": {
-    "catalog": "79db42af895d1b596a58f022bfad3d77a2c9af2d3e7673eb5803f6fc968d6fa1",
+    "catalog": "98d33d330e3c5603949f6598141d2fccf44b3d4805f3b2c363d4db4aba41017b",
     "plan": "b44cf7f695f1f9e3a8e171cfb8b3399a3ef720195aa8b8811921cb28cfc87f29"
   },
   "partition range rule with at, from, and ahead": {

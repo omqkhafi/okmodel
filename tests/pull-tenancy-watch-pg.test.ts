@@ -252,6 +252,41 @@ postgresTest(
   240_000,
 );
 
+// A pulled view is the server's text, so its hash differs and only `check` is compared.
+const VIEWS = `import { view } from "okmodel/view";
+${UNWATCHED.replace(
+  "export default schema({",
+  `const names = view("account_names", { tables: [accounts] }, (q) =>
+  q.accounts.find({ select: ["id", "name", "tenantId"] }),
+);
+const totals = view("account_totals", { tables: [accounts], tenancy: global("a count") }, (q) =>
+  q.accounts.aggregate({ select: { n: { count: true } } }),
+);
+
+export default schema({
+  views: [names, totals],`,
+)}`;
+
+postgresTest(
+  gate,
+  "a pulled view that hides the tenant key is written with global(), and check passes",
+  async () => {
+    const database = await createIsolatedDatabase();
+    try {
+      const outcome = await closedLoop(VIEWS, database.url);
+      if (outcome.kind !== "passed") throw new Error(JSON.stringify(outcome, null, 2));
+      const schemaFile = outcome.pulled["schema.ts"] ?? "";
+      expect(schemaFile).toContain("columnTenancy, global }");
+      expect(schemaFile.split("pulled: the view does not expose the tenant key").length - 1).toBe(
+        1,
+      );
+    } finally {
+      await database.close();
+    }
+  },
+  240_000,
+);
+
 const CONFIG = `import { defineConfig } from "okmodel/migrate";
 
 export default defineConfig({
