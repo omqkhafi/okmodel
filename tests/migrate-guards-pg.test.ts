@@ -12,8 +12,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { partition } from "../src/dialects/pg/partition.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import { applyTarget, ensureMigrationTables } from "../src/tooling/migrate/apply.js";
 import type { MigrateConfig } from "../src/tooling/migrate/config.js";
@@ -29,7 +28,7 @@ import { driverUrl } from "../src/tooling/migrate/driver-url.js";
 import { okm } from "./cli-output-harness.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 const root = repoRoot();
 
 postgresTest(
@@ -577,7 +576,7 @@ postgresTest(
       holder.catch(() => undefined);
       const cancel = postgres(url, { max: 1 });
       await cancel.unsafe(
-        `select pg_cancel_backend(pid) from pg_stat_activity where application_name = 'okm apply' and query like '%pg_sleep(30)%' and pid <> pg_backend_pid()`,
+        `select pg_cancel_backend(pid) from pg_stat_activity where datname = current_database() and application_name = 'okm apply' and query like '%pg_sleep(30)%' and pid <> pg_backend_pid()`,
       );
       await cancel.end({ timeout: 5 });
       await holder.catch(() => undefined);

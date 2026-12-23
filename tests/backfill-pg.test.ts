@@ -16,8 +16,7 @@ import type { Catalog } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { schema, t, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { openPostgres, withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { openPostgres, createFileDatabase } from "../packages/harness/src/postgres.js";
 import { applyTarget, type ApplyReport } from "../src/tooling/migrate/apply.js";
 import { formatStatus, readTargetStatus, statusText } from "../src/tooling/migrate/status.js";
 import type { BackfillBatch } from "../src/tooling/migrate/runner.js";
@@ -26,7 +25,7 @@ import { planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
 import { parseReplace, type Replacement } from "../src/tooling/migrate/values.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 const ROWS = 25_000;
 const BATCH = 1_000;

@@ -7,12 +7,12 @@ import { expect } from "bun:test";
 
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 const ZONES = ["Asia/Tokyo", "America/Los_Angeles"] as const;
 
 /** A wall time around a DST change, so a wrong zone cannot match by luck. */
@@ -33,10 +33,10 @@ async function applyUnder(
   schemaName: string,
   steps: ReturnType<typeof plan>["steps"],
 ): Promise<void> {
-  const url = new URL(primaryUrl());
-  url.searchParams.set("options", `-c TimeZone=${zone}`);
+  const zoned = new URL(url);
+  zoned.searchParams.set("options", `-c TimeZone=${zone}`);
   await applyTarget({
-    url: url.toString(),
+    url: zoned.toString(),
     target: schemaName,
     protected: false,
     searchPath: schemaName,

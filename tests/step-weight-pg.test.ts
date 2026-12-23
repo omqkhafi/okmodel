@@ -29,11 +29,10 @@ import {
   weightPhrase,
 } from "../src/tooling/migrate/weight.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 test("step.blocking: a weight round-trips through the migration file and the old text still parses", () => {
   const plan: MigrationPlan = {

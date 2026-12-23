@@ -2,8 +2,9 @@
  * The serial lane of the Postgres suite.
  *
  * A shard runs its files with `bun test --parallel`, then the files named here one at a time
- * (`scripts/postgres-suite.ts`). The topology is one cluster: each file has its own database, and
- * replay, the replica containers, roles, and the server's load are shared by every file on it.
+ * (`scripts/postgres-suite.ts`). The topology is one cluster: replay, the replica containers,
+ * roles, and the server's load are shared by every file on it. So is the `okm` database, unless a
+ * file makes its own, as one that takes the apply lock does (`createFileDatabase`).
  * A file goes here when that sharing fails it, with the reason. `scripts/ci-postgres-shards.ts`
  * deals shards with these files counted at full cost, and `scripts/ci-shard-proof.ts` fails on
  * an entry the suite does not run.

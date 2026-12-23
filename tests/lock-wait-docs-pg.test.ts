@@ -11,8 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import { errorBody } from "../src/tooling/errors/body.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 
@@ -21,6 +20,7 @@ const page = readFileSync(
   "utf8",
 );
 const gate = await loadPostgresGate();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 function fence(language: string): string {
   const found = new RegExp(`\`\`\`${language}\\n([\\s\\S]*?)\`\`\``).exec(page);
@@ -47,7 +47,7 @@ postgresTest(
       let error: unknown;
       try {
         await applyTarget({
-          url: primaryUrl(),
+          url,
           target: schemaName,
           protected: false,
           searchPath: schemaName,

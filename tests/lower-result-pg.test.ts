@@ -9,8 +9,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { ddlStep } from "../src/dialects/ddl-step.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import type { LogicalChange } from "../src/dialects/ddl.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
@@ -18,7 +17,7 @@ import { planMigration } from "../src/tooling/migrate/plan.js";
 import { postgresDialect } from "../src/tooling/migrate/postgres-dialect.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 const before = catalog([]);
 const after = schema({

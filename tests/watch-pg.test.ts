@@ -971,6 +971,9 @@ async function blackhole(open: typeof connect): Promise<void> {
     });
     await sub.run();
     expect(sub.state).toBe("push");
+    // The startup check runs on a pool connection, in the background. Frozen in flight it is never
+    // answered, and node-postgres' `pool.end()` waits for that connection, so close() hangs.
+    await db.connected;
     proxy.freeze();
     await waitFor(() => sub.state === "poll", 50_000);
     const mid = calls;

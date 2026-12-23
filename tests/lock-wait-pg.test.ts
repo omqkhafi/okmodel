@@ -20,16 +20,15 @@ import {
   giveDatabaseToOwner,
   LIMITED_SCHEMA_OWNER,
   openPostgres,
-  withPostgresSchema,
+  createFileDatabase,
 } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
 import { applyTarget, directSession, type ApplyReport } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import { readLock } from "../src/tooling/migrate/lock-wait.js";
 import type { PlanStep } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 type Options = {
   readonly lockTimeoutMs?: number;
@@ -267,7 +266,7 @@ postgresTest(
       const watching = (async () => {
         for (let i = 0; i < 60 && seen.length === 0; i += 1) {
           const rows = await sql.unsafe(
-            "select application_name from pg_stat_activity where application_name = 'okm apply'",
+            "select application_name from pg_stat_activity where application_name = 'okm apply' and datname = current_database()",
           );
           for (const row of rows) seen.push(String(row.application_name));
           await Bun.sleep(25);

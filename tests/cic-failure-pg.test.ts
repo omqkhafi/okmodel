@@ -7,14 +7,13 @@ import { expect } from "bun:test";
 import type { Sql } from "postgres";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { openPostgres, withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { openPostgres, createFileDatabase } from "../packages/harness/src/postgres.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import type { PlanStep } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 postgresTest(
   gate,
@@ -53,7 +52,7 @@ postgresTest(
         expect(await invalidIndexes(sql, schemaName, "items_id_idx")).toEqual([]);
       } finally {
         await sql.unsafe(
-          `select pg_terminate_backend(pid) from pg_stat_activity where pid <> pg_backend_pid() and query ilike '%items_note_idx%'`,
+          `select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and query ilike '%items_note_idx%'`,
         );
         await building;
         await other.end({ timeout: 5 });
@@ -68,7 +67,7 @@ async function waitForBuild(sql: Sql, schemaName: string): Promise<boolean> {
   while (Date.now() < deadline) {
     const rows = await sql<{ pid: string }[]>`
       select pid::text as pid from pg_stat_activity
-      where pid <> pg_backend_pid()
+      where datname = current_database() and pid <> pg_backend_pid()
         and state = 'active'
         and query ilike ${`%create index concurrently items_note_idx%${schemaName}%`}
     `;

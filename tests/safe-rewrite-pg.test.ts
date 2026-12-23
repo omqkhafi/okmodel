@@ -22,9 +22,8 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import {
   createIsolatedDatabase,
   openPostgres,
-  withPostgresSchema,
+  createFileDatabase,
 } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
 import { repoRoot } from "../scripts/root.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 import { sealTableChecks } from "../src/tooling/migrate/drift.js";
@@ -33,7 +32,7 @@ import { lintMigrationDirectory } from "../src/tooling/migrate/lint.js";
 import { planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 const users = () => table("users", { id: t.integer().primaryKey(), name: t.text() });
 const baseTasks = () =>

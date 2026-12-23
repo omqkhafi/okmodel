@@ -16,8 +16,7 @@ import { join } from "node:path";
 
 import { OkmError } from "../src/contracts/error.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
@@ -25,7 +24,7 @@ import { lintMigrationDirectory } from "../src/tooling/migrate/lint.js";
 import type { PlanStep } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 const root = repoRoot();
 
 const qualified = (schemaName: string, name: string): string =>
