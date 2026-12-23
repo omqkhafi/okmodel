@@ -78,7 +78,17 @@ export async function openPgListen(
     },
     async close() {
       lost = true;
-      await client.end();
+      // A dead peer never answers the Terminate, so the socket is dropped after a second.
+      const timer = setTimeout(() => {
+        (
+          client as unknown as { connection: { stream: { destroy(): void } } }
+        ).connection.stream.destroy();
+      }, 1_000);
+      try {
+        await client.end();
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }

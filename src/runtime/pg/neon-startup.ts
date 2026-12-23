@@ -115,7 +115,15 @@ function admit<S extends QuerySchema, C extends SessionContext | undefined>(
     batch: (statements, call) =>
       shut && !checking ? rejectClosed() : pool.batch(statements, call),
     stats: () => pool.stats(),
-    close: () => settled!.then(() => pool.close()),
+    close: async (graceMs?: number) => {
+      const { closeAfterCheck } = await import("../../contracts/within.js");
+      await closeAfterCheck(
+        settled!,
+        graceMs,
+        (ms) => (pool as { close(graceMs?: number): Promise<void> }).close(ms),
+        () => settle(pool, true),
+      );
+    },
     ...(pool.reserve !== undefined
       ? { reserve: () => (shut && !checking ? rejectClosed() : pool.reserve!()) }
       : {}),

@@ -663,9 +663,9 @@ export function deferPool(
       else void settled.then((opened) => opened.cancel?.());
     },
     stats: () => (inner === undefined ? IDLE_STATS : inner.stats()),
-    close: () =>
+    close: (graceMs?: number) =>
       settled.then(
-        (opened) => opened.close(),
+        (opened) => (opened as { close(graceMs?: number): Promise<void> }).close(graceMs),
         () => undefined,
       ),
   };

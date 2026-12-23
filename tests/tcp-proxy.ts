@@ -8,7 +8,8 @@
  * works and every NotificationResponse is removed on its way to the client: a
  * `LISTEN` is accepted and nothing is ever delivered, the way a transaction pooler
  * behaves. It reads the server's messages as frames, so it needs a connection
- * without TLS.
+ * without TLS. `loseReplyTo` is a dead link for one connection only, from the statement
+ * that names a marker onwards: the client sends it and nothing ever comes back.
  */
 
 import net from "node:net";
@@ -23,6 +24,13 @@ export type TcpProxy = {
   cut(): void;
   refuse(): void;
   allow(): void;
+  /**
+   * Drops everything a connection is sent from the first chunk of its own that holds `marker`.
+   * Resolves when that chunk has arrived.
+   */
+  loseReplyTo(marker: string): Promise<void>;
+  /** Connections a client of the proxy still has open. */
+  openClients(): number;
   close(): Promise<void>;
 };
 
@@ -58,6 +66,8 @@ export function tcpProxy(
   let drop = false;
   let refusing = false;
   const sockets = new Set<net.Socket>();
+  const clients = new Set<net.Socket>();
+  let losing: { readonly marker: string; readonly found: () => void } | undefined;
   const server = net.createServer((client) => {
     if (refusing) {
       client.destroy();
@@ -65,13 +75,21 @@ export function tcpProxy(
     }
     const backend = net.connect(upstream, "127.0.0.1");
     sockets.add(client).add(backend);
+    clients.add(client);
+    client.on("close", () => clients.delete(client));
+    let lost = false;
     const forward = (
       from: net.Socket,
       to: net.Socket,
       filter: (chunk: Buffer) => Buffer = (chunk) => chunk,
     ): void => {
       from.on("data", (chunk: Buffer) => {
-        if (!drop) to.write(filter(chunk));
+        if (from === client && losing !== undefined && chunk.includes(losing.marker)) {
+          lost = true;
+          losing.found();
+          losing = undefined;
+        }
+        if (!drop && !(lost && from === backend)) to.write(filter(chunk));
       });
       from.on("error", () => undefined);
       from.on("close", () => {
@@ -114,6 +132,12 @@ export function tcpProxy(
         allow() {
           refusing = false;
         },
+        loseReplyTo(marker) {
+          return new Promise((found) => {
+            losing = { marker, found };
+          });
+        },
+        openClients: () => clients.size,
         close: () =>
           new Promise((done) => {
             for (const socket of sockets) socket.destroy();

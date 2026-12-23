@@ -303,6 +303,7 @@ async function openWebSocket(
   const counters: Counters = { reserved: 0, busy: 0, reservedBusy: 0, waiting: 0 };
   const notices = noticeBuffer();
   let closed = false;
+  let closing: Promise<void> | undefined;
   const isClosed = (): boolean => closed;
   const names = namedMode(config.prepared, "open()") !== undefined ? lazyNames("Neon") : undefined;
   const running = new Set<Promise<unknown>>();
@@ -318,6 +319,10 @@ async function openWebSocket(
     ...(config.driver as object | undefined),
   });
   pool.on("error", () => undefined);
+  // Clients whose socket may still be open, for `close()`.
+  const open = new Set<object>();
+  pool.on("connect", (client: object) => open.add(client));
+  pool.on("remove", (client: object) => open.delete(client));
   const root = new WireSession(
     (text, params) => send(pool, text, params, names),
     notices,
@@ -379,11 +384,12 @@ async function openWebSocket(
       },
       reserve: () => checkout(),
       stats: () => statsOf(counters, max),
-      async close() {
+      close(graceMs?: number) {
         closed = true;
         // `pool.end()` resolves while a statement is still running (neon 1.2.1 and later).
-        await Promise.allSettled(running);
-        await pool.end();
+        return (closing ??= import("./drain.js").then((mod) =>
+          mod.drainPool(pool, open, graceMs, running),
+        ));
       },
     } satisfies DriverPool,
     { [neonPool]: pool },

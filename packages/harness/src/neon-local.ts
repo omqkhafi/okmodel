@@ -69,6 +69,16 @@ export function startNeonLocal(postgresUrl: string): NeonLocal {
     "error",
     () => undefined,
   );
+  // Nor one on a client running a statement, whose socket a test's proxy may drop.
+  (pool as unknown as { on(event: "connect", listener: (client: PoolClient) => void): void }).on(
+    "connect",
+    (client) => {
+      (client as unknown as { on(event: "error", listener: () => void): void }).on(
+        "error",
+        () => undefined,
+      );
+    },
+  );
   const server = Bun.serve<SocketData>({
     hostname: "127.0.0.1",
     port: 0,

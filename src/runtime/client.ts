@@ -176,6 +176,10 @@ export type Session = {
   readonly closing: {
     current: Promise<void> | undefined;
     early: boolean;
+    /** When a stopping watch stops waiting for its handler, on `performance.now()`. */
+    deadline?: number;
+    /** True until the startup check settles. */
+    unchecked?: boolean;
     /**
      * Stops of the listeners `watch()` and `listen()` opened. `close()` runs them first, so a
      * listener ends with the client. Absent until the first one.
@@ -302,7 +306,11 @@ export function createClient<
       http,
     });
   });
-  connected.catch(() => undefined);
+  closing.unchecked = true;
+  const settled = (): void => {
+    closing.unchecked = false;
+  };
+  connected.then(settled, settled);
   const session: Session = {
     cid: clientSeq++,
     schema,
@@ -1093,6 +1101,15 @@ export async function openRegisteredListen(
  * Stops every watch and listener on this client and its scoped clients, then closes the pool if the client opened it.
  * See decision:the-change-feed-and-close-tell-the-truth.
  *
+ * A watch handler and the statements in flight share one five second grace, counted from the
+ * call: a handler still running at the end of it is no longer waited for, and the pool then
+ * ends what it was waiting on.
+ *
+ * While the startup check has not settled the grace is one second: every call waits for the
+ * check, so nothing but the client's own query is in the pool. The pool is still closed at
+ * once, so it refuses the check's next statement and `connected` rejects with OKM1805
+ * (decision:close-ends-what-is-still-open-after-five-seconds).
+ *
  * Each stop leaves the set first, so the loop ends when the set is empty, and a
  * listener added while it waits is stopped by the next pass.
  */
@@ -1102,7 +1119,14 @@ async function closeClient(session: Session): Promise<void> {
     // A listener that never started has told its caller through `run()`. Closing is not its error to carry.
     await Promise.all([...held].map((stop) => stop().catch(() => undefined)));
   }
-  if (session.ownsPool) await session.pool.close();
+  if (!session.ownsPool) return;
+  // What a stopped watch used of the grace is not given again. The floor lets idle sockets close.
+  const { deadline, unchecked } = session.closing;
+  const left = deadline === undefined ? undefined : Math.max(100, deadline - performance.now());
+  // Every adapter's `close` takes a grace. A pool with none ignores it.
+  await (session.pool as { close(graceMs?: number): Promise<void> }).close(
+    unchecked ? 1_000 : left,
+  );
 }
 
 /**
@@ -1110,7 +1134,7 @@ async function closeClient(session: Session): Promise<void> {
  *
  * `start` runs now, so a bad argument or a known mistake throws at the call.
  * A held subscription (a table watch or a channel listener) is also stopped by
- * `close()`, which waits for the handler that is running. A failure while the
+ * `close()`, which waits up to five seconds for the handler that is running. A failure while the
  * subscription is running still goes to `onError`, except a known mistake,
  * which ends it.
  *

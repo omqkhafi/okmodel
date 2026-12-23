@@ -310,9 +310,12 @@ function admitCheck<S extends QuerySchema, C extends SessionContext | undefined>
       execute: (text, params, call) => refused() ?? pool.execute(text, params, call),
       batch: (statements, call) => refused() ?? pool.batch(statements, call),
       ...(pool.reserve !== undefined ? { reserve: () => refused() ?? pool.reserve!() } : {}),
-      close() {
+      async close(graceMs?: number) {
         shut = true;
-        return settled!.then(() => pool.close());
+        const { closeAfterCheck } = await import("../../contracts/within.js");
+        await closeAfterCheck(settled!, graceMs, (ms) =>
+          (pool as { close(graceMs?: number): Promise<void> }).close(ms),
+        );
       },
     },
     options,

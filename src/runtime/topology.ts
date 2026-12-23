@@ -1386,18 +1386,22 @@ async function runProbe(handle: Handle, endpoint: Endpoint): Promise<void> {
   schedule(handle, endpoint);
 }
 
-function closeHandle(handle: Handle): Promise<void> {
-  handle.closing ??= shutdown(handle);
+function closeHandle(handle: Handle, graceMs?: number): Promise<void> {
+  handle.closing ??= shutdown(handle, graceMs);
   return handle.closing;
 }
 
-async function shutdown(handle: Handle): Promise<void> {
+async function shutdown(handle: Handle, graceMs: number | undefined): Promise<void> {
   handle.closed = true;
   for (const endpoint of handle.endpoints) {
     if (endpoint.timer !== undefined) clearTimeout(endpoint.timer);
     endpoint.timer = undefined;
   }
-  await Promise.all(handle.endpoints.map((endpoint) => endpoint.pool.close()));
+  await Promise.all(
+    handle.endpoints.map((endpoint) =>
+      (endpoint.pool as { close(graceMs?: number): Promise<void> }).close(graceMs),
+    ),
+  );
 }
 
 type Choice = {
@@ -1453,7 +1457,7 @@ function routePool(handle: Handle): DriverPool {
       return result;
     },
     stats: () => primary.pool.stats(),
-    close: () => closeHandle(handle),
+    close: (graceMs?: number) => closeHandle(handle, graceMs),
   };
   if (handle.hasReplicas) markRouted(pool);
   if (primary.pool.reserve !== undefined) {

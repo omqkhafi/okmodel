@@ -5,23 +5,28 @@
  * (oven-sh/bun#46166). Eight runs of the Bun kill and eviction tests on 1.4.4 did not hang with
  * a plain `close()`, but a race that shows up in some runs is not disproved by that. The bound
  * stays so a caller always gets its turn back.
+ *
+ * `close()` with no `timeout` waits for every statement in flight, forever on a dead peer
+ * (decision:close-ends-what-is-still-open-after-five-seconds).
  */
 
 import type { SQL } from "./bun-sql.js";
 
 /**
- * Closes `sql` and returns when it has closed or after `ms`, whichever is first.
+ * Closes `sql`, ending the statements still running after `ms`.
  *
- * A rejection from `close()` is dropped. The timer never outlives the close.
+ * Bun rejects them and closes their sockets at its own `timeout`, so the second bound only
+ * covers a `close()` that never settles. A rejection from `close()` is dropped. The timer
+ * never outlives the close.
  *
  * @param sql - The client
- * @param ms - The longest the caller waits
+ * @param ms - How long statements may still finish. `0` ends them at once
  */
 export async function closeWithin(sql: SQL, ms: number): Promise<void> {
-  const pending = sql.close();
+  const pending = sql.close({ timeout: ms / 1_000 });
   pending.catch(() => undefined);
   await new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
+    const timer = setTimeout(resolve, ms + 1_000);
     pending.then(
       () => {
         clearTimeout(timer);

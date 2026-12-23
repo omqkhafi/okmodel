@@ -92,7 +92,7 @@ declare module "pg" {
     query(config: QueryConfig): Promise<QueryResult>;
     connect(): Promise<PoolClient>;
     end(): Promise<void>;
-    on(event: "connect", listener: (client: PoolClient) => void): void;
+    on(event: "connect" | "remove", listener: (client: PoolClient) => void): void;
   }
 
   /** The package default. Adapters use {@link Pool}. */

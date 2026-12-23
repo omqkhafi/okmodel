@@ -363,9 +363,10 @@ export function open(config: PostgresJsConfig): DriverPool {
       for (const pending of poolInflight) pending.cancel();
     },
     stats: () => statsOf(counters, max),
-    async close() {
+    async close(graceMs = 5_000) {
       closed = true;
-      await root.sql.end({ timeout: 5 });
+      // postgres.js destroys every connection at the timeout.
+      await root.sql.end({ timeout: graceMs / 1_000 });
     },
   };
   if (names !== undefined) reportNames(opened, names);

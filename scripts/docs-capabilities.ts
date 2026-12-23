@@ -10,7 +10,7 @@
  *   bun ./scripts/docs-capabilities.ts --check
  */
 
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import {
@@ -30,6 +30,7 @@ import { readHandbookFrontmatter } from "./docs-frontmatter.js";
 import { handbookSections, type Section } from "./docs-sections.js";
 import { exitOnProblems } from "./report.js";
 import { repoRoot } from "./root.js";
+import { writeGenerated } from "./write-generated.js";
 
 /** Planner sources that pass `transactional: false` into a step. */
 const EMISSION_FILES = [
@@ -479,22 +480,35 @@ export function coverageProblems(
  */
 export function writeCapabilityDocs(root: string): void {
   const titles = proofTitles(root);
+  const fill = capabilityFiller(root, titles);
   const version = packageVersion(root);
   const page = renderCapabilitiesPage({ version, registry: POSTGRES_FEATURES, titles });
-  writeFileSync(join(root, "docs/capabilities.md"), page);
+  writeGenerated(root, join(root, "docs/capabilities.md"), page);
   const coverage = join(root, COVERAGE_PAGE);
   const coverageText = readFileSync(coverage, "utf8");
   const coverageNext = withCoverage(
     coverageText,
     renderCoverageBody(root, POSTGRES_FEATURES, titles),
   );
-  if (coverageNext !== coverageText) writeFileSync(coverage, coverageNext);
-  const stepBody = renderStepBody(root);
+  writeGenerated(root, coverage, coverageNext);
   for (const file of markdownFiles(join(root, "docs"))) {
-    const text = readFileSync(file, "utf8");
-    const next = fillGenerated(text, titles, stepBody);
-    if (next !== text) writeFileSync(file, next);
+    writeGenerated(root, file, fill(readFileSync(file, "utf8")));
   }
+}
+
+/**
+ * Fills the support and step markers of one page, so a generator writes it once, complete.
+ *
+ * @param root - Repository root
+ * @param titles - Literal test titles, when the caller has them
+ * @returns A function from a page to its filled text
+ */
+export function capabilityFiller(
+  root: string,
+  titles: ReadonlySet<string> = proofTitles(root),
+): (text: string) => string {
+  const stepBody = renderStepBody(root);
+  return (text) => fillGenerated(text, titles, stepBody);
 }
 
 function fillGenerated(text: string, titles: ReadonlySet<string>, stepBody: string): string {

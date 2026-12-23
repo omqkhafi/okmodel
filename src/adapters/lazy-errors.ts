@@ -7,6 +7,7 @@
  */
 
 import { isSqlstate, readCode as errorField } from "../contracts/connection.js";
+import { CUT_MESSAGE } from "../contracts/closed-client.js";
 import { OkmError } from "../contracts/error.js";
 import {
   acquireTimeout,
@@ -97,6 +98,14 @@ export function mapDriverError(error: unknown, batchIndex?: number | null): unkn
   if (error instanceof OkmError) return error;
   if (error instanceof DriverError) {
     return batchIndex === undefined ? error : error.at(batchIndex);
+  }
+  // postgres.js sends this only for a connection that its own `end()` destroyed.
+  if (errorField(error, "code") === "CONNECTION_DESTROYED") {
+    return new DriverError(CUT_MESSAGE, {
+      cause: error,
+      sqlstate: "08006",
+      ...(batchIndex === undefined ? {} : { batchIndex }),
+    });
   }
   const message = messageOf(error);
   return new DriverError(

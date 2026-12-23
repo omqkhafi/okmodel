@@ -204,6 +204,7 @@ export function open(config: NodePostgresConfig): DriverPool {
   const inflight = new Set<WireQuery>();
   const notices = noticeBuffer();
   let closed = false;
+  let closing: Promise<void> | undefined;
   const isClosed = (): boolean => closed;
   const names =
     namedMode(config.prepared, "open()") !== undefined ? lazyNames("node-postgres") : undefined;
@@ -220,11 +221,15 @@ export function open(config: NodePostgresConfig): DriverPool {
     Client: startupClient(pg.Client, config.searchPath),
     ...(config.driver as object | undefined),
   });
+  // Clients whose socket may still be open, for `close()`.
+  const open = new Set<object>();
+  pool.on("remove", (client) => open.delete(client));
   // The pool has already removed the idle client before this runs.
   armDriverError(pool, (error) => {
     logClientError(notices, error);
   });
   pool.on("connect", (client) => {
+    open.add(client);
     client.on("notice", (notice) => {
       notices.push(notice);
     });
@@ -330,9 +335,9 @@ export function open(config: NodePostgresConfig): DriverPool {
       for (const pending of inflight) pending.cancel?.();
     },
     stats: () => statsOf(counters, max),
-    async close() {
+    close(graceMs?: number) {
       closed = true;
-      await pool.end();
+      return (closing ??= import("./drain.js").then((mod) => mod.drainPool(pool, open, graceMs)));
     },
   };
   if (names !== undefined) reportNames(opened, names);

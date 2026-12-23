@@ -16,6 +16,7 @@ import type {
 } from "../../contracts/driver.js";
 import { DriverError } from "../error.js";
 import { driverErrors, mapFailure, rejectClosed } from "../failure.js";
+import { CUT_MESSAGE } from "../../contracts/closed-client.js";
 import { closeWithin } from "./bun-close.js";
 import { closedSocketError, isBunClosedMessage } from "./bun-closed.js";
 import { runCall, type Watch } from "./call.js";
@@ -248,6 +249,7 @@ export async function checkout(
           // The wrapper is gone. Leaving the handle unmarked put it back in
           // the pool, and the next `begin` failed the same way (#433).
           lost.on = true;
+          if (isClosed()) cutByClose(error);
           if (error instanceof DriverError && error.sqlstate === "08006") throw error;
           const message = isBunClosedMessage(error.message)
             ? error.message
@@ -494,4 +496,17 @@ function withDeadline<T>(ms: number, run: () => Promise<T>): Promise<T> {
       },
     );
   });
+}
+
+/**
+ * Rethrows the rejection of a statement that was running while the pool closed. A lost
+ * connection becomes {@link CUT_MESSAGE}, so the client does not say the call was never sent.
+ *
+ * @param error - What the statement rejected with
+ */
+export function cutByClose(error: unknown): never {
+  if (error instanceof DriverError && error.sqlstate === "08006") {
+    throw new DriverError(CUT_MESSAGE, { cause: error, sqlstate: "08006" });
+  }
+  throw error;
 }

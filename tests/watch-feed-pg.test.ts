@@ -45,6 +45,15 @@ type Handle = {
   stop(): Promise<void>;
   [Symbol.asyncDispose](): Promise<void>;
 };
+type FeedRows = {
+  products: {
+    watch(
+      name: string,
+      options: object,
+      handlers: { readonly insert: (row: { readonly id: number }) => unknown },
+    ): Handle;
+  };
+};
 type Db = {
   products: {
     insert(row: object): Promise<unknown>;
@@ -993,6 +1002,48 @@ function watchState(...urls: string[]): { state: string; warnings: string[] } {
     warnings: string[];
   };
 }
+
+postgresTest(
+  gate,
+  "close() leaves a hung row handler, calls no further one, and keeps the cursor",
+  async () => {
+    await withFeed(app, async (db, _url, sql) => {
+      const seen: number[] = [];
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let entered: () => void = () => undefined;
+      const waiting = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      await sql.unsafe("insert into products (id) values (1), (2)");
+      (db as unknown as FeedRows).products.watch(
+        "rows",
+        { from: From.start },
+        {
+          insert: async (row) => {
+            seen.push(row.id);
+            entered();
+            await held;
+          },
+        },
+      );
+      await waiting;
+      const cursor = async () =>
+        (await sql.unsafe("select xid::text, seq::text from okm_cursors where name = 'rows'"))[0];
+      const before = await cursor();
+      const started = performance.now();
+      await db.close();
+      expect(performance.now() - started).toBeLessThan(9_000);
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(seen).toEqual([1]);
+      expect(await cursor()).toEqual(before);
+    });
+  },
+  30_000,
+);
 
 async function withFeed(
   built: { readonly catalog: Catalog },
