@@ -100,7 +100,8 @@ test("a schema with vector and no pgvector package fails with OKM1946, not a dri
 
 test("a schema without vector never imports the pgvector package, and one with it does", async () => {
   expect(await child("count")).toEqual({ afterPlain: 0, afterVector: 1 });
-});
+  // A cold process that starts PGlite twice: about 3 s alone, past 5 s on a loaded runner.
+}, 30_000);
 
 test("loadPgvector names the package when the import fails or has no bundle", async () => {
   for (const load of [

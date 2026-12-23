@@ -178,8 +178,8 @@ export type Session = {
     early: boolean;
     /** When a stopping watch stops waiting for its handler, on `performance.now()`. */
     deadline?: number;
-    /** The startup check, until it settles. */
-    check?: Promise<unknown> | undefined;
+    /** True until the startup check settles. */
+    unchecked?: boolean;
     /**
      * Stops of the listeners `watch()` and `listen()` opened. `close()` runs them first, so a
      * listener ends with the client. Absent until the first one.
@@ -306,9 +306,9 @@ export function createClient<
       http,
     });
   });
-  closing.check = connected;
+  closing.unchecked = true;
   const settled = (): void => {
-    closing.check = undefined;
+    closing.unchecked = false;
   };
   connected.then(settled, settled);
   const session: Session = {
@@ -1105,8 +1105,9 @@ export async function openRegisteredListen(
  * call: a handler still running at the end of it is no longer waited for, and the pool then
  * ends what it was waiting on.
  *
- * A startup check that has not settled gets one second, then the pool ends with no grace: every
- * call waits for the check, so nothing but the client's own query is in it
+ * While the startup check has not settled the grace is one second: every call waits for the
+ * check, so nothing but the client's own query is in the pool. The pool is still closed at
+ * once, so it refuses the check's next statement and `connected` rejects with OKM1805
  * (decision:close-ends-what-is-still-open-after-five-seconds).
  *
  * Each stop leaves the set first, so the loop ends when the set is empty, and a
@@ -1119,15 +1120,13 @@ async function closeClient(session: Session): Promise<void> {
     await Promise.all([...held].map((stop) => stop().catch(() => undefined)));
   }
   if (!session.ownsPool) return;
-  const check = session.closing.check;
-  const stuck =
-    check !== undefined &&
-    !(await (await import("../contracts/within.js")).settledWithin(check, 1_000));
   // What a stopped watch used of the grace is not given again. The floor lets idle sockets close.
-  const { deadline } = session.closing;
+  const { deadline, unchecked } = session.closing;
   const left = deadline === undefined ? undefined : Math.max(100, deadline - performance.now());
   // Every adapter's `close` takes a grace. A pool with none ignores it.
-  await (session.pool as { close(graceMs?: number): Promise<void> }).close(stuck ? 0 : left);
+  await (session.pool as { close(graceMs?: number): Promise<void> }).close(
+    unchecked ? 1_000 : left,
+  );
 }
 
 /**

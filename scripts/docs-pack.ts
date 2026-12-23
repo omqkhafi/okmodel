@@ -28,7 +28,8 @@ import { dirname, join, relative, sep } from "node:path";
 import { pageExample } from "../src/tooling/errors/examples.js";
 import { renderErrorPage } from "../src/tooling/errors/page.js";
 import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
-import { writeCapabilityDocs } from "./docs-capabilities.js";
+import { capabilityFiller, writeCapabilityDocs } from "./docs-capabilities.js";
+import { writeGenerated } from "./write-generated.js";
 import { renderDocsIndex } from "./docs-index.js";
 import {
   codesInText,
@@ -465,6 +466,8 @@ export function generatePackedDocs(root: string): readonly string[] {
   const train = committedDocVersion(version);
   const linkMap = sitePathToPackMap();
   const phrases = docsConstants(root);
+  const fill = capabilityFiller(root);
+  const write = (path: string, text: string): void => writeGenerated(root, path, fill(text));
 
   for (const [packRel, siteRel] of Object.entries(SITE_DOC_SOURCES)) {
     const sitePath = join(root, "site/content/docs", siteRel);
@@ -491,18 +494,18 @@ export function generatePackedDocs(root: string): readonly string[] {
     body = injectPackMarkers(packRel, body);
     const meta = DOC_META[packRel] ?? { since: "0.10", dialects: ["postgres"] };
     const codes = codesInText(body);
-    writeFileSync(join(root, "docs", packRel), packFrontMatter(train, meta, codes) + body);
+    write(join(root, "docs", packRel), packFrontMatter(train, meta, codes) + body);
   }
 
   writeCapabilityDocs(root);
-  writeFileSync(join(root, "docs/index.md"), renderDocsIndex(version));
-  writeExtensionCompatibility(root, train);
+  write(join(root, "docs/index.md"), renderDocsIndex(version));
+  writeExtensionCompatibility(root, train, write);
 
   const errorsDir = join(root, "docs/errors");
   mkdirSync(errorsDir, { recursive: true });
   const expected = new Set(ERROR_DOCS.map((doc) => doc.code));
   for (const doc of ERROR_DOCS) {
-    writeFileSync(join(errorsDir, `${doc.code}.md`), renderErrorPage(doc, pageExample(doc.code)));
+    write(join(errorsDir, `${doc.code}.md`), renderErrorPage(doc, pageExample(doc.code)));
   }
   if (existsSync(errorsDir)) {
     for (const name of readdirSync(errorsDir)) {
@@ -615,17 +618,18 @@ function packFrontMatter(
   return `---\nokmVersion: "${train}"\nsince: "${meta.since}"\ndialects: [${dialects}]\n${codesField}\n---\n`;
 }
 
-function writeExtensionCompatibility(root: string, train: string): void {
+function writeExtensionCompatibility(
+  root: string,
+  train: string,
+  write: (path: string, text: string) => void,
+): void {
   // Keep the generator's table body; wrap with pack front matter.
   const { compatibilityDoc } = requireExtGenerate();
   const body = compatibilityDoc().replace(/^\n+/, "");
   const meta = DOC_META["extension-compatibility.md"] ?? { since: "0.9", dialects: ["postgres"] };
   const text =
     packFrontMatter(train, meta, []) + (body.startsWith("#") ? body : stripYamlFrontmatter(body));
-  writeFileSync(
-    join(root, "docs/extension-compatibility.md"),
-    text.endsWith("\n") ? text : `${text}\n`,
-  );
+  write(join(root, "docs/extension-compatibility.md"), text.endsWith("\n") ? text : `${text}\n`);
 }
 
 function requireExtGenerate(): { compatibilityDoc: () => string } {
@@ -698,7 +702,7 @@ if (import.meta.main) {
     console.log("docs-pack: generated public package docs");
   } else if (mode === "--write-ignore" || mode === undefined) {
     if (mode === "--write-ignore") {
-      writeFileSync(join(root, NPM_IGNORE), npmIgnoreText());
+      writeGenerated(root, join(root, NPM_IGNORE), npmIgnoreText());
       console.log(`docs-pack: wrote ${NPM_IGNORE}`);
     }
     const problems = classificationProblems(root);

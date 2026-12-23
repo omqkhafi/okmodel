@@ -178,7 +178,8 @@ test("QA-L2: Temporal merges with the TypeScript lib and temporal-polyfill", asy
   );
   expect(polyfill.stderr.toString() + polyfill.stdout.toString()).toBe("");
   expect(polyfill.exitCode).toBe(0);
-});
+  // Two cold tsc runs: about 3 s alone, past 5 s on a loaded runner.
+}, 30_000);
 
 test("QA-L1: Temporal values keep microseconds, with no runtime warning", () => {
   const source = readFileSync(`${root}/src/dialects/pg/temporal.ts`, "utf8");

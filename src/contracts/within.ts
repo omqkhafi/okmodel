@@ -24,3 +24,25 @@ export function settledWithin(work: Promise<unknown>, ms: number): Promise<boole
     work.then(done, done);
   });
 }
+
+/**
+ * Ends a pool whose wrapper lets the startup check finish first (Neon).
+ *
+ * The check gets `graceMs`. One that has not settled by then is given up, and the pool ends
+ * with no grace.
+ *
+ * @param check - Settles when the check has
+ * @param graceMs - What `close()` gives the check, then what the pool is closed with
+ * @param end - Closes the wrapped pool
+ * @param giveUp - Aborts what the check still has open
+ */
+export async function closeAfterCheck(
+  check: Promise<unknown>,
+  graceMs: number = CLOSE_GRACE_MS,
+  end: (graceMs: number) => Promise<void>,
+  giveUp?: () => void,
+): Promise<void> {
+  if (await settledWithin(check, graceMs)) return end(graceMs);
+  giveUp?.();
+  return end(0);
+}

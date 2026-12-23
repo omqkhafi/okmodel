@@ -236,7 +236,7 @@ for (const driver of ["postgresjs", "bun"] as const) {
           expect(
             (
               await all.adhoc(
-                "select coalesce(current_setting('app.x', true), ''), (select count(*) from pg_locks where locktype = 'advisory')",
+                "select coalesce(current_setting('app.x', true), ''), (select count(*) from pg_locks where locktype = 'advisory' and database = (select oid from pg_database where datname = current_database()))",
               )
             ).rows,
           ).toEqual([["", "0"]]);

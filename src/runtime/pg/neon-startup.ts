@@ -115,12 +115,14 @@ function admit<S extends QuerySchema, C extends SessionContext | undefined>(
     batch: (statements, call) =>
       shut && !checking ? rejectClosed() : pool.batch(statements, call),
     stats: () => pool.stats(),
-    close: (graceMs?: number) => {
-      const end = () => (pool as { close(graceMs?: number): Promise<void> }).close(graceMs);
-      // `0`: the client gave up on the check, so its request is aborted and not awaited.
-      if (graceMs !== 0) return settled!.then(end);
-      settle(pool, true);
-      return end();
+    close: async (graceMs?: number) => {
+      const { closeAfterCheck } = await import("../../contracts/within.js");
+      await closeAfterCheck(
+        settled!,
+        graceMs,
+        (ms) => (pool as { close(graceMs?: number): Promise<void> }).close(ms),
+        () => settle(pool, true),
+      );
     },
     ...(pool.reserve !== undefined
       ? { reserve: () => (shut && !checking ? rejectClosed() : pool.reserve!()) }

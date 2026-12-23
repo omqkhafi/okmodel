@@ -2,7 +2,7 @@
  * Capabilities page, support markers, and the migration step table.
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "bun:test";
@@ -137,4 +137,12 @@ test("the generated capabilities page, markers, and step table match the registr
   expect(failure).toContain("<!-- steps -->");
   expect(failure).toContain("`add-enum-value`");
   expect(failure).toContain("`create-index`");
+});
+
+// Parallel test files each generate the pages, and others read them meanwhile.
+test("generating again leaves every page in place", () => {
+  const page = join(root, "docs/observer-events.md");
+  const before = statSync(page).ino;
+  ensurePackedDocs(root);
+  expect(statSync(page).ino).toBe(before);
 });
