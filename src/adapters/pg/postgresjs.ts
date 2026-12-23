@@ -85,6 +85,10 @@ type Pending = Canceller & Promise<unknown>;
  */
 type Retirable = { close(): unknown };
 
+/** One `import()` for every call, so callbacks run in call order. Bun can reorder two `import()`s. */
+let extra: Promise<typeof import("./postgres-extra.js")> | undefined;
+const loadExtra = (): NonNullable<typeof extra> => (extra ??= import("./postgres-extra.js"));
+
 /** Pool occupancy. Shared by execute and by a reserved connection. */
 export type Counters = {
   reserved: number;
@@ -309,13 +313,13 @@ export function open(config: PostgresJsConfig): DriverPool {
     },
     batch(statements, options) {
       return sockets.occupy(() =>
-        import("./postgres-extra.js").then((mod) => mod.runBatch(held, statements, options)),
+        loadExtra().then((mod) => mod.runBatch(held, statements, options)),
       );
     },
     reserve() {
       const gate = sockets.gate("busy");
       gate.enter();
-      return import("./postgres-extra.js").then(
+      return loadExtra().then(
         (mod) => mod.holdCheckout(gate, () => mod.checkout(held)),
         (error: unknown) => {
           gate.leave();
@@ -324,15 +328,13 @@ export function open(config: PostgresJsConfig): DriverPool {
       );
     },
     describe: (text, params) =>
-      sockets.occupy(() =>
-        import("./postgres-extra.js").then((mod) => mod.describe(root.sql, text, params)),
-      ),
+      sockets.occupy(() => loadExtra().then((mod) => mod.describe(root.sql, text, params))),
     stream(text, params) {
       const gate = sockets.gate("busy");
       return (async function* () {
         gate.enter();
         try {
-          yield* (await import("./postgres-extra.js")).stream(root.sql, text, params);
+          yield* (await loadExtra()).stream(root.sql, text, params);
         } finally {
           gate.leave();
         }
@@ -341,7 +343,7 @@ export function open(config: PostgresJsConfig): DriverPool {
     listen(channel, onNotify) {
       const gate = sockets.gate("listeners");
       gate.enter();
-      return import("./postgres-extra.js").then(
+      return loadExtra().then(
         (mod) =>
           mod.holdListener(gate, async () => {
             const listening = await root.sql.listen(channel, onNotify);
@@ -356,7 +358,7 @@ export function open(config: PostgresJsConfig): DriverPool {
       );
     },
     outcome: (id, timeout) =>
-      import("./postgres-extra.js").then((mod) =>
+      loadExtra().then((mod) =>
         mod.outcome(config.url, config.ssl, id, timeout, config.channelBinding),
       ),
     cancel() {
@@ -445,11 +447,11 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
         return resultFrom(rows, this.notices.since(start));
       };
       if (queuedMs !== undefined) {
-        return import("./postgres-extra.js").then((mod) => mod.bound(pending, queuedMs, finish));
+        return loadExtra().then((mod) => mod.bound(pending, queuedMs, finish));
       }
       return pending.then(finish, (error: unknown) => {
         this.leave();
-        return import("./postgres-extra.js")
+        return loadExtra()
           .then((mod) => mapFailure(mod.placed(error, this.sql)))
           .then((mapped) => {
             throw mapped;
@@ -477,7 +479,7 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
     };
     if (watch.signal.aborted) onAbort();
     else watch.signal.addEventListener("abort", onAbort, { once: true });
-    return import("./postgres-extra.js").then(
+    return loadExtra().then(
       (mod) =>
         mod.watchQuery(
           pending,

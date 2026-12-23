@@ -11,6 +11,10 @@ import { driverErrors } from "../failure.js";
 import type { Watch } from "./call.js";
 import type { NoticeBuffer } from "./session.js";
 
+/** One `import()` for every failure, so rejections keep the driver's order. */
+let closedText: Promise<typeof import("./bun-closed.js")> | undefined;
+const loadClosed = (): NonNullable<typeof closedText> => (closedText ??= import("./bun-closed.js"));
+
 /** What {@link settleWatched} needs from the session that sent the statement. */
 type WatchedQuery = {
   leave(): void;
@@ -71,7 +75,7 @@ export function settleWatched<T>(
  */
 export function rejectMapped(error: unknown, text: string): Promise<never> {
   return driverErrors().then(async (errors) => {
-    const { closedSocketError } = await import("./bun-closed.js");
+    const { closedSocketError } = await loadClosed();
     throw errors.mapDriverError(stampQuery(closedSocketError(error), text));
   });
 }
@@ -88,7 +92,7 @@ async function classify(error: unknown, watch: Watch): Promise<never> {
     if (error === "timeout") throw errors.timedOut();
     throw errors.cancelled();
   }
-  const { closedSocketError } = await import("./bun-closed.js");
+  const { closedSocketError } = await loadClosed();
   const stamped = closedSocketError(error);
   if (stamped instanceof errors.DriverError) throw stamped;
   const why = watch.reason();
