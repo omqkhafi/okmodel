@@ -12,11 +12,12 @@ import type { Sql } from "postgres";
 import { OkmError } from "../src/contracts/error.js";
 import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { openPostgres, withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 
 const gate = await loadPostgresGate();
+// Its own database: the kills below match every okmodel backend of the current one.
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 const notes = table("notes", { id: t.integer().primaryKey(), title: t.text() });
 const app = schema({ tables: [notes] });
 
@@ -26,8 +27,8 @@ postgresTest(
   async () => {
     await withPostgresSchema(async (sql, schemaName) => {
       await sql.unsafe("create table notes (id integer primary key, title text not null)");
-      const admin = openPostgres(primaryUrl());
-      const db = connectBun(primaryUrl(), { schema: app, searchPath: schemaName, max: 1 });
+      const admin = openPostgres(url);
+      const db = connectBun(url, { schema: app, searchPath: schemaName, max: 1 });
       try {
         await db.connected;
         await db.notes.insert([
@@ -68,8 +69,8 @@ postgresTest(
       await sql.unsafe(
         "create trigger okm_hold before update on notes for each row execute function okm_hold()",
       );
-      const admin = openPostgres(primaryUrl());
-      const db = connectBun(primaryUrl(), { schema: app, searchPath: schemaName, max: 1 });
+      const admin = openPostgres(url);
+      const db = connectBun(url, { schema: app, searchPath: schemaName, max: 1 });
       try {
         await db.connected;
         await db.notes.insert({ id: 1, title: "a" });
