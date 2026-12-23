@@ -321,7 +321,9 @@ function stuck(proxy: TcpProxy, db: Client, first: () => Promise<unknown>) {
   const run = async (): Promise<void> => {
     if (ran) return;
     ran = true;
-    const sent = proxy.loseReplyTo(name);
+    // The table as a statement names it. The watch and listen channels hold the bare name, and
+    // their `LISTEN` can still be on its way: it must not take the trap meant for `first`.
+    const sent = proxy.loseReplyTo(`"public"."${name}"`);
     const pending = failure(first());
     await sent;
     entered();
