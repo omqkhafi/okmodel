@@ -97,13 +97,15 @@ bun run attw
 
 The production site changes only after a release is published. A push to `main` does not deploy it. The Vercel production branch is `release`. Set that in the Vercel project under Settings, Environments, Production, Branch Tracking. `site/vercel.json` sets `git.deploymentEnabled.main` to false, so a forgotten production-branch setting still does not publish `main`. Pull requests still get preview deployments.
 
-`.github/workflows/deploy-vercel.yml` still starts when the Release workflow completes with success, and it also runs when someone starts it by hand, from `main`, with a `v*` tag. It reads the tag from the name of the branch the Release ran on. A Release is now dispatched on `main`, so that automatic run is refused and the deploy has to be started by hand until `deploy-vercel.yml` reads the tag from the release instead:
+`.github/workflows/deploy-vercel.yml` starts when the Release workflow completes with success, so a stable release deploys the site by itself. It takes the commit that Release built (`head_sha`), reads the `package.json` version there, and requires the tag `v<version>` to point at that commit. A tag on another commit fails the job. A dry run creates no tag, and a prerelease is not deployed: in both the job passes without moving `release`, and its summary says why. A failed Release skips the job.
+
+To redeploy a tag, start the workflow by hand from `main`:
 
 ```sh
 gh workflow run deploy-vercel.yml --ref main -f tag=v0.11.3
 ```
 
-The tag must be `v` plus the `package.json` version at that commit, and the version must be a release (`X.Y.Z`). A prerelease is refused. A failed Release skips the job. A dry run that succeeds starts it too, and it refuses, because the head branch is `main` and no tag exists.
+The tag must exist and be `v` plus the `package.json` version at its commit, and the version must be a release (`X.Y.Z`). A prerelease is refused.
 
 The job checks the tag, then moves `release` to that commit. The first push creates the branch. Vercel builds `release` because that branch is production. The job then fetches the origin declared in `site/lib/site-identity.ts` (`https://okm.omqkhafi.dev`) until the page contains the released version. The pauses grow from 10 seconds to 60 seconds, and the wait stops at 12 minutes. The job fails if the version does not show up. The fetch does not use a token, so the production site has to answer without deployment protection.
 

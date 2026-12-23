@@ -21,9 +21,10 @@ import {
   declaredSiteOrigin,
   deployRefProblems,
   pageContainsVersion,
+  planDeploy,
   prereleaseProblem,
-  resolveDeployTag,
   tagCommitProblem,
+  type DeployRepo,
 } from "../scripts/deploy-ref.js";
 import {
   releaseCommitProblem,
@@ -505,41 +506,69 @@ test("a release commit must be the full SHA the tag peels to", () => {
   expect(releaseTagCommitProblem("v0.7.0", sha, "abc")).toContain("not the QA'd commit abc");
 });
 
-test("a site deploy accepts a release tag and refuses a prerelease", () => {
-  expect(
-    resolveDeployTag({ eventName: "workflow_dispatch", inputTag: "v0.7.0", headBranch: "" }),
-  ).toEqual({
-    ok: true,
-    value: "v0.7.0",
+const RELEASED = "a".repeat(40);
+
+/** A repository whose `package.json` is `version` everywhere. */
+function deployRepo(version: string, tags: Readonly<Record<string, string>> = {}): DeployRepo {
+  return { tagCommit: (tag) => tags[tag], versionAt: () => version };
+}
+
+test("a Release run deploys the stable tag that points at its commit", () => {
+  const event = { eventName: "workflow_run", inputTag: "", headSha: RELEASED };
+  expect(planDeploy(event, deployRepo("0.7.0", { "v0.7.0": RELEASED }))).toEqual({
+    kind: "deploy",
+    sha: RELEASED,
+    tag: "v0.7.0",
+    version: "0.7.0",
   });
-  expect(
-    resolveDeployTag({
-      eventName: "workflow_dispatch",
-      inputTag: "refs/tags/v0.7.0",
-      headBranch: "",
-    }),
-  ).toEqual({ ok: true, value: "v0.7.0" });
-  expect(
-    resolveDeployTag({ eventName: "workflow_dispatch", inputTag: "main", headBranch: "" }).ok,
-  ).toBe(false);
-  expect(
-    resolveDeployTag({ eventName: "workflow_dispatch", inputTag: "", headBranch: "" }),
-  ).toEqual({
-    ok: false,
-    problem: "A tag is required. Pass a v* tag, for example v0.7.0.",
+});
+
+test("a Release run fails when the tag points at another commit", () => {
+  const event = { eventName: "workflow_run", inputTag: "", headSha: RELEASED };
+  const other = "b".repeat(40);
+  expect(planDeploy(event, deployRepo("0.7.0", { "v0.7.0": other }))).toEqual({
+    kind: "refuse",
+    problems: [`Tag v0.7.0 points at ${other}, but the Release run was ${RELEASED}.`],
   });
-  expect(
-    resolveDeployTag({ eventName: "workflow_run", inputTag: "", headBranch: "v0.6.0" }),
-  ).toEqual({
-    ok: true,
-    value: "v0.6.0",
+});
+
+test("a Release run with no tag or a prerelease skips the deploy", () => {
+  const event = { eventName: "workflow_run", inputTag: "", headSha: RELEASED };
+  expect(planDeploy(event, deployRepo("0.7.0"))).toEqual({
+    kind: "skip",
+    reason: "Tag v0.7.0 does not exist, so this Release run published nothing (a dry run).",
   });
-  expect(resolveDeployTag({ eventName: "workflow_run", inputTag: "", headBranch: "main" }).ok).toBe(
-    false,
+  for (const tags of [{}, { "v0.7.0-next.106": RELEASED }]) {
+    const plan = planDeploy(event, deployRepo("0.7.0-next.106", tags));
+    expect(plan.kind).toBe("skip");
+    if (plan.kind === "skip") expect(plan.reason).toContain("not a prerelease");
+  }
+  expect(planDeploy({ ...event, headSha: "" }, deployRepo("0.7.0")).kind).toBe("refuse");
+});
+
+test("a manual site deploy accepts a release tag and refuses a missing, bad, or prerelease one", () => {
+  const manual = (inputTag: string, version: string, tags: Record<string, string> = {}) =>
+    planDeploy(
+      { eventName: "workflow_dispatch", inputTag, headSha: "" },
+      deployRepo(version, tags),
+    );
+  for (const input of ["v0.7.0", "refs/tags/v0.7.0"]) {
+    expect(manual(input, "0.7.0", { "v0.7.0": RELEASED })).toEqual({
+      kind: "deploy",
+      sha: RELEASED,
+      tag: "v0.7.0",
+      version: "0.7.0",
+    });
+  }
+  expect(manual("", "0.7.0")).toEqual({
+    kind: "refuse",
+    problems: ["A tag is required. Pass a v* tag, for example v0.7.0."],
+  });
+  expect(manual("main", "0.7.0").kind).toBe("refuse");
+  expect(manual("v0.7.0", "0.7.0").kind).toBe("refuse");
+  expect(manual("v0.7.0-next.106", "0.7.0-next.106", { "v0.7.0-next.106": RELEASED }).kind).toBe(
+    "refuse",
   );
-  const unset = resolveDeployTag({ eventName: "workflow_run", inputTag: "", headBranch: "" });
-  expect(unset.ok).toBe(false);
-  if (!unset.ok) expect(unset.problem).toContain("(unset)");
   expect(prereleaseProblem("0.7.0")).toBeUndefined();
   expect(prereleaseProblem("0.7.0+build")).toBeUndefined();
   expect(prereleaseProblem("0.7.0-next.106")).toContain("not a prerelease");
@@ -549,9 +578,8 @@ test("a site deploy accepts a release tag and refuses a prerelease", () => {
   ]);
   expect(deployRefProblems("v0.7.0", "0.7.0")).toEqual([]);
   expect(deployRefProblems("v0.6.0", "0.7.0")[0]).toContain("the tag must be v0.7.0");
-  expect(tagCommitProblem("v0.7.0", "a".repeat(40), "a".repeat(40))).toBeUndefined();
-  expect(tagCommitProblem("v0.7.0", "a".repeat(40), "b".repeat(40))).toContain("Release run was");
-  expect(tagCommitProblem("v0.7.0", "a".repeat(40), undefined)).toBeUndefined();
+  expect(tagCommitProblem("v0.7.0", RELEASED, RELEASED)).toBeUndefined();
+  expect(tagCommitProblem("v0.7.0", RELEASED, "b".repeat(40))).toContain("Release run was");
 });
 
 test("the confirm step reads the origin site-identity declares", () => {
