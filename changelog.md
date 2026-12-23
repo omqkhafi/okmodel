@@ -79,6 +79,7 @@ This release adds signed session context, a read-only client with `adhoc()`, a `
 - A uuid decode error names the column and hides the value, and a non-string for a uuid column is OKM1210 naming the field (#921).
 - `close()` returns when the server stops answering in the middle of a statement, on node-postgres, Neon, postgres.js, and Bun.sql, and with a stuck `watch` or `listen` handler; before, it could hang. The client's own startup check and `watch` reads get 1 second, your statements and handlers 5, then the connection is ended. `close()` resolves after the sockets it ends have closed. A pool you passed in stays open, and its statements still run (#959).
 - On PostgreSQL 15, which has no inherit option on a grant, the OKM1712, OKM2133, and OKM1910 hints and `okm roles apply` name `alter role <login> noinherit` (it stops the login inheriting from every role) instead of only `with inherit false` or `inherit: false`, and `okm check` drops OKM2133 for a role set `NOINHERIT` (#955).
+- On any adapter, `tx()` could throw "current transaction is aborted" instead of the error that aborted the transaction, because Bun can run the callbacks of two `import()` calls of one module out of order; every lazily imported module is now loaded once per process (#963).
 
 ### ⚡ Performance
 
