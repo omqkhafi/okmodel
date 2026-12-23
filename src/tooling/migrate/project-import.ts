@@ -25,6 +25,7 @@ let installed = false;
  */
 export async function importProjectFile(path: string): Promise<unknown> {
   installResolver();
+  // import-once: allow user file, a variable path imported fresh on each call
   return import(`${pathToFileURL(path).href}?okm=${Date.now()}`);
 }
 

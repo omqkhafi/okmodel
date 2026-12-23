@@ -298,14 +298,17 @@ async function route(
   if (id === "ext test") return extTestCommand(project, parsed, human);
   if (id === "generate") return generate(project, parsed, human, terminal);
   if (id === "init") {
+    // import-once: allow CLI command dispatch, one per run
     const { initCommand } = await import("../init/command.js");
     return initCommand(parsed, cwd, human);
   }
   if (id === "agents status" || id === "agents update" || id === "agents remove") {
+    // import-once: allow CLI command dispatch, one per run
     const { agentsCommand } = await import("../agents/command.js");
     return agentsCommand(parsed, cwd, human);
   }
   if (id.startsWith("roles ") || id === "access") {
+    // import-once: allow CLI command dispatch, one per run
     const { rolesCli } = await import("./roles-cli.js");
     return rolesCli(id, project, parsed, human, terminal);
   }
@@ -336,10 +339,12 @@ async function route(
   if (id === "protect remove") return protectRemove(project, parsed, human);
   if (id === "protect list") return protectList(human);
   if (id === "partitions" || id === "partitions maintain") {
+    // import-once: allow CLI command dispatch, one per run
     const { partitionsCommand } = await import("./partition-cmd.js");
     return partitionsCommand(id, project, parsed, cwd, human);
   }
   if (id === "call") {
+    // import-once: allow CLI command dispatch, one per run
     const { callCommand } = await import("./call-cmd.js");
     return callCommand(project, parsed, cwd, human);
   }
@@ -412,6 +417,7 @@ async function rawSync(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { runRawSync } = await import("../describe/command.js");
   const result = await runRawSync(project, parsed.dryRun, invokeOf(parsed));
   const text = result.unchanged
@@ -508,6 +514,7 @@ function ignoreLine(item: IgnoreReport): string {
 }
 
 async function dev(project: ProjectContext, human: (text: string) => void): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { devProject } = await import("./dev.js");
   const text = await devProject(project);
   human(text);
@@ -529,6 +536,7 @@ async function doctor(
       "usage",
     );
   }
+  // import-once: allow CLI command dispatch, one per run
   const { doctorProject } = await import("./doctor.js");
   const text = await doctorProject(project, code, invokeOf(parsed));
   human(text);
@@ -564,6 +572,7 @@ async function doctorProduction(
     doctorProduction: inspect,
     formatReport,
     PRODUCTION_FAILED_CODE,
+    // import-once: allow CLI command dispatch, one per run
   } = await import("./doctor-production.js");
   const report = await inspect(project, invokeOf(parsed));
   const text = formatReport(report);
@@ -601,6 +610,7 @@ async function doctorBundle(
   human: (text: string) => void,
 ): Promise<Produced> {
   const { bundleText, collectBundle, DEFAULT_BUNDLE_PATH, writeBundle } =
+    // import-once: allow CLI command dispatch, one per run
     await import("./doctor-bundle.js");
   const bundle = await collectBundle(project);
   const text = bundleText(bundle);
@@ -620,6 +630,7 @@ async function doctorBundle(
 
 async function driver(parsed: ParsedCli, human: (text: string) => void): Promise<Produced> {
   if (parsed.url !== undefined) guardStoredDriverUrl(parsed.url);
+  // import-once: allow CLI command dispatch, one per run
   const { driverTest } = await import("../driver-test.js");
   const args = [parsed.operands[0] ?? ""];
   if (parsed.url !== undefined) args.push("--url", parsed.url);
@@ -649,6 +660,7 @@ async function extRead(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { extProject } = await import("./ext.js");
   const sub = id === "ext list" ? "list" : "verify";
   const text = await extProject(project, sub, invokeOf(parsed));
@@ -662,6 +674,7 @@ async function extScaffoldCommand(
   cwd: string,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { extScaffold } = await import("./ext.js");
   const name = parsed.operands[0] ?? "";
   const out = parsed.out === "-" ? undefined : parsed.out;
@@ -690,6 +703,7 @@ async function extTestCommand(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { extTest } = await import("./ext.js");
   const text = await extTest(project, parsed.operands[0] ?? "", invokeOf(parsed));
   human(text);
@@ -704,7 +718,7 @@ async function generate(
 ): Promise<Produced> {
   const asking = terminal && process.stdin.isTTY === true;
   const confirm = asking
-    ? (await import("./confirm-allow.js")).terminalConfirm(ask, writeErr)
+    ? (await import("./confirm-allow.js")).terminalConfirm(ask, writeErr) // import-once: allow CLI command dispatch, one per run
     : undefined;
   const config = await loadConfig(project);
   const targets = listTargets(config);
@@ -758,6 +772,7 @@ async function drizzle(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { importDrizzle } = await import("./import-drizzle.js");
   const args = [parsed.operands[0] ?? ""];
   if (parsed.out !== undefined) args.push("--out", parsed.out);
@@ -783,7 +798,9 @@ async function fleetCommand(
       "usage",
     );
   }
+  // import-once: allow CLI command dispatch, one per run
   const { applyFleet, planFleet, statusFleet } = await import("./fleet-engine.js");
+  // import-once: allow CLI command dispatch, one per run
   const { parseMaxFailures, MaxFailures } = await import("./fleet-config.js");
   const fleet = config.fleet;
   const options = {
@@ -928,6 +945,7 @@ async function planCommand(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { planProject } = await import("./project.js");
   const planned = await planProject(
     project,
@@ -954,6 +972,7 @@ async function applyCommand(
   human: (text: string) => void,
 ): Promise<Produced> {
   if (parsed.planHash !== undefined) {
+    // import-once: allow CLI command dispatch, one per run
     const { planProject } = await import("./project.js");
     const planned = await planProject(project, "plan", [], invokeOf(parsed));
     const document = JSON.parse(planned.json) as { readonly planHash?: string };
@@ -966,6 +985,7 @@ async function applyCommand(
       );
     }
   }
+  // import-once: allow CLI command dispatch, one per run
   const { applyProjectResult } = await import("./apply.js");
   let progress = "";
   const { report, text } = await applyProjectResult(project, invokeOf(parsed), (chunk) => {
@@ -983,6 +1003,7 @@ async function statusCommand(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { applyRefusalsOf, formatStatus, statusProjectRows } = await import("./status.js");
   const rows = await statusProjectRows(project, invokeOf(parsed));
   const text = formatStatus(rows);
@@ -1013,9 +1034,11 @@ async function resolveCommand(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { formatResolve, resolveProject } = await import("./resolve.js");
   const action = parsed.operands[1];
   if (action !== "applied" && action !== "retry") {
+    // import-once: allow CLI command dispatch, one per run
     const { refuseValue } = await import("../../contracts/option.js");
     refuseValue(
       "okm migrate resolve",
@@ -1041,6 +1064,7 @@ async function migrateCheck(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { checkMigrations } = await import("./check.js");
   const checked = await checkMigrations(project, invokeOf(parsed), {
     provision: parsed.provision,
@@ -1064,6 +1088,7 @@ async function baselineCommand(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { baselineProject } = await import("./baseline.js");
   const flags = {
     ...invokeOf(parsed),
@@ -1083,6 +1108,7 @@ async function push(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { pushProjectResult } = await import("./apply.js");
   const { report, text } = await pushProjectResult(project, {
     ...invokeOf(parsed),
@@ -1107,6 +1133,7 @@ async function pull(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { pullProject } = await import("./pull.js");
   const args: string[] = [];
   if (parsed.target !== undefined) args.push("--target", parsed.target);
@@ -1125,6 +1152,7 @@ async function protectAdd(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { addProtectedTarget } = await import("./protect.js");
   const data = await addProtectedTarget(project, parsed.target, protectedStorePath());
   const text = `protected ${data.hostDb}\n`;
@@ -1137,6 +1165,7 @@ async function protectRemove(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { removeProtectedTarget } = await import("./protect.js");
   const data = await removeProtectedTarget(
     project,
@@ -1150,6 +1179,7 @@ async function protectRemove(
 }
 
 async function protectList(human: (text: string) => void): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { listProtectedTargets } = await import("./protect.js");
   const data = listProtectedTargets(protectedStorePath());
   const lines = data.fingerprints.map((item) => item.hostDb);
@@ -1163,6 +1193,7 @@ async function seed(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  // import-once: allow CLI command dispatch, one per run
   const { seedProject } = await import("./seed.js");
   const text = await seedProject(project, parsed.operands[0] ?? "", invokeOf(parsed));
   human(text);

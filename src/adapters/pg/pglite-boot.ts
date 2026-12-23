@@ -40,6 +40,7 @@ export async function loadContrib(
       continue;
     }
     try {
+      // import-once: allow PGlite extension, a variable path
       const mod = (await import(`@electric-sql/pglite/contrib/${name}`)) as Record<string, unknown>;
       const ext = mod[name];
       if (ext !== undefined) loaded[name] = ext;

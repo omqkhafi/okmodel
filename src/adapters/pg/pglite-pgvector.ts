@@ -23,6 +23,7 @@ export type ImportModule = (specifier: string) => Promise<unknown>;
  * @returns The bundle PGlite takes under `extensions.vector`
  * @throws OkmError OKM1946 when the package is not installed
  */
+// import-once: allow default importer, the specifier is a parameter
 export async function loadPgvector(load: ImportModule = (name) => import(name)): Promise<unknown> {
   try {
     const bundle = ((await load(PGVECTOR_PACKAGE)) as { vector?: unknown }).vector;

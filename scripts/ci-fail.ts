@@ -19,6 +19,7 @@ const STEP_COMMANDS: Readonly<Record<string, string>> = {
   Lint: "bun run lint",
   Layers: "bun run layers-check",
   "Core purity": "bun run core-purity",
+  "Import once": "bun run import-once",
   Docs: "bun run docs:check",
   JSDoc: "bun run jsdoc:check",
   Readme: "bun run readme:check",

@@ -21,6 +21,9 @@ import type {
   WriteEvent,
 } from "./observe-types.js";
 
+// Every observed statement asks for the module. One `import()`: Bun can run the callbacks of two out of order.
+let observeQueryModule: Promise<typeof import("./observe-query.js")> | undefined;
+
 const OTEL_SYSTEM = "postgresql";
 const OTEL_NAMESPACE = "public";
 
@@ -326,10 +329,8 @@ export function queryObserver(options: QueryObserverOptions): QueryObserver {
     }
   }
   let observer!: QueryObserver;
-  // Every observed statement asks for the module, so it is imported once.
-  let loaded: Promise<typeof import("./observe-query.js")> | undefined;
   const load = (): Promise<typeof import("./observe-query.js")> =>
-    (loaded ??= import("./observe-query.js"));
+    (observeQueryModule ??= import("./observe-query.js"));
   observer = Object.assign((event: QueryEvent): void | Promise<void> => options.query(event), {
     maxPending: options.maxPending ?? OBSERVE_BUFFER_MAX,
     ...(options.onObserverError !== undefined ? { onObserverError: options.onObserverError } : {}),

@@ -152,6 +152,7 @@ async function namespacesOf(
 ): Promise<readonly string[]> {
   // `roles` works on a project that has only a config, so a missing schema file is no namespace.
   if (!existsSync(resolve(project.cwd, config.schema))) return [];
+  // import-once: allow CLI command, one per run
   const { loadBuiltSchema } = await import("./project.js");
   const built = await loadBuiltSchema(project.cwd, config);
   return [...outsideSchemas(built.catalog, catalogNamespace(config)).keys()].sort();

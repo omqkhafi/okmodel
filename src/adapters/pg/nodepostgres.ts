@@ -37,6 +37,7 @@ import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
 let nodepostgresExtraModule: Promise<typeof import("./nodepostgres-extra.js")> | undefined;
+let drainModule: Promise<typeof import("./drain.js")> | undefined;
 
 export { NODE_POSTGRES_CAPABILITIES as capabilities } from "../capabilities.js";
 
@@ -347,7 +348,9 @@ export function open(config: NodePostgresConfig): DriverPool {
     stats: () => statsOf(counters, max),
     close(graceMs?: number) {
       closed = true;
-      return (closing ??= import("./drain.js").then((mod) => mod.drainPool(pool, open, graceMs)));
+      return (closing ??= (drainModule ??= import("./drain.js")).then((mod) =>
+        mod.drainPool(pool, open, graceMs),
+      ));
     },
   };
   if (names !== undefined) reportNames(opened, names);

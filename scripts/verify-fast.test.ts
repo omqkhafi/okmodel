@@ -20,6 +20,7 @@ test("the static steps are the fast loop, and tests use bun --changed", () => {
     "bun run typecheck",
     "bun run layers-check",
     "bun run core-purity",
+    "bun run import-once",
     "bun run bundle-purity",
     "bun run docs:check",
     "bun run jsdoc:check",

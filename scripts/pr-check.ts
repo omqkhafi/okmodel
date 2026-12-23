@@ -81,6 +81,7 @@ export const STATIC_STEPS: readonly PrCheckStep[] = [
   { name: "lint", argv: ["bun", "run", "lint"] },
   { name: "layers-check", argv: ["bun", "run", "layers-check"] },
   { name: "core-purity", argv: ["bun", "run", "core-purity"] },
+  { name: "import-once", argv: ["bun", "run", "import-once"] },
   { name: "docs:check", argv: ["bun", "run", "docs:check"] },
   { name: "jsdoc:check", argv: ["bun", "run", "jsdoc:check"] },
   { name: "readme:check", argv: ["bun", "run", "readme:check"] },

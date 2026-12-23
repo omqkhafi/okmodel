@@ -26,6 +26,9 @@ export type ReadOnly = {
   readonly table: (api: Record<string, unknown>, reject: (error: unknown) => unknown) => void;
 };
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let checkModule: Promise<typeof import("./read-only-check.js")> | undefined;
+
 const WRITES = ["update", "delete", "sync", "move", "archive", "restore", "refresh", "until"];
 
 /**
@@ -91,7 +94,9 @@ export function openReadOnly(
   const role = readRole(value);
   let loaded: Promise<ReadOnlyState> | undefined;
   const load = (): Promise<ReadOnlyState> =>
-    (loaded ??= import("./read-only-check.js").then((mod) => mod.readOnlyState(role, model)));
+    (loaded ??= (checkModule ??= import("./read-only-check.js")).then((mod) =>
+      mod.readOnlyState(role, model),
+    ));
   return {
     ...(role !== undefined ? { role } : {}),
     load,

@@ -124,6 +124,9 @@ jobs:
       - name: Core purity
         run: bun run core-purity
 
+      - name: Import once
+        run: bun run import-once
+
       - name: Docs
         run: bun run docs:check
 

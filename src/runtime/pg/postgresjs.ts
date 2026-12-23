@@ -36,6 +36,7 @@ import {
 } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
+// import-once: allow armListen loader, stored once per adapter
 armListen(1, () => import("../listen-postgresjs.js").then((mod) => mod.openPostgresJsListen));
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";

@@ -39,6 +39,7 @@ import { startupClient } from "./startup-client.js";
 let lazyErrorsModule: Promise<typeof import("../lazy-errors.js")> | undefined;
 let neonHttpModule: Promise<typeof import("./neon-http.js")> | undefined;
 let neonExtraModule: Promise<typeof import("./neon-extra.js")> | undefined;
+let drainModule: Promise<typeof import("./drain.js")> | undefined;
 
 export {
   NEON_WEBSOCKET_CAPABILITIES as capabilities,
@@ -398,7 +399,7 @@ async function openWebSocket(
       close(graceMs?: number) {
         closed = true;
         // `pool.end()` resolves while a statement is still running (neon 1.2.1 and later).
-        return (closing ??= import("./drain.js").then((mod) =>
+        return (closing ??= (drainModule ??= import("./drain.js")).then((mod) =>
           mod.drainPool(pool, open, graceMs, running),
         ));
       },

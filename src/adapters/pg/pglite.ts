@@ -31,6 +31,7 @@ let pgliteTemplateModule: Promise<typeof import("./pglite-template.js")> | undef
 let batchModule: Promise<typeof import("./batch.js")> | undefined;
 let reservedModule: Promise<typeof import("./reserved.js")> | undefined;
 let pgliteWireModule: Promise<typeof import("./pglite-wire.js")> | undefined;
+let pgliteBootModule: Promise<typeof import("./pglite-boot.js")> | undefined;
 
 export { PGLITE_CAPABILITIES as capabilities } from "../capabilities.js";
 
@@ -86,7 +87,7 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
   }
 
   function boot(): Promise<Started> {
-    starting ??= import("./pglite-boot.js").then(async (boot) => {
+    starting ??= (pgliteBootModule ??= import("./pglite-boot.js")).then(async (boot) => {
       const opened = await boot.openPglite(
         config.dataDir ?? "memory://",
         notices.push,
