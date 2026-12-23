@@ -35,6 +35,12 @@ import { noTimeout } from "./no-inflight-timeout.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 import { startupClient } from "./startup-client.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let lazyErrorsModule: Promise<typeof import("../lazy-errors.js")> | undefined;
+let neonHttpModule: Promise<typeof import("./neon-http.js")> | undefined;
+let neonExtraModule: Promise<typeof import("./neon-extra.js")> | undefined;
+let drainModule: Promise<typeof import("./drain.js")> | undefined;
+
 export {
   NEON_WEBSOCKET_CAPABILITIES as capabilities,
   NEON_HTTP_CAPABILITIES as httpCapabilities,
@@ -186,13 +192,17 @@ export async function open(config: NeonConfig): Promise<DriverPool> {
   const idle = readIdleTimeout(config, OPEN_KEYS);
   if (neonTransport(config.transport) === "http") {
     if (idle !== undefined) {
-      return import("../lazy-errors.js").then((mod) => mod.refused("idleTimeout"));
+      return (lazyErrorsModule ??= import("../lazy-errors.js")).then((mod) =>
+        mod.refused("idleTimeout"),
+      );
     }
     // HTTP is one request per statement. The driver also drops startup options.
     if (config.searchPath !== undefined) {
-      return import("../lazy-errors.js").then((mod) => mod.refused("searchPath"));
+      return (lazyErrorsModule ??= import("../lazy-errors.js")).then((mod) =>
+        mod.refused("searchPath"),
+      );
     }
-    return import("./neon-http.js").then((mod) => mod.openHttp(config));
+    return (neonHttpModule ??= import("./neon-http.js")).then((mod) => mod.openHttp(config));
   }
   return openWebSocket(config, true, idle);
 }
@@ -345,7 +355,9 @@ async function openWebSocket(
     searchPath: config.searchPath,
   };
   const checkout = (): Promise<DriverConnection> =>
-    closed ? rejectClosed() : import("./neon-extra.js").then((mod) => mod.checkout(held));
+    closed
+      ? rejectClosed()
+      : (neonExtraModule ??= import("./neon-extra.js")).then((mod) => mod.checkout(held));
   const driver = Object.assign(
     {
       capabilities: NEON_WEBSOCKET_CAPABILITIES,
@@ -387,7 +399,7 @@ async function openWebSocket(
       close(graceMs?: number) {
         closed = true;
         // `pool.end()` resolves while a statement is still running (neon 1.2.1 and later).
-        return (closing ??= import("./drain.js").then((mod) =>
+        return (closing ??= (drainModule ??= import("./drain.js")).then((mod) =>
           mod.drainPool(pool, open, graceMs, running),
         ));
       },

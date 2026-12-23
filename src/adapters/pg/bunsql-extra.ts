@@ -33,6 +33,9 @@ import {
 import { cursorStream } from "./cursor.js";
 import { WireSession } from "./session.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let batchModule: Promise<typeof import("./batch.js")> | undefined;
+
 /**
  * Bun.sql's wrapper is gone.
  *
@@ -280,7 +283,7 @@ export async function checkout(
       cleaned = false;
       return guard(() =>
         runCall(isClosed(), options, async (watch: Watch | undefined) => {
-          const { runAtomicBatch } = await import("./batch.js");
+          const { runAtomicBatch } = await (batchModule ??= import("./batch.js"));
           return runAtomicBatch(session, statements, watch, ownsBatch ? joined : undefined);
         }),
       );

@@ -26,6 +26,13 @@ import { noTimeout } from "./no-inflight-timeout.js";
 import type { TemplateTicket } from "./pglite-template.js";
 import { EMPTY_NOTICES, resultFrom } from "./result.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let pgliteTemplateModule: Promise<typeof import("./pglite-template.js")> | undefined;
+let batchModule: Promise<typeof import("./batch.js")> | undefined;
+let reservedModule: Promise<typeof import("./reserved.js")> | undefined;
+let pgliteWireModule: Promise<typeof import("./pglite-wire.js")> | undefined;
+let pgliteBootModule: Promise<typeof import("./pglite-boot.js")> | undefined;
+
 export { PGLITE_CAPABILITIES as capabilities } from "../capabilities.js";
 
 /** Options for {@link open}. The pool size is always one. */
@@ -68,7 +75,9 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
    */
   async function prepareTemplate(key: string): Promise<TemplateTicket | undefined> {
     if (starting !== undefined || (config.dataDir ?? "memory://") !== "memory://") return undefined;
-    const claim = await (await import("./pglite-template.js")).claimTemplate(key);
+    const claim = await (
+      await (pgliteTemplateModule ??= import("./pglite-template.js"))
+    ).claimTemplate(key);
     template = {
       dump: claim.dump,
       publish: async () => claim.publish((await boot()).db),
@@ -78,7 +87,7 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
   }
 
   function boot(): Promise<Started> {
-    starting ??= import("./pglite-boot.js").then(async (boot) => {
+    starting ??= (pgliteBootModule ??= import("./pglite-boot.js")).then(async (boot) => {
       const opened = await boot.openPglite(
         config.dataDir ?? "memory://",
         notices.push,
@@ -128,7 +137,7 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
         const refused = noTimeout(options);
         if (refused !== undefined) return refused;
         return runCall(closed, options, async (watch) => {
-          const { runAtomicBatch } = await import("./batch.js");
+          const { runAtomicBatch } = await (batchModule ??= import("./batch.js"));
           return runAtomicBatch(session, statements, watch);
         });
       },
@@ -136,7 +145,7 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
         if (released) return;
         released = true;
         try {
-          const { resetQueried } = await import("./reserved.js");
+          const { resetQueried } = await (reservedModule ??= import("./reserved.js"));
           await resetQueried(session, config.searchPath);
         } finally {
           slot.release();
@@ -175,7 +184,7 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
     async describe(text): Promise<DescribeResult> {
       await slot.acquire(acquireMs);
       try {
-        const { describeOnPglite } = await import("./pglite-wire.js");
+        const { describeOnPglite } = await (pgliteWireModule ??= import("./pglite-wire.js"));
         return await describeOnPglite((await boot()).db, text);
       } finally {
         slot.release();

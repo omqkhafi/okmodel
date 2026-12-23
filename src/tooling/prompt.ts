@@ -19,6 +19,7 @@ import { OkmError } from "../contracts/error.js";
  * @throws OkmError `cancelled` when the person ended the input
  */
 export async function ask(label: string): Promise<string> {
+  // import-once: allow CLI prompt, a person answers between calls
   const { createInterface } = await import("node:readline/promises");
   const prompts = createInterface({ input: process.stdin, output: process.stderr });
   try {

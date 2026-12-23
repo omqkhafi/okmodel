@@ -8,7 +8,7 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { t, schema, table } from "../src/dialects/pg/index.js";
+import { loadTimeCodecs, t, schema, table } from "../src/dialects/pg/index.js";
 import { explainWrite } from "../src/runtime/write.js";
 
 const marked = table("marked", {
@@ -19,6 +19,9 @@ const marked = table("marked", {
 });
 
 const app = schema({ tables: [marked], defaults: { time: "temporal" } });
+
+// No client connects here, so the file loads the codecs itself.
+await loadTimeCodecs();
 
 test("a sensitive date keeps the Temporal message, and a sensitive integer does not keep the value", async () => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "Temporal");

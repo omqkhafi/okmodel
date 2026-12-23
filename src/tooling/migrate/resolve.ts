@@ -32,6 +32,9 @@ import { ledgerExists, ledgerTables } from "./ledger.js";
 import { postgresStepJournal } from "./step-journal.js";
 import { stepId, stepSqlHash, type CommittedStep } from "./step-engine.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let adoptStepModule: Promise<typeof import("./adopt-step.js")> | undefined;
+
 /** What {@link resolveStep} did. */
 export type ResolveResult = {
   readonly target: string;
@@ -200,7 +203,7 @@ async function resolveOnTarget(input: {
           },
         });
       }
-      const { adoptStep } = await import("./adopt-step.js");
+      const { adoptStep } = await (adoptStepModule ??= import("./adopt-step.js"));
       await adoptStep(connection, { ...input, schema, step });
       await record(connection, schema, input.tenancy);
       return { target: input.target, step: id, action: "applied", result: "recorded" };

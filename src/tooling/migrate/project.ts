@@ -138,6 +138,29 @@ import { readReference, type ReferenceTable } from "./reference.js";
 import { unverifiedReason, type Unverified } from "./scratch-unverified.js";
 import { parseReplace } from "./values.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let siblingRunsModule: Promise<typeof import("./sibling-runs.js")> | undefined;
+let rowViolationsModule: Promise<typeof import("./row-violations.js")> | undefined;
+let dataQuestionsModule: Promise<typeof import("./data-questions.js")> | undefined;
+let generatedCheckModule: Promise<typeof import("./generated-check.js")> | undefined;
+let generatedProbeModule: Promise<typeof import("./generated-probe.js")> | undefined;
+let dataSpliceModule: Promise<typeof import("./data-splice.js")> | undefined;
+let dataProbeModule: Promise<typeof import("./data-probe.js")> | undefined;
+let statusModule: Promise<typeof import("./status.js")> | undefined;
+let commandModule: Promise<typeof import("../describe/command.js")> | undefined;
+let indexRulesModule: Promise<typeof import("./index-rules.js")> | undefined;
+let driftModule: Promise<typeof import("./drift.js")> | undefined;
+let serverRequirementsModule: Promise<typeof import("./server-requirements.js")> | undefined;
+let partitionMaintainModule: Promise<typeof import("./partition-maintain.js")> | undefined;
+let tenancyCheckModule: Promise<typeof import("./tenancy-check.js")> | undefined;
+let sessionKeyCheckModule: Promise<typeof import("./session-key-check.js")> | undefined;
+let postgresjsModule: Promise<typeof import("../../adapters/pg/postgresjs.js")> | undefined;
+let replicationCheckModule: Promise<typeof import("./replication-check.js")> | undefined;
+let weightModule: Promise<typeof import("./weight.js")> | undefined;
+let driverUrlModule: Promise<typeof import("./driver-url.js")> | undefined;
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+let configModule: Promise<typeof import("../../dialects/pg/role/config.js")> | undefined;
+
 export type { ProjectContext };
 
 type Built = BuiltSchema<readonly AnyTable[]>;
@@ -192,7 +215,7 @@ export async function generateProject(
   const opened = await openProject(project);
   const migrationsDirectory = projectPath(cwd, opened.config.migrations ?? "migrations");
   if (siblingGroups(migrationsDirectory).length > 0) {
-    const { readSiblingRuns } = await import("./sibling-runs.js");
+    const { readSiblingRuns } = await (siblingRunsModule ??= import("./sibling-runs.js"));
     assertNoSiblings(migrationsDirectory, undefined, await readSiblingRuns(opened.config));
   }
   const shaped = await shapePlan(opened, name, flags, data, "generate");
@@ -226,7 +249,7 @@ export async function generateProject(
     if (left.length > 0) {
       const failing = stored.filter((item) => item.failing);
       if (confirm === undefined && failing.length > 0) {
-        const { rowViolationError } = await import("./row-violations.js");
+        const { rowViolationError } = await (rowViolationsModule ??= import("./row-violations.js"));
         throw rowViolationError(failing, "generate");
       }
       if (confirm === undefined) throw unacknowledged(left, rerunCommand(name, flags, data));
@@ -326,7 +349,7 @@ async function shapePlan(
   const swaps = columnSwaps(opened.previous, opened.built.catalog, opened.renames);
   const choice: { extra: DeclaredRename[]; accept: ColumnSwap[] } = { extra: [], accept: [] };
   if (!swaps.blocked && swaps.clear.length > 0) {
-    const { decideSwaps } = await import("./data-questions.js");
+    const { decideSwaps } = await (dataQuestionsModule ??= import("./data-questions.js"));
     const decidedSwaps = await decideSwaps({
       before: opened.previous,
       after: opened.built.catalog,
@@ -342,9 +365,10 @@ async function shapePlan(
     choice.extra.push(...decidedSwaps.extra);
     choice.accept.push(...decidedSwaps.accept);
   }
-  const { assertGeneratedImmutable } = await import("./generated-check.js");
+  const { assertGeneratedImmutable } = await (generatedCheckModule ??=
+    import("./generated-check.js"));
   const unverified = await assertGeneratedImmutable(opened.built.catalog, url);
-  const { parseFillFlag } = await import("./data-questions.js");
+  const { parseFillFlag } = await (dataQuestionsModule ??= import("./data-questions.js"));
   const columnFills = (data?.fills ?? []).map((flag) => parseFillFlag(flag));
   const compared = await comparedPlan(
     opened,
@@ -357,7 +381,8 @@ async function shapePlan(
     },
   );
   if (url !== undefined && !compared.unreachable) {
-    const { refuseGeneratedRowsOnTarget } = await import("./generated-probe.js");
+    const { refuseGeneratedRowsOnTarget } = await (generatedProbeModule ??=
+      import("./generated-probe.js"));
     await refuseGeneratedRowsOnTarget(url, schema, compared.plan.steps);
   }
   const live = compared.unreachable ? undefined : url;
@@ -371,7 +396,7 @@ async function shapePlan(
     note?: string;
   } = { fills: [], lines: [], empty: new Map(), unfilled: [] };
   if (changes.length > 0 || (data?.fills?.length ?? 0) > 0) {
-    const { decideFills } = await import("./data-questions.js");
+    const { decideFills } = await (dataQuestionsModule ??= import("./data-questions.js"));
     decided = await decideFills({
       before: opened.previous,
       after: opened.built.catalog,
@@ -387,7 +412,7 @@ async function shapePlan(
   }
   let plan = compared.plan;
   if (decided.fills.length > 0 || decided.unfilled.length > 0) {
-    const { spliceFills } = await import("./data-splice.js");
+    const { spliceFills } = await (dataSpliceModule ??= import("./data-splice.js"));
     plan = spliceFills(
       compared.plan,
       decided.fills,
@@ -449,7 +474,7 @@ async function storedRows(shaped: {
   readonly plan: MigrationPlan;
 }): Promise<readonly RowViolation[]> {
   if (shaped.url === undefined) return [];
-  const { probeRowViolations } = await import("./row-violations.js");
+  const { probeRowViolations } = await (rowViolationsModule ??= import("./row-violations.js"));
   const found = await probeRowViolations(shaped.url, shaped.schema, shaped.plan.steps);
   return found === "unreachable" ? [] : found;
 }
@@ -502,7 +527,7 @@ async function notedAllows(
   const items = plannedAllows(plan, findings);
   if (shaped.url === undefined || !items.some((item) => item.sql.includes("drop column")))
     return items;
-  const { dropHolds, probeTarget } = await import("./data-probe.js");
+  const { dropHolds, probeTarget } = await (dataProbeModule ??= import("./data-probe.js"));
   const parsed = items.map((item) => ({ item, column: columnOfDrop(item.sql) }));
   const hits = await probeTarget(
     shaped.url,
@@ -629,7 +654,7 @@ export async function planProject(
     | readonly ({ readonly emptyRows: number | string; readonly fill?: string } | undefined)[]
     | undefined;
   if (prepared.empty.size > 0) {
-    const { annotateProbe, stepData } = await import("./data-probe.js");
+    const { annotateProbe, stepData } = await (dataProbeModule ??= import("./data-probe.js"));
     show = (step) => {
       const base = locks.annotate === undefined ? step.lock : locks.annotate(step);
       return annotateProbe(step, base, prepared.empty, prepared.fills);
@@ -700,7 +725,7 @@ async function pendingFiles(
   const namespace = catalogNamespace(config);
   let status;
   try {
-    const { readTargetStatus } = await import("./status.js");
+    const { readTargetStatus } = await (statusModule ??= import("./status.js"));
     status = await readTargetStatus({
       url,
       target: name,
@@ -870,13 +895,14 @@ async function checkOpenedProject(
   assertSnapshots(cwd, opened.config, opened.built.catalog);
   const migrationsDirectory = projectPath(cwd, opened.config.migrations ?? "migrations");
   assertKnownClasses(migrationsDirectory);
-  const { rawOnlineCheck } = await import("../describe/command.js");
+  const { rawOnlineCheck } = await (commandModule ??= import("../describe/command.js"));
   const allows = listAllows(migrationsDirectory);
   const findings = [...(await offlineFindings(opened))];
   if (hasError(findings)) throw lintRefusal(findings);
   findings.push(...allowFindings(allows));
-  const { assertIndexImmutable } = await import("./index-rules.js");
-  const { assertGeneratedImmutable } = await import("./generated-check.js");
+  const { assertIndexImmutable } = await (indexRulesModule ??= import("./index-rules.js"));
+  const { assertGeneratedImmutable } = await (generatedCheckModule ??=
+    import("./generated-check.js"));
   const unverified = [
     ...(await assertIndexImmutable(opened.built.catalog)),
     ...(await assertGeneratedImmutable(opened.built.catalog, targetUrl(opened.config, flags))),
@@ -929,7 +955,7 @@ async function checkOpenedProject(
   assertTargetPolicy(target, "drift", flags?.allowProtected ?? false);
   if (target.protected && flags?.allowProtected !== true) {
     const { applyRefusalNote, applyRefusalOf, applyRefusalsOf, readTargetStatus } =
-      await import("./status.js");
+      await (statusModule ??= import("./status.js"));
     const migrations = loadMigrations(migrationsDirectory);
     const namespace = catalogNamespace(opened.config);
     const row = await readTargetStatus({
@@ -946,11 +972,11 @@ async function checkOpenedProject(
       if (records !== undefined) noted.applyRefusals = records;
     }
   }
-  const { assertAuthorDrift } = await import("./drift.js");
+  const { assertAuthorDrift } = await (driftModule ??= import("./drift.js"));
   const allowPooler = flags?.allowPooler === true || opened.config.allowPooler === true;
   await assertLiveExternal(target.url, opened.built.catalog, loadSnapshots(cwd, opened.config));
   const { assertSchemaMajor, assertSchemaExtensions, noMetaComparisonNotice } =
-    await import("./server-requirements.js");
+    await (serverRequirementsModule ??= import("./server-requirements.js"));
   const directory = projectPath(cwd, opened.config.migrations ?? "migrations");
   const major = await assertSchemaMajor(target.url, opened.built);
   advice = adviceForMajor(advice, major);
@@ -976,7 +1002,8 @@ async function checkOpenedProject(
     directory,
     opened.config.namespace ?? "public",
   );
-  const { assertPartitionManager, partitionDoctorLines } = await import("./partition-maintain.js");
+  const { assertPartitionManager, partitionDoctorLines } = await (partitionMaintainModule ??=
+    import("./partition-maintain.js"));
   await assertPartitionManager(
     target.url,
     opened.built.catalog,
@@ -991,7 +1018,7 @@ async function checkOpenedProject(
   await assertSessionKeysOnTarget(target.url, opened.built.catalog);
   const replication = await liveReplication(target.url, catalogNamespace(opened.config));
   findings.push(...replication.findings);
-  const { tenancyRecordNotes } = await import("./tenancy-check.js");
+  const { tenancyRecordNotes } = await (tenancyCheckModule ??= import("./tenancy-check.js"));
   const recorded = drift.compared
     ? await tenancyRecordNotes(target.url, opened.built, catalogNamespace(opened.config))
     : [];
@@ -1020,10 +1047,10 @@ async function assertSessionKeysOnTarget(
   url: string,
   catalog: import("../../contracts/catalog/types.js").Catalog,
 ): Promise<void> {
-  const keys = await import("./session-key-check.js");
+  const keys = await (sessionKeyCheckModule ??= import("./session-key-check.js"));
   const table = keys.signedKeyTable(catalog);
   if (table === undefined) return;
-  const { open } = await import("../../adapters/pg/postgresjs.js");
+  const { open } = await (postgresjsModule ??= import("../../adapters/pg/postgresjs.js"));
   const pool = open({ url, max: 1 });
   try {
     keys.assertTargetKeys(await keys.readSessionKeyFacts(pool, table));
@@ -1044,8 +1071,8 @@ async function liveReplication(
   namespace: string,
 ): Promise<import("./replication-check.js").ReplicationReport> {
   const [{ open }, { replicationReport }] = await Promise.all([
-    import("../../adapters/pg/postgresjs.js"),
-    import("./replication-check.js"),
+    (postgresjsModule ??= import("../../adapters/pg/postgresjs.js")),
+    (replicationCheckModule ??= import("./replication-check.js")),
   ]);
   const pool = open({ url, max: 1 });
   try {
@@ -1172,7 +1199,7 @@ async function planLockText(
     return { annotate: (step) => annotateLock(step, estimates, aliases), skipped: false };
   }
   const { exclusionPerMillion, planCounts, weightPhrase, widest, estimateMs } =
-    await import("./weight.js");
+    await (weightModule ??= import("./weight.js"));
   const counts = await planCounts(target.url, catalogNamespace(config), plan.steps, estimates);
   return {
     annotate: (step) => {
@@ -1209,7 +1236,7 @@ export async function offlineFindings(opened: {
   readonly renames: readonly DeclaredRename[];
   readonly config: MigrateConfig;
 }): Promise<readonly Finding[]> {
-  const { rawOfflineFindings } = await import("../describe/command.js");
+  const { rawOfflineFindings } = await (commandModule ??= import("../describe/command.js"));
   return [
     ...(await lintOpened(opened)),
     ...couplingFindings(opened.built.catalog),
@@ -1325,9 +1352,9 @@ async function sealCatalogs(
 > {
   try {
     const [{ catalogQuery, sealAuthored }, { driverUrl }, postgres] = await Promise.all([
-      import("./drift.js"),
-      import("./driver-url.js"),
-      import("postgres"),
+      (driftModule ??= import("./drift.js")),
+      (driverUrlModule ??= import("./driver-url.js")),
+      (postgresModule ??= import("postgres")),
     ]);
     const sql = postgres.default(driverUrl(url), {
       max: 1,
@@ -1345,7 +1372,7 @@ async function sealCatalogs(
       return {
         before: partitioned
           ? await (
-              await import("./partition-maintain.js")
+              await (partitionMaintainModule ??= import("./partition-maintain.js"))
             ).adoptExistingChildren(url, schema, sealedBefore, after)
           : sealedBefore,
         after: await sealAuthored(runner, after),
@@ -1844,7 +1871,9 @@ export async function loadConfig(
     assertProjectWarnings(config.warnings);
     // One OKM1910 for every command, before any of them reads `roles.migration`.
     if (config.roles !== undefined) {
-      (await import("../../dialects/pg/role/config.js")).normalizeRoles(config.roles);
+      (await (configModule ??= import("../../dialects/pg/role/config.js"))).normalizeRoles(
+        config.roles,
+      );
     }
   } catch (error) {
     if (!(error instanceof OkmError)) throw error;
@@ -1862,7 +1891,7 @@ async function errorForMajor(
   if (error.code !== "OKM1910" || config.roles === undefined || majorOf === undefined) return error;
   const major = await majorOf(config);
   if (major === undefined) return error;
-  const { normalizeRoles } = await import("../../dialects/pg/role/config.js");
+  const { normalizeRoles } = await (configModule ??= import("../../dialects/pg/role/config.js"));
   try {
     normalizeRoles(config.roles, major);
   } catch (narrowed) {
@@ -1885,8 +1914,8 @@ async function checkTargetMajor(
     const target = selectTarget(config, flags?.target);
     assertTargetPolicy(target, "check", flags?.allowProtected ?? false);
     const [{ open }, { serverMajor }] = await Promise.all([
-      import("../../adapters/pg/postgresjs.js"),
-      import("./server-requirements.js"),
+      (postgresjsModule ??= import("../../adapters/pg/postgresjs.js")),
+      (serverRequirementsModule ??= import("./server-requirements.js")),
     ]);
     const pool = open({ url: target.url, max: 1 });
     try {

@@ -58,6 +58,33 @@ import type {
   Timeouts,
 } from "./types.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let closedClientModule: Promise<typeof import("../contracts/closed-client.js")> | undefined;
+let transactionModule: Promise<typeof import("./transaction.js")> | undefined;
+let procedureModule: Promise<typeof import("./procedure.js")> | undefined;
+let lockModule: Promise<typeof import("./lock.js")> | undefined;
+let distinctModule: Promise<typeof import("./distinct.js")> | undefined;
+let pageModule: Promise<typeof import("./page.js")> | undefined;
+let aggregateModule: Promise<typeof import("./aggregate.js")> | undefined;
+let treeModule: Promise<typeof import("./tree.js")> | undefined;
+let syncModule: Promise<typeof import("./sync.js")> | undefined;
+let batchModule: Promise<typeof import("./batch.js")> | undefined;
+let rawModule: Promise<typeof import("./raw.js")> | undefined;
+let listenOpenModule: Promise<typeof import("./listen-open.js")> | undefined;
+let includeModule: Promise<typeof import("./include.js")> | undefined;
+let presetsModule: Promise<typeof import("./presets.js")> | undefined;
+let textSearchModule: Promise<typeof import("./text-search.js")> | undefined;
+let pathsModule: Promise<typeof import("./paths.js")> | undefined;
+let orderRelationModule: Promise<typeof import("./order-relation.js")> | undefined;
+let windowModule: Promise<typeof import("./window.js")> | undefined;
+let limitsModule: Promise<typeof import("./limits.js")> | undefined;
+let paramLimitModule: Promise<typeof import("./param-limit.js")> | undefined;
+let readStreamModule: Promise<typeof import("./read-stream.js")> | undefined;
+let serverCheckModule: Promise<typeof import("./server-check.js")> | undefined;
+let exposureModule: Promise<typeof import("./exposure.js")> | undefined;
+let errorsModule: Promise<typeof import("../dialects/pg/errors.js")> | undefined;
+let forbiddenModule: Promise<typeof import("../dialects/pg/forbidden.js")> | undefined;
+
 let clientSeq = 1;
 
 /** How many plans one client keeps. */
@@ -299,7 +326,7 @@ export function createClient<
   // module loads only on this path.
   const connected = checked.catch(async (error: unknown) => {
     if (!closing.early) throw error;
-    const { closedClient } = await import("../contracts/closed-client.js");
+    const { closedClient } = await (closedClientModule ??= import("../contracts/closed-client.js"));
     throw closedClient({
       fix: "Await client.connected before calling close().",
       cause: error,
@@ -513,7 +540,8 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
     connected: session.connected,
     capabilities: session.pool.capabilities,
     statements: () => statementsOf(session.pool),
-    tx: (...args: unknown[]) => import("./transaction.js").then((mod) => mod.tx(session, args)),
+    tx: (...args: unknown[]) =>
+      (transactionModule ??= import("./transaction.js")).then((mod) => mod.tx(session, args)),
     batch: (ops: unknown, options?: object) => batchHandle(session, ops, options),
     use: (feature: ClientFeature) => derived(session, feature.use(session)),
     ...session.tx?.extras,
@@ -525,7 +553,10 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
     spec: unknown,
     args: unknown,
     options: unknown,
-  ) => import("./procedure.js").then((mod) => mod.runProcedure(session, spec, args, options));
+  ) =>
+    (procedureModule ??= import("./procedure.js")).then((mod) =>
+      mod.runProcedure(session, spec, args, options),
+    );
   const hooks = session.hooks;
   if (hooks !== undefined) {
     for (const hook of hooks) {
@@ -621,10 +652,24 @@ export function tableApi(
   const api: Record<string, unknown> = {
     find(options: object = {}) {
       if ("lock" in options || "wait" in options) {
-        return lazyRead(session, () => import("./lock.js"), table, options, base, view);
+        return lazyRead(
+          session,
+          () => (lockModule ??= import("./lock.js")),
+          table,
+          options,
+          base,
+          view,
+        );
       }
       if ("distinct" in options || "distinctOn" in options) {
-        return lazyRead(session, () => import("./distinct.js"), table, options, base, view);
+        return lazyRead(
+          session,
+          () => (distinctModule ??= import("./distinct.js")),
+          table,
+          options,
+          base,
+          view,
+        );
       }
       return start(session, "find", table, options, base, view);
     },
@@ -644,10 +689,24 @@ export function tableApi(
       return start(session, "exists", table, options, base, view);
     },
     page(options: object) {
-      return lazyRead(session, () => import("./page.js"), table, options, base, view);
+      return lazyRead(
+        session,
+        () => (pageModule ??= import("./page.js")),
+        table,
+        options,
+        base,
+        view,
+      );
     },
     aggregate(options: object = {}) {
-      return lazyRead(session, () => import("./aggregate.js"), table, options, base, view);
+      return lazyRead(
+        session,
+        () => (aggregateModule ??= import("./aggregate.js")),
+        table,
+        options,
+        base,
+        view,
+      );
     },
     insert(data: unknown, options: object = {}) {
       return writeHandle(session, "insert", table, data, options, mods);
@@ -662,12 +721,19 @@ export function tableApi(
   // One arrow for both walks. `sync` is the same loader with `expect` instead of `all`.
   for (const walk of ["descendants", "ancestors"]) {
     api[walk] = (id: unknown, options?: object) =>
-      lazyRead(session, () => import("./tree.js"), table, { id, walk, options }, base, view);
+      lazyRead(
+        session,
+        () => (treeModule ??= import("./tree.js")),
+        table,
+        { id, walk, options },
+        base,
+        view,
+      );
   }
   api.sync = (id: unknown, relation: unknown, ids: unknown, options?: object) =>
     lazyRead(
       session,
-      () => import("./sync.js"),
+      () => (syncModule ??= import("./sync.js")),
       table,
       { id, relation, ids, options },
       base,
@@ -720,7 +786,10 @@ function batchHandle(
   replica?: true,
 ): Promise<unknown> & Record<string, unknown> {
   return queryHandle(
-    () => import("./batch.js").then((mod) => mod.batch(session, ops, options, replica)),
+    () =>
+      (batchModule ??= import("./batch.js")).then((mod) =>
+        mod.batch(session, ops, options, replica),
+      ),
     {
       replica: () => batchHandle(session, ops, options, true),
     },
@@ -737,7 +806,7 @@ type WriteMods = {
 };
 
 /** The typed `raw(db, sql, params)` chunk. `raw` calls it through the lane. */
-const loadRaw = (): Promise<typeof import("./raw.js")> => import("./raw.js");
+const loadRaw = (): Promise<typeof import("./raw.js")> => (rawModule ??= import("./raw.js"));
 
 let writers: Promise<typeof import("./write.js")> | undefined;
 
@@ -1093,7 +1162,7 @@ export async function openRegisteredListen(
   onLost: (error: unknown) => void,
   tls?: ListenTls,
 ): Promise<ListenSocket> {
-  const opened = await import("./listen-open.js");
+  const opened = await (listenOpenModule ??= import("./listen-open.js"));
   return opened.openArmedListen(listenDrivers, listenSlot, kind, url, onNotify, onLost, tls);
 }
 
@@ -1308,7 +1377,7 @@ type Rows = readonly (readonly (string | null)[])[];
 export async function decodeRows(plan: Plan, rows: Rows, table: string): Promise<unknown> {
   return plan.outputs.includes.length === 0
     ? decodeResult(plan, rows, table)
-    : (await import("./include.js")).decodeIncluded(plan, rows, table);
+    : (await (includeModule ??= import("./include.js"))).decodeIncluded(plan, rows, table);
 }
 
 /**
@@ -1343,25 +1412,35 @@ export function readHandle(
   const prepare = async (): Promise<Prepared> => {
     if (prepared !== undefined) return prepared;
     if (mods.uses !== undefined) {
-      call = (await import("./presets.js")).refine(session.schema, origin, mods.uses);
+      call = (await (presetsModule ??= import("./presets.js"))).refine(
+        session.schema,
+        origin,
+        mods.uses,
+      );
     }
     if (searched) {
-      call = (await import("./text-search.js")).applyTextSearch(session.schema, call);
+      call = (await (textSearchModule ??= import("./text-search.js"))).applyTextSearch(
+        session.schema,
+        call,
+      );
     }
     const mark = readMarks(session.schema, call);
-    if ((mark & 4) !== 0) await import("./paths.js");
+    if ((mark & 4) !== 0) await (pathsModule ??= import("./paths.js"));
     if ((mark & 2) !== 0 && call.rel === undefined) {
-      call = (await import("./order-relation.js")).attach(session.schema, call);
+      call = (await (orderRelationModule ??= import("./order-relation.js"))).attach(
+        session.schema,
+        call,
+      );
     }
     const hooks = await hooksFor(call);
     if ((mark & 1) !== 0 || hooks?.needsOperator(session.schema, call)) {
       await loadOperatorSql();
     }
     if (call.build === undefined && lazyBuild(call)) {
-      call = await (await import("./window.js")).attach(session.schema, call);
+      call = await (await (windowModule ??= import("./window.js"))).attach(session.schema, call);
     }
     if (call.limits !== undefined) {
-      const limits = await import("./limits.js");
+      const limits = await (limitsModule ??= import("./limits.js"));
       call = limits.limit(session, call);
       if (session.w !== undefined) decode = limits.watch(session, call, warnStack, decode);
     }
@@ -1396,7 +1475,7 @@ export function readHandle(
       // 65,533 matches postgres.js (refuses at 65,534). Keep the literal here so
       // the param-limit chunk stays out of the featureless startup graph (B-48).
       if (params.length > 65_533) {
-        (await import("./param-limit.js")).refuseParamLimit(params.length);
+        (await (paramLimitModule ??= import("./param-limit.js"))).refuseParamLimit(params.length);
       }
       if (session.q !== undefined) {
         return (await (session.q as QueryCarrier)["~query"]()).runObservedRead(
@@ -1473,7 +1552,7 @@ function streamLazy(
   if (session.w) mods = { ...mods, at: new Error() };
   const site = V8 ? undefined : mods.at;
   return (async function* () {
-    const { streamRows } = await import("./read-stream.js");
+    const { streamRows } = await (readStreamModule ??= import("./read-stream.js"));
     try {
       yield* streamRows(session, call, mods, view, batch, (error) => logged(session, error));
     } catch (error) {
@@ -1555,7 +1634,7 @@ async function checkServer(
   handleOf: (table: string) => object,
   namespace: string,
 ): Promise<void> {
-  const { acceptServer } = await import("./server-check.js");
+  const { acceptServer } = await (serverCheckModule ??= import("./server-check.js"));
   await acceptServer(
     pool,
     schema,
@@ -1577,7 +1656,7 @@ export async function failRead(
 ): Promise<never> {
   const mapped = await mapError(session, error, table);
   if (session.schema.model[table]?.conceal !== true) throw logged(session, mapped);
-  const { scrubCall } = await import("./exposure.js");
+  const { scrubCall } = await (exposureModule ??= import("./exposure.js"));
   throw logged(session, scrubCall(mapped, session.schema, call));
 }
 
@@ -1592,7 +1671,7 @@ async function mapError(
       ? error
       : new OkmError(error.code, error.message, { ...errorFields(error), http: session.http });
   }
-  const { mapPostgresError } = await import("../dialects/pg/errors.js");
+  const { mapPostgresError } = await (errorsModule ??= import("../dialects/pg/errors.js"));
   const refused = write === undefined ? undefined : await refusedWrite(session, error, write);
   return mapPostgresError(error, {
     ...mapOptions(session.http, session.includeValues, session.schema),
@@ -1619,7 +1698,8 @@ async function refusedWrite(
   write: { readonly op: WriteOp; readonly returning: boolean },
 ): Promise<MapPostgresErrorOptions["write"]> {
   if (!write.returning || Reflect.get(Object(error), "sqlstate") !== "42501") return undefined;
-  const { parseForbidden, policyCommand } = await import("../dialects/pg/forbidden.js");
+  const { parseForbidden, policyCommand } = await (forbiddenModule ??=
+    import("../dialects/pg/forbidden.js"));
   const parsed = parseForbidden(String(Reflect.get(Object(error), "message")));
   if (parsed?.policy === undefined || parsed.table === undefined) return write;
   const policyCmd = await policyCommand(session.pool, parsed.policy, parsed.table);
@@ -1673,7 +1753,7 @@ function lazyBuild({ computed, select }: ReadCall): boolean {
 
 function hooksFor(call: ReadCall): Promise<IncludeHooks | undefined> {
   if (call.include === undefined) return Promise.resolve(undefined);
-  includeHooks ??= import("./include.js").then((mod) => mod.includeHooks);
+  includeHooks ??= (includeModule ??= import("./include.js")).then((mod) => mod.includeHooks);
   return includeHooks;
 }
 
@@ -1693,7 +1773,9 @@ function finish(
   call: ReadCall,
 ): Inspection | Promise<Inspection> {
   if (session.schema.model[call.table]?.conceal !== true) return view;
-  return import("./exposure.js").then((mod) => mod.redactView(session.schema, view, call));
+  return (exposureModule ??= import("./exposure.js")).then((mod) =>
+    mod.redactView(session.schema, view, call),
+  );
 }
 
 function inspection(

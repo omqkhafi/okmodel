@@ -18,6 +18,9 @@ import { canSendUnit, sendUnit, unitResults } from "./pg-unit.js";
 import { joinUnit, resetSession } from "./reserved.js";
 import { WireSession, type WireQuery } from "./session.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let batchModule: Promise<typeof import("./batch.js")> | undefined;
+
 /**
  * Checks out one client and clears it on release.
  *
@@ -98,7 +101,7 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
       return guard(() =>
         runCall(isClosed(), first, async (watch: Watch | undefined) => {
           if (releasedSignal(options) === null) return rejectCancelled();
-          const { runAtomicBatch } = await import("./batch.js");
+          const { runAtomicBatch } = await (batchModule ??= import("./batch.js"));
           if (releasedSignal(options) === null) return rejectCancelled();
           return runAtomicBatch(session, statements, watch);
         }),

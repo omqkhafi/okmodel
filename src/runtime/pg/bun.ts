@@ -39,6 +39,7 @@ import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
 
+// import-once: allow armListen loader, stored once per adapter
 armListen(4, () => import("../listen-bun.js").then((mod) => mod.openBunListen));
 
 export { type BunSqlConfig, type BunSqlTls } from "../../adapters/pg/bunsql.js";

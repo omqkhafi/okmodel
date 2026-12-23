@@ -40,6 +40,10 @@ import { identityColumn } from "./tree.js";
 import { expectCount, runWrite, writeCall } from "./tx.js";
 import type { QueryCarrier } from "./observe-types.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let presetsModule: Promise<typeof import("./presets.js")> | undefined;
+let presetStackModule: Promise<typeof import("./preset-stack.js")> | undefined;
+
 const OPTIONS = ["signal", "timeout", "route"];
 
 type Mods = {
@@ -795,8 +799,8 @@ async function presetWhere(
   uses: PresetUse | undefined,
 ): Promise<unknown> {
   if (uses === undefined) return undefined;
-  const { resolve } = await import("./presets.js");
-  const { stack } = await import("./preset-stack.js");
+  const { resolve } = await (presetsModule ??= import("./presets.js"));
+  const { stack } = await (presetStackModule ??= import("./preset-stack.js"));
   return stack(undefined, resolve(schema, table, uses).wheres);
 }
 

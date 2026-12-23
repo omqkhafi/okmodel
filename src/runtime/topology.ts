@@ -38,6 +38,9 @@ import { servedBy } from "./served-by.js";
 import { refuseSubscriber, subscribedSql } from "./server-check.js";
 import type { ConnectOptions, Connected } from "./types.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let scopePoolModule: Promise<typeof import("./tenancy/scope-pool.js")> | undefined;
+
 /** Most statements remembered as refused by a standby. The oldest is dropped first. */
 const REFUSED_CAP = 256;
 
@@ -1705,7 +1708,7 @@ async function readOnlyUnit(
         const [result] = await readUnit(conn, [prelude], [statement], strip(options));
         return result!;
       } catch (error) {
-        const { mapScopeError } = await import("./tenancy/scope-pool.js");
+        const { mapScopeError } = await (scopePoolModule ??= import("./tenancy/scope-pool.js"));
         throw mapScopeError(prelude, error);
       }
     } finally {
@@ -1746,7 +1749,7 @@ function readOnlyStream(
         await commitAndClear(conn);
       } catch (error) {
         await conn.execute("rollback").catch(() => undefined);
-        const { mapScopeError } = await import("./tenancy/scope-pool.js");
+        const { mapScopeError } = await (scopePoolModule ??= import("./tenancy/scope-pool.js"));
         throw mapScopeError(prelude, error);
       }
     } finally {

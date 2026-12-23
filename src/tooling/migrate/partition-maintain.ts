@@ -33,6 +33,9 @@ import { refusePooler } from "./pooler.js";
 import { catalogNamespaces, tableSchema } from "./namespaces.js";
 import { expectedChildren, readRetired, retireStatement, withChildren } from "./retired.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let poolerProbeModule: Promise<typeof import("./pooler-probe.js")> | undefined;
+
 /** One child as `okm partitions` reports it. */
 export type PartitionReportChild = {
   readonly name: string;
@@ -130,7 +133,7 @@ export async function maintainPartitions(input: {
   readonly lockTimeoutMs: number;
   readonly lockWaitMs: number;
 }): Promise<{ readonly statements: readonly string[]; readonly ran: boolean }> {
-  const { resolvePooler } = await import("./pooler-probe.js");
+  const { resolvePooler } = await (poolerProbeModule ??= import("./pooler-probe.js"));
   refusePooler(await resolvePooler(input.url), false);
   const partition = input.table.definition.partition;
   if (partition === undefined || partition.ownership === "external") {

@@ -31,6 +31,13 @@ import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
 import { requireDuration, type Duration } from "../../contracts/option.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let namespaceHttpModule: Promise<typeof import("../namespace-http.js")> | undefined;
+let neonStartupModule: Promise<typeof import("./neon-startup.js")> | undefined;
+let connectionUrlModule: Promise<typeof import("../connection-url.js")> | undefined;
+let errorsModule: Promise<typeof import("../../dialects/pg/errors.js")> | undefined;
+let withinModule: Promise<typeof import("../../contracts/within.js")> | undefined;
+
 export {
   Neon,
   neonTransport,
@@ -145,7 +152,7 @@ export function connect<
       ? "public"
       : recordedNamespace(options.catalogDir);
   if (namespace !== "public") {
-    return import("../namespace-http.js").then((mod) =>
+    return (namespaceHttpModule ??= import("../namespace-http.js")).then((mod) =>
       Promise.reject(mod.httpNamespaceRefusal(namespace)),
     );
   }
@@ -188,7 +195,7 @@ export function connect<
   );
   return openedUrl.then((url) => {
     if (typeof target === "string" && boundsStartup(options)) {
-      return import("./neon-startup.js").then((mod) =>
+      return (neonStartupModule ??= import("./neon-startup.js")).then((mod) =>
         mod.connectBounded(url ?? target, session as NeonConnectOptions<S, C>),
       );
     }
@@ -228,7 +235,7 @@ export function connect<
  */
 function wire(url: string, ssl: unknown, http: boolean): Promise<string> {
   if (ssl === undefined && !connectionNeedsWork(url, undefined)) return Promise.resolve(url);
-  return import("../connection-url.js").then(
+  return (connectionUrlModule ??= import("../connection-url.js")).then(
     (mod) =>
       mod.prepareConnection(
         url,
@@ -279,7 +286,7 @@ function boundsStartup(options: {
  * @returns A rejected promise
  */
 function mapOpenFailure(error: unknown): Promise<never> {
-  return import("../../dialects/pg/errors.js").then((mod) =>
+  return (errorsModule ??= import("../../dialects/pg/errors.js")).then((mod) =>
     Promise.reject(mod.mapPostgresError(error)),
   );
 }
@@ -312,7 +319,7 @@ function admitCheck<S extends QuerySchema, C extends SessionContext | undefined>
       ...(pool.reserve !== undefined ? { reserve: () => refused() ?? pool.reserve!() } : {}),
       async close(graceMs?: number) {
         shut = true;
-        const { closeAfterCheck } = await import("../../contracts/within.js");
+        const { closeAfterCheck } = await (withinModule ??= import("../../contracts/within.js"));
         await closeAfterCheck(settled!, graceMs, (ms) =>
           (pool as { close(graceMs?: number): Promise<void> }).close(ms),
         );

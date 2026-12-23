@@ -15,6 +15,12 @@ import { planProject } from "./project.js";
 import type { CompatState } from "../../runtime/compat-words.js";
 import type { InvokeFlags } from "./policy.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let applyModule: Promise<typeof import("./apply.js")> | undefined;
+let recycleNamedModule: Promise<typeof import("./recycle-named.js")> | undefined;
+let statusModule: Promise<typeof import("./status.js")> | undefined;
+let baselineModule: Promise<typeof import("./baseline.js")> | undefined;
+
 /** `project` was the directory key on `baseline`. The key is `cwd`. */
 const PROJECT_IS_CWD = { project: "cwd" };
 
@@ -174,7 +180,7 @@ export async function plan(name: string, options: PlanOptions = {}): Promise<Pla
  */
 export async function apply(options: ApplyOptions = {}): Promise<ApplyResult> {
   closedKeys("migrate apply()", options, [...SHARED, "onProgress"]);
-  const { applyProjectResult } = await import("./apply.js");
+  const { applyProjectResult } = await (applyModule ??= import("./apply.js"));
   try {
     const { report, text } = await applyProjectResult(
       contextOf(options),
@@ -183,7 +189,7 @@ export async function apply(options: ApplyOptions = {}): Promise<ApplyResult> {
     );
     return { target: report.target, applied: report.applied, text };
   } finally {
-    await (await import("./recycle-named.js")).recycleNamed();
+    await (await (recycleNamedModule ??= import("./recycle-named.js"))).recycleNamed();
   }
 }
 
@@ -195,7 +201,7 @@ export async function apply(options: ApplyOptions = {}): Promise<ApplyResult> {
  */
 export async function status(options: MigrateOptions = {}): Promise<readonly StatusResult[]> {
   closedKeys("migrate status()", options, SHARED);
-  const { formatStatus, statusProjectRows } = await import("./status.js");
+  const { formatStatus, statusProjectRows } = await (statusModule ??= import("./status.js"));
   const rows = await statusProjectRows(contextOf(options), invokeOf(options, "migrate status()"));
   const text = formatStatus(rows);
   return rows.map((row) => ({
@@ -247,7 +253,7 @@ export async function baseline(options: BaselineOptions = {}): Promise<string> {
   if (dryRun !== undefined && typeof dryRun !== "boolean") {
     refuseValue("baseline()", "the option `dryRun`", dryRun, "Pass true or false.");
   }
-  const { formatBaseline, runBaseline } = await import("./baseline.js");
+  const { formatBaseline, runBaseline } = await (baselineModule ??= import("./baseline.js"));
   return formatBaseline(
     await runBaseline(contextOf(options), {
       ...(options.target !== undefined ? { target: options.target } : {}),

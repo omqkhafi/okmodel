@@ -17,6 +17,9 @@ import { OkmError } from "../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../contracts/option.js";
 import { readOptions, writeOptions } from "../named.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let bunsqlNamedModule: Promise<typeof import("../../adapters/pg/bunsql-named.js")> | undefined;
+
 /** What `named()` takes. */
 export type NamedSetup = {
   /**
@@ -56,7 +59,7 @@ export function named(options: NamedSetup = {}): NamedFeature {
     max: options.max,
     readOptions: readOptions as NamedFeature["readOptions"],
     writeOptions: writeOptions as NamedFeature["writeOptions"],
-    open: () => import("../../adapters/pg/bunsql-named.js"),
+    open: () => (bunsqlNamedModule ??= import("../../adapters/pg/bunsql-named.js")),
     refuseTopology,
     track(close) {
       pools.add(close);

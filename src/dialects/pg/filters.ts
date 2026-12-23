@@ -9,6 +9,9 @@ import { OkmError } from "../../contracts/error.js";
 import { closedKeys } from "../../contracts/option.js";
 import type { FilterSpec, ParsedFilters } from "./table.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let filterParseModule: Promise<typeof import("./filter-parse.js")> | undefined;
+
 /**
  * Checks an allowlist and returns `parse`.
  *
@@ -38,7 +41,9 @@ export function openFilters(
   }
   return {
     parse(query: unknown): Promise<ParsedFilters> {
-      return import("./filter-parse.js").then((mod) => mod.parseQuery(allow, sort, query, nested));
+      return (filterParseModule ??= import("./filter-parse.js")).then((mod) =>
+        mod.parseQuery(allow, sort, query, nested),
+      );
     },
   };
 }

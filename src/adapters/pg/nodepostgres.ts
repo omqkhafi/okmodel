@@ -35,6 +35,10 @@ import { idleMs, readIdleTimeout } from "./idle-ms.js";
 import { startupClient } from "./startup-client.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let nodepostgresExtraModule: Promise<typeof import("./nodepostgres-extra.js")> | undefined;
+let drainModule: Promise<typeof import("./drain.js")> | undefined;
+
 export { NODE_POSTGRES_CAPABILITIES as capabilities } from "../capabilities.js";
 
 /** Options for {@link open}. */
@@ -265,7 +269,9 @@ export function open(config: NodePostgresConfig): DriverPool {
   const checkout = (ownsBatch?: boolean): Promise<DriverConnection> =>
     closed
       ? rejectClosed()
-      : import("./nodepostgres-extra.js").then((mod) => mod.checkout(held, ownsBatch));
+      : (nodepostgresExtraModule ??= import("./nodepostgres-extra.js")).then((mod) =>
+          mod.checkout(held, ownsBatch),
+        );
 
   const opened: DriverPool = {
     capabilities: NODE_POSTGRES_CAPABILITIES,
@@ -320,16 +326,21 @@ export function open(config: NodePostgresConfig): DriverPool {
     },
     reserve: () => checkout(),
     outcome: (id, timeout) =>
-      import("./nodepostgres-extra.js").then((mod) => mod.outcome(config, id, timeout)),
+      (nodepostgresExtraModule ??= import("./nodepostgres-extra.js")).then((mod) =>
+        mod.outcome(config, id, timeout),
+      ),
     stream(text, params) {
       return (async function* () {
-        const { streamRows } = await import("./nodepostgres-extra.js");
+        const { streamRows } = await (nodepostgresExtraModule ??=
+          import("./nodepostgres-extra.js"));
         yield* streamRows(checkout, text, params);
       })();
     },
     listen(channel, onNotify) {
       if (closed) return rejectClosed();
-      return import("./nodepostgres-extra.js").then((mod) => mod.listen(held, channel, onNotify));
+      return (nodepostgresExtraModule ??= import("./nodepostgres-extra.js")).then((mod) =>
+        mod.listen(held, channel, onNotify),
+      );
     },
     cancel() {
       for (const pending of inflight) pending.cancel?.();
@@ -337,7 +348,9 @@ export function open(config: NodePostgresConfig): DriverPool {
     stats: () => statsOf(counters, max),
     close(graceMs?: number) {
       closed = true;
-      return (closing ??= import("./drain.js").then((mod) => mod.drainPool(pool, open, graceMs)));
+      return (closing ??= (drainModule ??= import("./drain.js")).then((mod) =>
+        mod.drainPool(pool, open, graceMs),
+      ));
     },
   };
   if (names !== undefined) reportNames(opened, names);

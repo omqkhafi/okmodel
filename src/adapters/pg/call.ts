@@ -9,6 +9,11 @@ import type { DriverFailureKind, ExecuteOptions } from "../../contracts/driver.j
 import { rejectCancelled, rejectClosed, rejectTimedOut } from "../failure.js";
 import type { Gate } from "./named-gate.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let namedGateModule: Promise<typeof import("./named-gate.js")> | undefined;
+
+let watching: Promise<typeof import("./watch.js")> | undefined;
+
 /** A signal plus the reason it aborted. */
 export type Watch = {
   /** Aborts on the caller's signal or on the deadline. */
@@ -87,7 +92,8 @@ export function runCall<T>(
   if (options?.timeout !== undefined && options.timeout <= 0) return rejectTimedOut();
   if (options === undefined || !needsWatch(options)) return fn(undefined);
   const watched = options;
-  return import("./watch.js").then(({ openWatch }) => {
+  // One `import()` for every call: Bun can reorder two, and the statements would be sent swapped.
+  return (watching ??= import("./watch.js")).then(({ openWatch }) => {
     const watch = openWatch(watched);
     return fn(watch).finally(() => {
       watch.finish();
@@ -112,7 +118,9 @@ export type Names = {
 export function lazyNames(label: string): Names {
   const names: Names = {
     gate: undefined,
-    load: import("./named-gate.js").then((mod) => (names.gate = mod.createGate({ label }))),
+    load: (namedGateModule ??= import("./named-gate.js")).then(
+      (mod) => (names.gate = mod.createGate({ label })),
+    ),
   };
   return names;
 }

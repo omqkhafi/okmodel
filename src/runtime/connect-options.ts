@@ -27,6 +27,9 @@ import {
   requireDuration,
 } from "../contracts/option.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let connectionUrlModule: Promise<typeof import("./connection-url.js")> | undefined;
+
 /**
  * TLS for `connect({ ssl })` on postgres.js, node-postgres, and Bun.sql.
  *
@@ -596,7 +599,7 @@ export function targetNeedsParser(
  * @returns The parser module
  */
 export function loadConnectionUrl(): Promise<typeof import("./connection-url.js")> {
-  return import("./connection-url.js").then(
+  return (connectionUrlModule ??= import("./connection-url.js")).then(
     (mod) => mod,
     (error: unknown) => {
       const code =

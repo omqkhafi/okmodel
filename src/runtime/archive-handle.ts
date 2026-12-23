@@ -12,6 +12,9 @@ import { attachHttp, queryHandle, settleCall } from "./client.js";
 import type { CallScope } from "./plan.js";
 import type { Hookm, Timeouts } from "./types.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let presetsModule: Promise<typeof import("./presets.js")> | undefined;
+
 type Host = {
   readonly schema: QuerySchema;
   readonly pool: DriverPool;
@@ -133,7 +136,7 @@ function loadArchive(): Promise<typeof import("./archive.js")> {
 /** Runs the chained presets, when there are any, so the statement can hold their filters. */
 async function settle(host: Host, table: string, mods: Mods): Promise<Mods> {
   if (mods.uses === undefined) return mods;
-  const { resolve } = await import("./presets.js");
+  const { resolve } = await (presetsModule ??= import("./presets.js"));
   return { ...mods, presets: resolve(host.schema, table, mods.uses).wheres };
 }
 

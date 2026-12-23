@@ -200,6 +200,7 @@ async function loadDefinition(path: string): Promise<unknown> {
     });
   }
   try {
+    // import-once: allow user file, a variable path
     return await import(pathToFileURL(path).href);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

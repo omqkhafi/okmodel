@@ -30,6 +30,9 @@ import {
 import { noTimeout } from "./no-inflight-timeout.js";
 import { EMPTY_NOTICES, resultFrom } from "./result.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let withinModule: Promise<typeof import("../../contracts/within.js")> | undefined;
+
 /** HTTP client with array rows and a full result. */
 type HttpSql = NeonQueryFunction<true, true>;
 
@@ -155,7 +158,7 @@ export function openHttp(config: NeonConfig): DriverPool {
       async close(graceMs = 5_000) {
         closed = true;
         if (inflight.size === 0) return;
-        const { settledWithin } = await import("../../contracts/within.js");
+        const { settledWithin } = await (withinModule ??= import("../../contracts/within.js"));
         const last = new Promise<void>((resolve) => (drained = resolve));
         if (inflight.size === 0 || (await settledWithin(last, graceMs))) return;
         for (const controller of inflight) controller.abort();

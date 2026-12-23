@@ -35,6 +35,10 @@ Run these after `bun run build`. They read `dist` and need no database.
 - `bun ./scripts/entry-cost.ts report` prints the per-entry table against the baseline, the violations, the load lists, and the single-file bundle with the modules it inlines. `worklist [--top N] [--min-kb N] [--all]` prints the import edges that bring 40 KB or more. Neither is committed and neither fails.
 - `bun ./packages/bench/src/first-call.ts` prints what the first call of each lazy `import()` costs, from `dist` on Bun with a stub driver and no database: files and bytes added, cold, loaded, and warm time over 20 fresh processes per row, and the hot path of the typed calls. `audit` lists every dynamic `import()` under `src/runtime`, `src/adapters`, and `src/dialects` with the scenario that measures it. `hot` prints the hot path alone. It reports and never fails. Timings are one machine and indicative.
 
+## Code rules
+
+- A dynamic `import()` keeps its promise in a module-level `let`, `(x ??= import("./m.js"))`, because Bun can run the callbacks of two `import()`s of one module out of order; `bun run import-once` refuses any other form unless the line, or the one above, has `// import-once: allow <reason>` for a one-shot site.
+
 ## Performance
 
 `PERF.md` lists the hot paths, the bench suite for each, and what blocks and what reports. Run the `perf-review` skill (`.claude/skills/perf-review`) on a pull request that touches `src/`. Run the `perf-bench` skill for any claim that something is faster or slower, and never write a speed claim without a measurement. Put the numbers that matter (timing with its spread, and bytes, modules, or round trips) in the pull request body under Measurements. A timing is never asserted in a test.

@@ -34,6 +34,9 @@ import {
   type SignedConfig,
 } from "./signed.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let adhocModule: Promise<typeof import("./adhoc.js")> | undefined;
+
 /** Column types a setting can declare. The value is text on the wire. */
 export type SettingType = "text" | "uuid" | "int" | "bool" | "text[]";
 
@@ -568,7 +571,7 @@ function install(
   if (held === undefined) return;
   target.adhoc ??= (text: unknown, options?: unknown) => {
     const required = entries.find((entry) => entry.required);
-    return import("./adhoc.js").then((mod) =>
+    return (adhocModule ??= import("./adhoc.js")).then((mod) =>
       mod.adhoc(
         held,
         text,

@@ -36,6 +36,10 @@ import type { Named, Sender } from "./bunsql-named.js";
 import type { NamedHint } from "./bunsql-shared.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let bunsqlExtraModule: Promise<typeof import("./bunsql-extra.js")> | undefined;
+let bunClosedModule: Promise<typeof import("./bun-closed.js")> | undefined;
+
 export { BUNSQL_CAPABILITIES as capabilities } from "../capabilities.js";
 
 /** TLS values Bun.sql accepts that this adapter forwards. */
@@ -282,7 +286,7 @@ export function open(config: BunSqlConfig): DriverPool {
       return root
         .query(text, params, watch, via)
         .catch((error: unknown) =>
-          import("./bunsql-extra.js").then((mod) =>
+          (bunsqlExtraModule ??= import("./bunsql-extra.js")).then((mod) =>
             closed
               ? mod.cutByClose(error)
               : mod.recover(
@@ -300,7 +304,7 @@ export function open(config: BunSqlConfig): DriverPool {
     };
     if (dropped === 0) return attempt();
     const seen = dropped;
-    return import("./bunsql-extra.js").then((mod) =>
+    return (bunsqlExtraModule ??= import("./bunsql-extra.js")).then((mod) =>
       mod.drainClosed(slot.sql, replaceDead).then(() => {
         if (dropped === seen) dropped = 0;
         return attempt();
@@ -310,7 +314,9 @@ export function open(config: BunSqlConfig): DriverPool {
   const checkout = (ownsBatch?: boolean): Promise<DriverConnection> =>
     closed
       ? rejectClosed()
-      : import("./bunsql-extra.js").then((mod) => mod.checkout(held, ownsBatch));
+      : (bunsqlExtraModule ??= import("./bunsql-extra.js")).then((mod) =>
+          mod.checkout(held, ownsBatch),
+        );
 
   const pool: DriverPool = {
     capabilities: BUNSQL_CAPABILITIES,
@@ -335,17 +341,17 @@ export function open(config: BunSqlConfig): DriverPool {
     },
     reserve: () => checkout(),
     outcome: (id, timeout) =>
-      import("./bunsql-extra.js").then((mod) =>
+      (bunsqlExtraModule ??= import("./bunsql-extra.js")).then((mod) =>
         mod.outcome(config, BunSQL as unknown as OutcomeClient, id, timeout),
       ),
     stream(text, params) {
       return (async function* () {
-        const { streamRows } = await import("./bunsql-extra.js");
+        const { streamRows } = await (bunsqlExtraModule ??= import("./bunsql-extra.js"));
         yield* streamRows(checkout, text, params);
       })();
     },
     listen(channel, onNotify) {
-      return import("./bunsql-extra.js").then((mod) =>
+      return (bunsqlExtraModule ??= import("./bunsql-extra.js")).then((mod) =>
         mod.listen(slot.sql, closed, channel, onNotify),
       );
     },
@@ -378,7 +384,7 @@ export function send(sql: SQL, text: string, params: readonly WireValue[] | unde
     if (params === undefined || params.length === 0) return sql.unsafe(text).raw();
     return sql.unsafe(text, [...params]).raw();
   } catch (error) {
-    return import("./bun-closed.js").then((mod) => mod.rejectedClosed(error));
+    return (bunClosedModule ??= import("./bun-closed.js")).then((mod) => mod.rejectedClosed(error));
   }
 }
 

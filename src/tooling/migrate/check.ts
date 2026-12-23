@@ -61,6 +61,9 @@ import {
 } from "./siblings.js";
 import { transactionControl } from "./sql-lex.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let siblingRunsModule: Promise<typeof import("./sibling-runs.js")> | undefined;
+
 /** Prefix of the scratch schema. The random suffix makes the name unique. */
 export const CHECK_SCHEMA_PREFIX = "okm_check_";
 
@@ -280,7 +283,9 @@ async function siblingFailures(
 async function readRuns(config: MigrateConfig): Promise<SiblingRuns> {
   try {
     if (listTargets(config).length === 0) return NOTHING_READ;
-    return await (await import("./sibling-runs.js")).readSiblingRuns(config);
+    return await (
+      await (siblingRunsModule ??= import("./sibling-runs.js"))
+    ).readSiblingRuns(config);
   } catch {
     return NOTHING_READ;
   }

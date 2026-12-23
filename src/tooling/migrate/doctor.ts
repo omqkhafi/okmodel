@@ -41,6 +41,13 @@ import {
   serverChecksSkippedNotice,
 } from "./server-requirements.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let rolesCmdModule: Promise<typeof import("./roles-cmd.js")> | undefined;
+let siblingRunsModule: Promise<typeof import("./sibling-runs.js")> | undefined;
+let partitionMaintainModule: Promise<typeof import("./partition-maintain.js")> | undefined;
+let doctorWatchModule: Promise<typeof import("./doctor-watch.js")> | undefined;
+let doctorDriftModule: Promise<typeof import("./doctor-drift.js")> | undefined;
+
 /**
  * Explains one code, or lists the triggers on each table.
  *
@@ -100,7 +107,7 @@ export async function doctorProject(
     const pool = open({ url: driverUrl(url), max: 1 });
     try {
       await assertRoleHealth(pool, opened.config.roles, objects);
-      const { roleDoctorNotes } = await import("./roles-cmd.js");
+      const { roleDoctorNotes } = await (rolesCmdModule ??= import("./roles-cmd.js"));
       notice += await roleDoctorNotes(pool, opened.config.roles.app.name);
     } catch (error) {
       throw sessionFailure(error) ?? error;
@@ -113,7 +120,9 @@ export async function doctorProject(
   );
   const siblingRuns =
     siblingFound.length > 0
-      ? await (await import("./sibling-runs.js")).readSiblingRuns(opened.config)
+      ? await (
+          await (siblingRunsModule ??= import("./sibling-runs.js"))
+        ).readSiblingRuns(opened.config)
       : undefined;
   const siblings = siblingFound
     .map(
@@ -137,7 +146,8 @@ export async function doctorProject(
   if (targets.length === 1 || (targets.length > 1 && flags?.target !== undefined)) {
     const target = selectTarget(opened.config, flags?.target);
     try {
-      const { partitionDoctorLines } = await import("./partition-maintain.js");
+      const { partitionDoctorLines } = await (partitionMaintainModule ??=
+        import("./partition-maintain.js"));
       const lines = await partitionDoctorLines(
         target.url,
         opened.built.catalog,
@@ -153,7 +163,7 @@ export async function doctorProject(
     const target = selectTarget(opened.config, flags?.target);
     const url = opened.config.listen ?? target.url;
     try {
-      const { watchDoctorText } = await import("./doctor-watch.js");
+      const { watchDoctorText } = await (doctorWatchModule ??= import("./doctor-watch.js"));
       watch = await watchDoctorText(
         url,
         opened.config.namespace ?? "public",
@@ -165,7 +175,7 @@ export async function doctorProject(
   }
   let catalog = "";
   if (targets.length === 1 || (targets.length > 1 && flags?.target !== undefined)) {
-    const { doctorCatalogText } = await import("./doctor-drift.js");
+    const { doctorCatalogText } = await (doctorDriftModule ??= import("./doctor-drift.js"));
     catalog = await doctorCatalogText(opened, selectTarget(opened.config, flags?.target));
   }
   return `${emulation}${notice}${siblings}${formatTriggers(objects)}${events}${partitions}${watch}${catalog}`;

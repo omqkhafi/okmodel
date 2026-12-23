@@ -337,7 +337,9 @@ async function loadDrizzle(project: string): Promise<Loaded> {
   } catch (error) {
     throw missingDrizzle(error);
   }
+  // import-once: allow the user's project files, variable paths
   const pg = (await import(pathToFileURL(pgEntry).href)) as Record<string, unknown>;
+  // import-once: allow the user's project files, variable paths
   const orm = (await import(pathToFileURL(ormEntry).href)) as Record<string, unknown>;
   const is = orm.is;
   const getTableConfig = pg.getTableConfig;
@@ -385,6 +387,7 @@ function missingDrizzle(error: unknown): OkmError {
 
 async function loadSchemaModule(file: string): Promise<Record<string, unknown>> {
   try {
+    // import-once: allow the user's project files, variable paths
     const imported: unknown = await import(pathToFileURL(file).href);
     if (typeof imported !== "object" || imported === null) return {};
     return imported as Record<string, unknown>;
@@ -805,6 +808,7 @@ async function loadSpellings(project: string): Promise<Spellings> {
   try {
     const require = createRequire(join(resolve(project), "package.json"));
     const entry = require.resolve("drizzle-orm/casing");
+    // import-once: allow the user's project files, variable paths
     const mod = (await import(pathToFileURL(entry).href)) as Record<string, unknown>;
     const snake = mod.toSnakeCase;
     const camel = mod.toCamelCase;

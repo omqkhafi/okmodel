@@ -40,6 +40,10 @@ import type { QueryCarrier } from "./observe-types.js";
 import { withScope } from "../contracts/call-scope.js";
 import { notices } from "./hookm.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let timeModule: Promise<typeof import("../dialects/pg/time.js")> | undefined;
+let namedModule: Promise<typeof import("./named.js")> | undefined;
+
 type Columns = readonly {
   readonly name: string;
   readonly pgType: string;
@@ -88,7 +92,7 @@ export async function runTypedRaw(
   vetRaw(live, reason);
   await live.connected;
   const statement = await lockedStatement(live, sql);
-  await (await import("../dialects/pg/time.js")).loadTimeCodecs();
+  await (await (timeModule ??= import("../dialects/pg/time.js"))).loadTimeCodecs();
   const bound = codecsOf(live, statement);
   if (!Array.isArray(params) || params.length !== bound.params.length) {
     const got = Array.isArray(params) ? String(params.length) : "no list of";
@@ -333,7 +337,8 @@ export async function runClassWrite(
   return result;
 }
 
-const countHints = (): Promise<typeof import("./named.js")> => import("./named.js");
+const countHints = (): Promise<typeof import("./named.js")> =>
+  (namedModule ??= import("./named.js"));
 
 /**
  * Runs one `countOnly` statement and returns the row count.

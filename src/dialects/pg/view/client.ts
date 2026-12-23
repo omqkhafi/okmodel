@@ -14,6 +14,9 @@ import type { AnyTable } from "../table.js";
 import { decodeText, encodeText } from "../text.js";
 import { decodeUuid, encodeUuid } from "../keys.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let refreshModule: Promise<typeof import("./refresh.js")> | undefined;
+
 const globalViews = new WeakMap<object, string>();
 
 /**
@@ -222,7 +225,9 @@ function refreshHandle(
   const concurrently = mode === "concurrently";
   return () =>
     lazyRefresh(() =>
-      import("./refresh.js").then((mod) => mod.refreshView(session, name, concurrently)),
+      (refreshModule ??= import("./refresh.js")).then((mod) =>
+        mod.refreshView(session, name, concurrently),
+      ),
     );
 }
 

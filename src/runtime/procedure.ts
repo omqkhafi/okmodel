@@ -13,6 +13,10 @@ import { notices as hookmNotices } from "./hookm.js";
 import { isWrapped } from "./tenancy/scope-pool.js";
 import { markSent } from "./tx.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let timeModule: Promise<typeof import("../dialects/pg/time.js")> | undefined;
+let errorsModule: Promise<typeof import("../dialects/pg/errors.js")> | undefined;
+
 /** One argument the dialect already quoted. */
 type SpecArg = {
   readonly name: string;
@@ -90,7 +94,7 @@ export async function runProcedure(
   const call = readOptions(options);
   await session.connected;
   if (routine.arguments.some((argument) => /time|date|interval/i.test(argument.sqlType))) {
-    await (await import("../dialects/pg/time.js")).loadTimeCodecs();
+    await (await (timeModule ??= import("../dialects/pg/time.js"))).loadTimeCodecs();
   }
   if (routine.commits && session.tx !== undefined) {
     throw new OkmError(
@@ -219,7 +223,7 @@ function readArgs(routine: Spec, value: unknown): Record<string, unknown> {
 
 async function annotate(routine: Spec, error: unknown): Promise<OkmError> {
   if (error instanceof OkmError) return tag(routine, error);
-  const { mapPostgresError } = await import("../dialects/pg/errors.js");
+  const { mapPostgresError } = await (errorsModule ??= import("../dialects/pg/errors.js"));
   return tag(routine, mapPostgresError(error));
 }
 

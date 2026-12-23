@@ -17,6 +17,10 @@ export type WireQuery = Promise<unknown> & {
   cancel?(): void;
 };
 
+/** One `import()` for every call, so callbacks run in call order. Bun can reorder two `import()`s. */
+let extra: Promise<typeof import("./session-extra.js")> | undefined;
+const loadExtra = (): NonNullable<typeof extra> => (extra ??= import("./session-extra.js"));
+
 /** Sends one statement and returns the driver's own result. */
 export type WireSender = (text: string, params: readonly WireValue[] | undefined) => WireQuery;
 
@@ -139,7 +143,7 @@ export class WireSession implements BatchSession {
       pending = send();
     } catch (error) {
       this.onLeave();
-      return import("./session-extra.js").then((mod) => mod.rejectMapped(error, text));
+      return loadExtra().then((mod) => mod.rejectMapped(error, text));
     }
     if (watch === undefined) {
       return pending.then(
@@ -150,7 +154,7 @@ export class WireSession implements BatchSession {
         },
         (error: unknown) => {
           this.onLeave();
-          return import("./session-extra.js").then((mod) => mod.rejectMapped(error, text));
+          return loadExtra().then((mod) => mod.rejectMapped(error, text));
         },
       );
     }
@@ -226,7 +230,7 @@ export class WireSession implements BatchSession {
       start,
       text,
     };
-    return import("./session-extra.js").then(
+    return loadExtra().then(
       (mod) => mod.settleWatched(pending, watch, onAbort, ctx, read),
       (error: unknown) => {
         ctx.leave();

@@ -15,6 +15,9 @@ import { closeWithin } from "../adapters/pg/bun-close.js";
 import type { ListenNotify, ListenSocket, ListenTls } from "./client.js";
 import { withTimeout } from "./listen-socket.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let bunModule: Promise<typeof import("bun")> | undefined;
+
 /**
  * Opens the Bun.sql listen connection.
  *
@@ -29,7 +32,7 @@ export async function openBunListen(
   onLost: (error: unknown) => void,
   tls?: ListenTls,
 ): Promise<ListenSocket> {
-  const { SQL } = await import("bun");
+  const { SQL } = await (bunModule ??= import("bun"));
   // A close while `opening` is a failed open. The rejection carries it.
   let opening = true;
   let lost = false;

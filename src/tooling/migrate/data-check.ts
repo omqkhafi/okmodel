@@ -12,6 +12,11 @@ import { quoteIdent } from "../../dialects/pg/quote.js";
 import { isTimeout, PROBE_STATEMENT_MS } from "./data-probe.js";
 import type { RequiredChange } from "./plan.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+let driverUrlModule: Promise<typeof import("./driver-url.js")> | undefined;
+let optionalReadModule: Promise<typeof import("./optional-read.js")> | undefined;
+
 const CONSTANT =
   /^(?:-?\d+(?:\.\d+)?|true|false|null|'(?:''|[^'])*')(?:\s*::\s*[\w." ]+(?:\[\])?)?$/i;
 
@@ -34,9 +39,9 @@ export async function checkExpression(
   expression: string,
 ): Promise<readonly string[]> {
   refuseShape(expression);
-  const postgres = (await import("postgres")).default;
-  const { driverUrl } = await import("./driver-url.js");
-  const { OPTIONAL_CONNECT_SECONDS } = await import("./optional-read.js");
+  const postgres = (await (postgresModule ??= import("postgres"))).default;
+  const { driverUrl } = await (driverUrlModule ??= import("./driver-url.js"));
+  const { OPTIONAL_CONNECT_SECONDS } = await (optionalReadModule ??= import("./optional-read.js"));
   const sql = postgres(driverUrl(url), {
     max: 1,
     connect_timeout: OPTIONAL_CONNECT_SECONDS,

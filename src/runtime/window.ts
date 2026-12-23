@@ -39,6 +39,9 @@ import { NUMERIC, totalDecode } from "./numeric-type.js";
 import { refusePrototypeKey } from "./result-name.js";
 import { decodeSqlNumber, emitSqlSelect } from "./sql-fragment.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let computedModule: Promise<typeof import("./computed.js")> | undefined;
+
 const AS_NUMBER = (wire: string): number => decodeCount(wire);
 const AS_TEXT = (wire: string): string => wire;
 
@@ -83,7 +86,7 @@ export type Spec = {
  */
 export function attach(schema: QuerySchema, call: ReadCall): ReadCall | Promise<ReadCall> {
   if (call.computed !== undefined) {
-    return import("./computed.js").then((mod) => mod.attach(schema, call));
+    return (computedModule ??= import("./computed.js")).then((mod) => mod.attach(schema, call));
   }
   const table = indexesOf(schema, call.table);
   return { ...call, build: statement(readSpec(table, call.select)) };

@@ -11,6 +11,9 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { DescribeField, DescribeResult } from "../../contracts/driver.js";
 import { mapFailure } from "../failure.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let pgliteModule: Promise<typeof import("@electric-sql/pglite")> | undefined;
+
 const OIDS = [
   16, 17, 20, 21, 23, 25, 114, 700, 701, 1043, 1082, 1114, 1184, 1700, 2950, 3802, 1000, 1005, 1007,
   1009, 1016, 1115, 1182, 1185, 1231, 199, 3807,
@@ -99,7 +102,7 @@ type WireMessage = {
  * @returns Parameter OIDs and result fields
  */
 export async function describeOnPglite(db: PGlite, text: string): Promise<DescribeResult> {
-  const { protocol: wire } = await import("@electric-sql/pglite");
+  const { protocol: wire } = await (pgliteModule ??= import("@electric-sql/pglite"));
   const serialize = wire.serialize;
   const parse = serialize.parse({ text, types: [] });
   const described = serialize.describe({ type: "S" });

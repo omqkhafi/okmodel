@@ -26,6 +26,9 @@ import {
   type ReadCall,
 } from "./plan.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let transactionModule: Promise<typeof import("./transaction.js")> | undefined;
+
 /** Rows in one query when the caller does not pass `size`. */
 const DEFAULT_BATCH = 1000;
 
@@ -188,7 +191,7 @@ export async function* streamRows(
           ),
         );
       }
-      const { snapshot } = await import("./transaction.js");
+      const { snapshot } = await (transactionModule ??= import("./transaction.js"));
       yield* snapshotRows(session, snapshot, read, sizeOf, (rows) => {
         left = left === undefined ? undefined : left - rows;
         return left === undefined || left > 0;

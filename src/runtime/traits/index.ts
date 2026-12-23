@@ -30,6 +30,9 @@ import {
   type TraitModel,
 } from "../../dialects/pg/trait.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let sortModule: Promise<typeof import("../sort.js")> | undefined;
+
 export type { Trait };
 
 /** A value that survives `JSON.parse(JSON.stringify(value))`. */
@@ -402,7 +405,7 @@ function attachSort(target: Record<string, unknown>, ctx: SchemaHookCtx): void {
   wrapOrder(target, "page", order);
   const view = ctx.view as ArchiveView | undefined;
   target.move = (id: unknown, place: unknown) =>
-    import("../sort.js").then((mod) => mod.move(host, tableName, id, place, view));
+    (sortModule ??= import("../sort.js")).then((mod) => mod.move(host, tableName, id, place, view));
 }
 
 function wrapOrder(

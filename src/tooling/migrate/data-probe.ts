@@ -15,6 +15,9 @@ import { OPTIONAL_CONNECT_SECONDS } from "./optional-read.js";
 import { missingPostgres } from "../cli/outcome.js";
 import type { PlanStep } from "./plan.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+
 /** One `--fill table.column=expression` value. */
 export type Fill = {
   readonly table: string;
@@ -164,7 +167,7 @@ export async function probeTarget(
 ): Promise<readonly ProbeHit[] | "unreachable"> {
   if (requests.length === 0) return [];
   try {
-    const postgres = (await import("postgres")).default;
+    const postgres = (await (postgresModule ??= import("postgres"))).default;
     const sql = postgres(driverUrl(url), {
       max: 1,
       connect_timeout: OPTIONAL_CONNECT_SECONDS,
@@ -272,7 +275,7 @@ export async function readOnlyTarget<T>(
   work: (query: Query) => Promise<T>,
 ): Promise<T | "unreachable"> {
   try {
-    const postgres = (await import("postgres")).default;
+    const postgres = (await (postgresModule ??= import("postgres"))).default;
     // One connection, and no `sql.begin`: that call rejects on any statement that
     // failed inside it, even one the work caught and rolled back to a savepoint.
     const sql = postgres(driverUrl(url), {
@@ -532,7 +535,7 @@ export async function readCommonValues(
 ): Promise<readonly CommonValue[] | "unreachable"> {
   if (columns.length === 0) return [];
   try {
-    const postgres = (await import("postgres")).default;
+    const postgres = (await (postgresModule ??= import("postgres"))).default;
     const sql = postgres(driverUrl(url), {
       max: 1,
       connect_timeout: OPTIONAL_CONNECT_SECONDS,

@@ -13,8 +13,16 @@ import { explainDelivery, queueWarning } from "../../runtime/watch.js";
 import { driverUrl } from "./driver-url.js";
 import { finishQuiet } from "./lost.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let listenPostgresjsModule:
+  | Promise<typeof import("../../runtime/listen-postgresjs.js")>
+  | undefined;
+let watchFeedModule: Promise<typeof import("../../runtime/watch-feed.js")> | undefined;
+
 armListen(1, () =>
-  import("../../runtime/listen-postgresjs.js").then((mod) => mod.openPostgresJsListen),
+  (listenPostgresjsModule ??= import("../../runtime/listen-postgresjs.js")).then(
+    (mod) => mod.openPostgresJsListen,
+  ),
 );
 
 /**
@@ -41,7 +49,7 @@ export async function watchDoctorText(
       ? `watch: push works on this URL (${report.reason}).${through}`
       : `watch: push does not work on this URL (${report.reason}).${through}${fix}`;
     const warning = queueWarning(report.queue);
-    const { feedDoctorText } = await import("../../runtime/watch-feed.js");
+    const { feedDoctorText } = await (watchFeedModule ??= import("../../runtime/watch-feed.js"));
     const feed = await feedDoctorText(pool, namespace);
     const head = warning === undefined ? `${line}\n` : `${line}\n${warning}\n`;
     return `${head}${feed}`;

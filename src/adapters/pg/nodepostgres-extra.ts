@@ -27,6 +27,9 @@ import { commitResetText, joinCommit, joinUnit, markDiscard, resetSession } from
 import { cursorStream } from "./cursor.js";
 import { WireSession, type WireQuery } from "./session.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let batchModule: Promise<typeof import("./batch.js")> | undefined;
+
 /**
  * Checks out one client and clears it on release.
  *
@@ -110,7 +113,7 @@ export async function checkout(held: HeldPool, ownsBatch = false): Promise<Drive
       cleaned = false;
       return guard(() =>
         runCall(isClosed(), options, async (watch: Watch | undefined) => {
-          const { runAtomicBatch } = await import("./batch.js");
+          const { runAtomicBatch } = await (batchModule ??= import("./batch.js"));
           return runAtomicBatch(session, statements, watch, ownsBatch ? joined : undefined);
         }),
       );

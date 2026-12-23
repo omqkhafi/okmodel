@@ -11,6 +11,9 @@ import { driverUrl } from "./driver-url.js";
 import { OPTIONAL_CONNECT_SECONDS } from "./optional-read.js";
 import type { PlanStep } from "./plan.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+
 /**
  * Estimated rows above which an `ACCESS EXCLUSIVE` lock prints a note.
  *
@@ -51,7 +54,7 @@ export async function readRowEstimates(
   tables: readonly string[],
 ): Promise<ReadonlyMap<string, RowEstimate>> {
   // Loaded here so a command that never reaches a target does not need `postgres`.
-  const postgres = (await import("postgres")).default;
+  const postgres = (await (postgresModule ??= import("postgres"))).default;
   const sql = postgres(driverUrl(url), {
     max: 1,
     connect_timeout: OPTIONAL_CONNECT_SECONDS,
