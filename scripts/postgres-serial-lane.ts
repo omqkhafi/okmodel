@@ -35,10 +35,6 @@ export const POSTGRES_SERIAL_LANE: readonly PostgresSerialFile[] = [
   { file: "tests/array-dims-pg.test.ts", reason: "failed beside other files, passes alone" },
   { file: "tests/connect-features-pg.test.ts", reason: REPLAY },
   { file: "tests/observe-query-pg.test.ts", reason: CATCH_UP },
-  {
-    file: "tests/param-parity-pg.test.ts",
-    reason: "one refusal differed beside other files, cause not found; passes alone",
-  },
   { file: "tests/replica-failover-pg.test.ts", reason: CONTAINER },
   { file: "tests/replica-proof-pg.test.ts", reason: CONTAINER },
   { file: "tests/replication.test.ts", reason: REPLAY },
