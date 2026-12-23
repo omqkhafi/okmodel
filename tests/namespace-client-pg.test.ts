@@ -492,6 +492,7 @@ postgresTest(
   60_000,
 );
 
+// One test per PGlite boot: a cold boot takes over a second, and three do not fit one test.
 test("PGlite starts at the namespace and keeps one session path", async () => {
   const dir = catalogDir("alpha");
   const pool = await openPglite({ searchPath: '"alpha"' });
@@ -514,6 +515,10 @@ test("PGlite starts at the namespace and keeps one session path", async () => {
   } finally {
     await pool.close();
   }
+});
+
+test("PGlite opened without a search path still writes to the namespace", async () => {
+  const dir = catalogDir("alpha");
   const bare = await openPglite({});
   try {
     await bare.execute("create schema alpha");
@@ -525,6 +530,10 @@ test("PGlite starts at the namespace and keeps one session path", async () => {
   } finally {
     await bare.close();
   }
+});
+
+test("a PGlite the client opens itself starts at the namespace", async () => {
+  const dir = catalogDir("alpha");
   const own = await connectPglite(undefined, { schema: app, catalogDir: dir });
   await own.connected;
   const path = await raw(
