@@ -9,6 +9,9 @@
 import type { ListenNotify, ListenSocket, ListenTls } from "./client.js";
 import { quoteChannel, withTimeout } from "./listen-socket.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+
 type SqlClient = {
   unsafe(text: string): Promise<unknown>;
   end(options?: { readonly timeout?: number }): Promise<void>;
@@ -28,7 +31,7 @@ export async function openPostgresJsListen(
   onLost: (error: unknown) => void,
   tls?: ListenTls,
 ): Promise<ListenSocket> {
-  const postgres = (await import("postgres")).default as (
+  const postgres = (await (postgresModule ??= import("postgres"))).default as (
     target: string,
     options: Record<string, unknown>,
   ) => SqlClient;

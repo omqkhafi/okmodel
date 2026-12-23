@@ -12,6 +12,9 @@
 import { driverUrl } from "./driver-url.js";
 import { detectPooler, type PoolerDetection } from "./pooler.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let postgresjsModule: Promise<typeof import("../../adapters/pg/postgresjs.js")> | undefined;
+
 /** Clients opened together. */
 const CONCURRENT_CLIENTS = 8;
 /** Statements each client runs while the others run. */
@@ -50,7 +53,7 @@ export async function probeConcurrent(url: string): Promise<PoolerDetection> {
   const hinted = detectPooler({ url });
   if (hinted.pooled) return hinted;
   // Loaded here: `pull.ts` shares this module with `okm import drizzle`, which has no driver.
-  const { open } = await import("../../adapters/pg/postgresjs.js");
+  const { open } = await (postgresjsModule ??= import("../../adapters/pg/postgresjs.js"));
   const pools = Array.from({ length: CONCURRENT_CLIENTS }, () =>
     open({ url: driverUrl(url), max: 1 }),
   );

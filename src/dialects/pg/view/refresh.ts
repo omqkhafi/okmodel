@@ -10,6 +10,9 @@ import type { DriverPool, ExecuteOptions } from "../../../contracts/driver.js";
 import { OkmError, type ErrorStatuses } from "../../../contracts/error.js";
 import type { MapPostgresErrorSchema } from "../errors.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let errorsModule: Promise<typeof import("../errors.js")> | undefined;
+
 /** The client fields a refresh uses. The view hook passes its session. */
 type RefreshHost = {
   readonly pool: DriverPool;
@@ -69,7 +72,7 @@ export async function refreshView(
       throw error;
     }
   } catch (error) {
-    const { mapPostgresError } = await import("../errors.js");
+    const { mapPostgresError } = await (errorsModule ??= import("../errors.js"));
     const mapped = mapPostgresError(error, {
       ...(host.http !== undefined ? { http: host.http } : {}),
       ...(host.includeValues === true ? { includeValues: true } : {}),

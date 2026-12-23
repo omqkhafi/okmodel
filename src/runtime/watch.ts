@@ -68,6 +68,11 @@ import type {
   WatchWake,
 } from "./types.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let closedClientModule: Promise<typeof import("../contracts/closed-client.js")> | undefined;
+let watchFeedModule: Promise<typeof import("./watch-feed.js")> | undefined;
+let withinModule: Promise<typeof import("../contracts/within.js")> | undefined;
+
 /** How long a delivery self-test waits for its private ping. */
 const SELF_TEST_MS = 800;
 
@@ -264,7 +269,7 @@ function assertReady(session: Session, table: string | undefined, parsed: Parsed
 
 /** OKM1805 for a watch or `until` made once `close()` has begun. The module loads only for this. */
 function closedRefusal(session: Session): Promise<never> {
-  return import("../contracts/closed-client.js").then((mod) => {
+  return (closedClientModule ??= import("../contracts/closed-client.js")).then((mod) => {
     throw mod.closedClient(session.http === undefined ? undefined : { http: session.http });
   });
 }
@@ -574,7 +579,7 @@ function openSubscription(
         }
         if (parsed.feed !== undefined && table !== undefined) {
           counts.queries += 1;
-          const { deliverFeed } = await import("./watch-feed.js");
+          const { deliverFeed } = await (watchFeedModule ??= import("./watch-feed.js"));
           const completed = await deliverFeed({
             floor: quiet,
             session,
@@ -685,7 +690,7 @@ function openSubscription(
 
   const releaseLease = (): Promise<void> => {
     if (abandoned || parsed.feed === undefined || table === undefined) return Promise.resolve();
-    return import("./watch-feed.js").then((mod) =>
+    return (watchFeedModule ??= import("./watch-feed.js")).then((mod) =>
       mod.releaseFeed(session, table, parsed.feed?.name ?? "", own),
     );
   };
@@ -714,7 +719,8 @@ function openSubscription(
     }
     // `close()`: a read or the lease write on a dead connection never answers, and the pool that
     // ends it closes after this returns. A handler may be waiting on that same pool.
-    const { CLOSE_GRACE_MS, settledWithin } = await import("../contracts/within.js");
+    const { CLOSE_GRACE_MS, settledWithin } = await (withinModule ??=
+      import("../contracts/within.js"));
     const deadline = (session.closing.deadline ??= performance.now() + CLOSE_GRACE_MS);
     for (;;) {
       const rest = Math.max(0, deadline - performance.now());
@@ -1099,7 +1105,7 @@ function shut(hub: Hub, socket: ListenSocket | undefined): Promise<void> {
  */
 async function socketsClosed(session: Session, hub: Hub | undefined): Promise<void> {
   if (hub?.closed !== true) return;
-  const { settledWithin } = await import("../contracts/within.js");
+  const { settledWithin } = await (withinModule ??= import("../contracts/within.js"));
   const down = Promise.resolve(hub.opening).then(() => hub.gone);
   await settledWithin(down, Math.max(2_000, (session.closing.deadline ?? 0) - performance.now()));
 }

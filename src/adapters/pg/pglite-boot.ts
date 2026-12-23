@@ -7,6 +7,10 @@
 
 import { PGlite, type QueryOptions } from "@electric-sql/pglite";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let pglitePgvectorModule: Promise<typeof import("./pglite-pgvector.js")> | undefined;
+let pgliteWireModule: Promise<typeof import("./pglite-wire.js")> | undefined;
+
 type NoticeEvent = {
   severity?: string | undefined;
   code?: string | undefined;
@@ -30,7 +34,9 @@ export async function loadContrib(
   const loaded: Record<string, unknown> = {};
   for (const name of names) {
     if (name === "vector") {
-      loaded.vector = await (await import("./pglite-pgvector.js")).loadPgvector();
+      loaded.vector = await (
+        await (pglitePgvectorModule ??= import("./pglite-pgvector.js"))
+      ).loadPgvector();
       continue;
     }
     try {
@@ -66,7 +72,7 @@ export async function openPglite(
   readonly options: QueryOptions;
   readonly fail: (error: unknown) => Promise<unknown>;
 }> {
-  const wire = await import("./pglite-wire.js");
+  const wire = await (pgliteWireModule ??= import("./pglite-wire.js"));
   const db = new PGlite({
     ...(driver as object | undefined),
     dataDir,

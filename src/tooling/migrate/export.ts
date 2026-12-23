@@ -19,6 +19,9 @@ import { driverUrl } from "./driver-url.js";
 import type { Finding } from "./lint.js";
 import { projectPath } from "./paths.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+
 /** Snapshot file format. Not the logical schema format. */
 const EXPORT_FORMAT = 1;
 
@@ -276,7 +279,7 @@ export async function assertLiveExternal(
   snapshots: readonly LoadedSnapshot[],
 ): Promise<void> {
   if (snapshots.length === 0 && externalTables(source).length === 0) return;
-  const postgres = (await import("postgres")).default;
+  const postgres = (await (postgresModule ??= import("postgres"))).default;
   const sql = postgres(driverUrl(url), {
     max: 1,
     connect_timeout: 5,

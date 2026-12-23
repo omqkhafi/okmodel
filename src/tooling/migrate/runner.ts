@@ -64,6 +64,9 @@ import {
   type StepBoundary,
 } from "./step-engine.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let partitionProbeModule: Promise<typeof import("./partition-probe.js")> | undefined;
+
 /** One step with its index in the migration file. */
 type RunnableStep = {
   readonly index: number;
@@ -406,7 +409,7 @@ async function runUnit(
   lock: LockRun,
 ): Promise<void> {
   if (unit.steps.some((item) => item.step.sql.includes("okm-partition-rows"))) {
-    const { guardPartitionRows } = await import("./partition-probe.js");
+    const { guardPartitionRows } = await (partitionProbeModule ??= import("./partition-probe.js"));
     await guardPartitionRows(
       connection,
       unit.steps.map((item) => item.step.sql),

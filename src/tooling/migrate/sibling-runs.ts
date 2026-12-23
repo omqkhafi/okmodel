@@ -16,6 +16,10 @@ import { listTargets } from "./policy.js";
 import type { MigrateConfig } from "./config.js";
 import type { SiblingRuns } from "./siblings.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let driverUrlModule: Promise<typeof import("./driver-url.js")> | undefined;
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+
 /**
  * Reads the ledger ids of every configured target that answers.
  *
@@ -32,8 +36,8 @@ export async function readSiblingRuns(config: MigrateConfig): Promise<SiblingRun
   for (const target of listTargets(config)) {
     try {
       const [{ driverUrl }, postgres] = await Promise.all([
-        import("./driver-url.js"),
-        import("postgres"),
+        (driverUrlModule ??= import("./driver-url.js")),
+        (postgresModule ??= import("postgres")),
       ]);
       const sql = postgres.default(driverUrl(target.url), {
         max: 1,

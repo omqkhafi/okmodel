@@ -55,6 +55,11 @@ import type {
 import type { EnsureHeadResult as EnsureHeadResultValue } from "./fleet-config.js";
 import type { FleetRunOptions as FleetRunOptionsValue } from "./fleet-engine.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let fleetEngineModule: Promise<typeof import("./fleet-engine.js")> | undefined;
+let recycleNamedModule: Promise<typeof import("./recycle-named.js")> | undefined;
+let optionModule: Promise<typeof import("../../contracts/option.js")> | undefined;
+
 /**
  * Applies a fleet. The same engine as `okm migrate apply --fleet`.
  *
@@ -66,11 +71,11 @@ export async function* applyFleet(
   fleet: FleetConfigValue,
   options: FleetRunOptionsValue = {},
 ): AsyncGenerator<FleetEventValue, void, void> {
-  const { applyFleet: run } = await import("./fleet-engine.js");
+  const { applyFleet: run } = await (fleetEngineModule ??= import("./fleet-engine.js"));
   try {
     yield* run(fleet, options);
   } finally {
-    await (await import("./recycle-named.js")).recycleNamed();
+    await (await (recycleNamedModule ??= import("./recycle-named.js"))).recycleNamed();
   }
 }
 
@@ -89,7 +94,7 @@ export type EnsureHeadOptions = FleetRunOptionsValue & {
  * @returns Applied ids and text with the URL removed
  */
 export async function ensureHead(options: EnsureHeadOptions): Promise<EnsureHeadResultValue> {
-  const { closedKeys, refuseValue } = await import("../../contracts/option.js");
+  const { closedKeys, refuseValue } = await (optionModule ??= import("../../contracts/option.js"));
   if (typeof options !== "object" || options === null || Array.isArray(options)) {
     refuseValue(
       "ensureHead()",
@@ -128,10 +133,10 @@ export async function ensureHead(options: EnsureHeadOptions): Promise<EnsureHead
     );
   }
   const { url, ...rest } = options;
-  const { ensureHead: run } = await import("./fleet-engine.js");
+  const { ensureHead: run } = await (fleetEngineModule ??= import("./fleet-engine.js"));
   try {
     return await run(url, rest);
   } finally {
-    await (await import("./recycle-named.js")).recycleNamed();
+    await (await (recycleNamedModule ??= import("./recycle-named.js"))).recycleNamed();
   }
 }

@@ -60,6 +60,9 @@ import {
 import { refusePrototypeKey } from "./result-name.js";
 import { decodeSqlNumber, emitSqlSelect, type NameHook } from "./sql-fragment.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let operatorSqlModule: Promise<typeof import("./operator-sql.js")> | undefined;
+
 type Verb = "count" | "exists" | "sum" | "avg" | "min" | "max";
 
 const VERBS: readonly string[] = ["count", "exists", "sum", "avg", "min", "max"];
@@ -223,7 +226,7 @@ export async function attach(schema: QuerySchema, call: ReadCall): Promise<ReadC
   const lazy = ctx.groups.some((group) =>
     group.aggs.some((agg) => agg.where !== undefined && needsOperatorSql(group.child, agg.where)),
   );
-  if (lazy) await import("./operator-sql.js");
+  if (lazy) await (operatorSqlModule ??= import("./operator-sql.js"));
   return { ...call, computed: info, build: statement };
 }
 

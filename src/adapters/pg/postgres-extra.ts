@@ -30,6 +30,9 @@ import { OUTCOME_SQL, outcomeOf } from "./outcome.js";
 import { joinCommit, joinUnit, markDiscard } from "./reserved.js";
 import { resultFrom, rowsFrom } from "./result.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let batchModule: Promise<typeof import("./batch.js")> | undefined;
+
 const RESET_ALL = "RESET ALL";
 const UNLOCK = "SELECT pg_advisory_unlock_all()";
 
@@ -116,7 +119,7 @@ export async function checkout(
       remember(options?.timeout);
       return guard(() =>
         runCall(pool.isClosed(), options, async (watch: Watch | undefined) => {
-          const { runAtomicBatch } = await import("./batch.js");
+          const { runAtomicBatch } = await (batchModule ??= import("./batch.js"));
           return runAtomicBatch(session, statements, watch, ownsBatch ? joined : undefined);
         }),
       );

@@ -118,6 +118,12 @@ import { refuseBlocking, weightedSteps } from "./weight.js";
 import { syncSessionKeys, type SessionKeyRow } from "./session-keys.js";
 import { headTenancyRecord, writeTenancyRecord, type TenancyRecord } from "./tenancy-record.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let partitionMaintainModule: Promise<typeof import("./partition-maintain.js")> | undefined;
+let dataSpliceModule: Promise<typeof import("./data-splice.js")> | undefined;
+let dataProbeModule: Promise<typeof import("./data-probe.js")> | undefined;
+let rowViolationsModule: Promise<typeof import("./row-violations.js")> | undefined;
+
 /** One step with its index in the migration file. */
 export type IndexedStep = {
   readonly index: number;
@@ -744,7 +750,8 @@ async function runResolved(
     },
   });
   if (built !== undefined) {
-    const { ensurePartitionWindow } = await import("./partition-maintain.js");
+    const { ensurePartitionWindow } = await (partitionMaintainModule ??=
+      import("./partition-maintain.js"));
     await ensurePartitionWindow({
       url: target.url,
       catalog: built.catalog,
@@ -1567,8 +1574,9 @@ async function refuseEmptyRequired(
       pending.has(migration.id) && migration.steps.some((step) => step.sql.includes("not null")),
   );
   if (!interesting) return;
-  const { unfilledError, unfilledRequired } = await import("./data-splice.js");
-  const { hasRows, probeConnection } = await import("./data-probe.js");
+  const { unfilledError, unfilledRequired } = await (dataSpliceModule ??=
+    import("./data-splice.js"));
+  const { hasRows, probeConnection } = await (dataProbeModule ??= import("./data-probe.js"));
   for (const migration of request.migrations) {
     if (!pending.has(migration.id)) continue;
     const gaps = unfilledRequired(migration.steps);
@@ -1758,7 +1766,7 @@ async function refuseStoredRows(
     applyUnits(migration, done).flatMap((unit) => unit.steps.map((item) => item.step)),
   );
   if (!steps.some((step) => /\bconstraint\b/i.test(step.sql))) return;
-  const { refuseRowViolations } = await import("./row-violations.js");
+  const { refuseRowViolations } = await (rowViolationsModule ??= import("./row-violations.js"));
   await refuseRowViolations(
     async (text, params) => (await connection.execute(text, params)).rows.map((row) => [...row]),
     concreteSchema(request),

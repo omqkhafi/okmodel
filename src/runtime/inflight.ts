@@ -7,6 +7,9 @@
 
 import type { DriverPool } from "../contracts/driver.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let lazyErrorsModule: Promise<typeof import("../adapters/lazy-errors.js")> | undefined;
+
 /**
  * Throws OKM1111 when `timeout` is positive and the driver cannot cancel.
  *
@@ -18,6 +21,6 @@ export async function refuseUncancellableTimeout(
   timeout: number | undefined,
 ): Promise<void> {
   if (pool.capabilities.cancel === true || timeout === undefined || !(timeout > 0)) return;
-  const { refused } = await import("../adapters/lazy-errors.js");
+  const { refused } = await (lazyErrorsModule ??= import("../adapters/lazy-errors.js"));
   await refused();
 }

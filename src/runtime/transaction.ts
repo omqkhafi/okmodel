@@ -35,6 +35,9 @@ import { fail, isRecord, rejectKeys, WAIT_FIX } from "./plan.js";
 import { outcomeOption } from "./tx-outcome.js";
 import type { CallOptions, TxOptions } from "./types.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let txProbeModule: Promise<typeof import("./tx-probe.js")> | undefined;
+
 /** The hookm calls a transaction makes. A plain object, so the bundle needs no namespace helper. */
 const hookm = { phase, report };
 
@@ -790,7 +793,7 @@ async function commit(
     const seen =
       id === undefined
         ? undefined
-        : await import("./tx-probe.js").then((mod) =>
+        : await (txProbeModule ??= import("./tx-probe.js")).then((mod) =>
             mod.settle(bare(session.pool), id, () => frame.stopped !== undefined),
           );
     if (seen === "committed") {

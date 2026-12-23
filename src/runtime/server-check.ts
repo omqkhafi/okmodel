@@ -19,6 +19,13 @@ import { historyOrder, quoteSchema } from "./namespace.js";
 import type { EmitCarrier } from "./observe-types.js";
 import type { CatalogArtifact } from "./types.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let limitsModule: Promise<typeof import("./limits.js")> | undefined;
+let timeModule: Promise<typeof import("../dialects/pg/time.js")> | undefined;
+let errorsModule: Promise<typeof import("../dialects/pg/errors.js")> | undefined;
+let presetsModule: Promise<typeof import("./presets.js")> | undefined;
+let driftModule: Promise<typeof import("./drift.js")> | undefined;
+
 /**
  * The three settings that change how a read decodes: `DateStyle`,
  * `IntervalStyle`, and `extra_float_digits`.
@@ -196,10 +203,11 @@ export async function acceptServer(
   handleOf: (table: string) => object,
   namespace: string,
 ): Promise<void> {
-  if (source.limits !== undefined) (await import("./limits.js")).assertLimits(source.limits);
+  if (source.limits !== undefined)
+    (await (limitsModule ??= import("./limits.js"))).assertLimits(source.limits);
   // Date and time decoders stay out of every graph until a client connects.
   if (Object.values(schema.model).some((table) => table.columns.some((c) => c.time))) {
-    await (await import("../dialects/pg/time.js")).loadTimeCodecs();
+    await (await (timeModule ??= import("../dialects/pg/time.js"))).loadTimeCodecs();
   }
   if (onWrite !== undefined) {
     const { assertObserveKeys, observeKeyList } = (onWrite as EmitCarrier)["~keys"];
@@ -215,13 +223,13 @@ export async function acceptServer(
     });
     rows = result.rows;
   } catch (error) {
-    const { mapPostgresError } = await import("../dialects/pg/errors.js");
+    const { mapPostgresError } = await (errorsModule ??= import("../dialects/pg/errors.js"));
     throw mapPostgresError(error, mapOptions(http, false, schema));
   }
   // A preset named like a member of its table's handle would hide that member. Fail before the first query.
   for (const name in schema.model) {
     if (schema.model[name]?.presets !== undefined) {
-      (await import("./presets.js")).checkHandles(schema, handleOf);
+      (await (presetsModule ??= import("./presets.js"))).checkHandles(schema, handleOf);
       break;
     }
   }
@@ -252,7 +260,7 @@ export async function acceptServer(
       );
     }
   } else {
-    const { assertCompatible } = await import("./drift.js");
+    const { assertCompatible } = await (driftModule ??= import("./drift.js"));
     try {
       await assertCompatible(pool, schema, recorded, source, options, namespace);
     } catch (error) {

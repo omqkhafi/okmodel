@@ -6,6 +6,7 @@
 
 type ErrorModule = typeof import("./lazy-errors.js");
 
+// One `import()` for every caller: Bun can run the callbacks of two out of order.
 let loading: Promise<ErrorModule> | undefined;
 
 /**
@@ -27,7 +28,7 @@ export function driverErrors(): Promise<ErrorModule> {
  * @returns A rejected promise
  */
 export function rejectClosed(): Promise<never> {
-  return import("./lazy-errors.js").then((mod) => mod.closed());
+  return driverErrors().then((mod) => mod.closed());
 }
 
 /**
@@ -39,7 +40,7 @@ export function rejectClosed(): Promise<never> {
  * @returns A rejected promise
  */
 export function rejectUncancellable(): Promise<never> {
-  return import("./lazy-errors.js").then((mod) => mod.refused());
+  return driverErrors().then((mod) => mod.refused());
 }
 
 /**

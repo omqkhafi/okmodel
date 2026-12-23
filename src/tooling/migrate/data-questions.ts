@@ -25,6 +25,9 @@ import {
 } from "./data-probe.js";
 import { columnSwaps, requiredChanges, type ColumnSwap, type RequiredChange } from "./plan.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let dataCheckModule: Promise<typeof import("./data-check.js")> | undefined;
+
 type Ask = (label: string) => Promise<string>;
 type Write = (text: string) => void;
 
@@ -226,7 +229,7 @@ export async function decideFills(input: {
     fills.push({ table: change.table, column: change.column, expression: choice });
   }
   if (input.mode === "generate" && input.url !== undefined && reached && fills.length > 0) {
-    const { checkExpression } = await import("./data-check.js");
+    const { checkExpression } = await (dataCheckModule ??= import("./data-check.js"));
     for (const fill of fills) {
       const change = changes.find(
         (item) => item.table === fill.table && item.column === fill.column,

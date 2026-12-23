@@ -15,6 +15,14 @@ import { compileInputOf } from "../dialects/pg/constraint-index.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
 import { artifactDir, readText } from "./artifact-file.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let catalogCacheModule: Promise<typeof import("./catalog-cache.js")> | undefined;
+let documentModule: Promise<typeof import("../contracts/catalog/document.js")> | undefined;
+let driftDetailModule: Promise<typeof import("./drift-detail.js")> | undefined;
+let generatedPrintModule: Promise<typeof import("../dialects/pg/generated-print.js")> | undefined;
+let placeCatalogModule: Promise<typeof import("../dialects/pg/place-catalog.js")> | undefined;
+let catalogCompileModule: Promise<typeof import("../dialects/pg/catalog-compile.js")> | undefined;
+
 export { artifactDir } from "./artifact-file.js";
 
 /** Build artifact `okm build` wrote. */
@@ -50,11 +58,12 @@ export async function assertCompatible(
 ): Promise<void> {
   const code = await codeHash(schema, source, namespace);
   if (code.hash === recordedHash) return;
-  const { loadOnce } = await import("./catalog-cache.js");
+  const { loadOnce } = await (catalogCacheModule ??= import("./catalog-cache.js"));
   if (code.artifact !== undefined) {
     const artifact = code.artifact;
     await loadOnce(`text\0${artifact.hash}`, async () => {
-      const { loadTrustedCatalog } = await import("../contracts/catalog/document.js");
+      const { loadTrustedCatalog } = await (documentModule ??=
+        import("../contracts/catalog/document.js"));
       loadTrustedCatalog(artifact.text, artifact.hash);
     });
   } else if (code.fromFile) {
@@ -69,11 +78,12 @@ export async function assertCompatible(
           },
         });
       }
-      const { loadTrustedCatalog } = await import("../contracts/catalog/document.js");
+      const { loadTrustedCatalog } = await (documentModule ??=
+        import("../contracts/catalog/document.js"));
       loadTrustedCatalog(text, code.hash);
     });
   }
-  const { assertDrift } = await import("./drift-detail.js");
+  const { assertDrift } = await (driftDetailModule ??= import("./drift-detail.js"));
   await assertDrift(pool, code.hash, recordedHash, options, namespace);
 }
 
@@ -95,8 +105,9 @@ async function codeHash(
   }
   const listed = await readHashFile(source.catalogDir);
   if (listed !== undefined) return { hash: listed, fromFile: true };
-  const { sealGenerated } = await import("../dialects/pg/generated-print.js");
-  const { catalogHash } = await import("../contracts/catalog/document.js");
+  const { sealGenerated } = await (generatedPrintModule ??=
+    import("../dialects/pg/generated-print.js"));
+  const { catalogHash } = await (documentModule ??= import("../contracts/catalog/document.js"));
   const catalog = await schemaCatalog(schema);
   sealGenerated(catalog);
   return { hash: catalogHash(await placed(schema, catalog, namespace)), fromFile: false };
@@ -111,7 +122,8 @@ async function codeHash(
  */
 async function placed(schema: QuerySchema, source: Catalog, namespace: string): Promise<Catalog> {
   if (!Object.values(schema.model).some((table) => table.namespace !== undefined)) return source;
-  const { declaredPlacement, placeCatalog } = await import("../dialects/pg/place-catalog.js");
+  const { declaredPlacement, placeCatalog } = await (placeCatalogModule ??=
+    import("../dialects/pg/place-catalog.js"));
   const declared = declaredPlacement(schema);
   return placeCatalog(source, namespace, new Map(), declared.functions, declared.tables);
 }
@@ -120,7 +132,8 @@ async function schemaCatalog(schema: QuerySchema): Promise<Catalog> {
   const input = compileInputOf(schema);
   if (input !== undefined) {
     // D365. A bundler inlines this import. An artifact returns before schemaCatalog.
-    const { compileCatalog } = await import("../dialects/pg/catalog-compile.js");
+    const { compileCatalog } = await (catalogCompileModule ??=
+      import("../dialects/pg/catalog-compile.js"));
     return compileCatalog(input);
   }
   const value: unknown = Reflect.get(schema, "catalog");

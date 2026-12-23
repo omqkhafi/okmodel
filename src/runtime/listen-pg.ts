@@ -8,6 +8,10 @@
 import type { ListenNotify, ListenSocket, ListenTls } from "./client.js";
 import { quoteChannel, withTimeout } from "./listen-socket.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let pgModule: Promise<typeof import("pg")> | undefined;
+let startupClientModule: Promise<typeof import("../adapters/pg/startup-client.js")> | undefined;
+
 type PgClient = {
   connect(): Promise<void>;
   query(text: string): Promise<unknown>;
@@ -35,7 +39,7 @@ export async function openPgListen(
   onLost: (error: unknown) => void,
   tls?: ListenTls,
 ): Promise<ListenSocket> {
-  const pg = (await import("pg")).default as unknown as {
+  const pg = (await (pgModule ??= import("pg"))).default as unknown as {
     Client: new (config: {
       connectionString: string;
       application_name: string;
@@ -43,7 +47,8 @@ export async function openPgListen(
       connectionTimeoutMillis: number;
     }) => PgClient;
   };
-  const { startupClient } = await import("../adapters/pg/startup-client.js");
+  const { startupClient } = await (startupClientModule ??=
+    import("../adapters/pg/startup-client.js"));
   const Client = startupClient(pg.Client as never) as typeof pg.Client;
   const client = new Client({
     connectionString: url,

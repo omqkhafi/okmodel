@@ -24,6 +24,9 @@ import { isFragmentParts, type FragmentPart } from "./fragment.js";
 import { isOperator, operatorName, operatorValue } from "../operators.js";
 import type { TenantCall, TenancyText } from "../tenancy.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let callScopeModule: Promise<typeof import("../../../contracts/call-scope.js")> | undefined;
+
 /**
  * What `explain()` returns.
  *
@@ -425,7 +428,7 @@ async function compileCall(
   if (callGuard !== undefined) {
     // Loaded here, not by the lane module. The lane shares a chunk with schema(),
     // so a static import would put this file on the featureless graph.
-    const { withScope } = await import("../../../contracts/call-scope.js");
+    const { withScope } = await (callScopeModule ??= import("../../../contracts/call-scope.js"));
     callGuard(withScope({ kind: "raw", method: "raw", table: lane.table }, lane.session, trust));
   }
   const kind = readClass(statement);

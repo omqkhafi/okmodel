@@ -12,6 +12,9 @@ import { formatLiveEventTriggers, readEventTriggers } from "./event-check.js";
 import type { MigrateConfig } from "./config.js";
 import type { ProjectContext } from "./paths.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let projectModule: Promise<typeof import("./project.js")> | undefined;
+
 /** One grant row. */
 type AccessGrant = {
   readonly role: string;
@@ -219,7 +222,7 @@ async function declaredEventTriggers(
   project: ProjectContext | undefined,
 ): Promise<ReadonlySet<string> | undefined> {
   if (project === undefined) return undefined;
-  const { loadBuiltSchema } = await import("./project.js");
+  const { loadBuiltSchema } = await (projectModule ??= import("./project.js"));
   const built = await loadBuiltSchema(project.cwd, config);
   const names = new Set<string>();
   for (const object of built.catalog.objects) {

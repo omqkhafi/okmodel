@@ -32,6 +32,10 @@ import type { SessionContext } from "../session/index.js";
 import type { Connected } from "../types.js";
 import type { NeonConnectOptions } from "./neon.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let withinModule: Promise<typeof import("../../contracts/within.js")> | undefined;
+let errorsModule: Promise<typeof import("../../dialects/pg/errors.js")> | undefined;
+
 type Bound = {
   readonly signal: AbortSignal | undefined;
   readonly timeout: number | undefined;
@@ -116,7 +120,7 @@ function admit<S extends QuerySchema, C extends SessionContext | undefined>(
       shut && !checking ? rejectClosed() : pool.batch(statements, call),
     stats: () => pool.stats(),
     close: async (graceMs?: number) => {
-      const { closeAfterCheck } = await import("../../contracts/within.js");
+      const { closeAfterCheck } = await (withinModule ??= import("../../contracts/within.js"));
       await closeAfterCheck(
         settled!,
         graceMs,
@@ -224,7 +228,7 @@ type SocketClient = {
 };
 
 function mapOpen(error: unknown): Promise<never> {
-  return import("../../dialects/pg/errors.js").then((mod) =>
+  return (errorsModule ??= import("../../dialects/pg/errors.js")).then((mod) =>
     Promise.reject(mod.mapPostgresError(error)),
   );
 }

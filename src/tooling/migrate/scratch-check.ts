@@ -13,6 +13,9 @@
 import { OkmError } from "../../contracts/error.js";
 import { driverUrl } from "./driver-url.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+
 /** The server accepted every statement, or refused one. `unverified` marks a skip. */
 export type ScratchVerdict =
   | { readonly ok: true; readonly unverified?: true }
@@ -116,7 +119,7 @@ async function pglite(): Promise<Runner | undefined> {
 }
 
 async function provisioned(url: string): Promise<Runner> {
-  const postgres = (await import("postgres")).default;
+  const postgres = (await (postgresModule ??= import("postgres"))).default;
   const sql = postgres(driverUrl(url), { max: 1, idle_timeout: 1, onnotice: () => {} });
   return {
     async run(list) {

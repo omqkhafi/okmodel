@@ -18,6 +18,9 @@ import {
 import { closingParen } from "../../dialects/sql-scan.js";
 import { driverUrl } from "./driver-url.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+
 type Execute = (
   text: string,
   params?: readonly string[],
@@ -76,7 +79,7 @@ export async function refuseGeneratedRowsOnTarget(
   steps: readonly { readonly sql: string }[],
 ): Promise<void> {
   if (!steps.some((step) => parseGeneratedStep(step.sql, schema) !== undefined)) return;
-  const postgres = (await import("postgres")).default;
+  const postgres = (await (postgresModule ??= import("postgres"))).default;
   const sql = postgres(driverUrl(url), {
     max: 1,
     connect_timeout: 3,

@@ -62,6 +62,9 @@ import { verifyPulled } from "./pull-verify.js";
 import { loadBuiltSchema, loadConfig } from "./project.js";
 import type { MigrateConfig } from "./config.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+
 /** What `okm pull` prints, and the objects the files leave out. */
 export type PullResult = {
   /** Report text, including the trailing newline. */
@@ -99,7 +102,7 @@ export async function pullProject(
   assertTargetPolicy(target, "pull", false);
   const layout = layoutOf(cwd, config.schema, config.tables, flags.out);
   // Loaded here: `okm import drizzle` shares this module and needs no database.
-  const postgres = (await import("postgres")).default;
+  const postgres = (await (postgresModule ??= import("postgres"))).default;
   const sql = postgres(driverUrl(target.url), {
     max: 1,
     connect_timeout: 5,

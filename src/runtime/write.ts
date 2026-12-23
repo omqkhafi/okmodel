@@ -62,6 +62,12 @@ import { readsAs } from "./numeric-type.js";
 import type { ObservingSlot } from "./observe-emit.js";
 import type { QueryCarrier } from "./observe-types.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let exposureModule: Promise<typeof import("./exposure.js")> | undefined;
+let presetsModule: Promise<typeof import("./presets.js")> | undefined;
+let versionModule: Promise<typeof import("./version.js")> | undefined;
+let sortModule: Promise<typeof import("./sort.js")> | undefined;
+
 registerFailFix(
   "OKM1102",
   "Pass a predicate. An undefined-only where is the same as an empty filter.",
@@ -454,7 +460,7 @@ function redactStatements(
   statements: readonly Statement[],
 ): Promise<readonly Statement[]> {
   if (schema.model[table]?.conceal !== true) return Promise.resolve(statements);
-  return import("./exposure.js").then(({ redactParams }) => {
+  return (exposureModule ??= import("./exposure.js")).then(({ redactParams }) => {
     let changed = false;
     const next = statements.map((statement) => {
       if (statement.params === undefined) return statement;
@@ -558,7 +564,7 @@ async function planWrite(
     );
   }
   if (mods.uses !== undefined && op !== "insert") {
-    const { resolve } = await import("./presets.js");
+    const { resolve } = await (presetsModule ??= import("./presets.js"));
     mods = { ...mods, presets: resolve(schema, tableName, mods.uses).wheres };
   }
   const record = isRecord(options) ? options : {};
@@ -574,7 +580,7 @@ async function planWrite(
   }
   if (op === "update") {
     if (traitNamed(table, "versioned")) {
-      const { planVersioned } = await import("./version.js");
+      const { planVersioned } = await (versionModule ??= import("./version.js"));
       return withRowFilters(scope, mods.archive, () => {
         noteArchive(table, mods.archive);
         const planned = planVersioned(schema, table, input, record, mods);
@@ -667,7 +673,7 @@ async function planInsert(
       rows.map((row) => keyWire(conflict.columns, row)),
     );
   }
-  const sortMod = sorting ? await import("./sort.js") : undefined;
+  const sortMod = sorting ? await (sortModule ??= import("./sort.js")) : undefined;
   const chunks = chunkRows(rows.map((row) => cellsFor(columns, row)));
   const statements: Statement[] = [];
   const quiet: number[] = [];

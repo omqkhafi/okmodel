@@ -10,6 +10,7 @@
 import { expect, test } from "bun:test";
 
 import { runCall } from "../src/adapters/pg/call.js";
+import { checkout } from "../src/adapters/pg/nodepostgres-extra.js";
 import { noticeBuffer, WireSession, type WireQuery } from "../src/adapters/pg/session.js";
 import { PgSession } from "../src/adapters/pg/postgresjs.js";
 
@@ -75,4 +76,33 @@ test("statements with a timeout are sent in call order", async () => {
   }
   await Promise.all(calls);
   expect(order).toEqual(sent);
+});
+
+test("batches on one connection are sent in call order", async () => {
+  const order: string[] = [];
+  const client = {
+    query: ({ text }: { text: string }) => {
+      if (text.startsWith("select")) order.push(text);
+      return Promise.resolve({ rows: [], fields: [], rowCount: 0 });
+    },
+    on: () => undefined,
+    removeListener: () => undefined,
+    release: () => undefined,
+  };
+  const connection = await checkout({
+    pool: { connect: () => Promise.resolve(client) },
+    acquireMs: undefined,
+    counters: { reserved: 0, busy: 0, reservedBusy: 0, waiting: 0 },
+    notices: noticeBuffer(),
+    names: undefined,
+    isClosed: () => false,
+    searchPath: undefined,
+  } as never);
+  const batches: Promise<unknown>[] = [];
+  for (const index of sent) {
+    batches.push(connection.batch([{ text: `select ${index}` }]));
+    await new Promise((resume) => setImmediate(resume));
+  }
+  await Promise.all(batches);
+  expect(order).toEqual(sent.map((index) => `select ${index}`));
 });

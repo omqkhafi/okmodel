@@ -9,6 +9,9 @@ import type { DriverFailureKind, ExecuteOptions } from "../../contracts/driver.j
 import { rejectCancelled, rejectClosed, rejectTimedOut } from "../failure.js";
 import type { Gate } from "./named-gate.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let namedGateModule: Promise<typeof import("./named-gate.js")> | undefined;
+
 let watching: Promise<typeof import("./watch.js")> | undefined;
 
 /** A signal plus the reason it aborted. */
@@ -115,7 +118,9 @@ export type Names = {
 export function lazyNames(label: string): Names {
   const names: Names = {
     gate: undefined,
-    load: import("./named-gate.js").then((mod) => (names.gate = mod.createGate({ label }))),
+    load: (namedGateModule ??= import("./named-gate.js")).then(
+      (mod) => (names.gate = mod.createGate({ label })),
+    ),
   };
   return names;
 }

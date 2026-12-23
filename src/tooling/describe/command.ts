@@ -29,6 +29,9 @@ import {
   type RawSession,
 } from "./sync.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let lockModule: Promise<typeof import("./lock.js")> | undefined;
+
 /** What `okm raw sync` prints. */
 export type RawSyncResult = {
   readonly lock: string;
@@ -122,7 +125,7 @@ export async function rawOnlineCheck(
   if (calls.length === 0) return;
   const text = readRawLock(projectPath(cwd, config.out ?? ".okm"));
   if (text === undefined) return;
-  const { parseLock } = await import("./lock.js");
+  const { parseLock } = await (lockModule ??= import("./lock.js"));
   const opened = await openSession(url, { allowPooler });
   try {
     await assertRawFresh(calls, parseLock(text), opened.session);

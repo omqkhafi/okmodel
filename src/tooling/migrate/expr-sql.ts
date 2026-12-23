@@ -18,6 +18,9 @@ import { isOperator, operatorName, operatorValue, tag } from "../../dialects/pg/
 import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
 import { emitWhere, indexes, type Indexed, type Sink } from "../../runtime/plan.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let operatorSqlModule: Promise<typeof import("../../runtime/operator-sql.js")> | undefined;
+
 /** The table an expression sits on. Needed for a `where` object inside it. */
 type PrintTable = {
   readonly schema: QuerySchema;
@@ -43,7 +46,7 @@ const MARK = "\u0001";
  * @returns The condition without the word `where`. `true` for an empty object
  */
 export async function printWhere(on: PrintTable, where: unknown): Promise<string> {
-  await import("../../runtime/operator-sql.js");
+  await (operatorSqlModule ??= import("../../runtime/operator-sql.js"));
   return whereSql(on, where);
 }
 
@@ -55,7 +58,7 @@ export async function printWhere(on: PrintTable, where: unknown): Promise<string
  * @returns SQL, parenthesized where precedence could matter
  */
 export async function printExpr(expr: Expr, on?: PrintTable): Promise<string> {
-  await import("../../runtime/operator-sql.js");
+  await (operatorSqlModule ??= import("../../runtime/operator-sql.js"));
   return nodeSql(nodeOf(expr), on);
 }
 

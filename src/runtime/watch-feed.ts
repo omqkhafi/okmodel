@@ -27,6 +27,9 @@ import {
   type NamedCall,
 } from "./watch-rows.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let transactionModule: Promise<typeof import("./transaction.js")> | undefined;
+
 const PAGE = 1_000;
 const MAX_PAGES = 20;
 
@@ -551,7 +554,7 @@ async function deliver(
     if (!(await run({ ...env, client: undefined }))) return false;
     return advance(input.session.pool, feed, held, from, to);
   }
-  const { tx } = await import("./transaction.js");
+  const { tx } = await (transactionModule ??= import("./transaction.js"));
   const refused = new Error("The feed lease is lost.");
   try {
     return (await tx(input.session, [

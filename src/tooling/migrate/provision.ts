@@ -18,6 +18,9 @@ import { readReference } from "./reference.js";
 import { headTenancyRecord } from "./tenancy-record.js";
 import { otherMetaReaders } from "./ledger.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let applyModule: Promise<typeof import("./apply.js")> | undefined;
+
 /** Keys of {@link ProvisionOptions}. `project` is the old name of `cwd`. */
 const PROVISION = ["cwd", "config", "target", "allowProtected", "allowPooler"];
 const PROJECT_IS_CWD = { project: "cwd" };
@@ -69,7 +72,7 @@ export async function provision(options: ProvisionOptions = {}): Promise<string>
   }
   const built = await loadBuiltSchema(cwd, config);
   const tenancy = headTenancyRecord(built, config, head.catalogHash);
-  const { applyTarget, backfillTiming } = await import("./apply.js");
+  const { applyTarget, backfillTiming } = await (applyModule ??= import("./apply.js"));
   const report = await applyTarget({
     url: selected.url,
     target: selected.name,

@@ -62,6 +62,10 @@ import { inspectTargetHistory, type StepProgress } from "./status.js";
 import type { StepWeight } from "./classify.js";
 import { durationPhrase } from "./weight.js";
 
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let postgresModule: Promise<typeof import("postgres")> | undefined;
+let driftModule: Promise<typeof import("./drift.js")> | undefined;
+
 /** Options for {@link applyFleet}, {@link statusFleet}, and {@link planFleet}. */
 export type FleetRunOptions = {
   /** Project directory. Defaults to the process cwd. */
@@ -587,7 +591,7 @@ async function readConnected(
   drift: boolean,
   allowPooler: boolean,
 ): Promise<Reading> {
-  const postgres = (await import("postgres")).default;
+  const postgres = (await (postgresModule ??= import("postgres"))).default;
   const sql = postgres(driverUrl(target.url, "okmodel-fleet"), {
     max: 1,
     connect_timeout: CONNECT_SECONDS,
@@ -657,7 +661,7 @@ async function isDrifted(
   loaded: Loaded,
   allowPooler: boolean,
 ): Promise<boolean> {
-  const { assertAuthorDrift } = await import("./drift.js");
+  const { assertAuthorDrift } = await (driftModule ??= import("./drift.js"));
   try {
     await assertAuthorDrift(
       url,
