@@ -67,7 +67,8 @@ export async function openPostgresJsListen(
     },
     async close() {
       lost = true;
-      await sql.end({ timeout: 5 });
+      // A dead peer never answers, so the socket is dropped after a second.
+      await sql.end({ timeout: 1 });
     },
   };
 }

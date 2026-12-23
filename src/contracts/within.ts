@@ -1,4 +1,11 @@
-/** A bounded wait, for `close()`. */
+/** The bounds of `close()`. */
+
+/**
+ * How long `close()` gives what the caller has running, a statement or a `watch` handler,
+ * counted from the call. postgres.js `end({ timeout })` took the same five seconds before the
+ * other adapters had a bound (decision:close-ends-what-is-still-open-after-five-seconds).
+ */
+export const CLOSE_GRACE_MS = 5_000;
 
 /**
  * Waits for `work` to settle, for at most `ms`. The timer never outlives the wait.

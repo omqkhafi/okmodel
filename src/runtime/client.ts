@@ -176,6 +176,8 @@ export type Session = {
   readonly closing: {
     current: Promise<void> | undefined;
     early: boolean;
+    /** When a stopping watch stops waiting for its handler, on `performance.now()`. */
+    deadline?: number;
     /** The startup check, until it settles. */
     check?: Promise<unknown> | undefined;
     /**
@@ -1099,6 +1101,10 @@ export async function openRegisteredListen(
  * Stops every watch and listener on this client and its scoped clients, then closes the pool if the client opened it.
  * See decision:the-change-feed-and-close-tell-the-truth.
  *
+ * A watch handler and the statements in flight share one five second grace, counted from the
+ * call: a handler still running at the end of it is no longer waited for, and the pool then
+ * ends what it was waiting on.
+ *
  * A startup check that has not settled gets one second, then the pool ends with no grace: every
  * call waits for the check, so nothing but the client's own query is in it
  * (decision:close-ends-what-is-still-open-after-five-seconds).
@@ -1117,8 +1123,11 @@ async function closeClient(session: Session): Promise<void> {
   const stuck =
     check !== undefined &&
     !(await (await import("../contracts/within.js")).settledWithin(check, 1_000));
+  // What a stopped watch used of the grace is not given again. The floor lets idle sockets close.
+  const { deadline } = session.closing;
+  const left = deadline === undefined ? undefined : Math.max(100, deadline - performance.now());
   // Every adapter's `close` takes a grace. A pool with none ignores it.
-  await (session.pool as { close(graceMs?: number): Promise<void> }).close(stuck ? 0 : undefined);
+  await (session.pool as { close(graceMs?: number): Promise<void> }).close(stuck ? 0 : left);
 }
 
 /**
@@ -1126,7 +1135,7 @@ async function closeClient(session: Session): Promise<void> {
  *
  * `start` runs now, so a bad argument or a known mistake throws at the call.
  * A held subscription (a table watch or a channel listener) is also stopped by
- * `close()`, which waits for the handler that is running. A failure while the
+ * `close()`, which waits up to five seconds for the handler that is running. A failure while the
  * subscription is running still goes to `onError`, except a known mistake,
  * which ends it.
  *

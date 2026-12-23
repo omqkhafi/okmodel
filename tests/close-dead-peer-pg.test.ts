@@ -4,10 +4,11 @@
  * The proxy forwards a statement and drops everything that comes back, so the statement is
  * in flight for good. `close()` still returns, the statement rejects, and no socket stays open.
  * The startup check is the client's own query and gets one second. A statement of the
- * caller gets five.
+ * caller gets five. A `watch` or `listen` handler waiting on such a statement gets the same
+ * five: `close()` then leaves it, the statement rejects, and every later one is refused.
  */
 
-import { afterAll, beforeAll, expect } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { DriverError } from "../src/adapters/error.js";
@@ -18,7 +19,9 @@ import { open as openPostgresJs } from "../src/adapters/pg/postgresjs.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { connect as connectNeon } from "../src/runtime/pg/neon.js";
+import { listen } from "../src/runtime/pg/listen.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
+import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 import { connect as connectPostgresJs } from "../src/runtime/pg/postgresjs.js";
 import { watch } from "../src/runtime/pg/watch.js";
 import { startNeonLocal } from "../packages/harness/src/neon-local.js";
@@ -211,6 +214,127 @@ for (const driver of DRIVERS.slice(0, 3)) {
   );
 }
 
+for (const driver of DRIVERS) {
+  postgresTest(
+    gate,
+    `${driver.label}: a watch handler waiting on a dead read does not hold close()`,
+    () =>
+      behind(driver.path, async ({ proxy, url }) => {
+        const db = await driver.connect(url);
+        await db.connected;
+        const handler = stuck(proxy, db, () => find(db));
+        const subscription = db[rows.name]!.watch(handler.run);
+        await handler.waiting;
+        await within(db.close(), GRACE_BOUND_MS, "close()");
+        const { first, read, write } = await within(handler.done, 2_000, "the handler");
+        expectClosed(first);
+        expect((first as OkmError).message).toContain("ended the connection");
+        expectClosed(read);
+        expectClosed(write);
+        expect(subscription.state).toBe("stopped");
+        if (driver.path === direct) await until(() => proxy.openClients() === 0);
+      }),
+    30_000,
+  );
+
+  postgresTest(
+    gate,
+    `${driver.label}: a listen handler waiting on a dead write does not hold close()`,
+    () =>
+      behind(driver.path, async ({ proxy, url }) => {
+        const db = await driver.connect(url);
+        await db.connected;
+        const handler = stuck(proxy, db, () => insert(db));
+        listen(db, `${name}_jobs`, handler.run);
+        await handler.waiting;
+        await within(db.close(), GRACE_BOUND_MS, "close()");
+        const { first, read, write } = await within(handler.done, 2_000, "the handler");
+        expect([(first as OkmError).code, (first as OkmError).kind]).toEqual([
+          "OKM1402",
+          "outcome_unknown",
+        ]);
+        expectClosed(read);
+        expectClosed(write);
+        if (driver.path === direct) await until(() => proxy.openClients() === 0);
+        await onPrimary(`delete from ${name}`);
+      }),
+    30_000,
+  );
+}
+
+// The drivers with a listen connection of their own here. Neon polls.
+for (const driver of DRIVERS.slice(0, 3)) {
+  postgresTest(
+    gate,
+    `${driver.label}: close() resolves with a dead listen socket already closed`,
+    () =>
+      behind(driver.path, async ({ proxy, url }) => {
+        const db = await driver.connect(url);
+        await db.connected;
+        const subscription = listen(db, `${name}_jobs`, () => undefined);
+        await subscription.run();
+        expect(subscription.state).toBe("push");
+        void proxy.loseReplyTo("UNLISTEN");
+        await within(db.close(), GRACE_BOUND_MS, "close()");
+        // No three second wait: the sockets are down when close() resolves.
+        await until(() => proxy.openClients() === 0, 250);
+      }),
+    30_000,
+  );
+}
+
+test("pglite: a handler that never returns does not hold close()", async () => {
+  const db = await connectPglite(undefined, { schema: app });
+  await db.connected;
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let entered: () => void = () => undefined;
+  const waiting = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let later: Promise<unknown> | undefined;
+  listen(db, "jobs", async () => {
+    entered();
+    await held;
+    later = failure((db as unknown as Client)[rows.name]!.find({ limit: 1 }).then((row) => row));
+  });
+  await waiting;
+  await within(db.close(), GRACE_BOUND_MS, "close()");
+  release();
+  await until(() => later !== undefined);
+  expectClosed(await later);
+}, 30_000);
+
+/** A handler that waits on a statement whose reply is lost, then makes two more calls. */
+function stuck(proxy: TcpProxy, db: Client, first: () => Promise<unknown>) {
+  let entered: () => void = () => undefined;
+  const waiting = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let finish: (seen: Record<"first" | "read" | "write", unknown>) => void = () => undefined;
+  const done = new Promise<Record<"first" | "read" | "write", unknown>>((resolve) => {
+    finish = resolve;
+  });
+  let ran = false;
+  const run = async (): Promise<void> => {
+    if (ran) return;
+    ran = true;
+    const sent = proxy.loseReplyTo(name);
+    const pending = failure(first());
+    await sent;
+    entered();
+    const seen = await pending;
+    finish({ first: seen, read: await failure(find(db)), write: await failure(insert(db)) });
+  };
+  return { run, waiting, done };
+}
+
+function insert(db: Client): Promise<unknown> {
+  return db[rows.name]!.insert({ id: 1 }).then((row) => row);
+}
+
 async function behind(
   path: () => Promise<Path>,
   body: (opened: Path) => Promise<void>,
@@ -259,8 +383,8 @@ async function within<T>(work: Promise<T>, ms: number, what: string): Promise<T>
   }
 }
 
-async function until(done: () => boolean): Promise<void> {
-  const end = Date.now() + 3_000;
+async function until(done: () => boolean, ms = 3_000): Promise<void> {
+  const end = Date.now() + ms;
   while (!done()) {
     if (Date.now() > end) throw new Error("a socket is still open");
     await new Promise((resolve) => setTimeout(resolve, 10));

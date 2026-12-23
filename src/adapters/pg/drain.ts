@@ -2,21 +2,15 @@
  * The end of `close()` for the adapters over `pg-pool` (node-postgres and Neon).
  *
  * `pool.end()` waits for every checked-out client, so a statement whose reply never
- * arrives holds it forever. Every adapter gives a statement {@link CLOSE_GRACE_MS}
+ * arrives holds it forever. Every adapter gives a statement `CLOSE_GRACE_MS`
  * and then ends its connection (decision:close-ends-what-is-still-open-after-five-seconds).
  *
  * Loaded by the first `close()`.
  */
 
 import { CUT_MESSAGE } from "../../contracts/closed-client.js";
-import { settledWithin } from "../../contracts/within.js";
+import { CLOSE_GRACE_MS, settledWithin } from "../../contracts/within.js";
 import { DriverError } from "../error.js";
-
-/**
- * How long `close()` waits for statements in flight. postgres.js `end({ timeout })` took
- * the same five seconds before the other adapters had a bound.
- */
-export const CLOSE_GRACE_MS = 5_000;
 
 /** A `net.Socket`, or the Neon driver's socket over a WebSocket (`ws`). */
 type Stream = {

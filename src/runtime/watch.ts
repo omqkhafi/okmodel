@@ -17,7 +17,9 @@
  * A hub that closes while it connects closes the socket it opened and says
  * nothing: no warning, no heartbeat, no reconnect.
  *
- * `stop()` from outside waits for the handler already running. `stop()` from
+ * `stop()` from outside waits for the handler already running. `close()` waits for it for
+ * five seconds, then leaves it: no handler runs after it, and the pool ends its statements.
+ * `stop()` from
  * that handler or its `onError` only marks the watch stopped. The handler
  * finishes, and nothing from that watch runs after it. The distinction uses
  * `AsyncLocalStorage`, read from `process.getBuiltinModule` when a watch
@@ -144,6 +146,11 @@ type Hub = {
   readonly pool: DriverPool;
   readonly kind: PushKind | undefined;
   socket: ListenSocket | undefined;
+  /** The socket being opened, and every socket still closing: `close()` waits for both. */
+  opening: Promise<unknown> | undefined;
+  gone: Promise<void>;
+  /** The pending reconnect. */
+  retry: ReturnType<typeof setTimeout> | undefined;
   mode: "push" | "poll";
   readonly channels: Map<string, Set<(payload: string) => void>>;
   readonly subs: Set<Registration>;
@@ -168,6 +175,9 @@ type Registration = {
 };
 
 const hubs = new Map<string, Hub>();
+
+/** Thrown in place of a handler once `close()` has stopped waiting for one. It goes nowhere. */
+const UNDELIVERED = new Error("close() stopped delivery.");
 
 type Flight = {
   readonly epoch: number;
@@ -491,8 +501,10 @@ function openSubscription(
   let stopped = false;
   // `close()` gave up on a read of the library's own, so the run it is in ends without the handler.
   let abandoned = false;
-  // The caller's handlers running now. `close()` waits for them however long they take.
+  // The caller's handlers running now, and whether `close()` stopped waiting for one. A handler
+  // that outlives the wait keeps running, and nothing is delivered after it.
   let handling = 0;
+  let left = false;
   let running = false;
   let again = false;
   let last = 0;
@@ -520,6 +532,8 @@ function openSubscription(
   let hub = wantsPush ? hubFor(session, table === undefined ? "listen" : "watch") : undefined;
 
   const handled = async (run: () => unknown): Promise<void> => {
+    // A feed batch stops here, so its cursor does not move past what was not delivered.
+    if (left) throw UNDELIVERED;
     handling += 1;
     try {
       await run();
@@ -581,7 +595,7 @@ function openSubscription(
         await handled(() => parsed.wake?.handler({ cause }));
         seen = position;
       } catch (error) {
-        if (abandoned) return;
+        if (abandoned || error === UNDELIVERED) return;
         counts.errors += 1;
         stampSite(error, site);
         if (error instanceof OkmError && (error.code === "OKM1101" || error.code === "OKM1121")) {
@@ -634,7 +648,8 @@ function openSubscription(
         while (!stopped) {
           await step();
           if (!again) return;
-          if (throttleMs > 0 && !stopped) await sleep(throttleMs);
+          // `stop()` ends this pause, so no timer outlives the subscription.
+          if (throttleMs > 0 && !stopped) await pause(throttleMs);
         }
       })
       .finally(() => {
@@ -642,6 +657,18 @@ function openSubscription(
       });
     return chain;
   };
+
+  /** A timer `stop()` can end early. */
+  const pause = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      releaseWait = () => {
+        releaseWait = undefined;
+        clearTimeout(waiting);
+        waiting = undefined;
+        resolve();
+      };
+      waiting = setTimeout(releaseWait, ms);
+    });
 
   const schedule = (): Promise<void> => {
     if (stopped) return chain;
@@ -652,17 +679,7 @@ function openSubscription(
     if (waiting !== undefined) return chain;
     const wait = last === 0 || throttleMs === 0 ? 0 : Math.max(0, throttleMs - (Date.now() - last));
     if (wait === 0) return drain();
-    chain = new Promise((resolve) => {
-      releaseWait = () => {
-        releaseWait = undefined;
-        resolve();
-      };
-      waiting = setTimeout(() => {
-        waiting = undefined;
-        releaseWait = undefined;
-        resolve(drain());
-      }, wait);
-    });
+    chain = pause(wait).then(drain);
     return chain;
   };
 
@@ -677,10 +694,7 @@ function openSubscription(
     const inside = watchLocal?.getStore() === own;
     if (!stopped) {
       stopped = true;
-      if (waiting !== undefined) clearTimeout(waiting);
-      waiting = undefined;
       releaseWait?.();
-      releaseWait = undefined;
       clearInterval(timer);
       if (hub !== undefined) {
         for (const registration of registrations.splice(0)) forget(hub, registration);
@@ -690,20 +704,36 @@ function openSubscription(
     // The pass that is running deletes the lease row when it ends, so a standby can take the name.
     if (inside) {
       await releaseLease();
+      if (session.closing.early) await socketsClosed(session, hub);
       return;
     }
     const ended = chain.then(releaseLease);
+    if (!session.closing.early) {
+      await ended;
+      return;
+    }
     // `close()`: a read or the lease write on a dead connection never answers, and the pool that
-    // ends it closes after this returns.
-    while (session.closing.early) {
-      const { settledWithin } = await import("../contracts/within.js");
-      if (await settledWithin(ended, 1_000)) break;
+    // ends it closes after this returns. A handler may be waiting on that same pool.
+    const { CLOSE_GRACE_MS, settledWithin } = await import("../contracts/within.js");
+    const deadline = (session.closing.deadline ??= performance.now() + CLOSE_GRACE_MS);
+    for (;;) {
+      const rest = Math.max(0, deadline - performance.now());
+      if (await settledWithin(ended, Math.min(1_000, rest))) {
+        await ended;
+        break;
+      }
       if (handling === 0) {
         abandoned = true;
-        return;
+        break;
+      }
+      if (performance.now() >= deadline) {
+        left = true;
+        // No statement while the pass runs: it is marked to delete the lease row when it ends.
+        await releaseLease();
+        break;
       }
     }
-    await ended;
+    await socketsClosed(session, hub);
   };
 
   const raise = (cause: number): void => {
@@ -882,6 +912,9 @@ function hubFor(session: Session, noun: "watch" | "listen"): Hub {
     pool,
     kind,
     socket: undefined,
+    opening: undefined,
+    gone: Promise.resolve(),
+    retry: undefined,
     mode: "poll",
     channels: new Map(),
     subs: new Set(),
@@ -919,7 +952,7 @@ async function connectHub(hub: Hub): Promise<Proof> {
   const stale = (): boolean => hub.closed || hub.generation !== generation;
   let socket: ListenSocket | undefined;
   try {
-    socket = await openSocket(
+    const opening = openSocket(
       hub.kind,
       hub.url,
       hub.pool,
@@ -932,6 +965,8 @@ async function connectHub(hub: Hub): Promise<Proof> {
       },
       hub.tls,
     );
+    hub.opening = opening.catch(() => undefined);
+    socket = await opening;
     if (stale()) return await abandon(hub, socket);
     hub.socket = socket;
     for (const channel of hub.channels.keys()) {
@@ -953,7 +988,7 @@ async function connectHub(hub: Hub): Promise<Proof> {
     hub.proof = { ok: false, reason };
     hub.mode = "poll";
     warnOnce(hub.noun, reason, listenFix(hub, false));
-    await socket?.close().catch(() => undefined);
+    await shut(hub, socket);
     hub.socket = undefined;
     if (!listenRefused(error)) scheduleReconnect(hub);
     return hub.proof;
@@ -966,7 +1001,7 @@ async function abandon(
   socket: ListenSocket | undefined,
   found: Proof | undefined = hub.proof,
 ): Promise<Proof> {
-  await socket?.close().catch(() => undefined);
+  await shut(hub, socket);
   return found ?? { ok: false, reason: "the listen connection closed" };
 }
 
@@ -1043,9 +1078,30 @@ function forget(hub: Hub, registration: Registration): void {
   hub.closed = true;
   hubs.delete(hub.key);
   if (hub.heart !== undefined) clearInterval(hub.heart);
+  clearTimeout(hub.retry);
   const socket = hub.socket;
   hub.socket = undefined;
-  void socket?.close().catch(() => undefined);
+  void shut(hub, socket);
+}
+
+/** Closes a socket of the hub, and keeps the close where `close()` can wait for it. */
+function shut(hub: Hub, socket: ListenSocket | undefined): Promise<void> {
+  const closing = socket?.close().catch(() => undefined);
+  hub.gone = Promise.all([hub.gone, closing]).then(() => undefined);
+  return hub.gone;
+}
+
+/**
+ * Waits, for `close()`, until the listen socket of a hub with no subscription left has closed.
+ *
+ * Each driver ends a dead socket after about a second, and a connect in flight has its own
+ * timeout. The bound covers one that settles neither way.
+ */
+async function socketsClosed(session: Session, hub: Hub | undefined): Promise<void> {
+  if (hub?.closed !== true) return;
+  const { settledWithin } = await import("../contracts/within.js");
+  const down = Promise.resolve(hub.opening).then(() => hub.gone);
+  await settledWithin(down, Math.max(2_000, (session.closing.deadline ?? 0) - performance.now()));
 }
 
 function lose(hub: Hub, reason: string): void {
@@ -1057,14 +1113,14 @@ function lose(hub: Hub, reason: string): void {
   hub.heart = undefined;
   const socket = hub.socket;
   hub.socket = undefined;
-  void socket?.close().catch(() => undefined);
+  void shut(hub, socket);
   scheduleReconnect(hub);
 }
 
 function scheduleReconnect(hub: Hub): void {
   const wait = Math.min(5_000, 200 * 2 ** hub.attempt) + Math.floor(Math.random() * 100);
   hub.attempt += 1;
-  setTimeout(() => {
+  hub.retry = setTimeout(() => {
     if (hub.closed) return;
     hub.connecting = connectHub(hub);
   }, wait);
@@ -1715,12 +1771,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function shapeError(message: string, fix: string): never {
   throw new OkmError("OKM1121", message, { kind: "invalid", fix: { summary: fix } });
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 }
 
 function waitUntil(ready: () => boolean, timeoutMs: number): Promise<boolean> {

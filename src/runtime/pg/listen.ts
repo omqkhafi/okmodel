@@ -28,7 +28,8 @@ type ClientFromConnect = {
  * `handler` is given why it runs, and no payload: NOTIFY is a hint. The handler is last, and the options come before it. The subscription
  * is the one `db.<table>.watch` returns. `stop()`
  * from outside waits for the handler that is running, and `await using` calls
- * it. `db.close()` stops the listener first and waits for that handler too. A
+ * it. `db.close()` stops the listener first and waits for that handler too, for up
+ * to five seconds: then the pool ends and the handler's statements are refused. A
  * listener started once `close()` has begun is refused with OKM1805 on `run()`.
  * The old `listen(db, channel, handler, options)` is OKM1120.
  *
