@@ -1,12 +1,14 @@
 /**
  * The commit a production site deploy may publish.
  *
- * A manual run passes a `v*` tag. A run after Release uses that workflow's
- * commit and the tag it was dispatched on. The tag check is
- * {@link releaseRefProblem}: `refs/tags/v` plus the `package.json` version at
- * that commit. A prerelease suffix is refused here and is still accepted by
- * the Release workflow. The workflow then moves `refs/heads/release` to that
- * commit, and the confirm step fetches the origin declared in
+ * A manual run passes a `v*` tag. A run after Release takes that workflow's
+ * commit and derives the tag from the `package.json` version at it: Release is
+ * dispatched on `main` and creates the tag itself. The tag check is
+ * {@link releaseRefProblem}: `refs/tags/v` plus that version. A prerelease
+ * suffix is not deployed and is still accepted by the Release workflow. A
+ * Release run with no tag (a dry run) or with a prerelease deploys nothing and
+ * is not an error. The workflow then moves `refs/heads/release` to the commit,
+ * and the confirm step fetches the origin declared in
  * `site/lib/site-identity.ts`.
  *
  *   bun ./scripts/deploy-ref.ts
@@ -74,47 +76,47 @@ export type DeployEvent = {
   readonly eventName: string;
   /** Manual `tag` input. Empty on a Release run. */
   readonly inputTag: string | undefined;
-  /** `workflow_run.head_branch`. A Release dispatched on a tag reports the tag name. */
-  readonly headBranch: string | undefined;
+  /** `workflow_run.head_sha`, the commit Release built. Empty on a manual run. */
+  readonly headSha: string | undefined;
 };
 
-/**
- * A resolved string, or a refusal.
- */
-export type DeployText =
-  | { readonly ok: true; readonly value: string }
-  | { readonly ok: false; readonly problem: string };
+/** What the plan reads from the repository. */
+export type DeployRepo = {
+  /** Commit the tag points at, or undefined when the tag does not exist. */
+  readonly tagCommit: (tag: string) => string | undefined;
+  /** `package.json` version at a commit. */
+  readonly versionAt: (sha: string) => string;
+};
+
+/** Deploy a commit, leave the site as it is, or fail the job. */
+export type DeployPlan =
+  | {
+      readonly kind: "deploy";
+      readonly sha: string;
+      readonly tag: string;
+      readonly version: string;
+    }
+  | { readonly kind: "skip"; readonly reason: string }
+  | { readonly kind: "refuse"; readonly problems: readonly string[] };
 
 /**
- * The tag name for this run.
+ * What this run deploys.
  *
- * A manual run uses the `tag` input. A Release run uses `head_branch`, which
- * is the tag name when Release is started on a tag.
+ * A manual run deploys the commit of the `tag` input, and refuses a tag that
+ * is missing, malformed, or a prerelease. A Release run deploys `head_sha`
+ * when the tag `v<version>` of that commit points at it. It skips when the tag
+ * does not exist or the version is a prerelease, and refuses when the tag
+ * points elsewhere.
  *
- * @param event - Event name and the ref fields the workflow passes
- * @returns The tag without `refs/tags/`, or a refusal
+ * @param event - Event name and the fields the workflow passes
+ * @param repo - Tag and version lookups
+ * @returns The plan
  */
-export function resolveDeployTag(event: DeployEvent): DeployText {
-  if (event.eventName === "workflow_dispatch") {
-    const raw = (event.inputTag ?? "").trim();
-    if (raw.length === 0) {
-      return { ok: false, problem: "A tag is required. Pass a v* tag, for example v0.7.0." };
-    }
-    return tagResult(raw);
-  }
-  if (event.eventName === "workflow_run") {
-    const branch = (event.headBranch ?? "").trim();
-    if (branch.length === 0) {
-      return {
-        ok: false,
-        problem:
-          "Refusing to deploy from (unset). The Release workflow must run on a tag v<version>.",
-      };
-    }
-    return tagResult(branch);
-  }
+export function planDeploy(event: DeployEvent, repo: DeployRepo): DeployPlan {
+  if (event.eventName === "workflow_dispatch") return planManualDeploy(event.inputTag, repo);
+  if (event.eventName === "workflow_run") return planReleaseDeploy(event.headSha, repo);
   const shown = event.eventName.length === 0 ? "(unset)" : event.eventName;
-  return { ok: false, problem: `Refusing to deploy from event ${shown}.` };
+  return refuse(`Refusing to deploy from event ${shown}.`);
 }
 
 /**
@@ -156,15 +158,14 @@ export function deployRefProblems(tag: string, version: string): readonly string
  *
  * @param tag - Tag name
  * @param tagCommit - Commit the tag points at
- * @param headSha - `workflow_run.head_sha`, or empty when this is a manual run
- * @returns The refusal, or undefined when there is nothing to compare or they match
+ * @param headSha - `workflow_run.head_sha`
+ * @returns The refusal, or undefined when they match
  */
 export function tagCommitProblem(
   tag: string,
   tagCommit: string,
-  headSha: string | undefined,
+  headSha: string,
 ): string | undefined {
-  if (headSha === undefined || headSha.length === 0) return undefined;
   if (tagCommit === headSha) return undefined;
   return `Tag ${tag} points at ${tagCommit}, but the Release run was ${headSha}.`;
 }
@@ -236,15 +237,51 @@ export async function confirmDeployedVersion(
   );
 }
 
-function tagResult(raw: string): DeployText {
+function planManualDeploy(inputTag: string | undefined, repo: DeployRepo): DeployPlan {
+  const raw = (inputTag ?? "").trim();
+  if (raw.length === 0) {
+    return refuse("A tag is required. Pass a v* tag, for example v0.7.0.");
+  }
   const tag = raw.startsWith("refs/tags/") ? raw.slice("refs/tags/".length) : raw;
   if (!TAG_NAME.test(tag)) {
+    return refuse(`Refusing to deploy from ${raw}. Pass a tag v<version>, for example v0.7.0.`);
+  }
+  const sha = repo.tagCommit(tag);
+  if (sha === undefined) {
+    return refuse(`Tag ${tag} does not exist. Push the tag, then deploy that tag.`);
+  }
+  const version = repo.versionAt(sha);
+  const problems = deployRefProblems(tag, version);
+  if (problems.length > 0) return { kind: "refuse", problems };
+  return { kind: "deploy", sha, tag, version };
+}
+
+function planReleaseDeploy(headSha: string | undefined, repo: DeployRepo): DeployPlan {
+  const sha = (headSha ?? "").trim().toLowerCase();
+  if (!/^[0-9a-f]{40}$/.test(sha)) return refuse("The Release run did not report a commit.");
+  const version = repo.versionAt(sha);
+  const tag = `v${version}`;
+  if (!TAG_NAME.test(tag)) {
+    return refuse(`package.json at ${sha} is ${version}, which is not a release version.`);
+  }
+  const tagSha = repo.tagCommit(tag);
+  if (tagSha !== undefined) {
+    const mismatch = tagCommitProblem(tag, tagSha, sha);
+    if (mismatch !== undefined) return refuse(mismatch);
+  }
+  const prerelease = prereleaseProblem(version);
+  if (prerelease !== undefined) return { kind: "skip", reason: prerelease };
+  if (tagSha === undefined) {
     return {
-      ok: false,
-      problem: `Refusing to deploy from ${raw}. Pass a tag v<version>, for example v0.7.0.`,
+      kind: "skip",
+      reason: `Tag ${tag} does not exist, so this Release run published nothing (a dry run).`,
     };
   }
-  return { ok: true, value: tag };
+  return { kind: "deploy", sha, tag, version };
+}
+
+function refuse(problem: string): DeployPlan {
+  return { kind: "refuse", problems: [problem] };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -268,13 +305,11 @@ function gitOutput(args: readonly string[]): {
  * Commit a tag points at.
  *
  * @param tag - Tag name that already matched the `v<version>` pattern
- * @returns The peeled commit
+ * @returns The peeled commit, or undefined when the tag does not exist
  */
-function commitAtTag(tag: string): string {
+function commitAtTag(tag: string): string | undefined {
   const listed = gitOutput(["show-ref", "--verify", "--", `refs/tags/${tag}`]);
-  if (listed.code !== 0) {
-    throw new Error(`Tag ${tag} does not exist. Push the tag, then deploy that tag.`);
-  }
+  if (listed.code !== 0) return undefined;
   const parsed = gitOutput(["rev-parse", "--verify", "--end-of-options", `${tag}^{commit}`]);
   if (parsed.code !== 0) {
     const detail = parsed.stderr.trim();
@@ -312,46 +347,37 @@ function versionAtCommit(sha: string): string {
   return parsed.version;
 }
 
-function writeOutput(lines: readonly string[]): void {
-  const path = process.env.GITHUB_OUTPUT;
+function appendTo(name: "GITHUB_OUTPUT" | "GITHUB_STEP_SUMMARY", lines: readonly string[]): void {
+  const path = process.env[name];
   if (path === undefined || path.length === 0) return;
   appendFileSync(path, `${lines.join("\n")}\n`);
 }
 
 /**
- * Resolves the release commit and writes `sha`, `tag`, and `version`.
+ * Plans the run and writes `deploy`, and for a deploy `sha`, `tag`, and
+ * `version`. A skip writes its reason to the job summary.
  */
 function resolveDeploy(): void {
-  const eventName = process.env.DEPLOY_EVENT ?? "";
-  const resolved = resolveDeployTag({
-    eventName,
-    inputTag: process.env.DEPLOY_TAG,
-    headBranch: process.env.DEPLOY_HEAD_BRANCH,
-  });
-  if (!resolved.ok) {
-    exitOnProblems([resolved.problem]);
+  const plan = planDeploy(
+    {
+      eventName: process.env.DEPLOY_EVENT ?? "",
+      inputTag: process.env.DEPLOY_TAG,
+      headSha: process.env.DEPLOY_HEAD_SHA,
+    },
+    { tagCommit: commitAtTag, versionAt: versionAtCommit },
+  );
+  if (plan.kind === "refuse") {
+    exitOnProblems(plan.problems);
     return;
   }
-  const tag = resolved.value;
-  const tagSha = commitAtTag(tag);
-  let sha = tagSha;
-  if (eventName === "workflow_run") {
-    const head = (process.env.DEPLOY_HEAD_SHA ?? "").trim().toLowerCase();
-    if (!/^[0-9a-f]{40}$/.test(head)) {
-      exitOnProblems(["The Release run did not report a commit."]);
-      return;
-    }
-    const mismatch = tagCommitProblem(tag, tagSha, head);
-    if (mismatch !== undefined) {
-      exitOnProblems([mismatch]);
-      return;
-    }
-    sha = head;
+  if (plan.kind === "skip") {
+    appendTo("GITHUB_OUTPUT", ["deploy=false"]);
+    appendTo("GITHUB_STEP_SUMMARY", ["### Site not deployed", "", plan.reason]);
+    console.log(`Site not deployed. ${plan.reason}`);
+    return;
   }
-  const version = versionAtCommit(sha);
-  const problems = deployRefProblems(tag, version);
-  exitOnProblems([...problems]);
-  writeOutput([`sha=${sha}`, `tag=${tag}`, `version=${version}`]);
+  const { sha, tag, version } = plan;
+  appendTo("GITHUB_OUTPUT", ["deploy=true", `sha=${sha}`, `tag=${tag}`, `version=${version}`]);
   console.log(`${tag} (${version}) at ${sha}`);
 }
 

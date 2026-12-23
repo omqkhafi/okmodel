@@ -9,10 +9,12 @@ name: Deploy site
 # that branch. Vercel builds it. The first push creates the branch.
 #
 # After the Release workflow finishes successfully, this moves `release` to
-# the commit that Release built. A failed Release skips the job. A manual
-# run takes a v* tag and moves `release` to that tag's commit. The tag must
-# be v plus the package.json version at that commit, and the version must be
-# a release (X.Y.Z). A prerelease is refused.
+# the commit that Release built. The tag is v plus the package.json version at
+# that commit, and it must point at that commit. A failed Release skips the
+# job. A dry run (no tag) or a prerelease leaves the site as it is: the job
+# passes and its summary says why. A manual run takes a v* tag and moves
+# `release` to that tag's commit. There the tag must exist and match the
+# version, and a prerelease is refused.
 #
 # The job then fetches the production origin until the page contains that
 # version. A Vercel build takes minutes. The wait budget is 12 minutes.
@@ -64,11 +66,11 @@ jobs:
         env:
           DEPLOY_EVENT: ${{ github.event_name }}
           DEPLOY_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || '' }}
-          DEPLOY_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           DEPLOY_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: bun ./scripts/deploy-ref.ts
 
       - name: Move the release branch
+        if: steps.release.outputs.deploy == 'true'
         env:
           SHA: ${{ steps.release.outputs.sha }}
         run: |
@@ -79,6 +81,7 @@ jobs:
           git push --force origin "$SHA:refs/heads/release"
 
       - name: Confirm the deployed version
+        if: steps.release.outputs.deploy == 'true'
         env:
           DEPLOY_VERSION: ${{ steps.release.outputs.version }}
         run: bun ./scripts/deploy-ref.ts --confirm

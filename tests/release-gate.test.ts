@@ -241,6 +241,9 @@ test("the site deploys only after a successful release of a stable tag", () => {
   expect(yaml).not.toContain("secrets.");
   expect(yaml).toContain("bun ./scripts/deploy-ref.ts");
   expect(yaml).toContain("bun ./scripts/deploy-ref.ts --confirm");
+  expect(yaml).toContain("DEPLOY_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}");
+  expect(yaml).not.toContain("head_branch");
+  expect(yaml.match(/if: steps\.release\.outputs\.deploy == 'true'/g)).toHaveLength(2);
   expect(readFileSync(join(root, ".bun-version"), "utf8").trim()).toBe("1.5.0");
   expect(yaml).toContain(".bun-version");
   expect(yaml).toContain("bun-version-file: .bun-version");
