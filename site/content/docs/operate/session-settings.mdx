@@ -363,13 +363,20 @@ What the database does with a context:
 
 **Keys.** `okm migrate apply` stores one row per key: an id (the first 16 hex characters of the key's SHA-256) and two derived pads. The secret is never stored, never written to the ledger, and not part of the catalog hash. A key is at least 32 bytes. The first key signs, every listed key verifies. Apply deletes the ids the list no longer names, and refuses an empty list. A key that is `undefined` or an empty string, such as `[process.env.OKE_CONTEXT_KEY!]` with the variable unset, is refused when `sessionSettings()` runs ([OKM1709](/docs/reference/errors#okm1709)). That is before apply opens a connection, so a missing variable never deletes a key.
 
-**Rotate a key.** Rotate in this order, so a running client always holds a key the database knows:
+**Rotate a key.** The database learns a key before any client signs with it, and forgets it after the last one stops. So `okm migrate apply` runs before the deploy that adds a key, and after the deploy that drops one.
+
+Add the new key:
 
 1. Put the new key first and keep the old one: `keys: [NEW, OLD]`.
-2. Deploy. Clients start signing with the new key.
-3. Run `okm migrate apply`. The database now holds both keys.
-4. After every client that signs with the old key is gone, drop it: `keys: [NEW]`.
-5. Deploy, then run `okm migrate apply` again. The old id is deleted.
+2. Run `okm migrate apply` with that config. The database now holds both keys, and running clients still sign with the old one.
+3. Deploy. Clients start signing with the new key.
+
+Drop the old key, once no running client still signs with it:
+
+4. Remove it, `keys: [NEW]`, and deploy.
+5. Run `okm migrate apply`. The old id is deleted.
+
+Deploying before step 2 breaks the app: the new clients sign with a key the database does not hold, and every scoped call they make is refused until apply runs.
 
 A client that still signs with a deleted key gets `forbidden` with reason `key`. Its fix is to run `okm migrate apply`, so the key table holds every key in `signed.keys`. The other clients are not affected.
 
