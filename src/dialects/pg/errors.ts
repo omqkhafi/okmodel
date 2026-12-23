@@ -14,7 +14,7 @@ import {
   isPoolAcquireTimeout,
   isUnsent,
 } from "./connect-failure.js";
-import { closedClient } from "../../contracts/closed-client.js";
+import { closedClient, CUT_MESSAGE } from "../../contracts/closed-client.js";
 import type { Catalog, ConstraintObject, IndexObject } from "../../contracts/catalog/types.js";
 import { parseForbidden } from "./forbidden.js";
 import { constraintRows, dataCatalog, type ConstraintRow } from "./constraint-index.js";
@@ -135,7 +135,9 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
   const range = incRangeError(error);
   if (range !== undefined) return range;
   const kind = kindOf(error);
-  if (kind === "unavailable" && options?.closed === true) {
+  // A write close() ended after it was sent is not "closed": it may have happened.
+  const cutWrite = error.message === CUT_MESSAGE && Reflect.get(error, "okmSent") === true;
+  if (kind === "unavailable" && options?.closed === true && !cutWrite) {
     return closedClient({
       cause: error,
       ...(options.http !== undefined ? { http: options.http } : {}),

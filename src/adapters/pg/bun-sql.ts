@@ -27,8 +27,8 @@ export interface SQL {
    * @param options - `signal` aborts the wait
    */
   reserve(options?: { readonly signal?: AbortSignal }): Promise<ReservedSQL>;
-  /** Closes the pool. */
-  close(): Promise<void>;
+  /** Closes the pool. `timeout` is in seconds: what is still running then is rejected. */
+  close(options?: { readonly timeout?: number }): Promise<void>;
   /**
    * Subscribes to one `LISTEN` channel.
    *

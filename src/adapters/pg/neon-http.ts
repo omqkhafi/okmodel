@@ -6,6 +6,7 @@
 
 import { neon, type HTTPQueryOptions, type NeonQueryFunction } from "@neondatabase/serverless";
 
+import { CUT_MESSAGE } from "../../contracts/closed-client.js";
 import { OkmError } from "../../contracts/error.js";
 import type {
   DriverPool,
@@ -15,7 +16,7 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import { NEON_HTTP_CAPABILITIES } from "../capabilities.js";
-import { outcomeUnknown } from "../error.js";
+import { DriverError, outcomeUnknown } from "../error.js";
 import { mapFailure, rejectCancelled, rejectClosed } from "../failure.js";
 import { runCall } from "./call.js";
 import {
@@ -57,6 +58,8 @@ export function openHttp(config: NeonConfig): DriverPool {
     ...HTTP_QUERY,
   });
   const inflight = new Set<AbortController>();
+  // Resolves the `close()` that is waiting for the last request.
+  let drained: (() => void) | undefined;
   let arm = true;
   const run = async (
     text: string,
@@ -77,8 +80,14 @@ export function openHttp(config: NeonConfig): DriverPool {
       );
       const odd = oddCell(result);
       return odd === undefined ? resultFrom(result, EMPTY_NOTICES) : rejectOdd(odd);
+    } catch (error) {
+      if (closed && controller?.signal.aborted === true) {
+        throw new DriverError(CUT_MESSAGE, { cause: error, sqlstate: "08006" });
+      }
+      throw error;
     } finally {
       if (controller !== undefined) inflight.delete(controller);
+      if (inflight.size === 0) drained?.();
       counters.busy = Math.max(0, counters.busy - 1);
     }
   };
@@ -111,6 +120,8 @@ export function openHttp(config: NeonConfig): DriverPool {
         if (closed) return rejectClosed();
         if (releasedSignal(options) === null) return rejectCancelled();
         counters.busy += 1;
+        const controller = arm ? new AbortController() : undefined;
+        if (controller !== undefined) inflight.add(controller);
         let results: unknown[];
         try {
           const queries = statements.map((statement) =>
@@ -120,12 +131,19 @@ export function openHttp(config: NeonConfig): DriverPool {
               HTTP_QUERY,
             ),
           );
-          results = await sql.transaction(queries, HTTP_QUERY);
+          results = await sql.transaction(
+            queries,
+            controller === undefined
+              ? HTTP_QUERY
+              : { ...HTTP_QUERY, fetchOptions: { signal: controller.signal } },
+          );
         } catch (error) {
           if (!isDatabaseError(error)) throw outcomeUnknown(error);
           throw await mapFailure(error);
         } finally {
           counters.busy = Math.max(0, counters.busy - 1);
+          if (controller !== undefined) inflight.delete(controller);
+          if (inflight.size === 0) drained?.();
         }
         for (const result of results) {
           const odd = oddCell(result);
@@ -134,9 +152,13 @@ export function openHttp(config: NeonConfig): DriverPool {
         return results.map((result) => resultFrom(result, EMPTY_NOTICES));
       },
       stats: () => statsOf(counters, max),
-      close() {
+      async close(graceMs = 5_000) {
         closed = true;
-        return Promise.resolve();
+        if (inflight.size === 0) return;
+        const { settledWithin } = await import("../../contracts/within.js");
+        const last = new Promise<void>((resolve) => (drained = resolve));
+        if (inflight.size === 0 || (await settledWithin(last, graceMs))) return;
+        for (const controller of inflight) controller.abort();
       },
     } satisfies DriverPool,
     {

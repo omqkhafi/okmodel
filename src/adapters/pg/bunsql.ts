@@ -283,16 +283,18 @@ export function open(config: BunSqlConfig): DriverPool {
         .query(text, params, watch, via)
         .catch((error: unknown) =>
           import("./bunsql-extra.js").then((mod) =>
-            mod.recover(
-              slot.sql,
-              error,
-              options,
-              root.depth(),
-              clientPools.has(pool),
-              dropped > sent,
-              () => root.query(text, params, watch),
-              replaceDead,
-            ),
+            closed
+              ? mod.cutByClose(error)
+              : mod.recover(
+                  slot.sql,
+                  error,
+                  options,
+                  root.depth(),
+                  clientPools.has(pool),
+                  dropped > sent,
+                  () => root.query(text, params, watch),
+                  replaceDead,
+                ),
           ),
         );
     };
@@ -348,10 +350,13 @@ export function open(config: BunSqlConfig): DriverPool {
       );
     },
     stats: () => statsOf(counters, max),
-    async close() {
+    async close(graceMs = 5_000) {
       closed = true;
       untrack?.();
-      await Promise.all([closeWithin(slot.sql, 1_000), namedPool?.then((named) => named.close())]);
+      await Promise.all([
+        closeWithin(slot.sql, graceMs),
+        namedPool?.then((named) => named.close(graceMs)),
+      ]);
     },
   };
   if (feature !== undefined) {

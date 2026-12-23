@@ -99,6 +99,8 @@ A script calls `close()` when it is done. A server keeps the client for the life
 
 `await using` is that call at the end of the block. It calls the same `close()`. The client has `[Symbol.asyncDispose]` when the runtime defines that symbol. A runtime without the symbol leaves the client unchanged. Node 22 cannot parse `await using`: there write `const db = connect(...)` and `try { ... } finally { await db.close() }`, as [Installation](/docs/start/installation) shows.
 
+`close()` ends a pool it opened in bounded time, even when the server has stopped answering. A statement still in flight has five seconds to finish. Then its connection is ended: a read is OKM1805, and a single write that was already sent is OKM1402, because it may have happened. A startup check that has not answered gets one second. A `watch` or `listen` handler that is running is waited for, however long it takes.
+
 A finished script should call `close()` or use `await using`. Set `idleTimeout: 0` only when a short script must exit without that call on a driver whose idle timer would otherwise keep the process alive.
 
 ```ts title="script.ts"

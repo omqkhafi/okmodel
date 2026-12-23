@@ -64,7 +64,7 @@ export type Named = {
   ): Sender | undefined;
   report(): StatementsReport;
   /** Closes the client. */
-  close(): Promise<void>;
+  close(graceMs?: number): Promise<void>;
 };
 
 type Shape = {
@@ -233,12 +233,15 @@ export function createNamed(config: NamedConfig): Named {
     }) as unknown as SQL);
   /** Raw shapes of this pool, at most {@link RAW_SHAPES}. */
   const raws: Shape[] = [];
-  const reset = async (): Promise<void> => {
+  // Clients a reset has replaced and that are still closing.
+  let retiring: Promise<unknown> = Promise.resolve();
+  const reset = async (graceMs = 5_000): Promise<void> => {
     // A migration may have changed a parameter's type, so a raw statement is described again.
     for (const shape of raws) shape.raw = { state: "new" };
     const old = client;
     client = undefined;
-    if (old !== undefined) await closeWithin(old, 1_000);
+    if (old !== undefined) retiring = Promise.all([retiring, closeWithin(old, graceMs)]);
+    await retiring;
   };
   const shapeOf = (hint: Exclude<NamedHint, { readonly because: string }>) => {
     const raw = "rows" in hint;

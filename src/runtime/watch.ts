@@ -489,6 +489,10 @@ function openSubscription(
   const wantsPush = parsed.channel !== undefined || model?.push !== false;
   const required = options.requirePush === true;
   let stopped = false;
+  // `close()` gave up on a read of the library's own, so the run it is in ends without the handler.
+  let abandoned = false;
+  // The caller's handlers running now. `close()` waits for them however long they take.
+  let handling = 0;
   let running = false;
   let again = false;
   let last = 0;
@@ -515,6 +519,15 @@ function openSubscription(
   // table it includes pushes.
   let hub = wantsPush ? hubFor(session, table === undefined ? "listen" : "watch") : undefined;
 
+  const handled = async (run: () => unknown): Promise<void> => {
+    handling += 1;
+    try {
+      await run();
+    } finally {
+      handling -= 1;
+    }
+  };
+
   /**
    * Runs once. `position` is where the database was before the run, and it is kept when the run
    * completes. `quiet` is a floor run that nothing announced and nobody asked for.
@@ -535,9 +548,11 @@ function openSubscription(
             return runRead(session, table, parsed.live?.query ?? {});
           });
           const rows = await flight.pending;
+          if (abandoned) return;
           const hash = sha256(keyOf(rows));
           if (hash !== done) {
-            await parsed.live.handler(rows);
+            const { handler } = parsed.live;
+            await handled(() => handler(rows));
             done = hash;
           }
           seen = flight.position;
@@ -550,7 +565,7 @@ function openSubscription(
             floor: quiet,
             session,
             table,
-            call: parsed.feed,
+            call: countedCall(parsed.feed, handled),
             owner: own,
             token,
             stopped: () => stopped,
@@ -563,9 +578,10 @@ function openSubscription(
           if (completed) seen = position;
           return;
         }
-        await parsed.wake?.handler({ cause });
+        await handled(() => parsed.wake?.handler({ cause }));
         seen = position;
       } catch (error) {
+        if (abandoned) return;
         counts.errors += 1;
         stampSite(error, site);
         if (error instanceof OkmError && (error.code === "OKM1101" || error.code === "OKM1121")) {
@@ -651,7 +667,7 @@ function openSubscription(
   };
 
   const releaseLease = (): Promise<void> => {
-    if (parsed.feed === undefined || table === undefined) return Promise.resolve();
+    if (abandoned || parsed.feed === undefined || table === undefined) return Promise.resolve();
     return import("./watch-feed.js").then((mod) =>
       mod.releaseFeed(session, table, parsed.feed?.name ?? "", own),
     );
@@ -676,8 +692,18 @@ function openSubscription(
       await releaseLease();
       return;
     }
-    await chain;
-    await releaseLease();
+    const ended = chain.then(releaseLease);
+    // `close()`: a read or the lease write on a dead connection never answers, and the pool that
+    // ends it closes after this returns.
+    while (session.closing.early) {
+      const { settledWithin } = await import("../contracts/within.js");
+      if (await settledWithin(ended, 1_000)) break;
+      if (handling === 0) {
+        abandoned = true;
+        return;
+      }
+    }
+    await ended;
   };
 
   const raise = (cause: number): void => {
@@ -808,6 +834,28 @@ function openSubscription(
     },
   };
   return handle;
+}
+
+/** `call` with each of the caller's functions counted while it runs, for `close()`. */
+function countedCall(call: NamedCall, handled: (run: () => unknown) => Promise<void>): NamedCall {
+  const counted = <F>(fn: F): F =>
+    typeof fn !== "function"
+      ? fn
+      : (function (this: unknown, ...args: unknown[]) {
+          return handled(() => Reflect.apply(fn, this, args));
+        } as F);
+  const rows = call.rows;
+  return {
+    ...call,
+    fn: counted(call.fn),
+    onResync: counted(call.onResync),
+    rows:
+      rows === undefined
+        ? undefined
+        : (Object.fromEntries(
+            Object.entries(rows).map(([name, fn]) => [name, counted(fn as unknown)]),
+          ) as NamedCall["rows"]),
+  };
 }
 
 function hubFor(session: Session, noun: "watch" | "listen"): Hub {

@@ -6,8 +6,11 @@
 
 import { OkmError, type ErrorStatuses } from "./error.js";
 
+/** The text of a driver error for a statement `close()` ended. SQLSTATE `08006`. */
+export const CUT_MESSAGE = "close() ended the connection before a result arrived.";
+
 /**
- * The error for a call made after `close()`: OKM1805.
+ * The error for a call made after `close()`, or ended by it: OKM1805.
  *
  * One code for every driver. The call was never sent and the database is not
  * down, so it is `unavailable` and never retryable.
@@ -20,9 +23,12 @@ export function closedClient(options?: {
   readonly cause?: unknown;
   readonly http?: ErrorStatuses | undefined;
 }): OkmError {
+  const cut = (options?.cause as { message?: unknown } | undefined)?.message === CUT_MESSAGE;
   return new OkmError(
     "OKM1805",
-    "The client is closed. close() already ran, so this call was not sent.",
+    cut
+      ? `The client is closed. ${CUT_MESSAGE}`
+      : "The client is closed. close() already ran, so this call was not sent.",
     {
       kind: "unavailable",
       fix: {

@@ -176,6 +176,8 @@ export type Session = {
   readonly closing: {
     current: Promise<void> | undefined;
     early: boolean;
+    /** The startup check, until it settles. */
+    check?: Promise<unknown> | undefined;
     /**
      * Stops of the listeners `watch()` and `listen()` opened. `close()` runs them first, so a
      * listener ends with the client. Absent until the first one.
@@ -302,7 +304,11 @@ export function createClient<
       http,
     });
   });
-  connected.catch(() => undefined);
+  closing.check = connected;
+  const settled = (): void => {
+    closing.check = undefined;
+  };
+  connected.then(settled, settled);
   const session: Session = {
     cid: clientSeq++,
     schema,
@@ -1093,6 +1099,10 @@ export async function openRegisteredListen(
  * Stops every watch and listener on this client and its scoped clients, then closes the pool if the client opened it.
  * See decision:the-change-feed-and-close-tell-the-truth.
  *
+ * A startup check that has not settled gets one second, then the pool ends with no grace: every
+ * call waits for the check, so nothing but the client's own query is in it
+ * (decision:close-ends-what-is-still-open-after-five-seconds).
+ *
  * Each stop leaves the set first, so the loop ends when the set is empty, and a
  * listener added while it waits is stopped by the next pass.
  */
@@ -1102,7 +1112,13 @@ async function closeClient(session: Session): Promise<void> {
     // A listener that never started has told its caller through `run()`. Closing is not its error to carry.
     await Promise.all([...held].map((stop) => stop().catch(() => undefined)));
   }
-  if (session.ownsPool) await session.pool.close();
+  if (!session.ownsPool) return;
+  const check = session.closing.check;
+  const stuck =
+    check !== undefined &&
+    !(await (await import("../contracts/within.js")).settledWithin(check, 1_000));
+  // Every adapter's `close` takes a grace. A pool with none ignores it.
+  await (session.pool as { close(graceMs?: number): Promise<void> }).close(stuck ? 0 : undefined);
 }
 
 /**

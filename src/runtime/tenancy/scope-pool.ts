@@ -347,7 +347,8 @@ export function wrapPool(
       return results.slice(1);
     },
     stats: () => inner.stats(),
-    close: () => inner.close(),
+    close: (graceMs?: number) =>
+      (inner as { close(graceMs?: number): Promise<void> }).close(graceMs),
   };
   if (state !== undefined) bindScopeHooks(inner, wrapped, state);
   if (inner.reserve !== undefined) wrapped.reserve = () => inner.reserve!();
