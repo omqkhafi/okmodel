@@ -14,7 +14,7 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
-## v0.12.3 — 2026-12-22
+## v0.12.3 — 2026-12-23
 
 This release adds signed session context, a read-only client with `adhoc()`, a `namespace` option per table, and tenants on every feed change; named watches run behind poolers and on PGlite, a scoped read takes one round trip on postgres.js, node-postgres, and Neon WebSocket, and several isolation and correctness bugs are fixed, the 0.12.2 known limits included. It has breaking changes and needs a migration on upgrade. One floor moves: Bun 1.5.0 is the minimum (was 1.4.4). Node, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.2.
 
@@ -35,6 +35,7 @@ This release adds signed session context, a read-only client with `adhoc()`, a `
 - A trait's `sealed` keys are not in the insert and update types, and a `.generated()`, `indexes`, `checks`, `unique`, or `foreignKeys` callback that reads a column the table does not have is OKM1060 instead of printing `null` (#927).
 - `and([])` throws OKM1120 instead of printing invalid SQL (#918).
 - The public `SessionContext` type does not carry the internal `vetTrusted` and `openReadOnly` hooks (#952).
+- `close()` now ends what is still open after 5 seconds. A statement that runs longer than that during `close()` is cut, on a healthy connection too: a read rejects with OKM1805 and a sent write with OKM1402 (outcome unknown). Before, it could finish: `close()` waited for it on node-postgres and Neon WebSocket, and returned while it kept running on Bun.sql and Neon over HTTP; postgres.js already cut it at 5 seconds. A running `watch` or `listen` handler shares the same 5 seconds, then nothing more is delivered to it, where `close()` waited for it however long it took. `stop()` on a subscription still waits without limit (#959).
 
 ### ♻️ Changed
 
@@ -76,6 +77,8 @@ This release adds signed session context, a read-only client with `adhoc()`, a `
 - `okm migrate verify` no longer fails with OKM1547 on a policy that calls a function in another schema, a function body change no longer recreates the policies that call it, and `fn({ namespace })` is honoured under a non-`public` namespace, which changes the catalog hash of such schemas (#926).
 - `validators(app)` reports `required` and null refusals for trait columns, follows `defaults: { bigint, numeric }`, reports `hasDefault` for trait defaults, and `filters()` refuses a hidden trait column (#913, #914).
 - A uuid decode error names the column and hides the value, and a non-string for a uuid column is OKM1210 naming the field (#921).
+- `close()` returns when the server stops answering in the middle of a statement, on node-postgres, Neon, postgres.js, and Bun.sql, and with a stuck `watch` or `listen` handler; before, it could hang. The client's own startup check and `watch` reads get 1 second, your statements and handlers 5, then the connection is ended. `close()` resolves after the sockets it ends have closed. A pool you passed in stays open, and its statements still run (#959).
+- On PostgreSQL 15, which has no inherit option on a grant, the OKM1712, OKM2133, and OKM1910 hints and `okm roles apply` name `alter role <login> noinherit` (it stops the login inheriting from every role) instead of only `with inherit false` or `inherit: false`, and `okm check` drops OKM2133 for a role set `NOINHERIT` (#955).
 
 ### ⚡ Performance
 
