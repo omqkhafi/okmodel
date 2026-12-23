@@ -15,8 +15,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import { serializeCatalog } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import { formatPlan, type PlanStep } from "../src/tooling/migrate/plan.js";
@@ -24,7 +23,7 @@ import { resolveProject } from "../src/tooling/migrate/resolve.js";
 import { StepBoundaryStop, type StepBoundary } from "../src/tooling/migrate/step-engine.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 postgresTest(
   gate,

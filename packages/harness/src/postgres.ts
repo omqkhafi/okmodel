@@ -1,3 +1,4 @@
+import { afterAll } from "bun:test";
 import postgres, { type Sql } from "postgres";
 
 import { isolatedSchemaName } from "./schema-name.js";
@@ -239,4 +240,33 @@ export async function postgresReachable(url: string = primaryUrl()): Promise<boo
       // The connection never opened.
     }
   }
+}
+
+/** A database one test file has to itself. */
+export type FileDatabase = {
+  /** `postgres://` URL of the file's database. */
+  readonly url: string;
+  /** {@link withPostgresSchema} on that database. */
+  readonly withPostgresSchema: <T>(fn: (sql: Sql, schema: string) => Promise<T>) => Promise<T>;
+};
+
+/**
+ * Gives the calling test file its own database and drops it after the file's tests.
+ *
+ * The okm apply lock is one per database. A file that applies, pushes, seeds, or maintains
+ * partitions on the shared `okm` database gets OKM1522 when another such file runs beside it.
+ *
+ * @param decision - Result of `loadPostgresGate`. With no database to run on, nothing is created
+ * @returns The URL and the schema helper bound to it
+ */
+export async function createFileDatabase(decision: {
+  readonly run: boolean;
+}): Promise<FileDatabase> {
+  let url = primaryUrl();
+  if (decision.run) {
+    const database = await createIsolatedDatabase();
+    afterAll(() => database.close());
+    url = database.url;
+  }
+  return { url, withPostgresSchema: (fn) => withPostgresSchema(fn, url) };
 }

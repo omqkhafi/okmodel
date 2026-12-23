@@ -17,8 +17,7 @@ import { serializeCatalog } from "../src/contracts/catalog/document.js";
 import type { DriverConnection } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { createIsolatedDatabase, withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createIsolatedDatabase, createFileDatabase } from "../packages/harness/src/postgres.js";
 import { applyTarget, ensureMigrationTables } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import type { PlanStep, StepKind } from "../src/tooling/migrate/plan.js";
@@ -35,7 +34,7 @@ import {
 import { ONCE } from "../src/tooling/migrate/lock-wait.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 test("pglite resumes a committed check at every crash boundary", async () => {
   const pool = await openPglite();
@@ -175,7 +174,7 @@ postgresTest(
       while (Date.now() < deadline) {
         const rows = await sql<{ pid: string }[]>`
           select pid::text as pid from pg_stat_activity
-          where pid <> pg_backend_pid()
+          where datname = current_database() and pid <> pg_backend_pid()
             and query ilike '%create index concurrently%items_id_idx%'
         `;
         const found = rows[0]?.pid;
@@ -314,7 +313,7 @@ postgresTest(
           for (;;) {
             const seen = await sql<{ n: string }[]>`
               select count(*)::text as n from pg_stat_activity
-              where state = 'active' and query ilike 'create index concurrently items_id_idx%'`;
+              where datname = ${new URL(other.url).pathname.slice(1)} and state = 'active' and query ilike 'create index concurrently items_id_idx%'`;
             if (seen[0]?.n === "1") break;
             if (Date.now() > deadline) throw new Error("the other build never started");
             await Bun.sleep(40);

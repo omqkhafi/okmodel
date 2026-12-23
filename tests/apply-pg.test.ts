@@ -14,8 +14,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import { applyTarget, ensureMigrationTables, pushProject } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import { planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
@@ -24,7 +23,7 @@ import { formatStatus, readTargetStatus, statusText } from "../src/tooling/migra
 import { stepSqlHash } from "../src/tooling/migrate/step-engine.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 postgresTest(
   gate,

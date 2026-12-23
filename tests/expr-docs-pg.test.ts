@@ -20,11 +20,11 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import {
   createIsolatedDatabase,
   openPostgres,
-  withPostgresSchema,
+  createFileDatabase,
 } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
 
 const gate = await loadPostgresGate();
+const large = await createFileDatabase(gate);
 const docs = join(import.meta.dir, "..", "site/content/docs");
 const page = readFileSync(join(docs, "reference/expr.mdx"), "utf8");
 const locks = readFileSync(join(docs, "migrations/waiting-for-locks.mdx"), "utf8");
@@ -173,7 +173,7 @@ postgresTest(
     if (block === undefined) throw new Error("no sql block in Large tables");
     const plan = parsePlan(`${block}`);
     expect(plan.steps[0]?.weight).toBe("blocking");
-    await withPostgresSchema(async (sql, schemaName) => {
+    await large.withPostgresSchema(async (sql, schemaName) => {
       await sql.unsafe(`create table "${schemaName}".tasks (id integer not null)`);
       await sql.unsafe(
         `insert into "${schemaName}".tasks select g from generate_series(1, 150000) g`,
@@ -184,7 +184,7 @@ postgresTest(
       }));
       const migrations = [{ id: "0001_exclusive", catalogHash: "hash", steps }];
       const request = {
-        url: primaryUrl(),
+        url: large.url,
         target: schemaName,
         protected: false,
         searchPath: schemaName,

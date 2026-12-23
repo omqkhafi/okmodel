@@ -9,14 +9,13 @@ import postgres, { type Sql } from "postgres";
 import { OkmError } from "../src/contracts/error.js";
 import { schema, sql as sqlTag, t, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import { planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
-const url = primaryUrl();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 /** Rows the slow check visits, and the pause per row: the scan takes about two seconds. */
 const ROWS = 400;
@@ -80,7 +79,7 @@ async function raceWriter(
       for (;;) {
         const active = await sql<{ n: string }[]>`
           select count(*)::text as n from pg_stat_activity
-          where state = 'active' and query ilike '%validate constraint items_n_check%'
+          where datname = current_database() and state = 'active' and query ilike '%validate constraint items_n_check%'
             and pid <> pg_backend_pid()`;
         if (active[0]?.n !== "0") break;
         if (Date.now() > deadline) throw new Error("the validate never started");

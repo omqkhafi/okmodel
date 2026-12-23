@@ -21,7 +21,7 @@ import { mapPostgresError } from "../src/dialects/pg/errors.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { parseBound, sameBound } from "../src/dialects/pg/partition-compile.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { openPostgres, withPostgresSchema } from "../packages/harness/src/postgres.js";
+import { openPostgres, createFileDatabase } from "../packages/harness/src/postgres.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import {
   assertPartitionManager,
@@ -30,11 +30,11 @@ import {
   partitionDoctorLines,
 } from "../src/tooling/migrate/partition-maintain.js";
 import { guardPartitionRows } from "../src/tooling/migrate/partition-probe.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
 import { poolerConfig, POOLER_PORT } from "../scripts/pooler-proof.js";
 import { partition } from "../src/dialects/pg/partition.js";
 
 const gate = await loadPostgresGate();
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 postgresTest(gate, "proof:partition.range", async () => {
   await withPostgresSchema(async (sql, name) => {
@@ -122,7 +122,6 @@ postgresTest(gate, "proof:partition.maintain", async () => {
     if (tableObject?.kind !== "table") throw new Error("missing");
     await roundTrip(sql, name, app);
     await sql.unsafe(`drop table ${name}."events_2026_01"`);
-    const url = primaryUrl();
     const before = await describePartitions(url, name, tableObject);
     expect(before.children.some((child) => child.suffix === "2026_01")).toBe(false);
     const maintained = await maintainPartitions({
@@ -324,7 +323,7 @@ postgresTest(gate, "okm check fails when partman lists an okm-managed table", as
     const app = events("range");
     let refused = false;
     try {
-      await assertPartitionManager(primaryUrl(), app.catalog, name);
+      await assertPartitionManager(url, app.catalog, name);
     } catch (error) {
       refused = String(error).includes("partman");
     }
@@ -356,7 +355,7 @@ postgresTest(gate, "doctor warns when a declared partition is missing", async ()
     const app = events("range");
     await roundTrip(sql, name, app);
     await sql.unsafe(`drop table ${name}."events_2026_01"`);
-    const lines = await partitionDoctorLines(primaryUrl(), app.catalog, name);
+    const lines = await partitionDoctorLines(url, app.catalog, name);
     expect(lines.some((line) => line.includes("ahead is not satisfied"))).toBe(true);
   });
 });
@@ -371,7 +370,7 @@ postgresTest(
       if (tableObject?.kind !== "table") throw new Error("missing");
       await roundTrip(sql, name, app);
       await sql.unsafe(`drop table ${name}."events_2026_02"`);
-      const holder = openPostgres(primaryUrl());
+      const holder = openPostgres(url);
       await holder.unsafe("begin");
       await holder.unsafe(`lock table ${name}.events in share row exclusive mode`);
       const release = (async () => {
@@ -380,7 +379,7 @@ postgresTest(
         await holder.end({ timeout: 5 });
       })();
       await maintainPartitions({
-        url: primaryUrl(),
+        url,
         schema: name,
         catalog: app.catalog,
         table: tableObject,
@@ -390,7 +389,7 @@ postgresTest(
         lockWaitMs: 5000,
       });
       await release;
-      const after = await describePartitions(primaryUrl(), name, tableObject);
+      const after = await describePartitions(url, name, tableObject);
       expect(after.children.some((child) => child.suffix === "2026_02")).toBe(true);
     });
   },
@@ -406,7 +405,6 @@ postgresTest(
       const tableObject = app.catalog.objects.find((object) => object.kind === "table");
       if (tableObject?.kind !== "table") throw new Error("missing");
       await roundTrip(sql, name, app);
-      const url = primaryUrl();
       const holder = openPostgres(url);
       const worker = openPostgres(url);
       try {
@@ -468,7 +466,7 @@ postgresTest(gate, "a direct grant on a child is a doctor warning", async () => 
     const app = events("hash");
     await roundTrip(sql, name, app);
     await sql.unsafe(`grant select on ${name}.events_h0 to public`);
-    const lines = await partitionDoctorLines(primaryUrl(), app.catalog, name);
+    const lines = await partitionDoctorLines(url, app.catalog, name);
     expect(lines.some((line) => line.includes("events_h0"))).toBe(true);
   });
 });
@@ -515,7 +513,7 @@ postgresTest(
         expect(utcBound).toBeDefined();
         expect(sameBound(localBound!, utcBound!)).toBe(true);
         expect(sameBound(utcBound!, declared.bound)).toBe(true);
-        const report = await describePartitions(primaryUrl(), name, stored);
+        const report = await describePartitions(url, name, stored);
         const child = report.children.find((item) => item.suffix === suffix);
         const read = child === undefined ? undefined : parseBound(child.bound);
         expect(read).toBeDefined();
@@ -536,7 +534,7 @@ postgresTest(
         (object): object is TableObject => object.kind === "table",
       );
       if (stored === undefined) throw new Error("missing table");
-      await withPgbouncer(primaryUrl(), async (url) => {
+      await withPgbouncer(url, async (url) => {
         let failed: unknown;
         try {
           await maintainPartitions({
