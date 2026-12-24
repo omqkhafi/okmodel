@@ -109,6 +109,7 @@ import { sqlQuoteOpen } from "./sql-lex.js";
 import { compositeChanges } from "./composite-plan.js";
 import { rangeChanges } from "./range-plan.js";
 import { canonicalTypeName } from "./type-name.js";
+import { functionsFor, namesCreated, needs, neededFirst, stillUsed } from "./type-order.js";
 import {
   requireLowered,
   type DdlDialect,
@@ -779,6 +780,19 @@ export function planMigration(
   const deferred = new Set(picklists.map((change) => identityKey(change.before.identity)));
   const typeDrops: CatalogObject[] = [];
   const extensionDrops: CatalogObject[] = [];
+  const qualify = (sql: string, home: TypeHome): string => dialect.qualifyCasts?.(sql, home) ?? sql;
+  // A function that a removed or changed type calls leaves with the types, after it.
+  const calledByTypes = functionsFor(
+    renamed.objects.filter((object) => object.kind === "type"),
+    renamed.objects.filter(
+      (object) => object.kind === "function" && dropKeys.has(identityKey(object.identity)),
+    ),
+    schema,
+    qualify,
+  );
+  const functionDrops: CatalogObject[] = [];
+  // Columns whose drop runs after the types would.
+  const columnsDroppedLate: CatalogObject[] = [];
   const replacementDrops: PlanStep[] = [];
   const reverse = [...uniqueBeforeForeignKey(creationOrder(renamed))].reverse();
   // `SET EXPRESSION` waits for the columns the new expression reads, and the columns only the
@@ -802,6 +816,7 @@ export function planMigration(
     }
     if (object.kind === "column") {
       const late = rewritten.has(object.identity.parent.name) && !createKeys.has(key);
+      if (late || swaps.columns.has(key)) columnsDroppedLate.push(object);
       (swaps.columns.has(key) ? keyColumnDrops : late ? lateColumnDrops : steps).push(
         ...take(dialect.lower({ op: "drop-column", object, schema })),
       );
@@ -832,6 +847,10 @@ export function planMigration(
       return;
     }
     if (object.kind === "function") {
+      if (calledByTypes.has(object)) {
+        functionDrops.push(object);
+        return;
+      }
       dropsInto(object).push(...take(dialect.lower({ op: "drop-function", object, schema })));
       return;
     }
@@ -909,13 +928,25 @@ export function planMigration(
     }
     emitDrop(object);
   }
-  for (const object of typeDrops) {
-    if (object.kind !== "type") continue;
-    dropsInto(object).push(...take(dialect.lower({ op: "drop-type", object, schema })));
-  }
-  for (const object of extensionDrops) {
-    if (object.kind !== "extension") continue;
-    dropsInto(object).push(...take(dialect.lower({ op: "drop-extension", object, schema })));
+  // What needs another goes first, and what a later statement still uses waits for the end.
+  const removals = neededFirst([...functionDrops, ...typeDrops, ...extensionDrops], (item, other) =>
+    needs(other, item, schema, qualify),
+  );
+  const stays = renamed.objects.filter((object) => {
+    const key = identityKey(object.identity);
+    return afterBy.has(key) && !dropKeys.has(key);
+  });
+  const usedLate = stillUsed(removals, [...stays, ...columnsDroppedLate], schema, qualify);
+  const lastDrops: PlanStep[] = [];
+  for (const object of removals) {
+    const into = usedLate.has(identityKey(object.identity)) ? lastDrops : dropsInto(object);
+    if (object.kind === "function") {
+      into.push(...take(dialect.lower({ op: "drop-function", object, schema })));
+    } else if (object.kind === "type") {
+      into.push(...take(dialect.lower({ op: "drop-type", object, schema })));
+    } else if (object.kind === "extension") {
+      into.push(...take(dialect.lower({ op: "drop-extension", object, schema })));
+    }
   }
   steps.push(...extensionAlterSteps(beforeBy, afterBy, dropKeys, dialect));
 
@@ -989,20 +1020,40 @@ export function planMigration(
       (change) => take(dialect.lower(change)),
     ),
   );
-  for (const object of creationOrder(request.after)) {
-    if (object.kind !== "extension") continue;
-    const key = identityKey(object.identity);
-    if (!createKeys.has(key) || emitted.has(key)) continue;
-    emitted.add(key);
-    steps.push(...take(dialect.lower({ op: "create-extension", object, schema })));
-  }
-  for (const object of creationOrder(request.after)) {
-    if (object.kind !== "type") continue;
-    const key = identityKey(object.identity);
-    if (!createKeys.has(key) || emitted.has(key)) continue;
-    emitted.add(key);
-    steps.push(...take(dialect.lower({ op: "create-type", object, schema })));
-  }
+  // Extensions, types, and the functions a new type calls, each after what it needs.
+  const fresh = creationOrder(request.after).filter((object) =>
+    createKeys.has(identityKey(object.identity)),
+  );
+  const freshTypes = fresh.filter((object) => object.kind === "type");
+  const calledByFresh = functionsFor(
+    freshTypes,
+    fresh.filter((object) => object.kind === "function"),
+    schema,
+    qualify,
+  );
+  const prelude = neededFirst(
+    [...fresh.filter((object) => object.kind === "extension"), ...freshTypes, ...calledByFresh],
+    (item, other) => needs(item, other, schema, qualify),
+  );
+  const preludeSteps = prelude.flatMap((object) => {
+    emitted.add(identityKey(object.identity));
+    if (object.kind === "extension") {
+      return take(dialect.lower({ op: "create-extension", object, schema }));
+    }
+    if (object.kind === "type") return take(dialect.lower({ op: "create-type", object, schema }));
+    if (object.kind !== "function") return [];
+    return take(dialect.lower({ op: "create-function", object, schema }));
+  });
+  // Here, unless a statement above already names one of them. A drop or a rename names an
+  // old object, which may have the same name.
+  const named = steps.findIndex((step) => {
+    if (step.kind?.startsWith("drop-") === true || step.kind?.startsWith("rename-") === true) {
+      return false;
+    }
+    const sql = castStep(step, types, dialect).sql;
+    return prelude.some((object) => namesCreated(sql, object, request.after.objects, schema));
+  });
+  steps.splice(named === -1 ? steps.length : named, 0, ...preludeSteps);
   const addPart = (
     object: ColumnObject | ConstraintObject,
     parent: string | undefined,
@@ -1303,6 +1354,7 @@ export function planMigration(
       batchSize,
       dialect,
     ),
+    ...lastDrops,
   );
   return {
     name: request.name ?? "migration",

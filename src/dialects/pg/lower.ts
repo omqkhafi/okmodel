@@ -14,6 +14,7 @@ import { fitIdentifier } from "../../contracts/catalog/identifier.js";
 import { OkmError } from "../../contracts/error.js";
 import type {
   Catalog,
+  TypeDefinition,
   CatalogObject,
   ColumnObject,
   ConstraintObject,
@@ -47,6 +48,7 @@ import { ddlStep } from "../ddl-step.js";
 import { classOf, type StepKind } from "../step-class.js";
 import {
   alterColumnSql,
+  type ColumnRecast,
   alterEventTriggerSql,
   createObjectSql,
   createTableSql,
@@ -1131,8 +1133,14 @@ function swapRange(
       );
     }
   }
+  // The old multirange keeps its name until its range is dropped, so it moves aside first.
   steps.push(
-    ddlStep(`drop type ${qualify(change.schema, change.multirange)}`, "drop-enum", "ddl", ACCESS),
+    ddlStep(
+      `alter type ${qualify(change.schema, change.multirange)} rename to ${quoteIdent(`${retired}_multirange`)}`,
+      "rename-enum",
+      "ddl",
+      ACCESS,
+    ),
     ddlStep(
       `alter type ${qualify(change.schema, change.name)} rename to ${quoteIdent(retired)}`,
       "rename-enum",
@@ -1164,19 +1172,8 @@ function dropType(object: TypeObject, schema: string): readonly DdlStep[] {
     : isDomain(object.definition)
       ? "drop-domain"
       : "drop-enum";
-  const steps: DdlStep[] = [];
-  if (isRange(object.definition)) {
-    steps.push(
-      ddlStep(
-        `drop type ${qualify(schema, object.definition.multirange)}`,
-        "drop-enum",
-        "ddl",
-        ACCESS,
-      ),
-    );
-  }
-  steps.push(ddlStep(sql, kind, "ddl", ACCESS));
-  return steps;
+  // A range's multirange goes with it. PostgreSQL refuses to drop one by itself.
+  return [ddlStep(sql, kind, "ddl", ACCESS)];
 }
 
 function addEnumValues(
@@ -1457,8 +1454,9 @@ function alterColumn(
   types: TypeHome,
 ): readonly DdlStep[] {
   const steps: DdlStep[] = [];
-  const statements = alterColumnSql(before, after, schema, types);
-  const kinds = columnAlterKinds(before, after);
+  const recast = columnRecast(before, after, catalogs);
+  const statements = alterColumnSql(before, after, schema, types, recast);
+  const kinds = columnAlterKinds(before, after, recast);
   for (let index = 0; index < statements.length; index += 1) {
     const sql = statements[index];
     const kind = kinds[index];
@@ -1495,8 +1493,48 @@ function alterColumn(
   return steps;
 }
 
-function columnAlterKinds(before: ColumnObject, after: ColumnObject): readonly StepKind[] {
+/** How a change between the types of the two catalogs has to be written. */
+function columnRecast(
+  before: ColumnObject,
+  after: ColumnObject,
+  catalogs: readonly Catalog[],
+): ColumnRecast {
+  const from = before.definition.dataType;
+  const to = after.definition.dataType;
+  const left = declaredType(catalogs[0], from);
+  const right = declaredType(catalogs.at(-1), to);
+  // A domain casts the way its base does. An enum, a composite, and a range do not.
+  const distinct = [left, right].some(
+    (definition) => definition !== undefined && !isDomain(definition),
+  );
+  if (from === to || !distinct) return { throughText: false, resetDefault: false };
+  return {
+    throughText: left !== undefined && right !== undefined,
+    resetDefault: before.definition.defaultExpression !== undefined,
+  };
+}
+
+/** The managed type a column's data type names, itself or as a multirange. */
+function declaredType(catalog: Catalog | undefined, dataType: string): TypeDefinition | undefined {
+  const name = dataType.replace(/(?:\[\])+$/, "");
+  for (const object of catalog?.objects ?? []) {
+    if (object.kind !== "type") continue;
+    const definition = object.definition;
+    if (object.identity.name === name) return definition;
+    if (isRange(definition) && definition.multirange === name) return definition;
+  }
+  return undefined;
+}
+
+function columnAlterKinds(
+  before: ColumnObject,
+  after: ColumnObject,
+  recast: ColumnRecast,
+): readonly StepKind[] {
   const kinds: StepKind[] = [];
+  if (recast.resetDefault && after.definition.defaultExpression === undefined) {
+    kinds.push("drop-default");
+  }
   if (
     before.definition.dataType !== after.definition.dataType ||
     before.definition.collation !== after.definition.collation
@@ -1517,7 +1555,10 @@ function columnAlterKinds(before: ColumnObject, after: ColumnObject): readonly S
     kinds.push(after.definition.nullable ? "drop-not-null" : "set-not-null");
   }
   if (validatesNotNull(before, after)) kinds.push("validate-constraint");
-  if (before.definition.defaultExpression !== after.definition.defaultExpression) {
+  if (
+    !recast.resetDefault &&
+    before.definition.defaultExpression !== after.definition.defaultExpression
+  ) {
     kinds.push(after.definition.defaultExpression === undefined ? "drop-default" : "set-default");
   }
   return kinds;
