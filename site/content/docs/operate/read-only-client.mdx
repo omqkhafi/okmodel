@@ -80,9 +80,27 @@ The first query checks the roles. A superuser, a table owner, or `BYPASSRLS` wit
 
 Under `rlsTenancy` the database filters the statement, on every client. A column or composite tenancy filters in the client, which cannot filter a text. There `adhoc` runs only on `unscoped(reason)`, and it reads every tenant, as a typed read on that client does:
 
-```ts
-await inspect.unscoped("console: sql").adhoc("select count(*) from notes"); // every tenant
-await inspect.for({ tenantId }).adhoc("select count(*) from notes"); // OKM1702
+```ts title="console-sql.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { sessionSettings } from "okmodel/session";
+import { columnTenancy } from "okmodel/tenancy";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({
+  casing: "snake",
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+  tables: [notes],
+});
+
+const session = sessionSettings({ principal: { name: "app.principal", type: "text" } });
+
+export async function count(url: string, tenantId: string) {
+  await using inspect = connect(url, { schema: app, session, readOnly: { role: "oke_viewer" } });
+  await inspect.unscoped("console: sql").adhoc("select count(*) from notes"); // every tenant // [!code focus]
+  await inspect.for({ tenantId }).adhoc("select count(*) from notes"); // OKM1702 // [!code focus]
+}
 ```
 
 On a column tenancy, a schema with a table declared `unscoped: false` has no `adhoc` (OKM1703), because OKModel does not read the text to see which tables it names.
