@@ -205,7 +205,6 @@ function driverOptions(
     ...(state.plain ? { max_lifetime: null } : {}),
     connect_timeout: 5,
     backoff: () => 0.05 + Math.random() * 0.2,
-    types: WIRE_TYPES,
     ...(state.plain ? { socket: (options: SocketTarget) => state.sockets.connect(options) } : {}),
     ...(config.ssl !== undefined ? { ssl: config.ssl } : {}),
     ...(config.channelBinding !== undefined ? { channel_binding: config.channelBinding } : {}),
@@ -220,6 +219,8 @@ function driverOptions(
       state.notices.push(notice);
     },
     ...(config.driver as object | undefined),
+    // Merged, not replaced. postgres.js registers in order, so the wire entry wins an OID both name.
+    types: { ...(config.driver?.["types"] as object | undefined), ...WIRE_TYPES },
   };
 }
 
@@ -682,18 +683,25 @@ function wire(to: number, from: number[]) {
 /**
  * Identity codecs. postgres.js rewrites wire text: boolean `"t"` is sent as
  * `f`, JSON is parsed, and dates become `Date`. Callers pass wire text.
+ *
+ * `unknown` is here so the driver knows the OID every parameter is typed as. For one it does not
+ * know it loads `pg_type` before the statement, and opens a second connection while that runs
+ * (decision:postgres-js-knows-type-705-so-a-first-call-loads-no-types).
+ *
+ * The keys carry a prefix so a caller's `types` entry of the same name is not replaced.
  */
 const WIRE_TYPES = {
-  number: wire(0, [21, 23, 26, 700, 701]),
-  boolean: wire(16, [16]),
-  bytea: wire(17, [17]),
-  json: wire(114, [114, 3802]),
-  date: wire(1184, [1082, 1114, 1184]),
-  boolArray: wire(1000, [1000]),
-  int2Array: wire(1005, [1005]),
-  int4Array: wire(1007, [1007]),
-  textArray: wire(1009, [1009]),
-  int8Array: wire(1016, [1016]),
-  numericArray: wire(1231, [1231]),
-  jsonbArray: wire(3807, [3807]),
+  okmUnknown: wire(UNKNOWN, [UNKNOWN]),
+  okmNumber: wire(0, [21, 23, 26, 700, 701]),
+  okmBoolean: wire(16, [16]),
+  okmBytea: wire(17, [17]),
+  okmJson: wire(114, [114, 3802]),
+  okmDate: wire(1184, [1082, 1114, 1184]),
+  okmBoolArray: wire(1000, [1000]),
+  okmInt2Array: wire(1005, [1005]),
+  okmInt4Array: wire(1007, [1007]),
+  okmTextArray: wire(1009, [1009]),
+  okmInt8Array: wire(1016, [1016]),
+  okmNumericArray: wire(1231, [1231]),
+  okmJsonbArray: wire(3807, [3807]),
 };
