@@ -122,6 +122,8 @@ export function createSigner(config: SignedConfig, lists: ReadonlySet<string>): 
       if (tenant === undefined && (settings === undefined || settings.length === 0)) return "";
       const context: Record<string, unknown> = { ts: now };
       if (tenant !== undefined) {
+        // The `okm_ctx_unscoped()` getter in `signed-catalog.ts` looks for the text this prints,
+        // `"unscoped":true`, before it pays for the signature. Change both together.
         if ("unscoped" in tenant) context.unscoped = true;
         else context.tenant = tenant.value;
       }

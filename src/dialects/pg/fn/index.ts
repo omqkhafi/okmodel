@@ -19,6 +19,7 @@ import {
 import type {
   CatalogObject,
   FunctionLanguage,
+  FunctionParallel,
   FunctionSecurity,
   FunctionVolatility,
   ObjectIdentity,
@@ -185,6 +186,8 @@ export type FunctionOptions = {
   readonly volatility?: FunctionVolatility;
   /** A procedure option. A function cannot set it. */
   readonly commits?: never;
+  /** `PARALLEL SAFE` or `RESTRICTED`. Absent means the server's default, unsafe. */
+  readonly parallel?: FunctionParallel;
   readonly security?: FunctionSecurity;
   /** Required when `security` is `"definer"` (OKM1823). */
   readonly searchPath?: string;
@@ -215,6 +218,8 @@ export type ProcedureOptions = {
   readonly language?: FunctionLanguage;
   /** Procedures have no volatility. */
   readonly volatility?: never;
+  /** Procedures have no parallel marking. */
+  readonly parallel?: never;
   /**
    * The body commits.
    *
@@ -411,6 +416,7 @@ export function fn(
           "returns",
           "language",
           "volatility",
+          "parallel",
           "commits",
           "security",
           "searchPath",
@@ -427,6 +433,7 @@ export function fn(
           "returns",
           "language",
           "volatility",
+          "parallel",
           "security",
           "searchPath",
           "body",
@@ -447,6 +454,18 @@ export function fn(
     throw new OkmError("OKM1020", `Procedure ${name} has no volatility.`, {
       fix: { summary: "Remove volatility. A procedure is not a function." },
     });
+  }
+  if (procedure && options.parallel !== undefined) {
+    throw new OkmError("OKM1020", `Procedure ${name} has no parallel marking.`, {
+      fix: { summary: "Remove parallel. A procedure never runs in a parallel worker." },
+    });
+  }
+  if (
+    options.parallel !== undefined &&
+    options.parallel !== "safe" &&
+    options.parallel !== "restricted"
+  ) {
+    refuseValue("fn()", "the option `parallel`", options.parallel, 'Pass "safe" or "restricted".');
   }
   if (
     typeof options.body === "function" &&
@@ -572,6 +591,7 @@ export function fn(
         ...(procedure || options.volatility === undefined
           ? {}
           : { volatility: options.volatility }),
+        ...(procedure || options.parallel === undefined ? {} : { parallel: options.parallel }),
         ...(options.security !== undefined ? { security: options.security } : {}),
         ...(options.searchPath !== undefined ? { searchPath: options.searchPath } : {}),
         body: compiled.sql,
