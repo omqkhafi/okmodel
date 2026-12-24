@@ -390,7 +390,7 @@ Without a signed session, the policies trust the transaction settings. A role th
 
 Three options narrow what a caller can do under `rlsTenancy()`.
 
-A table declared with `{ unscoped: false }` has no `<table>_unscoped_select` policy, the startup check expects it absent, and `unscoped()` touching the table throws [OKM1703](/docs/reference/errors#okm1703) before any SQL runs. On a column tenancy it also refuses [`adhoc()`](/docs/operate/read-only-client#on-a-column-tenancy) for the whole schema. Use it for a table no report should read across tenants.
+A table declared with `{ unscoped: false }` has no `<table>_unscoped_select` policy, the startup check expects it absent, and `unscoped()` touching the table throws [OKM1703](/docs/reference/errors#okm1703) before any SQL runs. `columnTenancy()` and `compositeTenancy()` hold the same option: `unscoped()` touching the table is OKM1703, and [`adhoc()`](/docs/operate/read-only-client#on-a-column-or-composite-tenancy) is refused for the whole schema. Use it for a table no report should read across tenants.
 
 `hatches` on a signed `sessionSettings()` lists which callers may use a hatch. `hatches: { by: "kind", unscoped: ["system", "operator"], trusted: ["system", "operator"] }` reads the `kind` setting of the unit and refuses `unscoped()` or `trusted()` for any other value, also with OKM1703 (`fieldReason: "hatch"`, `fields: { hatch, kind }`). Only a listed hatch is restricted. `trusted()` is refused for a client with no `kind` and for the root client, and the raw runner checks again before it sends SQL. Every raw form on a tenant schema needs `trusted()` or `unscoped()`, so `trusted` decides who may run raw SQL there. Call `with({ kind })` before `unscoped()` or `trusted()`: the check runs at the call.
 

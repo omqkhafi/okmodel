@@ -357,3 +357,36 @@ function handles(columns: object, ...fields: readonly string[]): { readonly name
     return handle;
   });
 }
+
+test.each([
+  ["columnTenancy", () => columnTenancy({ key: "tenantId", type: "uuid" })],
+  [
+    "compositeTenancy",
+    () => compositeTenancy({ key: ["organizationId", "workspaceId"], type: "uuid" }),
+  ],
+])("%s: unscoped: false on a table that is not a tenant table is refused", (_, tenancy) => {
+  const id = { id: t.integer().primaryKey() };
+  const shared = () =>
+    schema({
+      tenancy: tenancy(),
+      tables: [table("rates", id, { tenancy: global("shared"), unscoped: false })],
+    });
+  const path = () =>
+    schema({
+      tenancy: tenancy(),
+      tables: [
+        table("projects", id),
+        table(
+          "notes",
+          { ...id, projectId: t.integer().references("projects") },
+          {
+            tenancy: via("project"),
+            relations: { project: one("projects", "projectId") },
+            unscoped: false,
+          },
+        ),
+      ],
+    });
+  expect(shared).toThrow("Table rates sets unscoped: false, and the table is not a tenant table.");
+  expect(path).toThrow("Table notes sets unscoped: false, and the table is not a tenant table.");
+});

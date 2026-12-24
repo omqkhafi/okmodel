@@ -46,7 +46,7 @@ const REFUSED = new Set(["42601", "0A000", "25006"]);
  * @param required - Throws OKM1709 when the client skipped a required `with()`
  * @returns Column names, rows, and whether the limit cut them
  * @throws OKM1702 on a column or composite tenancy when the client is not `unscoped(reason)`
- * @throws OKM1703 on a column tenancy with a table declared `unscoped: false`
+ * @throws OKM1703 on a column or composite tenancy with a table declared `unscoped: false`
  */
 export async function adhoc(
   held: object,
@@ -72,12 +72,16 @@ export async function adhoc(
   const unscoped = scope !== undefined && "unscoped" in scope ? scope.unscoped : undefined;
   if (tenancy !== undefined && !rls) {
     if (unscoped === undefined) {
-      throw new OkmError("OKM1702", "adhoc() on a column tenancy cannot be held to one tenant.", {
-        fix: {
-          summary:
-            "Call adhoc() on unscoped(reason) to read every tenant, or use rlsTenancy, so the database filters the statement.",
+      throw new OkmError(
+        "OKM1702",
+        "adhoc() runs typed-in SQL, which cannot be held to one tenant.",
+        {
+          fix: {
+            summary:
+              "Call adhoc() on unscoped(reason) to read every tenant, or use rlsTenancy, so the database filters the statement.",
+          },
         },
-      });
+      );
     }
     refuseClosed(tenancy);
   }
@@ -152,7 +156,7 @@ function refuseClosed(tenancy: object): void {
   const [table] = (tenancy as { readonly closed?: ReadonlySet<string> }).closed ?? [];
   if (table === undefined) return;
   refuseHatch(
-    `Table ${table} is declared unscoped: false, and adhoc() on a column tenancy could read it.`,
+    `Table ${table} is declared unscoped: false, and adhoc() could read it.`,
     "Read other tables with the table API, or use rlsTenancy, so the database holds the rule.",
     { hatch: "unscoped" },
     table,
