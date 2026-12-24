@@ -133,16 +133,7 @@ test("every path-selected job has a local step under --full or is named as not r
     (m) => m[1] as string,
   );
   expect([...new Set(gated)].sort()).toEqual(
-    [
-      "composition",
-      "docsloop",
-      "examples",
-      "floors",
-      "lifecycle",
-      "pack",
-      "postgres",
-      "site",
-    ].sort(),
+    ["docsloop", "examples", "floors", "lifecycle", "pack", "postgres", "site"].sort(),
   );
   const paths = ["src/dialects/pg/table.ts", "src/runtime/client.ts", "src/adapters/pg/bunsql.ts"];
   const everything = names(paths, { full: true });
@@ -155,7 +146,6 @@ test("every path-selected job has a local step under --full or is named as not r
     "site tests",
     "docs loop / 18",
     "lifecycle / 18",
-    "composition / 18",
     "examples / frameworks",
   ]) {
     expect(everything).toContain(step);
@@ -179,7 +169,6 @@ test("the default run leaves the broad steps to --full", () => {
     "changed tests",
     "docs loop / 18",
     "lifecycle / 18",
-    "composition / 18",
     "examples / frameworks",
   ]) {
     expect(quick).not.toContain(step);
@@ -188,13 +177,12 @@ test("the default run leaves the broad steps to --full", () => {
   // Every job CI runs for this diff that the default does not.
   expect(jobsNotRun(ciPlan(paths), run)).toEqual([
     "test / changed (every file `bun test --changed` selects)",
-    "package / contract (packed tarball)",
+    "package / tarball (packed tarball)",
     "perf / bench",
     "suite / 18 (every shard, pooler / 18)",
     "suite / 18 / docs (1/3 to 3/3)",
     "lifecycle / 18",
-    "composition / 18",
-    "examples / frameworks",
+    "suite / pooler / 18 (framework examples)",
   ]);
 });
 

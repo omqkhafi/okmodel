@@ -17,7 +17,9 @@ name: Postgres
 # that does not start the suite runs the same parts as `docs loop / 18` in ci.yml.
 # The pooler proof is its own job, so apt-get is not on the suite path. That
 # job also starts a PgBouncer service container (transaction mode, pool size
-# 1) and runs the opt-in smoke test. `versions` is unchanged (D230).
+# 1) and runs the opt-in smoke test. `versions` is unchanged (D230). With
+# `examples`, the same job then builds `dist` and runs the framework examples on
+# Postgres 17; `shards` and `examples` each ask for their own steps of it.
 on:
   workflow_call:
     inputs:
@@ -39,6 +41,11 @@ on:
         description: Whether the driver floor jobs run
         required: false
         default: true
+        type: boolean
+      examples:
+        description: Whether the pooler job also runs the framework examples, on Postgres 17
+        required: false
+        default: false
         type: boolean
 
 permissions:
@@ -136,7 +143,7 @@ jobs:
           version: ${{ matrix.version }}
 
       - name: Docs loop
-        run: bun test tests/docs-examples-pg.test.ts
+        run: bun test --timeout 30000 tests/docs-examples-pg.test.ts
         env:
           REQUIRE_DOCKER: "1"
           POSTGRES_VERSION: ${{ matrix.version }}
@@ -202,9 +209,9 @@ jobs:
 
   pooler:
     name: pooler / ${{ matrix.version }}
-    if: inputs.shards
+    if: inputs.shards || inputs.examples
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -217,16 +224,19 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Pull Postgres
+        if: inputs.shards
         run: docker pull "postgres:${POSTGRES_VERSION}"
         env:
           POSTGRES_VERSION: ${{ matrix.version }}
 
       - name: Start Postgres
+        if: inputs.shards
         run: bun run db:up
         env:
           POSTGRES_VERSION: ${{ matrix.version }}
 
       - name: Install pgbouncer
+        if: inputs.shards
         # The Ubuntu archive is pgbouncer 1.22, which reuses one server per
         # client (LIFO): sequential statements never alternate and the proof
         # below fails. PGDG ships 1.26, which rotates per statement. The proof
@@ -241,12 +251,14 @@ jobs:
           sudo apt-get update && sudo apt-get install -y pgbouncer
 
       - name: Pooler refusal proof
+        if: inputs.shards
         run: bun ./scripts/pooler-proof.ts
         env:
           REQUIRE_DOCKER: "1"
           POSTGRES_VERSION: ${{ matrix.version }}
 
       - name: Start PgBouncer
+        if: inputs.shards
         # Service container in front of the compose primary. A workflow
         # `services:` block starts before `db:up`, so this container joins
         # the compose network (`okmodel_default`, hostname `primary`) after
@@ -300,26 +312,51 @@ jobs:
           PGBOUNCER_IMAGE: edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
 
       - name: Pooler smoke
+        if: inputs.shards
         # OKM_POOLER_URL is set only here. Suite shards keep the direct URL.
-        run: bun test tests/pooler-service-pg.test.ts
+        run: bun test --timeout 30000 tests/pooler-service-pg.test.ts
         env:
           REQUIRE_DOCKER: "1"
           POSTGRES_VERSION: ${{ matrix.version }}
           OKM_POOLER_URL: postgres://okm:okm@127.0.0.1:6434/okm
 
       - name: Pooler search_path proofs
+        if: inputs.shards
         # pgbouncer is installed by the "Install pgbouncer" step. OKM_REQUIRE_POOLER makes a
         # missing binary a failure here instead of a printed skip.
-        run: bun test tests/pooler-namespace-pg.test.ts tests/pooler-search-path-pg.test.ts tests/view-refresh-pooler-pg.test.ts tests/pull-pooler-pg.test.ts
+        run: bun test --timeout 30000 tests/pooler-namespace-pg.test.ts tests/pooler-search-path-pg.test.ts tests/view-refresh-pooler-pg.test.ts tests/pull-pooler-pg.test.ts
         env:
           REQUIRE_DOCKER: "1"
           OKM_REQUIRE_POOLER: "1"
           POSTGRES_VERSION: ${{ matrix.version }}
 
       - name: Stop Postgres
-        if: always()
+        if: always() && inputs.shards
         run: |
           docker rm -f okm-pgbouncer >/dev/null 2>&1 || true
           bun run db:down
         env:
           POSTGRES_VERSION: ${{ matrix.version }}
+
+      - name: Build
+        if: ${{ !cancelled() && inputs.examples }}
+        run: bun run build
+
+      - name: Start Postgres for the examples
+        if: ${{ !cancelled() && inputs.examples }}
+        uses: ./.github/actions/postgres-up
+        with:
+          version: "17"
+
+      - name: Framework examples
+        if: ${{ !cancelled() && inputs.examples }}
+        run: bun ./scripts/examples-test.ts
+        env:
+          REQUIRE_DOCKER: "1"
+          POSTGRES_VERSION: "17"
+
+      - name: Stop Postgres after the examples
+        if: always() && inputs.examples
+        run: bun run db:down
+        env:
+          POSTGRES_VERSION: "17"

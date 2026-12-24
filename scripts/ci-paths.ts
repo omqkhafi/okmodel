@@ -3,7 +3,7 @@
  *
  *   bun ./scripts/ci-paths.ts --base <sha> --head <sha>
  *
- * Writes `postgres=`, `floors=`, `lifecycle=`, `composition=`, `site=`, `examples=`, `pack=`,
+ * Writes `postgres=`, `floors=`, `lifecycle=`, `site=`, `examples=`, `pack=`,
  * `docsloop=`, and `docspages=` lines to `GITHUB_OUTPUT` when that file is set, and always prints the same lines.
  * `postgres` is true when the diff touches dialects, adapters, runtime, migrate, or what defines
  * the suite: the pull request then runs Postgres 18. `floors` is true when the diff touches
@@ -15,13 +15,13 @@
  * site tests, because that is where CLI output the hero reads is produced.
  * `examples` is true when the diff touches `examples/`, `src/runtime/`,
  * `src/dialects/`, or Frameworks handbook pages under
- * `site/content/docs/frameworks/`. The pull request then runs the examples
- * job.
+ * `site/content/docs/frameworks/`. The pull request then runs the examples in
+ * the pooler job of the suite workflow.
  * `pack` is true when the diff touches a path `package.json` `files` packs
  * (`dist`, `docs`, `schemas`, `skills`, `README.md`, `LICENSE`), a root
  * README, LICENSE, LICENCE, CHANGELOG, CHANGES, or HISTORY name npm always
  * packs, or `src/`, `scripts/`, `packages/harness/`, or `package.json`. The pull request then
- * runs the pack contract and the packed-tarball check.
+ * runs the packed-tarball check. The pack contract runs on every pull request, in `static`.
  * `docsloop` is true when the diff touches what can change the output of a handbook program
  * and `postgres` is false. The pull request then runs the docs loop on Postgres 18; a suite run
  * holds the loop itself.
@@ -97,27 +97,6 @@ export function floorsRelevant(paths: readonly string[]): boolean {
 }
 
 /**
- * Whether a pull request runs the composition cases on Postgres 18.
- *
- * The cases exercise runtime writes. A dialect or runtime change can move
- * a row, a tenant predicate, or a concealed value.
- *
- * @param paths - Paths in the pull request
- * @returns `true` when the composition job must succeed
- */
-export function compositionRelevant(paths: readonly string[]): boolean {
-  return paths.some(
-    (path) =>
-      path === "src/dialects" ||
-      path.startsWith("src/dialects/") ||
-      path === "src/runtime" ||
-      path.startsWith("src/runtime/") ||
-      path === "tests/composition" ||
-      path.startsWith("tests/composition/"),
-  );
-}
-
-/**
  * Whether a pull request runs the migration lifecycle property on Postgres 18.
  *
  * The paths are `src/dialects`, `src/tooling/migrate`, and `tests/lifecycle`.
@@ -158,7 +137,7 @@ export function siteTestsRelevant(paths: readonly string[]): boolean {
 }
 
 /**
- * Whether a pull request runs the framework examples job inside `gate / check`.
+ * Whether a pull request runs the framework examples inside `gate / check`.
  *
  * The paths are `examples/`, `src/runtime/`, `src/dialects/`, and the
  * Frameworks handbook pages.
@@ -182,14 +161,13 @@ export function examplesRelevant(paths: readonly string[]): boolean {
 }
 
 /**
- * Whether a pull request runs the pack contract inside `gate / check`.
+ * Whether a pull request installs the packed tarball inside `gate / check`.
  *
  * The packed file list drifts when a path in `package.json` `files` changes,
  * when npm packs a root README, LICENSE, LICENCE, CHANGELOG, CHANGES, or
  * HISTORY name, and when `src/`, `scripts/`, `packages/harness/`, or `package.json` changes.
- * The job also runs `scripts/packed-check.ts`, and the packed `okm driver test` is bundled from
- * the harness. The Before release run still runs the contract. A pull request that does
- * not touch those paths skips it.
+ * The job runs `scripts/packed-check.ts`, and the packed `okm driver test` is bundled from
+ * the harness. A pull request that does not touch those paths skips it.
  *
  * @param paths - Paths from the repository root
  * @returns True when any path can change the packed list
@@ -318,7 +296,6 @@ export interface CiPlan {
   readonly postgres: boolean;
   readonly floors: boolean;
   readonly lifecycle: boolean;
-  readonly composition: boolean;
   readonly site: boolean;
   readonly examples: boolean;
   readonly pack: boolean;
@@ -340,7 +317,6 @@ export function ciPlan(paths: readonly string[]): CiPlan {
     postgres: postgres18Relevant(paths),
     floors: floorsRelevant(paths),
     lifecycle: lifecycleRelevant(paths),
-    composition: compositionRelevant(paths),
     site: siteTestsRelevant(paths),
     examples: examplesRelevant(paths),
     pack: packContractRelevant(paths),

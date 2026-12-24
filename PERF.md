@@ -4,13 +4,13 @@ Where OKModel's time and bytes go, what measures each, and what a pull request m
 
 ## Three levels
 
-| Level | What                                                                                                          | When                                                                                            | Blocks? |
-| ----- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------- |
-| 1     | `package / size`: `scripts/size-report.ts` and `bun ./scripts/entry-cost.ts summary`, both to the job summary | every pull request, from the dist artifact `package / build` already made                       | never   |
-| 2     | `perf / bench`: the suites below, base and PR on one runner                                                   | only when the diff touches a hot path in the map                                                | never   |
-| 3     | deep profiling: `bun --cpu-prof-md`, heap snapshots, the suites that need a database                          | by hand, on a machine with `bun run db:up`. No CI job and no schedule exists, and none is added | never   |
+| Level | What                                                                                                  | When                                                                                            | Blocks? |
+| ----- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------- |
+| 1     | `static`: `scripts/size-report.ts` and `bun ./scripts/entry-cost.ts summary`, both to the job summary | every pull request, after that job's own `bun run build`                                        | never   |
+| 2     | `perf / bench`: the suites below, base and PR on one runner                                           | only when the diff touches a hot path in the map                                                | never   |
+| 3     | deep profiling: `bun --cpu-prof-md`, heap snapshots, the suites that need a database                  | by hand, on a machine with `bun run db:up`. No CI job and no schedule exists, and none is added | never   |
 
-Level 1 time budget: about one minute for the whole job. Measured locally after `bun run build`, Bun 1.5.0, warm: `size-report.ts` 9.8 s, `entry-cost.ts summary` 7.0 s. The job's own checkout, setup, and artifact download are not in that number: read them off the first runs of `package / size` and write the total here.
+Level 1 time budget: about one minute for the two reports. Measured locally after `bun run build`, Bun 1.5.0, warm: `size-report.ts` 9.8 s, `entry-cost.ts summary` 7.0 s. The job's checkout, setup, and build are not in that number: they are shared with the other static checks.
 
 ## Hot paths
 

@@ -6,8 +6,8 @@
  * static gates, the build and what reads it, the cross-cutting tests, `docs code`, the generated
  * files, the registry and snapshot tests, the test files the diff changes, and the handbook pages
  * it changes. `--full` adds the rest of what CI runs: every test `bun test --changed` selects, the
- * docs loop, lifecycle, composition, and the framework examples. The commands of those jobs are
- * read from `.github/workflows/ci.yml`. Steps run cheapest first, Postgres last, and stop at the
+ * docs loop, lifecycle, and the framework examples. The commands of those jobs are read from
+ * `.github/workflows/ci.yml` and `postgres-suite.yml`. Steps run cheapest first, Postgres last, and stop at the
  * first failure. Each step's wall time is printed last. A gate with a committed baseline prints
  * the command that updates it, and nothing is updated here except by the `generated` step.
  *
@@ -64,7 +64,7 @@ export interface PrCheckInput {
   readonly title?: string;
   /** Whether Postgres jobs can and should run. */
   readonly postgres: boolean;
-  /** Whether to run the broad steps: `--changed`, the docs loop, lifecycle, composition, examples. */
+  /** Whether to run the broad steps: `--changed`, the docs loop, lifecycle, examples. */
   readonly full: boolean;
   /** Whether to run the whole Postgres suite. */
   readonly suite: boolean;
@@ -75,7 +75,7 @@ const PACKAGE_GROUP = "bun test $(bun ./scripts/ci-test-groups.ts package)";
 /** `test / changed` runs with no database. */
 const NO_DATABASE = { OKM_SKIP_POSTGRES: "1" } as const;
 
-/** The gates every diff runs, in the order CI runs them. */
+/** The gates every diff runs, in the order the CI `static` job runs them, then what CI adds. */
 export const STATIC_STEPS: readonly PrCheckStep[] = [
   { name: "format:check", argv: ["bun", "run", "format:check"], update: "bunx oxfmt" },
   { name: "lint", argv: ["bun", "run", "lint"] },
@@ -126,12 +126,17 @@ export interface JobStep {
 }
 
 /** Steps of a job that only manage the server. `pr:check` does that once. */
-const SERVER_STEPS = new Set(["Pull Postgres", "Start Postgres", "Stop Postgres"]);
+const SERVER_STEPS = new Set([
+  "Pull Postgres",
+  "Start Postgres",
+  "Stop Postgres",
+  "Stop Postgres after the examples",
+]);
 
 /**
- * The commands a `ci.yml` job runs, so they are not typed a second time here.
+ * The commands a workflow job runs, so they are not typed a second time here.
  *
- * @param workflow - The text of `.github/workflows/ci.yml`
+ * @param workflow - The text of a workflow file
  * @param job - Job id
  * @returns Its `run:` steps, without the server steps
  */
@@ -155,7 +160,7 @@ export function jobSteps(workflow: string, job: string): readonly JobStep[] {
           },
         ],
   );
-  if (steps.length === 0) throw new Error(`pr:check: ci.yml job ${job} has no command`);
+  if (steps.length === 0) throw new Error(`pr:check: workflow job ${job} has no command`);
   return steps;
 }
 
@@ -179,7 +184,7 @@ const needsDatabase = (file: string): boolean => file.endsWith("-pg.test.ts");
  * The test files the default run takes from the diff.
  *
  * A file that another step already runs is left out, and so is a file the Postgres suite excludes:
- * the docs loop, lifecycle, and composition run under `--full`.
+ * the docs loop and lifecycle run under `--full`.
  *
  * @param root - Repository root
  * @param paths - Changed paths. A deleted file is not a test file anymore
@@ -229,6 +234,9 @@ export function packagingChanged(root: string, base: string, paths: readonly str
 
 const SUITE_JOB = "suite / 18 (every shard, pooler / 18)";
 
+/** The examples steps of the suite's pooler job. `--full` runs them here. */
+const EXAMPLES_JOB = "suite / pooler / 18 (framework examples)";
+
 /**
  * The jobs CI starts for this diff that need a database.
  *
@@ -241,8 +249,7 @@ export function postgresJobs(plan: CiPlan): readonly string[] {
     ...(plan.floors ? ["floor / *"] : []),
     ...(plan.docsloop ? ["docs loop / 18 (1/3 to 3/3)"] : []),
     ...(plan.lifecycle ? ["lifecycle / 18"] : []),
-    ...(plan.composition ? ["composition / 18"] : []),
-    ...(plan.examples ? ["examples / frameworks"] : []),
+    ...(plan.examples ? [EXAMPLES_JOB] : []),
   ];
 }
 
@@ -266,7 +273,7 @@ export interface PrCheckRun {
 export function jobsNotRun(plan: CiPlan, run: PrCheckRun): readonly string[] {
   return [
     ...(run.full ? [] : ["test / changed (every file `bun test --changed` selects)"]),
-    ...(plan.pack && !run.packed ? ["package / contract (packed tarball)"] : []),
+    ...(plan.pack && !run.packed ? ["package / tarball (packed tarball)"] : []),
     ...(plan.bench === "" ? [] : ["perf / bench"]),
     ...postgresJobs(plan).flatMap((job) => {
       if (job === "floor / *" || !run.docker) return [job];
@@ -314,6 +321,7 @@ const testFiles = (name: string, files: readonly string[], env: Record<string, s
 export function prCheckSteps(root: string, input: PrCheckInput): readonly PrCheckStep[] {
   const { plan, base, paths, title, full } = input;
   const workflow = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
+  const suiteWorkflow = readFileSync(join(root, ".github/workflows/postgres-suite.yml"), "utf8");
   const steps: PrCheckStep[] = [];
   if (title !== undefined) {
     steps.push({ name: "pr title", argv: ["bun", "./scripts/pr-lint.ts", "--title", title] });
@@ -381,12 +389,13 @@ export function prCheckSteps(root: string, input: PrCheckInput): readonly PrChec
     );
   }
   if (full && plan.lifecycle) on18.push(...fromJob(workflow, "lifecycle", "lifecycle / 18"));
-  if (full && plan.composition) on18.push(...fromJob(workflow, "composition", "composition / 18"));
   if (on18.length > 0) steps.push(dbStep("up", "18"), ...on18);
   if (full && plan.examples) {
     steps.push(
       dbStep("up", "17"),
-      ...fromJob(workflow, "examples", "examples / frameworks").slice(-1),
+      ...fromJob(suiteWorkflow, "pooler", "examples / frameworks").filter((step) =>
+        step.argv.at(-1)?.includes("examples-test.ts"),
+      ),
     );
   }
   return steps;

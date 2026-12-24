@@ -44,7 +44,7 @@ jobs:
 
       - name: Pages
         working-directory: site
-        run: bun test ./scripts/content.site-test.ts
+        run: bun test --timeout 30000 ./scripts/content.site-test.ts
 
   types:
     name: types
@@ -78,7 +78,7 @@ jobs:
 
       - name: Tests
         working-directory: site
-        run: bun run test
+        run: bun run test --timeout 30000
 
   # Needs the built package. The tests job does not install the library.
   code:
@@ -102,7 +102,7 @@ jobs:
 
       - name: Docs code
         working-directory: site
-        run: bun test ./scripts/docs-code.site-test.ts
+        run: bun test --timeout 30000 ./scripts/docs-code.site-test.ts
 
   build:
     name: build

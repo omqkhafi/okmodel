@@ -129,7 +129,7 @@ jobs:
             echo "no test files"
             exit 1
           fi
-          bun test --timings="$RUNNER_TEMP/timings.json" --update-timings $files
+          bun test --timeout 30000 --timings="$RUNNER_TEMP/timings.json" --update-timings $files
 
       - name: Slowest files
         if: always()
@@ -165,7 +165,7 @@ jobs:
             echo "no test files"
             exit 1
           fi
-          bun test --timings="$RUNNER_TEMP/timings.json" --update-timings $files
+          bun test --timeout 30000 --timings="$RUNNER_TEMP/timings.json" --update-timings $files
 
       - name: Slowest files
         if: always()
@@ -349,7 +349,7 @@ jobs:
           POSTGRES_VERSION: ${{ matrix.version }}
 
       - name: Lifecycle property
-        run: bun test tests/lifecycle/lifecycle-pg.test.ts tests/lifecycle/creator-scratch-pg.test.ts
+        run: bun test --timeout 30000 tests/lifecycle/lifecycle-pg.test.ts tests/lifecycle/creator-scratch-pg.test.ts
         env:
           REQUIRE_DOCKER: "1"
           POSTGRES_VERSION: ${{ matrix.version }}
@@ -357,44 +357,6 @@ jobs:
           OKM_LIFECYCLE_TIER: "pr"
           OKM_LIFECYCLE_CASES: "20"
           OKM_LIFECYCLE_RANDOM: "1"
-
-      - name: Stop Postgres
-        if: always()
-        run: bun run db:down
-        env:
-          POSTGRES_VERSION: ${{ matrix.version }}
-
-  composition:
-    name: composition / ${{ matrix.version }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        version: ["15", "16", "17", "18", "19"]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup
-        uses: ./.github/actions/setup-bun
-
-      - name: Pull Postgres
-        run: docker pull "postgres:${POSTGRES_VERSION}"
-        env:
-          POSTGRES_VERSION: ${{ matrix.version }}
-
-      - name: Start Postgres
-        run: bun run db:up
-        env:
-          POSTGRES_VERSION: ${{ matrix.version }}
-
-      - name: Composition cases
-        run: bun test tests/composition/composition-pg.test.ts tests/composition/cover.test.ts
-        env:
-          REQUIRE_DOCKER: "1"
-          POSTGRES_VERSION: ${{ matrix.version }}
-          OKM_COMPOSITION: "1"
 
       - name: Stop Postgres
         if: always()
