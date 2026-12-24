@@ -49,7 +49,7 @@ export async function browse(url: string, tenantId: string, userId: string) {
 
 ## Set up the roles
 
-1. Declare `roles.reporting`, so the schema grants it `SELECT` and, under a signed session, `EXECUTE` on the verifier and the getters.
+1. Declare `roles.reporting`, so the schema grants it `SELECT` and, under a signed session, `EXECUTE` on the verifier and the getters. Hidden columns are left out of the grant.
 2. Grant it to the console login: `grant oke_viewer to console`.
 3. Grant a writing role with no inheritance. The login then holds no write it did not ask for.
    - PostgreSQL 16 and later: `grant app to console with inherit false`.
@@ -57,6 +57,14 @@ export async function browse(url: string, tenantId: string, userId: string) {
 4. Do not let the console login, or `PUBLIC`, read `okm_session_keys`.
 
 OKModel does not need `BYPASSRLS` on the login. It accepts it, because some consoles already have it for other tools.
+
+## Search
+
+`search` works as on the application client when the role holds the `tsvector`. A generated one is granted when the role holds every column it reads: see [visibility](/docs/schema/visibility#the-reporting-role-and-a-generated-tsvector). When it is not granted, the query fails as `forbidden`, and `okm check` names the column that closes it:
+
+```text
+warn OKM2134 notes.tsv: oke_viewer cannot search notes.tsv: it reads secret, which is .hidden().
+```
 
 ## What is refused
 

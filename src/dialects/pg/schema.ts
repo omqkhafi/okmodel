@@ -2167,6 +2167,9 @@ function tableModel(
           : labelDecode(state.decode as (wire: string) => unknown, item.tsName, column.field),
       hidden,
       sensitive: state.sensitive,
+      ...(state.hiddenByDefault === true && state.generated?.build !== undefined
+        ? { vectorBuild: state.generated.build as NonNullable<ColumnModel["vectorBuild"]> }
+        : {}),
       guarded: state.guarded,
       writable,
       guardUpdate: writable && primary.includes(column.field),

@@ -3419,6 +3419,27 @@ thrown(
   },
 );
 
+/** Advice codes for a search column over `body`, with `grant` as the reporting role's `grants`. */
+function searchCodes(grant: unknown): readonly string[] {
+  const docs = table("docs", {
+    id: t.integer().primaryKey(),
+    body: t.text(),
+    search: t
+      .tsvector()
+      .nullable()
+      .generated((c) => sqlText`to_tsvector('english', ${c.body!})`),
+  });
+  const built = schema({ tables: [docs] });
+  const declared = { ...roles, reporting: { name: "okm_read" } };
+  const catalog = attachRoles(
+    built.catalog,
+    declared,
+    undefined,
+    new Map([["docs", { reporting: grant }]]),
+  );
+  return adviceCodes({ ...built, catalog }, declared);
+}
+
 function adviceCodes(
   built: ReturnType<typeof schema>,
   roles?: Parameters<typeof schemaAdvice>[3],
@@ -4073,6 +4094,12 @@ reported(
         console: { name: "okm_console", memberOf: [{ role: "app", inherit: false }] },
       },
     ),
+);
+
+reported(
+  "OKM2134",
+  () => searchCodes({ select: ["id"] }),
+  () => searchCodes("read"),
 );
 
 reported(

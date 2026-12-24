@@ -46,6 +46,11 @@ export type ColumnModel = {
    * A selected read still returns the value.
    */
   readonly sensitive: boolean;
+  /**
+   * The `.generated()` callback of a `tsvector` that is hidden only because it is generated.
+   * Tooling reads which columns it reads, to decide whether the reporting role may search it.
+   */
+  readonly vectorBuild?: (columns: Readonly<Record<string, never>>) => unknown;
   /** Refused when present in insert or update input, unless `{ allow }` names it. */
   readonly guarded: boolean;
   /** Included in insert and update. Guarded, generated, and omitted columns are not. */

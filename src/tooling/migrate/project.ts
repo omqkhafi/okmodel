@@ -51,6 +51,7 @@ import type { AnyTable } from "../../dialects/pg/table.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { compareText } from "../../contracts/catalog/object.js";
 import { assertNotEnforcedDeclared, assertVirtualDeclared } from "./requirements.js";
+import { vectorSources } from "./vector-sources.js";
 import { batchSizeField } from "./backfill.js";
 import { type MigrateConfig } from "./config.js";
 import { checkConfig } from "./config-check.js";
@@ -1598,6 +1599,10 @@ function exposureFor(built: Built, roles: RolesInput): readonly TableExposure[] 
       field: column.field,
       sql: column.sql,
       hidden: column.hidden === true || column.hidden === "filter",
+      sensitive: column.sensitive,
+      ...(column.vectorBuild === undefined
+        ? {}
+        : { vector: { reads: vectorSources(column.vectorBuild, model.columns) } }),
     })),
   }));
 }

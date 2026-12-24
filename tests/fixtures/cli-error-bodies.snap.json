@@ -2735,6 +2735,32 @@
     ]
   },
   {
+    "code": "OKM2134",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A generated tsvector is kept from the reporting role, so search on the read-only client is refused. The words of a column can be read from its vector, and the vector reads a column the role does not hold, or columns that cannot be known.",
+    "fix": "Interpolate every column the expression reads, ${c.title}, and keep hidden and sensitive columns out of it. To give the role the vector anyway, name it in the table's grants for reporting.",
+    "retryable": false,
+    "safeAlternatives": [
+      {
+        "text": "Search a second tsvector that reads only columns the reporting role holds.",
+        "docs": "docs/errors/OKM2134.md#page"
+      },
+      {
+        "text": "Search with the application client.",
+        "docs": "docs/errors/OKM2134.md#page"
+      }
+    ],
+    "docs": "docs/errors/OKM2134.md",
+    "escapeHatches": [
+      {
+        "name": "ignore",
+        "requiresHumanReason": true,
+        "docs": "docs/errors/OKM2134.md#escape"
+      }
+    ]
+  },
+  {
     "code": "OKM2213",
     "kind": "invalid",
     "category": "input",
