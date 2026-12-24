@@ -135,6 +135,7 @@ test("every path-selected job has a local step under --full or is named as not r
   expect([...new Set(gated)].sort()).toEqual(
     [
       "bench",
+      "docscode",
       "docsloop",
       "examples",
       "floors",
