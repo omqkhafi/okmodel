@@ -162,26 +162,9 @@ export function columnTenancy<const Key, const Type extends TenantKeyType>(input
       tenants.add(name);
     },
     hook(target, ctx) {
-      if (
-        ctx.tables === undefined ||
-        ctx.names === undefined ||
-        ctx.open === undefined ||
-        ctx.scoped === undefined
-      ) {
-        return;
-      }
-      const view = api.client({
-        names: ctx.names,
-        scoped: ctx.scoped,
-        open: ctx.open,
-      });
-      if (!ctx.scoped) {
-        for (const name of ctx.names) {
-          if (view.names.includes(name)) continue;
-          delete ctx.tables[name];
-          delete target[name];
-        }
-      }
+      if (ctx.open === undefined || ctx.scoped === undefined) return;
+      // `openClient` asks `client()` which tables to show. Here only `for` and `unscoped` are read.
+      const view = api.client({ names: [], scoped: ctx.scoped, open: ctx.open });
       if (view.for !== undefined) target.for = view.for;
       if (view.unscoped !== undefined) target.unscoped = view.unscoped;
     },

@@ -10,11 +10,13 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { one, schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { view } from "../src/dialects/pg/view/index.js";
 import { open } from "../src/adapters/pg/pglite.js";
 import { connect } from "../src/runtime/pg/pglite.js";
+import { connectTopology } from "../src/runtime/topology.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
-import { columnTenancy, global } from "../src/runtime/tenancy/index.js";
+import { columnTenancy, global, via } from "../src/runtime/tenancy/index.js";
 
 const TENANT = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c21";
 
@@ -78,6 +80,11 @@ type Loose = Record<string, unknown> & {
   batch(ops: unknown): Promise<unknown[]>;
   close(): Promise<void>;
 };
+
+// `Object.keys` as main printed them before the accessors were shared.
+const CLIENT = ["table", "close", "connected", "capabilities", "statements", "tx", "batch", "use"];
+const ROOT_KEYS = ["plans", ...CLIENT, "views", "for", "unscoped", "with", "adhoc"];
+const SCOPED_KEYS = ["boards", "plans", "cards", "items", ...CLIENT, "views", "with", "adhoc"];
 
 test("a derive builds no handle, the first read builds one, a repeat read builds none", async () => {
   const built: string[] = [];
@@ -216,6 +223,96 @@ test("a derived client that touches no table still wraps its pool for the settin
   try {
     await db.with({ userId: TENANT }).tx(async () => undefined);
     expect(seen.some((text) => text.includes("set_config"))).toBe(true);
+  } finally {
+    await db.close();
+  }
+});
+
+const boards = table("boards", { id: t.id({ supplied: true }), name: t.text() });
+const cards = table(
+  "cards",
+  { id: t.id({ supplied: true }), boardId: t.uuid().references("boards") },
+  { tenancy: via("board"), relations: { board: one("boards", "boardId") } },
+);
+const mixed = schema({
+  casing: "snake",
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+  tables: [boards, plans, cards, items],
+  views: [
+    view("itemTitles", { tables: [] }, (q) =>
+      q.sql({
+        columns: [
+          { name: "tenant_id", type: t.uuid() },
+          { name: "title", type: t.text() },
+        ],
+        query: sql`select tenant_id, title from items`,
+      }),
+    ),
+    view("planNames", { tables: [], tenancy: global("shared reference data") }, (q) =>
+      q.sql({
+        columns: [{ name: "name", type: t.text() }],
+        query: sql`select name from plans`,
+      }),
+    ),
+  ],
+});
+
+test("a tenancy client lists the tables it shows, and deriving it builds no handle", async () => {
+  const built: string[] = [];
+  const pool = await open();
+  const base = { ...mixed, views: undefined };
+  const db = (await connect(pool, {
+    schema: counted(base, built),
+    session: ctx,
+  })) as unknown as Loose;
+  try {
+    // A view's handle is built by each client, to move it to `views`.
+    const views = ["itemTitles", "planNames"];
+    built.length = 0;
+    const root = db;
+    const settings = db.with({ userId: TENANT });
+    const scoped = db.for({ tenantId: TENANT });
+    expect(built.filter((name) => !views.includes(name))).toEqual([]);
+
+    expect(Object.keys(root)).toEqual(ROOT_KEYS);
+    expect(Object.keys(settings)).toEqual(ROOT_KEYS);
+    expect(Object.keys(scoped)).toEqual(SCOPED_KEYS);
+
+    for (const client of [root, settings]) {
+      expect(Object.keys(client.views as object)).toEqual(["itemTitles", "planNames"]);
+      for (const name of ["boards", "cards", "items", "itemTitles", "planNames"]) {
+        expect(name in client).toBe(false);
+        expect(code(() => client.table(name))).toBe("OKM1701");
+      }
+    }
+    expect(code(() => scoped.table("itemTitles"))).toBe("OKM1120");
+    expect(code(() => scoped.table("toString"))).toBe("OKM1120");
+  } finally {
+    await db.close();
+  }
+});
+
+test("a topology client builds a table once, however often it is read", async () => {
+  const built: string[] = [];
+  const db = (await connectTopology(
+    { primary: "postgres://primary/db" },
+    { schema: counted(plain, built), routing: { probe: 60_000 } },
+    () => ({
+      capabilities: { transactions: "none", stream: false, listen: false, cancel: false },
+      execute: () =>
+        Promise.resolve({ rows: [["170000", "PostgreSQL 17.0", null]], count: 1, notices: [] }),
+      batch: () => Promise.resolve([]),
+      stats: () => ({ size: 1, idle: 1, inflight: 0, waiting: 0 }),
+      close: () => Promise.resolve(),
+    }),
+  )) as unknown as Loose;
+  try {
+    await (db as unknown as { connected: Promise<unknown> }).connected;
+    expect(db.orgs).toBeDefined();
+    expect(db.orgs).toBeDefined();
+    expect(built).toEqual(["orgs"]);
+    expect(db.table("orgs")).toBeDefined();
+    expect(built).toEqual(["orgs"]);
   } finally {
     await db.close();
   }
