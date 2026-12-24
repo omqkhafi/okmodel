@@ -58,6 +58,8 @@ count sent one statement: 3
 | `migrate` | boolean | `true` | Applies the schema's catalog first and drops those objects on `close()`. `false` leaves the tables alone and writes no key. |
 | `with` | the argument of `db.with()` | none | The caller that `db`, the factories, and `isolation()` act as. A later `db.with()` adds to it. A schema with a required setting needs it for the factories. |
 
+A table with a `namespace` is created in that schema, as `okm migrate apply` creates it, with its indexes, constraints, policies, triggers, and sequences. `close()` drops each object from the schema it is in. It drops a schema the harness created once it is empty, and leaves one that was there before.
+
 A pool from `open({ prepared: named() })` (`named` is exported by `okmodel/pg/named`) keeps named statements under `testing()`. The harness still counts every statement, so `expectQueries` sees the typed read. On postgres.js and node-postgres the session's `pg_prepared_statements` gains the name of that read. On Bun.sql the named calls run on the named client and `db.statements()` reports `mode: "named"`. A Bun.sql harness that runs as a [plain role](#row-security) is unnamed: the named client does not run under that role. A pool opened without `prepared` stays unnamed, on those drivers and on PGlite. Pass `prepared` to `open()`, or use `connect(url, { prepared: named() })`. `testing()` takes the driver first, then `schema`, `seed`, `migrate`, and `with`.
 
 | Generator | Returns |
