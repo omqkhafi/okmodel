@@ -220,7 +220,7 @@ export default schema({ tables: [notes] });
         single,
         notesProgram("t.identity()", false),
         SEED_PLAIN,
-        { script: INSERT_SCRIPT, allow: ["OKM1528"], capture: [["migrate", "plan"]] },
+        { script: INSERT_SCRIPT, capture: [["migrate", "plan"]] },
       );
       const plan = outcome.outputs["evolve capture migrate plan"] ?? "";
       expect(plan).toContain('drop constraint "notes_pkey"');
