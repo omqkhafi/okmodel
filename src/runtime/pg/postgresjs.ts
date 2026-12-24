@@ -131,6 +131,11 @@ export function connect<
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
   checkConnect(options, POOLED);
   assertOwnPool("postgres", target, options.ssl);
+  // A pool opened here runs our own statement first (the server check, or a topology probe), so the
+  // driver's type query goes with it. `open()` does not set this: postgres.js never resumes a
+  // connection that meets an unknown type while that query is still unanswered.
+  // See decision:a-first-call-on-postgres-js-takes-one-connection.
+  if (!isPool(target)) options = { ...options, driver: { eager_types: true, ...options.driver } };
   if (targetNeedsParser(target, options)) {
     return connectDeferred(
       "postgres",

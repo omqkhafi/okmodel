@@ -686,7 +686,7 @@ function wire(to: number, from: number[]) {
  *
  * `unknown` is here so the driver knows the OID every parameter is typed as. For one it does not
  * know it loads `pg_type` before the statement, and opens a second connection while that runs
- * (decision:postgres-js-knows-type-705-so-a-first-call-loads-no-types).
+ * (decision:a-first-call-on-postgres-js-takes-one-connection).
  *
  * The keys carry a prefix so a caller's `types` entry of the same name is not replaced.
  */
