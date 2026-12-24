@@ -24,7 +24,14 @@ import {
 } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
-import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
+import type {
+  Bounded,
+  ConnectOptions,
+  Connected,
+  Limits,
+  NoLimits,
+  SchemaSessionOf,
+} from "../types.js";
 
 export { open, type PgliteConfig } from "../../adapters/pg/pglite.js";
 export { capabilities } from "../../adapters/pg/pglite.js";
@@ -48,7 +55,7 @@ export type PgliteConnectOptions<
  * endpoint's data directory.
  *
  * @typeParam S - Schema
- * @typeParam C - The `session` context
+ * @typeParam C - The `session` context. It defaults to the one `schema({ session })` carries
  * @typeParam D - The `limits` literal. It decides which reads need no `limit`
  * @param target - Data directory, existing pool, omitted for memory, or `{ primary, replicas }`
  * @param options - Schema, errors, and logger
@@ -56,7 +63,7 @@ export type PgliteConnectOptions<
  */
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(
   target: TopologyFeature,
@@ -64,7 +71,7 @@ export function connect<
 ): Promise<RoutedClient<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(
   target: PgliteTarget,
@@ -72,7 +79,7 @@ export function connect<
 ): Promise<Connected<Bounded<S, D>, C>>;
 export async function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
 >(
   target: PgliteTarget | TopologyFeature,
   options: PgliteConnectOptions<S, C> & TopologyOptions,

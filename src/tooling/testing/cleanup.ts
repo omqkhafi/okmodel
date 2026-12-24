@@ -22,9 +22,10 @@ import {
   identitySequence,
   ownedByView,
   policyDropPlan,
+  routineSchema,
 } from "../../dialects/pg/ddl.js";
 
-/** Schema `testing()` applies into. */
+/** Schema `testing()` applies into. A function may declare its own. */
 const SCHEMA = "public";
 
 /**
@@ -50,14 +51,16 @@ type DropStep = {
  *
  * @param pool - Pool the catalog was applied on
  * @param source - Catalog `testing()` applied
+ * @param made - After an apply that failed: whether it created this object. Others are left alone
  * @returns The first drop that failed, or `undefined` when every drop ran
  */
 export async function dropAppliedCatalog(
   pool: DriverPool,
   source: Catalog,
+  made: (object: CatalogObject) => boolean = () => true,
 ): Promise<OkmError | undefined> {
   let first: OkmError | undefined;
-  for (const step of dropSteps(source)) {
+  for (const step of dropSteps(source, made)) {
     try {
       await pool.execute(step.sql);
     } catch (error) {
@@ -71,23 +74,27 @@ export async function dropAppliedCatalog(
  * Drop statements in the order {@link dropAppliedCatalog} runs them.
  *
  * @param source - Catalog `testing()` applied
+ * @param made - Which objects to drop
  * @returns Statements, dependents first
  */
-function dropSteps(source: Catalog): readonly DropStep[] {
+function dropSteps(source: Catalog, made: (object: CatalogObject) => boolean): readonly DropStep[] {
   const reverse = [...creationOrder(source)].reverse();
   const emitted = new Set<CatalogObject>();
   const steps: DropStep[] = [];
   const emit = (object: CatalogObject): void => {
     if (emitted.has(object)) return;
     emitted.add(object);
-    if (object.owner === "ignored") return;
+    if (object.owner === "ignored" || !made(object)) return;
     if (object.kind === "sequence" && identitySequence(object, source)) return;
     const label = objectLabel(object);
     if (object.kind === "policy") {
       for (const step of policyDropPlan(object, SCHEMA)) steps.push({ label, sql: step.sql });
       return;
     }
-    const sql = dropObjectSql(object, SCHEMA);
+    const sql = dropObjectSql(
+      object,
+      object.kind === "function" ? routineSchema(object.identity.namespace, SCHEMA) : SCHEMA,
+    );
     if (sql === undefined) return;
     steps.push({ label, sql: CASCADE.has(object.kind) ? `${sql} cascade` : sql });
   };

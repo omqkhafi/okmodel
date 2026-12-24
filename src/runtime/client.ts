@@ -43,6 +43,7 @@ import {
   type ReadOp,
 } from "./plan.js";
 import { notices } from "./hookm.js";
+import type { SessionContext } from "./session/index.js";
 import { poolConfig } from "./connect-options.js";
 import { connectOutcome } from "./tx-outcome.js";
 import type { EmitCarrier, QueryCarrier } from "./observe-types.js";
@@ -308,7 +309,9 @@ export function createClient<
   const txOutcome = connectOutcome(options.tx, pool);
   const bounds = poolConfig(options);
   const closing: Session["closing"] = { current: undefined, early: false };
-  const readOnly = readOnlyOf(options.readOnly, options.session, schema);
+  // `schema({ session })` is the default, so a signed schema is never read without its context.
+  const installed = (options.session ?? schemaSession(schema)) as typeof options.session;
+  const readOnly = readOnlyOf(options.readOnly, installed, schema);
   const checked = checkServer(
     pool,
     schema,
@@ -358,16 +361,11 @@ export function createClient<
     w: options.warnings,
     l: options.limits,
     q: options.onQuery,
-    hooks:
-      options.session === undefined
-        ? schema.hooks
-        : [...(schema.hooks ?? []), options.session.hook],
-    ...(options.session?.role !== undefined ? { role: options.session.role } : {}),
-    ...(options.session?.vetTrusted !== undefined
-      ? { vetTrusted: options.session.vetTrusted }
-      : {}),
+    hooks: installed === undefined ? schema.hooks : [...(schema.hooks ?? []), installed.hook],
+    ...(installed?.role !== undefined ? { role: installed.role } : {}),
+    ...(installed?.vetTrusted !== undefined ? { vetTrusted: installed.vetTrusted } : {}),
     ...(readOnly === undefined ? {} : readOnlyFields(readOnly)),
-    ...signerOf(options.session),
+    ...signerOf(installed),
     ...namedOf(pool),
     ...(options.listenUrl !== undefined ? { listenUrl: options.listenUrl } : {}),
     ...((options as { listen?: unknown }).listen !== undefined ? { listenGiven: true } : {}),
@@ -376,6 +374,12 @@ export function createClient<
     closing,
   };
   return openClient(session, true) as unknown as Connected<S, C>;
+}
+
+/** The session the schema was built with, when it is one `connect` can install. */
+function schemaSession(schema: QuerySchema): SessionContext | undefined {
+  const session = (schema as { readonly session?: { readonly hook?: unknown } }).session;
+  return typeof session?.hook === "function" ? (session as SessionContext) : undefined;
 }
 
 /** The read-only state `connect({ readOnly })` asked for. The session module builds it. */

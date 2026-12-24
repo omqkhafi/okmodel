@@ -5,22 +5,32 @@
  * The database is never mocked. Pass a driver pool from `open()`.
  */
 
-import type { Catalog } from "../../contracts/catalog/types.js";
+import {
+  CATALOG_VERSION,
+  type Catalog,
+  type CatalogObject,
+} from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../contracts/option.js";
 import type { DriverPool } from "../../contracts/driver.js";
 import type { TemplateTicket } from "../../adapters/pg/pglite-template.js";
 import { catalogHash } from "../../contracts/catalog/document.js";
-import { renderCatalog } from "../../dialects/pg/ddl.js";
+import type { SchemaSession } from "../../dialects/pg/session-slot.js";
 import { createClient } from "../../runtime/client.js";
+import type { SessionContext, SessionValues } from "../../runtime/session/index.js";
 import { dropAppliedCatalog } from "./cleanup.js";
 import { testingObjectConflict } from "./conflict.js";
-import type { Connected } from "../../runtime/types.js";
+import type { Connected, SchemaSessionOf } from "../../runtime/types.js";
+import { sessionKeySql } from "../migrate/session-keys.js";
 import { attachHost, bindFactories, type FactoryHost, type TableFactory } from "./factories.js";
 import { readFacts, type TestingSchema } from "./facts.js";
 import { isolation as runIsolation, type IsolationReport } from "./isolation.js";
+import { plainRole, type PlainRole } from "./plain-role.js";
 import { rng } from "./random.js";
-import { isTransactionControl, record } from "./record.js";
+import { isScopePrelude, isTransactionControl, record } from "./record.js";
+
+// One `import()` per module: Bun can run the callbacks of two out of order.
+let planModule: Promise<typeof import("../migrate/plan.js")> | undefined;
 
 /** Options for {@link testing}. */
 export type TestingOptions<S extends TestingSchema = TestingSchema> = {
@@ -39,7 +49,15 @@ export type TestingOptions<S extends TestingSchema = TestingSchema> = {
    * the target already has its schema.
    */
   readonly migrate?: boolean;
+  /**
+   * The caller `db`, the factories, and `isolation()` act as, typed like the argument of
+   * `db.with()`. A later `db.with()` adds to it. Needs `schema({ session })`.
+   */
+  readonly with?: WithOf<S>;
 };
+
+/** What `db.with()` takes for `S`. `never` when the schema has no session. */
+type WithOf<S> = SchemaSessionOf<S> extends SessionContext<infer M> ? SessionValues<M> : never;
 
 /**
  * What a factory definition may call.
@@ -63,7 +81,7 @@ export type FactoryDefinitions = {
  */
 export type Testing<S extends TestingSchema = TestingSchema> = {
   /** The client. `close` on the harness closes this pool. */
-  readonly db: Connected<S>;
+  readonly db: Connected<S, SchemaSessionOf<S>>;
   /**
    * Builds factories for the named tables.
    *
@@ -89,7 +107,8 @@ export type Testing<S extends TestingSchema = TestingSchema> = {
    */
   isolation(): Promise<IsolationReport>;
   /**
-   * Drops the objects this harness applied, then closes the client and the pool.
+   * Drops the objects this harness applied and the role it made, then closes the client and
+   * the pool.
    *
    * `migrate: false` drops nothing. A drop the database rejects is reported
    * after the pool is closed, and a later failure does not replace it.
@@ -100,12 +119,17 @@ export type Testing<S extends TestingSchema = TestingSchema> = {
 /**
  * Opens `options.schema` on `driver` and returns the test harness.
  *
+ * It applies the statements a fresh migration applies, and writes the keys of a signed
+ * session. The client uses `schema({ session })`. When a table has row security and the login
+ * may create roles, the client runs as a role made for this harness, which owns nothing. The
+ * pool you passed stays the login.
+ *
  * The driver is first, then the options, the same order as `connect`. A schema
  * in the first position is OKM1120.
  *
  * @typeParam S - Schema
  * @param driver - A driver pool from `open()`, or a promise of one
- * @param options - Schema, seed, and whether to apply the catalog
+ * @param options - Schema, seed, whether to apply the catalog, and the `with` values
  * @returns The harness
  */
 export async function testing<const S extends TestingSchema>(
@@ -129,7 +153,7 @@ export async function testing<const S extends TestingSchema>(
       fix: { summary: "Pass testing(open(), { schema, seed }). The driver is the first argument." },
     });
   }
-  closedKeys("testing()", options, ["schema", "seed", "migrate"]);
+  closedKeys("testing()", options, ["schema", "seed", "migrate", "with"]);
   if (options.schema === undefined) {
     throw new OkmError("OKM1120", "testing() needs a schema.", {
       fix: { summary: "Pass testing(open(), { schema })." },
@@ -141,6 +165,13 @@ export async function testing<const S extends TestingSchema>(
   }
   if (options.seed !== undefined && !Number.isInteger(options.seed)) {
     refuseValue("testing()", "the option `seed`", options.seed, "Pass seed: 1, a whole number.");
+  }
+  const session = (schema as { readonly session?: SchemaSession & Partial<SessionContext> })
+    .session;
+  if (options.with !== undefined && typeof session?.hook !== "function") {
+    throw new OkmError("OKM1120", "testing() takes `with` for a schema with a session.", {
+      fix: { summary: "Pass sessionSettings() to schema({ session }), or remove `with`." },
+    });
   }
   const seed = options.seed ?? 1;
   const pool = await driver;
@@ -165,14 +196,39 @@ export async function testing<const S extends TestingSchema>(
       }
     }
   }
-  const recording = record(pool);
-  const db = createClient(schema, recording.pool, { ownsPool: true });
-  await db.connected;
+  let role: PlainRole | undefined;
+  let recording: ReturnType<typeof record>;
+  let root: Connected<S, SessionContext>;
+  let db: Testing<S>["db"];
+  try {
+    if (applied) {
+      await writeSessionKeys(pool, session);
+      role = await plainRole(pool, schema.catalog);
+    }
+    recording = record(role?.pool ?? pool);
+    root = createClient(schema, recording.pool, {
+      ownsPool: true,
+      // The harness role stands in for the session's own.
+      ...(role !== undefined && session?.hook !== undefined
+        ? { session: { ...(session as SessionContext), role: undefined } as never }
+        : {}),
+    }) as unknown as Connected<S, SessionContext>;
+    await root.connected;
+    // The row-security check runs here, so it is not a query of the test.
+    if (role !== undefined) await (root as { "~rls"?: () => Promise<void> })["~rls"]?.();
+    db = (options.with === undefined
+      ? root
+      : root.with(options.with as never)) as unknown as Testing<S>["db"];
+  } catch (error) {
+    if (applied) await dropAppliedCatalog(pool, schema.catalog);
+    await role?.drop().catch(() => undefined);
+    throw error;
+  }
   const facts = new Map(readFacts(schema).map((item) => [item.name, item]));
   const host: FactoryHost = {
     schema,
     db: db as Connected<TestingSchema>,
-    pool: recording.pool,
+    pool,
     facts,
     rng: rng(seed),
     cache: new Map(),
@@ -198,7 +254,9 @@ export async function testing<const S extends TestingSchema>(
       }
       const from = recording.log.length;
       await run();
-      const counted = recording.log.slice(from).filter((item) => !isTransactionControl(item.text));
+      const counted = recording.log
+        .slice(from)
+        .filter((item) => !isTransactionControl(item.text) && !isScopePrelude(item.text));
       if (counted.length === count) return;
       const noun = count === 1 ? "query" : "queries";
       const text = counted.map((item) => item.text).join("\n");
@@ -207,7 +265,8 @@ export async function testing<const S extends TestingSchema>(
         `expected ${String(count)} ${noun}, ran ${String(counted.length)}\n${text}`,
         {
           fix: {
-            summary: "The statements above were counted. Transaction control is not counted.",
+            summary:
+              "The statements above were counted. Transaction control and the set_config prelude are not.",
           },
         },
       );
@@ -217,14 +276,23 @@ export async function testing<const S extends TestingSchema>(
       let dropError: OkmError | undefined;
       if (applied) {
         try {
-          dropError = await dropAppliedCatalog(recording.pool, schema.catalog);
+          // As the login: the harness role may not drop. Without a role, the log sees it.
+          dropError = await dropAppliedCatalog(
+            role === undefined ? recording.pool : pool,
+            schema.catalog,
+          );
         } catch (error) {
           dropError = error instanceof OkmError ? error : OkmError.from(error);
         }
       }
+      try {
+        await role?.drop();
+      } catch (error) {
+        dropError ??= OkmError.from(error);
+      }
       let closeError: unknown;
       try {
-        await db.close();
+        await root.close();
       } catch (error) {
         closeError = error;
       }
@@ -260,7 +328,9 @@ function harnessConflict(error: unknown, statement: string): OkmError | undefine
   return asConflict(object.kind, object.name);
 }
 
-function asConflict(kind: "table" | "extension" | "type", name: string): OkmError | undefined {
+function asConflict(kind: Created, name: string): OkmError | undefined {
+  // Only these have OKM1894. Another kind keeps the driver's error.
+  if (kind !== "table" && kind !== "extension" && kind !== "type") return undefined;
   try {
     testingObjectConflict(kind, name);
   } catch (conflict) {
@@ -292,24 +362,30 @@ function errorField(error: unknown, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+type Created = Exclude<CatalogObject["kind"], "column" | "constraint" | "index">;
+
+const CREATE: readonly (readonly [RegExp, Created])[] = [
+  [/^create extension\s+/i, "extension"],
+  [/^create (?:type|domain)\s+/i, "type"],
+  [/^create (?:unlogged )?table\s+/i, "table"],
+  [/^create view\s+/i, "view"],
+  [/^create materialized view\s+/i, "materializedView"],
+  [/^create sequence\s+/i, "sequence"],
+  [/^create (?:function|procedure)\s+/i, "function"],
+  [/^create event trigger\s+/i, "eventTrigger"],
+];
+
 function createdObject(
   statement: string,
-): { readonly kind: "table" | "extension" | "type"; readonly name: string } | undefined {
+): { readonly kind: Created; readonly name: string } | undefined {
   const text = statement.trimStart();
-  const extension = /^create extension\s+/i.exec(text);
-  if (extension !== null) {
-    const name = readIdent(text.slice(extension[0].length));
-    return name === undefined ? undefined : { kind: "extension", name: name.value };
+  for (const [head, kind] of CREATE) {
+    const match = head.exec(text);
+    if (match === null) continue;
+    const name = qualifiedIdent(text.slice(match[0].length));
+    return name === undefined ? undefined : { kind, name };
   }
-  const type = /^create type\s+/i.exec(text);
-  if (type !== null) {
-    const name = qualifiedIdent(text.slice(type[0].length));
-    return name === undefined ? undefined : { kind: "type", name };
-  }
-  const table = /^create table\s+/i.exec(text);
-  if (table === null) return undefined;
-  const name = qualifiedIdent(text.slice(table[0].length));
-  return name === undefined ? undefined : { kind: "table", name };
+  return undefined;
 }
 
 function qualifiedIdent(text: string): string | undefined {
@@ -464,28 +540,61 @@ async function claimTemplate(
 }
 
 /**
- * Applies the catalog's DDL, then populates its materialized views.
+ * Applies the statements a fresh migration of the catalog applies.
+ *
+ * A failure drops what the earlier statements created, and nothing else.
  *
  * @param pool - Driver pool that receives the statements
  * @param catalog - Schema catalog
  */
 async function applyCatalog(pool: DriverPool, catalog: Catalog): Promise<void> {
-  for (const rendered of renderCatalog(catalog, "public")) {
-    if (rendered.trim().length === 0) continue;
+  const { planMigration } = await (planModule ??= import("../migrate/plan.js"));
+  const plan = planMigration({
+    before: { version: CATALOG_VERSION, objects: [] },
+    after: catalog,
+    name: "testing",
+  });
+  const made = new Set<string>();
+  for (const step of plan.steps) {
     // An extension another session installed meanwhile must fail here, not be adopted: close()
     // would drop it.
-    const statement = rendered.replace(/^create extension if not exists /, "create extension ");
+    const statement = step.sql.replace(/^create extension if not exists /, "create extension ");
     try {
       await pool.execute(statement);
     } catch (error) {
+      await dropAppliedCatalog(pool, catalog, (object) => wasMade(made, object));
       const conflict = harnessConflict(error, statement);
       if (conflict !== undefined) throw conflict;
       throw error;
     }
+    const object = createdObject(statement);
+    if (object !== undefined) made.add(`${object.kind}:${object.name}`);
   }
-  // Materialized views are created WITH NO DATA. A later refresh:
-  // "concurrently" needs one plain populate first (B-34).
-  await populateMaterializedViews(pool, catalog);
+}
+
+/** Whether a create statement that ran made this object, or the relation it belongs to. */
+function wasMade(made: ReadonlySet<string>, object: CatalogObject): boolean {
+  const identity = object.identity;
+  if (!("parent" in identity)) {
+    return "name" in identity && made.has(`${object.kind}:${identity.name}`);
+  }
+  return ["table", "view", "materializedView"].some((kind) =>
+    made.has(`${kind}:${identity.parent.name}`),
+  );
+}
+
+/**
+ * Writes the key rows of a signed session, in one transaction.
+ *
+ * @param pool - The login's pool
+ * @param session - `schema({ session })`
+ */
+async function writeSessionKeys(
+  pool: DriverPool,
+  session: SchemaSession | undefined,
+): Promise<void> {
+  if (session?.keys === undefined) return;
+  await pool.batch(sessionKeySql("public", session.keys()).map((text) => ({ text })));
 }
 
 function sqlstateOf(error: unknown): string | undefined {
@@ -495,21 +604,4 @@ function sqlstateOf(error: unknown): string | undefined {
     return error.code;
   }
   return undefined;
-}
-
-/**
- * Plain-populates every materialized view after catalog apply.
- *
- * Creation is `WITH NO DATA`. `refresh: "concurrently"` then fails with
- * "not populated" until one non-concurrent refresh has run (B-34).
- *
- * @param pool - Driver pool that just received the catalog DDL
- * @param catalog - Schema catalog
- */
-async function populateMaterializedViews(pool: DriverPool, catalog: Catalog): Promise<void> {
-  for (const object of catalog.objects) {
-    if (object.kind !== "materializedView") continue;
-    const name = object.identity.name.replaceAll('"', '""');
-    await pool.execute(`refresh materialized view "${name}"`);
-  }
 }

@@ -329,7 +329,7 @@ const rows: readonly Row[] = [
     "testing(): an unknown option",
     () => testing(never({}), never({ schema: {}, seeed: 2 })),
     "testing() does not accept the option `seeed`.",
-    ["Accepted options: schema, seed, migrate.", "Did you mean `seed`?"],
+    ["Accepted options: schema, seed, migrate, with.", "Did you mean `seed`?"],
   ],
   [
     "testing(): migrate that is not a boolean",

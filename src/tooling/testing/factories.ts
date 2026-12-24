@@ -113,7 +113,7 @@ export function createdOf(
 export type FactoryHost = {
   readonly schema: TestingSchema;
   readonly db: Connected<TestingSchema>;
-  /** Driver pool. Isolation uses it for a plain matview populate (B-34). */
+  /** The login's pool. Isolation refreshes materialized views on it. */
   readonly pool: DriverPool;
   readonly facts: ReadonlyMap<string, TableFacts>;
   readonly rng: Rng;

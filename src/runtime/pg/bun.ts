@@ -37,7 +37,14 @@ import {
 } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
-import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
+import type {
+  Bounded,
+  ConnectOptions,
+  Connected,
+  Limits,
+  NoLimits,
+  SchemaSessionOf,
+} from "../types.js";
 
 // import-once: allow armListen loader, stored once per adapter
 armListen(4, () => import("../listen-bun.js").then((mod) => mod.openBunListen));
@@ -106,7 +113,7 @@ export function open(config: BunSqlOpenOptions): DriverPool {
  * stays unnamed. A primary and replicas do not take `"named"` yet: OKM1120.
  *
  * @typeParam S - Schema
- * @typeParam C - The `session` context
+ * @typeParam C - The `session` context. It defaults to the one `schema({ session })` carries
  * @typeParam D - The `limits` literal. It decides which reads need no `limit`
  * @param target - URL, an existing pool, or `{ primary, replicas }`
  * @param options - Schema, errors, logger, and driver options
@@ -114,7 +121,7 @@ export function open(config: BunSqlOpenOptions): DriverPool {
  */
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(
   target: TopologyFeature,
@@ -122,12 +129,12 @@ export function connect<
 ): Promise<RoutedClient<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(target: BunSqlTarget, options: BunSqlConnectOptions<S, C, D>): Connected<Bounded<S, D>, C>;
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
 >(
   target: BunSqlTarget | TopologyFeature,
   options: BunSqlConnectOptions<S, C> & TopologyOptions,

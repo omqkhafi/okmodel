@@ -61,6 +61,21 @@ export function isTransactionControl(text: string): boolean {
 }
 
 /**
+ * Reports whether `text` is the `set_config(..., true)` statement a scoped unit starts with.
+ *
+ * `rlsTenancy` and `sessionSettings` send it. It is not a query of the test.
+ *
+ * @param text - Statement text
+ * @returns Whether every column of the `select` is a transaction-local `set_config`
+ */
+export function isScopePrelude(text: string): boolean {
+  return PRELUDE.test(text);
+}
+
+const SET_CONFIG = String.raw`set_config\((?:\$\d+|'app\.[a-z]+'), (?:\$\d+|'on'), true\)`;
+const PRELUDE = new RegExp(`^select ${SET_CONFIG}(?:, ${SET_CONFIG})*$`);
+
+/**
  * Wraps a pool so each statement is logged.
  *
  * Symbol markers on the pool are copied onto the wrapper. Bun.sql keeps the

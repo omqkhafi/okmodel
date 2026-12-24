@@ -111,6 +111,7 @@ export function renderCatalog(source: Catalog, schema: string): readonly string[
       object.kind === "type" ||
       object.kind === "function" ||
       object.kind === "trigger" ||
+      object.kind === "eventTrigger" ||
       object.kind === "view" ||
       object.kind === "materializedView" ||
       object.kind === "policy" ||
@@ -128,6 +129,14 @@ export function renderCatalog(source: Catalog, schema: string): readonly string[
     const sql = createObjectSql(object, schema);
     if (sql !== undefined) statements.push(sql);
   }
+  // A policy may call a function or read a view, so the policies come after both.
+  for (const kind of ["function", "trigger", "eventTrigger", "view", "materializedView"] as const) {
+    for (const object of ordered) {
+      if (object.kind !== kind || object.owner === "ignored") continue;
+      const sql = createObjectSql(object, schema);
+      if (sql !== undefined) statements.push(sql);
+    }
+  }
   for (const object of created) {
     if (object.kind !== "policy" || object.owner === "ignored") continue;
     for (const step of policyCreatePlan(object, schema)) statements.push(step.sql);
@@ -139,20 +148,6 @@ export function renderCatalog(source: Catalog, schema: string): readonly string[
     if (covered.has(table)) continue;
     const planned = rlsTogglePlan(table, schema, OFF, rlsStateOf(ordered, table));
     for (const step of planned) statements.push(step.sql);
-  }
-  for (const kind of ["function", "trigger"] as const) {
-    for (const object of ordered) {
-      if (object.kind !== kind || object.owner === "ignored") continue;
-      const sql = createObjectSql(object, schema);
-      if (sql !== undefined) statements.push(sql);
-    }
-  }
-  for (const kind of ["view", "materializedView"] as const) {
-    for (const object of ordered) {
-      if (object.kind !== kind || object.owner === "ignored") continue;
-      const sql = createObjectSql(object, schema);
-      if (sql !== undefined) statements.push(sql);
-    }
   }
   for (const object of ordered) {
     if (!ownedByView(object) || object.owner === "ignored") continue;
