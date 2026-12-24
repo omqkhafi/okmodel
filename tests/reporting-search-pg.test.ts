@@ -109,6 +109,17 @@ export default defineConfig({ schema: "./schema.ts", migrations: "./migrations",
   }
 }
 
+/** The `server_version_num` of the server at `url`. */
+async function serverVersion(url: string): Promise<number> {
+  const admin = openPostgres(url);
+  try {
+    const [row] = await admin`select current_setting('server_version_num')::int as version`;
+    return Number(row?.version);
+  } finally {
+    await admin.end({ timeout: 5 });
+  }
+}
+
 /** The statements of a migration, without its comment headers. */
 function statements(text: string): string[] {
   return text.split("\n").filter((line) => line !== "" && !line.startsWith("--"));
@@ -207,15 +218,20 @@ postgresTest(
     await withProject(async ({ url, roles, ship, clean, reads }) => {
       await ship("init", changing("lower", "A", "B"));
       await clean();
+      // From 17 on the expression is set in place. 15 and 16 drop the column and add it again.
+      const inPlace = (await serverVersion(url)) >= 170_000;
       const migration = await ship(
         "change",
         changing("upper", "B", "A"),
-        "--ack",
-        "OKM1512=the columns are generated",
+        ...(inPlace ? [] : ["--ack", "OKM1512=the columns are generated"]),
       );
       await clean();
-      // Only the lost column is granted: no revoke, and no wider list.
-      for (const line of statements(migration).filter((item) => /^(grant|revoke)/.test(item))) {
+      expect(migration.includes("set expression")).toBe(inPlace);
+      // A column set in place keeps its grants. A recreated one gets only what it lost back: no
+      // revoke, and no wider list.
+      const granted = statements(migration).filter((item) => /^(grant|revoke)/.test(item));
+      expect(granted.length === 0, migration).toBe(inPlace);
+      for (const line of granted) {
         expect(line).toMatch(/^grant \w+ \("(label|tsv)"\) on /);
       }
       for (const table of ["people", "staff"]) {
