@@ -46,6 +46,8 @@ import {
   type ReprintedIndex,
 } from "../../dialects/pg/introspect.js";
 import { extensionTypeSchemas, reprintTypes } from "./reprint-types.js";
+import { castsInHome } from "../../dialects/pg/type-home.js";
+import { needs } from "./type-order.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
@@ -413,13 +415,21 @@ export async function sealDomainChecks(runner: CatalogQuery, source: Catalog): P
       objects.push(object);
       continue;
     }
-    const reprinted = await reprintDomainCheck(
-      runner,
-      object.definition.base,
-      object.definition.check,
-      types,
-      extensions,
-    );
+    let reprinted: string;
+    try {
+      reprinted = await reprintDomainCheck(
+        runner,
+        object.definition.base,
+        object.definition.check,
+        types,
+        extensions,
+      );
+    } catch (error) {
+      // A check may name a function or a type that a pending migration creates.
+      // The author text stays, and the plan still reports that drift.
+      if (!needsPending(object, source, error)) throw error;
+      reprinted = object.definition.check;
+    }
     if (reprinted === object.definition.check) {
       objects.push(object);
       continue;
@@ -431,6 +441,18 @@ export async function sealDomainChecks(runner: CatalogQuery, source: Catalog): P
     });
   }
   return changed ? { version: source.version, objects } : source;
+}
+
+/**
+ * Whether a domain check failed for want of something the catalog declares: a
+ * function (42883) or a type (42704) that the server does not have yet.
+ */
+function needsPending(domain: CatalogObject, source: Catalog, error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  const kind = code === "42883" ? "function" : code === "42704" ? "type" : undefined;
+  return source.objects.some(
+    (object) => object.kind === kind && needs(domain, object, "public", castsInHome),
+  );
 }
 
 /**

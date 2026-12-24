@@ -655,7 +655,9 @@ function sameComposite(
   before: Extract<TypeDefinition, { readonly fields: readonly unknown[] }>,
   after: Extract<TypeDefinition, { readonly fields: readonly unknown[] }>,
 ): boolean {
-  if (before.fields.length !== after.fields.length) return false;
+  // An added field that may be null is expand: a value written without it is still valid.
+  const known = new Set(before.fields.map((field) => field.name));
+  if (after.fields.some((field) => !known.has(field.name) && !field.nullable)) return false;
   const right = new Map(after.fields.map((field) => [field.name, field]));
   for (const field of before.fields) {
     const match = right.get(field.name);

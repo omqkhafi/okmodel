@@ -819,6 +819,16 @@ function zoneConversion(before: string, after: string): string | undefined {
   return undefined;
 }
 
+/** What a type change needs beyond `SET DATA TYPE ... USING column::type`. */
+export type ColumnRecast = {
+  /** PostgreSQL has no cast between the two types, so the value goes through `text`. */
+  readonly throughText: boolean;
+  /** The old default cannot become the new type, so it is dropped before the change. */
+  readonly resetDefault: boolean;
+};
+
+const NO_RECAST: ColumnRecast = { throughText: false, resetDefault: false };
+
 /**
  * In-place column changes: type, nullability, validation, and default.
  *
@@ -833,6 +843,7 @@ export function alterColumnSql(
   after: ColumnObject,
   schema: string,
   types: TypeHome = unnamed(schema),
+  recast: ColumnRecast = NO_RECAST,
 ): readonly string[] {
   const statements: string[] = [];
   const table = qualify(schema, after.identity.parent.name);
@@ -844,13 +855,24 @@ export function alterColumnSql(
     const zone = typeChanged
       ? zoneConversion(before.definition.dataType, after.definition.dataType)
       : undefined;
+    const tail = ARRAY_TAIL.exec(before.definition.dataType)?.[0] ?? "";
+    const value = recast.throughText ? `${name}::text${tail}` : name;
     const using = typeChanged
-      ? ` using ${zone === undefined ? `${name}::${type}` : `${name} at time zone 'UTC'`}`
+      ? ` using ${zone === undefined ? `${value}::${type}` : `${name} at time zone 'UTC'`}`
       : "";
     const note = zone === undefined ? "" : `${zone}\n`;
-    statements.push(
-      `${note}alter table ${table} alter column ${name} set data type ${type}${collateSql(after.definition.collation)}${using}`,
-    );
+    const change = `${note}alter table ${table} alter column ${name} set data type ${type}${collateSql(after.definition.collation)}${using}`;
+    const next = after.definition.defaultExpression;
+    if (!recast.resetDefault) statements.push(change);
+    else if (next === undefined) {
+      statements.push(`alter table ${table} alter column ${name} drop default`, change);
+    } else {
+      // One ALTER TABLE drops the old default, changes the type, and sets the new one,
+      // whatever order its actions are written in.
+      statements.push(
+        `${change}, alter column ${name} drop default, alter column ${name} set default ${next}`,
+      );
+    }
   }
   if (before.definition.nullable !== after.definition.nullable) {
     statements.push(
@@ -872,7 +894,10 @@ export function alterColumnSql(
       `alter table ${table} alter column ${name} set expression as (${afterGenerated.expression})`,
     );
   }
-  if (before.definition.defaultExpression !== after.definition.defaultExpression) {
+  if (
+    !recast.resetDefault &&
+    before.definition.defaultExpression !== after.definition.defaultExpression
+  ) {
     statements.push(
       after.definition.defaultExpression === undefined
         ? `alter table ${table} alter column ${name} drop default`
