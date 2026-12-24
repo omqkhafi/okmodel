@@ -2,7 +2,8 @@ name: Site
 
 # The docs site. Not part of `gate / check`. A pull request or a push to main
 # runs it when the site, the handbook sources, the README, or the changelog
-# change. Nothing here starts the Postgres suite.
+# change. Nothing here starts the Postgres suite. The site tests and `docs code`
+# run inside the gate (ci.yml), once per pull request.
 on:
   pull_request:
     paths:
@@ -62,47 +63,6 @@ jobs:
       - name: Types
         working-directory: site
         run: bun run types
-
-  tests:
-    name: tests
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup
-        uses: ./.github/actions/setup-bun
-        with:
-          working-directory: site
-          lockfile: site/bun.lock
-
-      - name: Tests
-        working-directory: site
-        run: bun run test --timeout 30000
-
-  # Needs the built package. The tests job does not install the library.
-  code:
-    name: docs code
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup
-        uses: ./.github/actions/setup-bun
-
-      - name: Install site
-        uses: ./.github/actions/setup-bun
-        with:
-          working-directory: site
-          lockfile: site/bun.lock
-
-      - name: Build library
-        run: bun run build
-
-      - name: Docs code
-        working-directory: site
-        run: bun test --timeout 30000 ./scripts/docs-code.site-test.ts
 
   build:
     name: build

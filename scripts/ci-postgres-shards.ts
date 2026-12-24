@@ -21,6 +21,12 @@
  *   bun ./scripts/ci-postgres-shards.ts s3
  *   bun ./scripts/ci-postgres-shards.ts --plan s3
  *
+ *   bun ./scripts/ci-postgres-shards.ts --ignore-flags
+ *
+ * `--ignore-flags` prints one `--path-ignore-patterns=<file>` per file the suite runs, and the
+ * patterns of `bunfig.toml`, which the flag replaces: `test / changed` passes them when the suite
+ * runs, so no file runs twice.
+ *
  * The first prints that shard's files, one path per line. The second writes
  * `needs_build=yes|no` to `GITHUB_OUTPUT` and the shard's time and the files
  * with no timing to the step summary.
@@ -345,7 +351,28 @@ export function postgresSuiteFiles(root: string, discovered: readonly string[]):
   return postgresTestFiles(root, discovered).filter((file) => !excluded.has(file));
 }
 
-if (import.meta.main) {
+/**
+ * Flags that make `bun test` leave out the files the suite runs.
+ *
+ * @param root - Repository root
+ * @param discovered - Every discovered test file
+ * @returns One `--path-ignore-patterns` flag per file, after the patterns `bunfig.toml` sets
+ */
+export function suiteIgnoreFlags(root: string, discovered: readonly string[]): readonly string[] {
+  const bunfig = Bun.TOML.parse(readFileSync(join(root, "bunfig.toml"), "utf8")) as {
+    test?: { pathIgnorePatterns?: readonly string[] };
+  };
+  return [...(bunfig.test?.pathIgnorePatterns ?? []), ...postgresSuiteFiles(root, discovered)].map(
+    (pattern) => `--path-ignore-patterns=${pattern}`,
+  );
+}
+
+if (import.meta.main && process.argv[2] === "--ignore-flags") {
+  const { discoverTestFiles } = await import("./postgres-suite.js");
+  const { repoRoot } = await import("./root.js");
+  const root = repoRoot();
+  process.stdout.write(`${suiteIgnoreFlags(root, discoverTestFiles(root)).join("\n")}\n`);
+} else if (import.meta.main) {
   const plan = process.argv[2] === "--plan";
   const name = plan ? process.argv[3] : process.argv[2];
   if (name === undefined || !isPostgresShard(name)) {

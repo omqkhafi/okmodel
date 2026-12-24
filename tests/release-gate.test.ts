@@ -298,7 +298,7 @@ test("no workflow uses pull_request_target, and a title edit starts CI", () => {
   const ci = readFileSync(join(folder, "ci.yml"), "utf8");
   expect(ci).toContain("types: [opened, synchronize, reopened, edited]");
   const pull = ci.slice(ci.indexOf("  pull:\n"), ci.indexOf("  suite:\n"));
-  expect(pull).toContain("github.event.action != 'edited' || github.event.changes.title");
+  expect(pull).not.toMatch(/^ {4}if:/m);
   expect(pull).toContain("bun ./scripts/pr-lint.ts");
   expect(pull).toContain("bun ./scripts/pr-labels.ts");
   // A fork's token cannot write labels: the lint runs, both label steps do not.
@@ -374,11 +374,8 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   expect(ci).toContain("types: [opened, synchronize, reopened, edited]");
   expect(ci).toContain("cancel-in-progress: ${{ github.event.action != 'edited' }}");
   expect(ci).toContain("group: ci-${{ github.event.pull_request.number }}");
-  expect(ci).toContain("github.event.action != 'edited' || github.event.changes.title");
   expect(ci).toContain("bun ./scripts/ci-gate-mirror.ts");
-  expect(ci).toContain(
-    "TITLE_RESULT: ${{ github.event.changes.title && needs.pull.result || '' }}",
-  );
+  expect(ci).toContain("TITLE_RESULT: ${{ needs.pull.result }}");
   expect(ci).not.toContain("upload-artifact");
   expect(ci).not.toContain("download-dist");
   // Every `bun test` in a workflow names its timeout: bunfig's `[test]` timeout is not read.
@@ -429,7 +426,7 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   // The docs loop runs in the suite workflow, on every major a caller passes.
   const docsJob = suite.slice(suite.indexOf("\n  docs:\n"), suite.indexOf("\n  floors:\n"));
   expect(docsJob).toContain("version: ${{ fromJSON(inputs.versions) }}");
-  expect(docsJob).toContain('shard: ["1/3", "2/3", "3/3"]');
+  expect(docsJob).toContain('shard: ["1/2", "2/2"]');
   expect(docsJob).toContain("run: bun test --timeout 30000 tests/docs-examples-pg.test.ts");
   expect(docsJob).toContain("OKM_DOCS_SHARD: ${{ matrix.shard }}");
   expect(suite).toContain("bun ./scripts/postgres-suite.ts --shard");
