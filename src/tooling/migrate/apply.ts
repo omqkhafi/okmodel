@@ -37,7 +37,14 @@ import {
 import { assertSupported } from "../capabilities/check.js";
 import { POSTGRES_FEATURES } from "../capabilities/postgres.js";
 import { featuresUsed } from "../capabilities/used.js";
-import { assertExtensionsAvailable, extensionSchemaPath } from "./extensions.js";
+import {
+  assertExtensionsAvailable,
+  assertInstalledExtensions,
+  declaredExtensionState,
+  extensionSchemaPath,
+  installedState,
+  pendingExtensionState,
+} from "./extensions.js";
 import {
   assertTemporalKeysAvailable,
   assertUuidV7Available,
@@ -460,13 +467,14 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     await assertUuidV7Available(connection, request.migrations);
     await assertVirtualAvailable(connection, request.migrations);
     await assertTemporalKeysAvailable(connection, request.migrations);
-    await enterCatalogSchema(connection, request.schema ?? "public");
     await assertLedgerTables(connection, concreteSchema(request));
     await assertNoForeignLedger(connection, request);
     const state =
       request.snapshot === undefined
         ? undefined
         : await targetState(connection, concreteSchema(request));
+    await assertPendingExtensions(connection, request, state?.kind);
+    await enterCatalogSchema(connection, request.schema ?? "public");
     if (request.snapshot !== undefined && state !== undefined) {
       if (state.kind === "empty") {
         return await provisionEmpty(connection, request, session);
@@ -930,6 +938,11 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     const session: { setRole?: string } = {};
     const schema = request.schema ?? "public";
     const dryRun = request.dryRun === true;
+    await assertInstalledExtensions(
+      connection,
+      declaredExtensionState(request.after),
+      request.migrationRole,
+    );
     if (dryRun) {
       if (schema !== "public") await connection.execute(`set search_path to ${quoteIdent(schema)}`);
     } else {
@@ -1923,6 +1936,41 @@ async function provisionEmpty(
     await dropEmptyBootstrapTables(connection, schema).catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * Compares the installed extensions with what this run leaves behind: the
+ * snapshot on an empty target, the pending statements otherwise. A target that
+ * is refused for its shape is left to that refusal.
+ *
+ * @param connection - Locked connection
+ * @param request - The run
+ * @param shape - Target shape, read when the run has a snapshot
+ */
+async function assertPendingExtensions(
+  connection: DriverConnection,
+  request: ApplyRequest,
+  shape: TargetShape["kind"] | undefined,
+): Promise<void> {
+  if (shape === "occupied" || shape === "interrupted") return;
+  if (shape === "empty" && request.snapshot !== undefined) {
+    const expected = installedState(request.snapshot.catalog);
+    await assertInstalledExtensions(connection, expected, request.migrationRole);
+    return;
+  }
+  if (request.snapshot?.only === true) return;
+  const history = await readHistory(connection, concreteSchema(request), true);
+  const done = expandProvisioned(request.migrations, history.done, history.ids);
+  const pending = request.migrations.flatMap((migration) =>
+    migration.steps.flatMap((step, index) =>
+      done.has(`${migration.id}:${String(index)}`) ? [] : [step.sql],
+    ),
+  );
+  await assertInstalledExtensions(
+    connection,
+    pendingExtensionState(pending),
+    request.migrationRole,
+  );
 }
 
 /**

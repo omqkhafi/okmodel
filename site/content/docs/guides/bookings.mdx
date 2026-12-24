@@ -15,7 +15,7 @@ Detail lives on [Range types](/docs/schema/range-types).
 The program below is `book.ts`. The test that runs this page renders `app.catalog` and executes each statement on an empty database. `btree_gist` is created because the exclusion compares a plain integer with `=`.
 
 ```sql title="book.sql"
-create extension "btree_gist" schema "public";
+create extension if not exists "btree_gist" schema "public";
 
 create table "public"."bookings" (
   "blocked_during" tstzrange not null,

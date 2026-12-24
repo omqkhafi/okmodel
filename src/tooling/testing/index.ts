@@ -295,7 +295,7 @@ function createdObject(
   statement: string,
 ): { readonly kind: "table" | "extension" | "type"; readonly name: string } | undefined {
   const text = statement.trimStart();
-  const extension = /^create extension\s+/i.exec(text);
+  const extension = /^create extension\s+(?:if\s+not\s+exists\s+)?/i.exec(text);
   if (extension !== null) {
     const name = readIdent(text.slice(extension[0].length));
     return name === undefined ? undefined : { kind: "extension", name: name.value };
