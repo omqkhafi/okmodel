@@ -33,7 +33,7 @@ const ASKED_BY: Readonly<Record<(typeof OPTIONAL)[number], readonly string[]>> =
   pgchanged: ["pgfiles"],
   lifecycle: ["lifecycle"],
   site: ["site"],
-  docscode: ["site"],
+  docscode: ["docscode"],
   pack: ["pack"],
   docsloop: ["docsloop"],
 };

@@ -39,7 +39,7 @@ export const GATE_JOBS: Readonly<Record<string, (plan: GatePlan) => boolean>> = 
   pgchanged: asks("pgfiles"),
   lifecycle: asks("lifecycle"),
   site: asks("site"),
-  docscode: asks("site"),
+  docscode: asks("docscode"),
   pack: asks("pack"),
   docsloop: asks("docsloop"),
 };
