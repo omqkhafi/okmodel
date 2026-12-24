@@ -7,12 +7,14 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { ConstraintObject, TableObject } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { requireLowered, sealLowered, type DdlDialect } from "../src/dialects/ddl.js";
 import { ddlStep } from "../src/dialects/ddl-step.js";
 import { classOf } from "../src/dialects/step-class.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
 import { index, schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
+import { conversionStatements } from "../src/dialects/pg/partition-sql.js";
 import {
   formatPlan,
   parsePlan,
@@ -310,6 +312,65 @@ test("a lowered step has sql, a kind, and that kind's class", () => {
     expect(refused.message).toContain("create-table");
   }
 });
+
+test("a conversion keeps nulls not distinct and deferrable on a swapped unique", () => {
+  const sql = conversion({ nullsNotDistinct: true, deferrable: true, initially: "deferred" });
+  expect(sql).toContain(
+    'create unique index concurrently "events_one_events_key" on "public"."events" ("id", "at") nulls not distinct',
+  );
+  expect(sql).toContain(
+    'add constraint "events_one_events_key" unique using index "events_one_events_key" deferrable initially deferred',
+  );
+  expect(sql).toContain(
+    'alter table "public"."events__okm_p" add constraint "events_key" unique nulls not distinct ("id", "at") deferrable initially deferred',
+  );
+});
+
+test("a conversion refuses a changed WITHOUT OVERLAPS key by name", () => {
+  const refused = caught(() => conversion({ withoutOverlaps: true }));
+  expect(refused).toBeInstanceOf(OkmError);
+  if (refused instanceof OkmError) {
+    expect(refused.code).toBe("OKM1932");
+    expect(refused.message).toContain("events_key");
+  }
+});
+
+/** The SQL of a conversion whose `events_key` goes from `(id)` to `(id, at)` with `patch`. */
+function conversion(patch: Partial<ConstraintObject["definition"]>): string {
+  const shape = (columns: readonly ["id"] | readonly ["id", "at"]) =>
+    schema({
+      tables: [
+        table(
+          "events",
+          { id: t.integer(), at: t.integer() },
+          { unique: { events_key: [...columns] } },
+        ),
+      ],
+    }).catalog;
+  const after = shape(["id", "at"]);
+  const patched = {
+    ...after,
+    objects: after.objects.map((object) =>
+      object.kind === "constraint"
+        ? { ...object, definition: { ...object.definition, ...patch } }
+        : object,
+    ),
+  };
+  const found = patched.objects.find((object): object is TableObject => object.kind === "table");
+  if (found === undefined) throw new Error("no table");
+  const statements = conversionStatements(
+    {
+      ...found,
+      definition: { ...found.definition, partition: { method: "range", columns: ["at"] } },
+    },
+    patched,
+    shape(["id"]),
+    "public",
+    { suffix: "one", bound: { kind: "default" } },
+    [],
+  );
+  return statements.map((statement) => statement.sql).join("\n");
+}
 
 function caught(run: () => unknown): unknown {
   try {

@@ -3,10 +3,12 @@
  *
  * A new parent uses `partition of`. A live parent uses a standalone table, a
  * validated check, and `attach partition`. Conversion does that to the existing
- * table inside one transaction. This module is not on the query path.
+ * table inside one transaction, after it builds the index of each primary key or
+ * `unique` the declaration changes. This module is not on the query path.
  */
 
 import { identitySequenceName } from "../../contracts/catalog/identifier.js";
+import { OkmError } from "../../contracts/error.js";
 import type {
   Catalog,
   ColumnObject,
@@ -195,8 +197,13 @@ function attachInto(
 /**
  * Converts a plain table into the first declared partition.
  *
- * The first statement is a marker the apply runner counts before it begins a
- * transaction. Rows outside that partition refuse with OKM1932 and take no lock.
+ * A primary key or `unique` the declaration keeps is renamed and stays on the
+ * table that becomes that partition. One it changes gets its index built
+ * concurrently first, then replaces the old key, so the attach adopts it.
+ *
+ * The first transactional statement after the index builds that creates the
+ * parent carries a marker the apply runner counts. Rows outside that partition
+ * refuse with OKM1932 and take no lock.
  *
  * @param table - Declared partitioned table
  * @param after - Catalog the declaration compiled
@@ -234,6 +241,25 @@ export function conversionStatements(
     marked = true;
     return { ...statement, sql: `${marker}${statement.sql}` };
   };
+  const declared = new Map(
+    constraintsOf(after, name).map((constraint) => [constraint.identity.name, constraint]),
+  );
+  const held = constraintsOf(before, name).filter(
+    (constraint) =>
+      constraint.definition.constraintKind !== "check" && declared.has(constraint.identity.name),
+  );
+  const swaps = held.flatMap((old) => {
+    const next = declared.get(old.identity.name);
+    return next === undefined || !isKey(next) || sameKey(old, next) ? [] : [next];
+  });
+  for (const key of swaps) {
+    steps.push({
+      sql: keyIndexSql(key, schema, renamed(child, key.identity.name)),
+      kind: "create-index",
+      lock: SHARE_UPDATE,
+      transactional: false,
+    });
+  }
   for (const index of indexesOf(before, name)) {
     steps.push({
       sql: `alter index ${qualify(schema, index.identity.name)} rename to ${quoteIdent(renamed(child, index.identity.name))}`,
@@ -241,11 +267,18 @@ export function conversionStatements(
       lock: SHARE_UPDATE,
     });
   }
-  for (const constraint of constraintsOf(before, name)) {
-    if (constraint.definition.constraintKind === "check") continue;
+  for (const constraint of held) {
+    if (swaps.some((key) => key.identity.name === constraint.identity.name)) continue;
     steps.push({
       sql: `alter table ${qualify(schema, name)} rename constraint ${quoteIdent(constraint.identity.name)} to ${quoteIdent(renamed(child, constraint.identity.name))}`,
       kind: "rename-constraint",
+      lock: ACCESS,
+    });
+  }
+  if (swaps.length > 0) {
+    steps.push({
+      sql: `alter table ${qualify(schema, name)} ${swapActions(swaps, child)}`,
+      kind: "add-constraint",
       lock: ACCESS,
     });
   }
@@ -261,6 +294,16 @@ export function conversionStatements(
     qualify(schema, temp),
   );
   steps.push(mark({ sql: created, kind: "create-table", lock: ACCESS }));
+  // The primary key is in `create table`. A unique constraint the plan creates is its own step.
+  for (const constraint of held) {
+    const next = declared.get(constraint.identity.name);
+    if (next?.definition.constraintKind !== "unique") continue;
+    const sql = createObjectSql(next, schema)?.replace(
+      qualify(schema, name),
+      qualify(schema, temp),
+    );
+    if (sql !== undefined) steps.push({ sql, kind: "add-constraint", lock: ACCESS });
+  }
   for (const index of indexesOf(before, name)) {
     const sql = createIndexSql(index, schema)
       .replace(qualify(schema, name), qualify(schema, temp))
@@ -442,6 +485,60 @@ function moveDependents(
     }
   }
   return steps;
+}
+
+function isKey(constraint: ConstraintObject): boolean {
+  const kind = constraint.definition.constraintKind;
+  return kind === "primaryKey" || kind === "unique";
+}
+
+/** Whether the index of the old key still is the index of the declared one. */
+function sameKey(old: ConstraintObject, next: ConstraintObject): boolean {
+  const shape = ({ definition }: ConstraintObject): string =>
+    JSON.stringify([
+      definition.constraintKind,
+      definition.columns,
+      definition.nullsNotDistinct,
+      definition.deferrable,
+      definition.deferrable ? definition.initially : "",
+      definition.withoutOverlaps === true,
+    ]);
+  return shape(old) === shape(next);
+}
+
+/** The concurrent unique index a changed key takes over with `using index`. */
+function keyIndexSql(key: ConstraintObject, schema: string, indexName: string): string {
+  const { definition } = key;
+  const table = key.identity.parent.name;
+  if (definition.withoutOverlaps === true) {
+    throw new OkmError(
+      "OKM1932",
+      `Constraint ${key.identity.name} on ${table} is WITHOUT OVERLAPS and changes in this conversion. PostgreSQL cannot build its index before the conversion.`,
+      {
+        kind: "invalid",
+        fix: {
+          summary:
+            "Keep that constraint as it is, or create a new partitioned table and copy the rows.",
+        },
+      },
+    );
+  }
+  const columns = definition.columns.map((column) => quoteIdent(column)).join(", ");
+  const nulls = definition.nullsNotDistinct ? " nulls not distinct" : "";
+  return `create unique index concurrently ${quoteIdent(indexName)} on ${qualify(schema, table)} (${columns})${nulls}`;
+}
+
+/** One `alter table` that drops each old key and adds the declared one on its built index. */
+function swapActions(keys: readonly ConstraintObject[], child: string): string {
+  const drops = keys.map((key) => `drop constraint ${quoteIdent(key.identity.name)}`);
+  const adds = keys.map((key) => {
+    const { definition, identity } = key;
+    const indexName = quoteIdent(renamed(child, identity.name));
+    const kind = definition.constraintKind === "primaryKey" ? "primary key" : "unique";
+    const defer = definition.deferrable ? ` deferrable initially ${definition.initially}` : "";
+    return `add constraint ${indexName} ${kind} using index ${indexName}${defer}`;
+  });
+  return [...drops, ...adds].join(", ");
 }
 
 function keyTypes(

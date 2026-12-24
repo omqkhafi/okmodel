@@ -879,9 +879,75 @@ const bookings = table(
 const converted = schema({ tables: [bookings] });
 ```
 
-The plan for a table that was plain renames its constraint and creates a new partitioned parent under a temporary name. It adds the bound as a `CHECK ... NOT VALID`, validates it, attaches the old table to the parent with `ATTACH PARTITION`, creates the other children, and renames both tables so the parent takes the old name. The attach is `weight: "blocking"`. Rows that would not fit the first partition are counted before that lock, and the conversion stops with nothing locked.
+The plan for a table that was plain renames each key the declaration keeps and creates a new partitioned parent under a temporary name. It adds the bound as a `CHECK ... NOT VALID`, validates it, attaches the old table to the parent with `ATTACH PARTITION`, creates the other children, and renames both tables so the parent takes the old name. The attach is `weight: "blocking"`. Rows that would not fit the first partition are counted before that lock, and the conversion stops with nothing locked.
 
 Until the conversion migration has run, the table is still plain. `okm migrate apply` with nothing pending and `okm partitions maintain` create no child of a table that is not partitioned. They stop with [OKM1520](/docs/reference/errors#okm1520) and name `okm generate`.
+
+#### A table keyed by `id`
+
+PostgreSQL wants every partition column in the primary key and in each `unique`, so a table with `primaryKey: ["id"]` gains the column in the same change. For a changed key, the plan first runs `create unique index concurrently` while writes go on. The conversion transaction then drops the old key and adds the new one with `add constraint ... using index`, and the attach adopts that index. A key that is `WITHOUT OVERLAPS` cannot be swapped this way: it is [OKM1932](/docs/reference/errors#okm1932).
+
+Two things change for the application. `id` alone is no longer unique across partitions: an identity column still hands out distinct numbers, but the database no longer refuses a repeat in another month. And a foreign key that references `id` has to be dropped before the conversion, because no unique key on `id` is left for it.
+
+The first partition holds every existing row, so a `width` rule alone works only when the rows are all in its first period. With months of rows, use two migrations. Start from this table:
+
+```ts title="events-plain.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const events = table(
+  "events",
+  { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
+  { primaryKey: ["id"] },
+);
+
+export const app = schema({ tables: [events] });
+```
+
+First, put the column in the key and every existing row in one `history` partition. `to` is the first day of the month after the newest row:
+
+```ts title="events-history.ts"
+import { schema, table, t } from "okmodel/pg";
+import { MINVALUE, partition } from "okmodel/pg/partition";
+
+const events = table(
+  "events",
+  { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
+  {
+    primaryKey: ["id", "occurredAt"], // [!code focus]
+    partition: partition({ by: "range", key: "occurredAt", timeZone: "UTC" }),
+    partitions: { history: { from: MINVALUE, to: "2026-11-01T00:00:00Z" } }, // [!code focus]
+  },
+);
+
+export const app = schema({ tables: [events] });
+```
+
+Run `okm generate`, then `okm migrate apply`. Second, switch to the rule, with `origin` at the month `history` ends:
+
+```ts title="events-rule.ts"
+import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
+
+const events = table(
+  "events",
+  { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
+  {
+    primaryKey: ["id", "occurredAt"],
+    partition: partition({
+      by: "range",
+      key: "occurredAt",
+      width: "month",
+      timeZone: "UTC",
+      origin: "2026-11-01", // [!code focus]
+      ahead: 3,
+    }),
+  },
+);
+
+export const app = schema({ tables: [events] });
+```
+
+Run `okm generate` and `okm migrate apply` again. `okm partitions maintain` then creates the months ahead, and `events_history` stays as it is.
 
 ### Pulling a partitioned table
 
