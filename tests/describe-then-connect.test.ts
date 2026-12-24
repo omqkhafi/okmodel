@@ -41,9 +41,9 @@ test("describing a schema does not change the hash of its own catalog object", (
   expect(catalogHash(built.catalog)).toBe(expected);
 });
 
-test("the description still shows the held text, and the schema keeps it until it is printed", () => {
+test("the description shows the printed text, and the schema keeps the held one", () => {
   const built = held();
   const before = JSON.stringify(built.catalog);
-  expect(JSON.stringify(describe(built).catalog)).toContain("");
+  expect(JSON.stringify(describe(built).catalog)).not.toContain("\ue000");
   expect(JSON.stringify(built.catalog)).toBe(before);
 });

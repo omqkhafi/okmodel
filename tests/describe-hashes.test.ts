@@ -2,7 +2,8 @@
  * `describe(schema).catalogHash` and `.startupHash`.
  *
  * Both are the hash `connect()` and `okm migrate` compute for the same schema, with a held
- * generated expression printed. Describing never prints it on the schema itself.
+ * generated expression printed, and the `catalog` field holds the printed text too.
+ * Describing never prints it on the schema itself.
  */
 
 import { expect, test } from "bun:test";
@@ -13,7 +14,7 @@ import { roleObject } from "../src/contracts/catalog/privilege.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { add } from "../src/dialects/pg/expr/index.js";
 import { sealGenerated } from "../src/dialects/pg/generated-print.js";
-import { describe } from "../src/tooling/migrate/schema-api.js";
+import { buildCatalog, describe } from "../src/tooling/migrate/schema-api.js";
 
 /** One table with a generated column written with a helper, which the catalog holds until it is printed. */
 function held() {
@@ -42,7 +43,7 @@ test("a schema with no generated column hashes the catalog it describes", () => 
   expect(described.catalogHash).toMatch(/^[0-9a-f]{64}$/);
 });
 
-test("a held generated expression is hashed as printed, and the schema keeps the held text", () => {
+test("a held generated expression is described as printed, and the schema keeps the held text", () => {
   const fresh = held();
   sealGenerated(fresh.catalog);
   const expected = catalogHash(fresh.catalog);
@@ -52,9 +53,11 @@ test("a held generated expression is hashed as printed, and the schema keeps the
   const described = describe(built);
   expect(described.catalogHash).toBe(expected);
   expect(described.startupHash).toBe(expected);
-  // The catalog field and the schema's own catalog are as they were: still held, not printed.
+  // The schema's own catalog is as it was: still held. Stored JSON holds printed text.
   expect(JSON.stringify(built.catalog)).toBe(text);
-  expect(JSON.stringify(described.catalog)).toContain("");
+  expect(JSON.stringify(described.catalog)).not.toContain("\ue000");
+  const stored = JSON.parse(JSON.stringify(described)) as typeof described;
+  expect(catalogHash(buildCatalog(stored))).toBe(expected);
 });
 
 test("describing before connecting does not change the hash connect() computes", () => {
