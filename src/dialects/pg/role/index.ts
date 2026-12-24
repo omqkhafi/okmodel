@@ -25,14 +25,15 @@ import { type NormalizedRole, type RolesInput, normalizeRoles } from "./config.j
 import { grantSlotKind, readGrants } from "./grant-slot.js";
 import { readTypeGrant } from "../composite-mark.js";
 import { expandGrants, type GrantWarning } from "./grants.js";
-import { columnPrivilege } from "./sql.js";
+import { columnList, columnPrivilege } from "./sql.js";
 
 export type { RolesInput } from "./config.js";
 
 /**
  * Columns of one table, for the reporting role's hidden-column rule.
  *
- * `hidden` is true for `.hidden()` and for `hidden({ filterable: true })`.
+ * `hidden` is true for `.hidden()` and for `hidden({ filterable: true })`, the default of a
+ * generated `tsvector` included.
  */
 export type TableExposure = {
   /** SQL table name. */
@@ -42,6 +43,12 @@ export type TableExposure = {
     readonly field: string;
     readonly sql: string;
     readonly hidden: boolean;
+    readonly sensitive?: boolean;
+    /**
+     * A generated `tsvector` hidden only by default. The reporting role gets it when it holds
+     * every column in `reads`. `undefined` reads are unknown.
+     */
+    readonly vector?: { readonly reads: readonly string[] | undefined };
   }[];
 };
 
@@ -242,6 +249,7 @@ function contributeRoles(
       }),
     );
   }
+  if (reporting !== undefined) grantVectors(objects, reporting.name, exposed);
   for (const object of built) {
     if (object.kind !== "materializedView") continue;
     if (object.owner === "ignored" || object.owner === "external") continue;
@@ -405,6 +413,44 @@ function noteMatviewRefresh(
       dependencies: [{ kind: "role", name: app }, fn.identity],
     }),
   );
+}
+
+/**
+ * Adds a generated `tsvector` to the reporting role's column list when the role holds every
+ * column it reads. The words of a column can be read back from the vector, so a hidden or
+ * sensitive source, one the list leaves out, or unknown sources keep it out.
+ */
+function grantVectors(
+  objects: CatalogObject[],
+  role: string,
+  exposed: ReadonlyMap<string, TableExposure>,
+): void {
+  for (const [at, object] of objects.entries()) {
+    if (object.kind !== "grant" || object.identity.role !== role) continue;
+    const { object: target, privilege } = object.identity;
+    if (target.kind !== "table") continue;
+    const list = columnList(privilege);
+    if (list?.base !== "SELECT") continue;
+    const columns = exposed.get(target.name)?.columns ?? [];
+    const open = new Set(
+      list.columns.filter((name) =>
+        columns.some((column) => column.sql === name && !column.hidden && !column.sensitive),
+      ),
+    );
+    const added = columns.filter(
+      (column) =>
+        !list.columns.includes(column.sql) &&
+        column.vector?.reads?.every((name) => open.has(name)) === true,
+    );
+    if (added.length === 0) continue;
+    objects[at] = grantObject({
+      role,
+      object: target,
+      privilege: columnPrivilege("SELECT", [...list.columns, ...added.map((item) => item.sql)]),
+      provenance: PROVENANCE,
+      dependencies: object.dependencies.map((edge) => edge.target),
+    });
+  }
 }
 
 type PendingColumnGrant = {

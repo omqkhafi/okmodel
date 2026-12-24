@@ -1250,7 +1250,7 @@ export function sql(strings: TemplateStringsArray, ...values: readonly SqlValue[
     text += sqlValue(values[index]);
     text += strings[index + 1] ?? "";
   }
-  return sqlText(text);
+  return sqlText(text, { strings, values });
 }
 
 /**
