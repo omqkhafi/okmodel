@@ -80,27 +80,37 @@ const STABLE_BUILTIN: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The schema a table's statements name, by table name.
+ *
+ * A step for a table that exists takes this and no plain schema, so it cannot
+ * write a table that declares a `namespace` into the plan's schema.
+ */
+export type SchemaOf = (table: string) => string;
+
+/**
  * Safe steps for one object on a table that already exists.
  *
  * Returns `undefined` when the plain statement is already safe: a stable or
- * constant column default, an exclusion constraint, or an object this rewrite
- * does not cover.
+ * constant column default, an exclusion constraint, a `without overlaps` key,
+ * or an object this rewrite does not cover.
  *
  * @param object - Object the plan is creating
- * @param schema - Concrete schema name
+ * @param schemaOf - Schema of each table
+ * @param typeSchema - Schema of the plan, where its types are
  * @param catalogs - Before and after catalogs, for volatility and name clashes
  * @param batchSize - Rows per batch written on a volatile-default fill
  * @returns The replacement steps, or `undefined` to keep the plain statement
  */
 export function stepsForExistingTable(
   object: CatalogObject,
-  schema: string,
+  schemaOf: SchemaOf,
+  typeSchema: string,
   catalogs: readonly Catalog[],
   batchSize: number,
 ): readonly SafeStep[] | undefined {
-  if (object.kind === "constraint") return constraintSteps(object, schema);
+  if (object.kind === "constraint") return constraintSteps(object, schemaOf);
   if (object.kind === "column" && volatileDefault(object.definition.defaultExpression, catalogs)) {
-    return volatileColumnSteps(object, schema, catalogs, batchSize);
+    return volatileColumnSteps(object, schemaOf, typeSchema, catalogs, batchSize);
   }
   return undefined;
 }
@@ -132,20 +142,22 @@ export function volatileDefault(
 }
 
 /**
- * An exclusion has no `NOT VALID` form, so it keeps the plain blocking
- * statement from the dialect, behind the overlap pre-check.
+ * An exclusion has no `NOT VALID` form, and PostgreSQL has no `using index` for a
+ * `without overlaps` key. Both keep the plain blocking statement from the dialect,
+ * behind the overlap pre-check.
  */
 function constraintSteps(
   object: ConstraintObject,
-  schema: string,
+  schemaOf: SchemaOf,
 ): readonly SafeStep[] | undefined {
-  const kind = object.definition.constraintKind;
-  if (kind === "exclusion") return undefined;
-  if (kind === "unique" || kind === "primaryKey") return usingIndexSteps(object, schema);
-  return notValidSteps(object, schema);
+  const { constraintKind: kind, withoutOverlaps } = object.definition;
+  if (kind === "exclusion" || withoutOverlaps === true) return undefined;
+  if (kind === "unique" || kind === "primaryKey") return usingIndexSteps(object, schemaOf);
+  return notValidSteps(object, schemaOf);
 }
 
-function notValidSteps(object: ConstraintObject, schema: string): readonly SafeStep[] {
+function notValidSteps(object: ConstraintObject, schemaOf: SchemaOf): readonly SafeStep[] {
+  const schema = schemaOf(object.identity.parent.name);
   const plain = createObjectSql(object, schema);
   if (plain === undefined) return [];
   if (object.definition.enforced === false) {
@@ -157,7 +169,9 @@ function notValidSteps(object: ConstraintObject, schema: string): readonly SafeS
   const name = quoteIdent(object.identity.name);
   const referenced = object.definition.references;
   const referencedTable =
-    referenced === undefined ? undefined : qualify(schema, referenced.parent.name);
+    referenced === undefined
+      ? undefined
+      : qualify(schemaOf(referenced.parent.name), referenced.parent.name);
   // A check takes ACCESS EXCLUSIVE until the step commits. A foreign key takes
   // SHARE ROW EXCLUSIVE on both tables, which blocks writes but not reads.
   const addLock =
@@ -188,7 +202,8 @@ function notValidSteps(object: ConstraintObject, schema: string): readonly SafeS
   ];
 }
 
-function usingIndexSteps(object: ConstraintObject, schema: string): readonly SafeStep[] {
+function usingIndexSteps(object: ConstraintObject, schemaOf: SchemaOf): readonly SafeStep[] {
+  const schema = schemaOf(object.identity.parent.name);
   const table = qualify(schema, object.identity.parent.name);
   const { name } = object.identity;
   return [
@@ -226,11 +241,13 @@ export function keyBuildStep(
 
 function volatileColumnSteps(
   column: ColumnObject,
-  schema: string,
+  schemaOf: SchemaOf,
+  typeSchema: string,
   catalogs: readonly Catalog[],
   batchSize: number,
 ): readonly SafeStep[] {
   const tableName = column.identity.parent.name;
+  const schema = schemaOf(tableName);
   const table = qualify(schema, tableName);
   const name = quoteIdent(column.identity.name);
   const collate =
@@ -243,7 +260,7 @@ function volatileColumnSteps(
   const backfill: BackfillSpec = filled.backfill;
   const steps: SafeStep[] = [
     {
-      sql: `alter table ${table} add column ${name} ${columnType(column, schema)}${collate}`,
+      sql: `alter table ${table} add column ${name} ${columnType(column, typeSchema)}${collate}`,
       kind: "add-column",
       action: "ddl",
       lock: ACCESS,
@@ -348,13 +365,14 @@ export function bareCheck(expression: string | undefined): string {
  * One `ALTER CONSTRAINT` statement. No drop and no revalidation.
  *
  * @param changes - Constraints whose other fields already match
- * @param schema - Schema name
+ * @param schemaOf - Schema of each table
  * @returns One step per constraint
  */
-export function deferrableSteps(changes: readonly ConstraintObject[], schema: string) {
+export function deferrableSteps(changes: readonly ConstraintObject[], schemaOf: SchemaOf) {
   const steps: ReturnType<typeof ddlStep>[] = [];
   for (const object of changes) {
-    const table = qualify(schema, object.identity.parent.name);
+    const tableName = object.identity.parent.name;
+    const table = qualify(schemaOf(tableName), tableName);
     const name = quoteIdent(object.identity.name);
     const clause = object.definition.deferrable
       ? `deferrable initially ${object.definition.initially}`
@@ -374,13 +392,14 @@ export function deferrableSteps(changes: readonly ConstraintObject[], schema: st
 /** `ALTER CONSTRAINT` on 19. Older servers drop the check and add it again. */
 export function enforcementSteps(
   changes: readonly { readonly after: ConstraintObject }[],
-  schema: string,
+  schemaOf: SchemaOf,
   postgres: number | undefined,
 ) {
   const steps: ReturnType<typeof ddlStep>[] = [];
   const major = postgres ?? 0;
   for (const change of changes) {
-    const table = qualify(schema, change.after.identity.parent.name);
+    const tableName = change.after.identity.parent.name;
+    const table = qualify(schemaOf(tableName), tableName);
     const name = quoteIdent(change.after.identity.name);
     const off = change.after.definition.enforced === false;
     if (major >= 19) {

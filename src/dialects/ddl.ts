@@ -645,6 +645,8 @@ export type LogicalChange =
        */
       readonly columns: readonly {
         readonly table: string;
+        /** The schema of the table, when it is not the change's `schema`. */
+        readonly schema?: string;
         readonly column: string;
         readonly defaultExpression?: string;
         readonly hadDefault?: boolean;
@@ -709,6 +711,8 @@ export type LogicalChange =
       readonly multirange: string;
       readonly columns: readonly {
         readonly table: string;
+        /** The schema of the table, when it is not the change's `schema`. */
+        readonly schema?: string;
         readonly column: string;
         readonly defaultExpression?: string;
       }[];
@@ -720,6 +724,8 @@ export type LogicalChange =
       readonly fields: readonly { readonly name: string; readonly dataType: string }[];
       readonly columns: readonly {
         readonly table: string;
+        /** The schema of the table, when it is not the change's `schema`. */
+        readonly schema?: string;
         readonly column: string;
         readonly defaultExpression?: string;
       }[];

@@ -821,7 +821,8 @@ function addConstraint(constraint: ConstraintObject, schema: string): readonly D
   const sql = createObjectSql(constraint, schema);
   if (sql === undefined) return [];
   const step = ddlStep(sql, "add-constraint", "ddl", ACCESS);
-  if (constraint.definition.constraintKind === "exclusion")
+  const { constraintKind, withoutOverlaps } = constraint.definition;
+  if (constraintKind === "exclusion" || withoutOverlaps === true)
     return [{ ...step, weight: "blocking" }];
   return [step];
 }
@@ -955,6 +956,7 @@ function swapComposite(change: {
   readonly fields: readonly { readonly name: string; readonly dataType: string }[];
   readonly columns: readonly {
     readonly table: string;
+    readonly schema?: string;
     readonly column: string;
     readonly defaultExpression?: string;
   }[];
@@ -973,7 +975,7 @@ function swapComposite(change: {
     ),
   ];
   for (const column of change.columns) {
-    const table = qualify(change.schema, column.table);
+    const table = qualify(column.schema ?? change.schema, column.table);
     const columnName = quoteIdent(column.column);
     if (column.defaultExpression !== undefined) {
       steps.push(
@@ -1032,6 +1034,7 @@ function swapRange(change: {
   readonly multirange: string;
   readonly columns: readonly {
     readonly table: string;
+    readonly schema?: string;
     readonly column: string;
     readonly defaultExpression?: string;
   }[];
@@ -1052,7 +1055,7 @@ function swapRange(change: {
     ),
   ];
   for (const column of change.columns) {
-    const table = qualify(change.schema, column.table);
+    const table = qualify(column.schema ?? change.schema, column.table);
     const columnName = quoteIdent(column.column);
     if (column.defaultExpression !== undefined) {
       steps.push(
@@ -1206,6 +1209,7 @@ function replaceEnum(
   labels: readonly string[],
   columns: readonly {
     readonly table: string;
+    readonly schema?: string;
     readonly column: string;
     readonly defaultExpression?: string;
     readonly hadDefault?: boolean;
@@ -1220,7 +1224,7 @@ function replaceEnum(
     ddlStep(`create type ${type} as enum (${listed})`, "recreate-enum", "ddl", ACCESS),
   ];
   for (const column of columns) {
-    const table = qualify(schema, column.table);
+    const table = qualify(column.schema ?? schema, column.table);
     const columnName = quoteIdent(column.column);
     // The old default has the old type, and PostgreSQL will not cast it. One
     // ALTER TABLE drops it, changes the type, and sets it again, in that order.

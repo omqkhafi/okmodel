@@ -98,7 +98,7 @@ import {
   stepsForExistingTable,
   type SafeStep,
 } from "./safe.js";
-import { isKey, planKeySwaps } from "./key-swap.js";
+import { planKeySwaps } from "./key-swap.js";
 import {
   assertGeneratedSwap,
   generatedColumnChange,
@@ -749,7 +749,7 @@ export function planMigration(
   steps.push(...keptNames.map((item) => renameShapeStep(item, schema, dialect)));
   steps.push(...enumAddSteps(enums, schema, dialect));
   steps.push(...domainCheckSteps(beforeBy, afterBy, schema, dialect));
-  steps.push(...enforcementSteps(enforcement, schema, request.postgres));
+  steps.push(...enforcementSteps(enforcement, homeOf, request.postgres));
   steps.push(
     ...expandBackfills(
       picklists,
@@ -911,10 +911,10 @@ export function planMigration(
   }
   steps.push(...extensionAlterSteps(beforeBy, afterBy, dropKeys, dialect));
 
-  steps.push(...deferrableSteps(deferrable, schema));
+  steps.push(...deferrableSteps(deferrable, homeOf));
   steps.push(
     ...ungenerate.flatMap((change) =>
-      ungenerateSteps(change.before, change.after, schema, request.columnFills ?? []),
+      ungenerateSteps(change.before, change.after, homeOf, request.columnFills ?? []),
     ),
   );
   for (const change of alters) {
@@ -1002,12 +1002,10 @@ export function planMigration(
   ): void => {
     if (!tableIsNew && parent !== undefined && hasTable(renamed, parent)) {
       const temp = swaps.built.get(identityKey(object.identity));
-      // A key names its table in its own schema: `namespace` moves the table.
-      const home = object.kind === "constraint" && isKey(object) ? homeOf(parent) : schema;
       const safe =
         temp !== undefined && object.kind === "constraint"
-          ? [keyBuildStep(object, home, temp)]
-          : stepsForExistingTable(object, home, [renamed, request.after], batchSize);
+          ? [keyBuildStep(object, homeOf(parent), temp)]
+          : stepsForExistingTable(object, homeOf, schema, [renamed, request.after], batchSize);
       if (safe !== undefined) {
         pushSafe(steps, safe);
         return;
@@ -1283,7 +1281,8 @@ export function planMigration(
     ),
   );
   for (const replace of storageReplaces) {
-    steps.push(...storageReplaceSteps(replace.before, replace.after, schema, dialect));
+    const home = homeOf(replace.after.identity.parent.name);
+    steps.push(...storageReplaceSteps(replace.before, replace.after, home, dialect));
   }
   steps.push(...commentDiffSteps(beforeBy, afterBy, createKeys, schema, dialect));
   steps.push(
