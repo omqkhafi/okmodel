@@ -981,7 +981,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         await sql.unsafe(createSchemaIfMissing(schema));
       }
       if (searchPath !== undefined) await sql.unsafe(`set search_path to ${searchPath}`);
-      const sealed = await sealAuthored(runner, request.after);
+      const sealed = await sealAuthored(runner, request.after, schema);
       const unpulled = unpulledKeys(request.unpulled);
       const { live: read, author } = omitRetired(
         await sealStoredChecks(

@@ -648,6 +648,8 @@ export async function introspectSchema(
   ): void => {
     const atomicEdges = new Map<string, ObjectIdentity[]>();
     for (const row of deps) {
+      // A table of another schema is not a row of this read, so it has no edge to hold.
+      if (text(row, "schema") !== concrete) continue;
       const key = `${text(row, "name")}(${text(row, "arg_types")})`;
       const edges = atomicEdges.get(key) ?? [];
       const tableName = text(row, "table");
@@ -655,11 +657,11 @@ export async function introspectSchema(
       if (columnName.length > 0) {
         edges.push({
           kind: "column",
-          parent: { namespace: home, name: tableName },
+          parent: { namespace, name: tableName },
           name: columnName,
         });
       } else if (tableName.length > 0) {
-        edges.push({ kind: "table", namespace: home, name: tableName });
+        edges.push({ kind: "table", namespace, name: tableName });
       }
       atomicEdges.set(key, edges);
     }
@@ -914,7 +916,11 @@ export async function introspectSchema(
       }),
     );
   }
-  const viewEdges = viewDependencyEdges(viewDeps, namespace, objects);
+  const viewEdges = viewDependencyEdges(
+    viewDeps,
+    (schema) => (schema === concrete ? namespace : staticNamespace(schema)),
+    objects,
+  );
   for (let index = 0; index < objects.length; index += 1) {
     const object = objects[index];
     if (object === undefined) continue;
@@ -3793,11 +3799,12 @@ const FUNCTION_DEPS = `
       select coalesce(string_agg(format_type(t.oid, null), '|' order by t.ord), '')
       from unnest(p.proargtypes) with ordinality as t(oid, ord)
     ) as arg_types,
-    c.relname as table, coalesce(a.attname, '') as column
+    c.relname as table, coalesce(a.attname, '') as column, tn.nspname as schema
   from pg_depend d
   join pg_proc p on p.oid = d.objid and d.classid = 'pg_proc'::regclass
   join pg_namespace n on n.oid = p.pronamespace
   join pg_class c on c.oid = d.refobjid and d.refclassid = 'pg_class'::regclass
+  join pg_namespace tn on tn.oid = c.relnamespace
   left join pg_attribute a on a.attrelid = c.oid and a.attnum = d.refobjsubid and d.refobjsubid > 0
   where n.nspname = $1
     and d.deptype = 'n'

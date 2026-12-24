@@ -151,7 +151,7 @@ export async function assertAuthorDrift(
     const noInherit = noInheritRoles(read);
     const omitted = omitRetired(
       await sealStoredChecks(runner, read),
-      await sealAuthored(runner, author),
+      await sealAuthored(runner, author, schema),
       retired,
     );
     const authorOnServer = omitted.author;
@@ -878,10 +878,16 @@ export async function sealGeneratedColumns(
  *
  * @param runner - Database connection
  * @param source - Catalog whose stored text may still be author SQL
+ * @param home - Namespace of the catalog schema
  * @returns A catalog whose comparison text is the server reprint
  */
-export async function sealAuthored(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
-  return sealTriggerWhens(runner, await sealStoredChecks(runner, await sealViews(runner, source)));
+export async function sealAuthored(
+  runner: CatalogQuery,
+  source: Catalog,
+  home = "public",
+): Promise<Catalog> {
+  const views = await sealViews(runner, source, home);
+  return sealTriggerWhens(runner, await sealStoredChecks(runner, views));
 }
 
 export async function sealTableChecks(runner: CatalogQuery, source: Catalog): Promise<Catalog> {

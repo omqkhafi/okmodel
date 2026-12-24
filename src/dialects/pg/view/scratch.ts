@@ -2,14 +2,17 @@
  * Verifies declared views on a scratch schema.
  *
  * Domain and enum types from the catalog are created there, then the tables,
- * then the functions a view may call, then each view. `pg_get_viewdef`
+ * then the functions a view may call, then each view. A table or function of
+ * another schema is created in a stand-in schema of its own, and the text that
+ * names it is aimed there, so a view reads the declared tables and never the
+ * live ones. The reprint names the declared schemas again. `pg_get_viewdef`
  * replaces the author query and `pg_depend` supplies column edges (D117).
  * A `BEGIN ATOMIC` body is replaced with the `pg_get_functiondef` block, so a
  * plan from the live catalog does not treat Postgres's reprint as a change
  * (D273). A name that appears once is that row. Overloads compare identity
  * arguments after typmods and aliases are folded, so two overloads do not
- * share a body. The scratch schema is dropped before this returns. Plans
- * never use it.
+ * share a body. The scratch schemas are dropped before this returns. Plans
+ * never use them.
  */
 
 import { catalog } from "../../../contracts/catalog/build.js";
@@ -24,16 +27,19 @@ import type {
   ColumnObject,
   FunctionObject,
   MaterializedViewObject,
+  Namespace,
   TableObject,
   ViewObject,
 } from "../../../contracts/catalog/types.js";
 import { creationOrder } from "../../../contracts/catalog/document.js";
 import { columnType, createObjectSql } from "../ddl.js";
 import { quoteIdent, quoteLiteral } from "../quote.js";
+import { renameQualifiers } from "../qualifier.js";
 import { typeHome } from "../type-home.js";
 import { atomicBody, storedTypeName, type CatalogQuery } from "../introspect.js";
 import type { TypeHome } from "../../ddl.js";
-import { cellText, PUBLIC, VIEW_DEPENDENCIES, viewDependencyEdges } from "./depend.js";
+import { cellText, VIEW_DEPENDENCIES, viewDependencyEdges } from "./depend.js";
+import { staticNamespace } from "../../../contracts/catalog/identity.js";
 
 const SCRATCH = "okm_view_seal";
 
@@ -65,9 +71,14 @@ const VIEW_SHAPE = `
  *
  * @param runner - Database connection. Statements share its session
  * @param source - Catalog whose views and atomic bodies are still author SQL
+ * @param home - Namespace of the catalog schema, which unqualified names mean
  * @returns A catalog whose views and atomic bodies carry the reprint
  */
-export async function sealViews(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+export async function sealViews(
+  runner: CatalogQuery,
+  source: Catalog,
+  home = "public",
+): Promise<Catalog> {
   const views = source.objects.filter(
     (object): object is ViewObject | MaterializedViewObject =>
       object.kind === "view" || object.kind === "materializedView",
@@ -76,9 +87,14 @@ export async function sealViews(runner: CatalogQuery, source: Catalog): Promise<
     (object) => object.kind === "function" && object.definition.atomic === true,
   );
   if (views.length === 0 && !hasAtomic) return source;
-  await removeStaleScratch(runner);
-  await runner.query(`create schema ${quoteIdent(SCRATCH)}`);
-  await runner.query(`comment on schema ${quoteIdent(SCRATCH)} is ${quoteLiteral(SCRATCH_MARKER)}`);
+  const scratch = standInSchemas(source, home);
+  await removeStaleScratch(runner, [...scratch.schemas.values()]);
+  for (const schema of scratch.schemas.values()) {
+    await runner.query(`create schema ${quoteIdent(schema)}`);
+    await runner.query(
+      `comment on schema ${quoteIdent(schema)} is ${quoteLiteral(SCRATCH_MARKER)}`,
+    );
+  }
   const previous = await runner.query(`select current_setting('search_path') as path`);
   const saved = cellText(previous[0]?.path);
   const path = await scratchSearchPath(runner, source);
@@ -86,13 +102,14 @@ export async function sealViews(runner: CatalogQuery, source: Catalog): Promise<
   try {
     await runner.query(`select set_config('search_path', $1, false)`, [path]);
     installed = await createExtensions(runner, source);
-    await createObjects(runner, source, "type");
+    await createObjects(runner, source, "type", scratch);
     for (const object of source.objects) {
       if (object.kind !== "table") continue;
-      await runner.query(stubTable(object, source));
+      await runner.query(stubTable(object, source, scratch));
     }
-    await createObjects(runner, source, "function");
-    const reprinted = await reprintAtomicBodies(runner, source);
+    await createObjects(runner, source, "function", scratch);
+    const declared = await declaredSpelling(runner, scratch);
+    const reprinted = await reprintAtomicBodies(runner, source, scratch, declared);
     if (views.length === 0) return reprinted;
     await createViews(
       runner,
@@ -100,10 +117,15 @@ export async function sealViews(runner: CatalogQuery, source: Catalog): Promise<
         (object): object is ViewObject | MaterializedViewObject =>
           object.kind === "view" || object.kind === "materializedView",
       ),
+      scratch,
     );
     const shapes = await runner.query(VIEW_SHAPE, [SCRATCH]);
     const deps = await runner.query(VIEW_DEPENDENCIES, [SCRATCH]);
-    const edges = viewDependencyEdges(deps, PUBLIC, source.objects);
+    const edges = viewDependencyEdges(
+      deps,
+      (schema) => staticNamespace(scratch.declared.get(schema) ?? schema),
+      source.objects,
+    );
     const byName = new Map(shapes.map((row) => [cellText(row.name), row]));
     const next = reprinted.objects.map((object) => {
       if (object.kind !== "view" && object.kind !== "materializedView") return object;
@@ -118,7 +140,7 @@ export async function sealViews(runner: CatalogQuery, source: Catalog): Promise<
         );
       }
       const columns = readColumns(object, cellText(row.columns), typeHome([source], SCRATCH));
-      const query = normaliseViewQuery(cellText(row.query));
+      const query = normaliseViewQuery(declared(cellText(row.query)));
       const dependencies = edges.get(object.identity.name) ?? [];
       if (object.kind === "view") {
         return viewObject({
@@ -200,16 +222,95 @@ async function scratchSearchPath(runner: CatalogQuery, source: Catalog): Promise
   return [SCRATCH, ...extra, "public"].map((name) => quoteIdent(name)).join(", ");
 }
 
+/** The stand-in schema of each declared schema, and the way back. */
+type StandIns = {
+  readonly schemas: ReadonlyMap<string, string>;
+  readonly declared: ReadonlyMap<string, string>;
+  /** Aims each declared `schema.name` in a statement at its stand-in. */
+  readonly aim: (sql: string) => string;
+  /** The stand-in schema an object of the catalog is created in. */
+  readonly of: (namespace: Namespace) => string;
+};
+
+/**
+ * One scratch schema for each schema the catalog declares a table, view, or function in.
+ *
+ * `home` is {@link SCRATCH} itself, the one on the search path, so its names stay unqualified
+ * and every other schema prints as qualified, the way the live database prints it.
+ *
+ * @param source - Catalog to seal
+ * @param home - Namespace of the catalog schema
+ */
+function standInSchemas(source: Catalog, home: string): StandIns {
+  const members = new Set<string>();
+  const others = new Set<string>();
+  for (const object of source.objects) {
+    if (
+      object.kind !== "table" &&
+      object.kind !== "view" &&
+      object.kind !== "materializedView" &&
+      object.kind !== "function"
+    ) {
+      continue;
+    }
+    const { namespace, name } = object.identity;
+    if (namespace.form !== "static") continue;
+    members.add(`${namespace.name}\u0000${name}`);
+    if (namespace.name !== home) others.add(namespace.name);
+  }
+  // Numbered, so a long schema name is never cut short into another one's stand-in.
+  const schemas = new Map([
+    [home, SCRATCH],
+    ...[...others]
+      .sort()
+      .map((name, at): [string, string] => [name, `${SCRATCH}_${String(at + 1)}`]),
+  ]);
+  return {
+    schemas,
+    declared: new Map([...schemas].map(([name, standIn]) => [standIn, name])),
+    aim: (sql) =>
+      renameQualifiers(sql, (schema, name) => {
+        const standIn = members.has(`${schema}\u0000${name}`) ? schemas.get(schema) : undefined;
+        return standIn === undefined ? undefined : quoteIdent(standIn);
+      }),
+    of: (namespace) =>
+      (namespace.form === "static" ? schemas.get(namespace.name) : undefined) ?? SCRATCH,
+  };
+}
+
+/** Turns stand-in schemas in a reprint back into declared ones, spelled as this server prints. */
+async function declaredSpelling(
+  runner: CatalogQuery,
+  scratch: StandIns,
+): Promise<(sql: string) => string> {
+  const spelled = new Map<string, string>();
+  for (const [standIn, name] of scratch.declared) {
+    const rows = await runner.query(`select quote_ident($1) as name`, [name]);
+    spelled.set(standIn, cellText(rows[0]?.name));
+  }
+  return (sql) => renameQualifiers(sql, (schema) => spelled.get(schema));
+}
+
 async function createObjects(
   runner: CatalogQuery,
   source: Catalog,
   kind: "type" | "function",
+  scratch: StandIns,
 ): Promise<void> {
   // A composite's field may be another type, which has to exist first.
   for (const object of creationOrder(source)) {
     if (object.kind !== kind) continue;
-    const statement = createObjectSql(object, SCRATCH, SCRATCH, typeHome([source], SCRATCH));
-    if (statement !== undefined) await runner.query(statement);
+    const schema = object.kind === "function" ? scratch.of(object.identity.namespace) : SCRATCH;
+    // A body in a dollar quote is a string to the statement, so it is aimed on its own.
+    const aimed =
+      object.kind === "function"
+        ? {
+            ...object,
+            definition: { ...object.definition, body: scratch.aim(object.definition.body) },
+          }
+        : object;
+    const statement = createObjectSql(aimed, schema, schema, typeHome([source], SCRATCH));
+    if (statement !== undefined) await runner.query(scratch.aim(statement));
   }
 }
 
@@ -257,17 +358,18 @@ async function dropInstalledExtensions(
 }
 
 const FUNCTION_DEFS = `
-  select p.proname as name,
+  select n.nspname as schema, p.proname as name,
     pg_get_function_identity_arguments(p.oid) as args,
     pg_get_functiondef(p.oid) as definition
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = $1 and p.prokind in ('f', 'p')
+  where n.nspname = any(string_to_array($1, E'\\x1f')) and p.prokind in ('f', 'p')
 `;
 
 /** One function Postgres created in the scratch schema. */
 type PrintedFunction = {
-  readonly name: string;
+  /** Stand-in schema and name. */
+  readonly key: string;
   readonly args: readonly string[];
   readonly body: string;
 };
@@ -283,31 +385,39 @@ type PrintedFunction = {
  *
  * @param runner - Database connection
  * @param source - Catalog whose functions were just created in the scratch schema
+ * @param scratch - Stand-in schemas the functions were created in
+ * @param declared - Turns stand-in schemas in a body back into declared ones
  * @returns `source` when no atomic body changed
  */
-async function reprintAtomicBodies(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+async function reprintAtomicBodies(
+  runner: CatalogQuery,
+  source: Catalog,
+  scratch: StandIns,
+  declared: (sql: string) => string,
+): Promise<Catalog> {
   const created = source.objects.filter(
     (object): object is FunctionObject => object.kind === "function",
   );
   if (!created.some((object) => object.definition.atomic === true)) return source;
-  const rows = await runner.query(FUNCTION_DEFS, [SCRATCH]);
+  const rows = await runner.query(FUNCTION_DEFS, [[...scratch.schemas.values()].join("\u001f")]);
   const printed: PrintedFunction[] = rows.map((row) => ({
-    name: cellText(row.name),
+    key: `${cellText(row.schema)}.${cellText(row.name)}`,
     args: splitIdentityArguments(cellText(row.args)),
-    body: atomicBody(cellText(row.definition)),
+    body: declared(atomicBody(cellText(row.definition))),
   }));
   const byName = new Map<string, number[]>();
   for (let index = 0; index < printed.length; index += 1) {
-    const name = printed[index]?.name ?? "";
-    const list = byName.get(name);
-    if (list === undefined) byName.set(name, [index]);
+    const key = printed[index]?.key ?? "";
+    const list = byName.get(key);
+    if (list === undefined) byName.set(key, [index]);
     else list.push(index);
   }
   const used = new Set<number>();
   let changed = false;
   const objects = source.objects.map((object) => {
     if (object.kind !== "function" || object.definition.atomic !== true) return object;
-    const named = byName.get(object.identity.name) ?? [];
+    const key = `${scratch.of(object.identity.namespace)}.${object.identity.name}`;
+    const named = byName.get(key) ?? [];
     const index = chooseReprint(object, printed, named, used);
     used.add(index);
     const body = printed[index]?.body;
@@ -504,14 +614,16 @@ function stripTypmods(type: string): string {
 async function createViews(
   runner: CatalogQuery,
   views: readonly (ViewObject | MaterializedViewObject)[],
+  scratch: StandIns,
 ): Promise<void> {
   // Dependency order, so a view is never created before a table, view, or materialized view it
   // reads. A failed statement aborts a transaction, so there is no retry to fall back on.
   for (const object of views) {
+    const query = scratch.aim(object.definition.query);
     const sql =
       object.kind === "materializedView"
-        ? `create materialized view ${quoteIdent(object.identity.name)} as ${object.definition.query} with no data`
-        : `create view ${quoteIdent(object.identity.name)} as ${object.definition.query}`;
+        ? `create materialized view ${quoteIdent(object.identity.name)} as ${query} with no data`
+        : `create view ${quoteIdent(object.identity.name)} as ${query}`;
     try {
       await runner.query(sql);
     } catch (error) {
@@ -524,16 +636,20 @@ async function createViews(
   }
 }
 
-function stubTable(object: TableObject, source: Catalog): string {
+function stubTable(object: TableObject, source: Catalog, scratch: StandIns): string {
+  const schema = scratch.of(object.identity.namespace);
   const columns = source.objects.filter(
     (item): item is ColumnObject =>
-      item.kind === "column" && item.identity.parent.name === object.identity.name,
+      item.kind === "column" &&
+      item.identity.parent.name === object.identity.name &&
+      scratch.of(item.identity.parent.namespace) === schema,
   );
   const lines = columns.map(
     (column) =>
       `${quoteIdent(column.identity.name)} ${columnType(column, typeHome([source], SCRATCH))}`,
   );
-  return `create table ${quoteIdent(object.identity.name)} (${lines.join(", ")})`;
+  const name = `${quoteIdent(schema)}.${quoteIdent(object.identity.name)}`;
+  return `create table ${name} (${lines.join(", ")})`;
 }
 
 function readColumns(
@@ -567,90 +683,99 @@ function mismatch(view: string, declared: string, live: string): OkmError {
 }
 
 /**
- * Removes the scratch schema an earlier run left behind.
+ * Removes the scratch schemas an earlier run left behind.
  *
  * Only a schema that carries {@link SCRATCH_MARKER} is okm's. Any other schema
- * with the name belongs to the project and stops the run.
+ * with a name this run needs belongs to the project and stops the run.
  *
  * @param runner - Database connection
- * @throws OkmError when the schema exists and okm did not create it
+ * @param needed - Schemas this run is about to create
+ * @throws OkmError when one of them exists and okm did not create it
  */
-async function removeStaleScratch(runner: CatalogQuery): Promise<void> {
-  const found = await runner.query(
-    `select obj_description(n.oid, 'pg_namespace') as comment from pg_namespace n where n.nspname = $1`,
-    [SCRATCH],
-  );
-  if (found.length === 0) return;
-  if (cellText(found[0]?.comment) !== SCRATCH_MARKER) {
+async function removeStaleScratch(runner: CatalogQuery, needed: readonly string[]): Promise<void> {
+  const found = await scratchSchemas(runner);
+  for (const schema of found) {
+    if (schema.marked || !needed.includes(schema.name)) continue;
     throw new OkmError(
       "invalid",
-      `Schema ${SCRATCH} exists and okm did not create it. okm uses that name to check views.`,
-      { fix: { summary: `Rename or drop schema ${SCRATCH}, then run the command again.` } },
+      `Schema ${schema.name} exists and okm did not create it. okm uses that name to check views.`,
+      { fix: { summary: `Rename or drop schema ${schema.name}, then run the command again.` } },
     );
   }
   await dropScratch(runner);
 }
 
+/** Schemas with a scratch name, and whether each carries {@link SCRATCH_MARKER}. */
+async function scratchSchemas(
+  runner: CatalogQuery,
+): Promise<readonly { readonly name: string; readonly marked: boolean }[]> {
+  const rows = await runner.query(
+    `select n.nspname as name, obj_description(n.oid, 'pg_namespace') as comment
+     from pg_namespace n where n.nspname = $1 or starts_with(n.nspname, $1 || '_')`,
+    [SCRATCH],
+  );
+  return rows.map((row) => ({
+    name: cellText(row.name),
+    marked: cellText(row.comment) === SCRATCH_MARKER,
+  }));
+}
+
 /**
- * Drops the scratch schema.
+ * Drops the scratch schemas okm marked.
  *
  * The views, routines, and tables go first so Postgres prints no cascade
  * notice. A routine that belongs to a type, such as a range constructor, goes
- * with the type. A failure in that tidy-up never keeps the schema: the last
- * statement drops it with `cascade`.
+ * with the type. A failure in that tidy-up never keeps a schema: the last
+ * statements drop each with `cascade`.
  *
  * @param runner - Database connection
  */
 async function dropScratch(runner: CatalogQuery): Promise<void> {
-  const present = await runner.query(`select 1 as ok from pg_namespace where nspname = $1`, [
-    SCRATCH,
-  ]);
+  const present = (await scratchSchemas(runner)).filter((schema) => schema.marked);
   if (present.length === 0) return;
+  const schemas = present.map((schema) => schema.name);
   const rows = await runner.query(
     `
-    select c.relname as name, c.relkind as kind
+    select n.nspname as schema, c.relname as name, c.relkind as kind
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname = $1 and c.relkind in ('v', 'm', 'r')
+    where n.nspname = any(string_to_array($1, E'\\x1f')) and c.relkind in ('v', 'm', 'r')
   `,
-    [SCRATCH],
+    [schemas.join("\u001f")],
   );
   const routines = await runner.query(
     `
-    select p.proname as name, pg_get_function_identity_arguments(p.oid) as args,
-      p.prokind as kind
+    select n.nspname as schema, p.proname as name,
+      pg_get_function_identity_arguments(p.oid) as args, p.prokind as kind
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = $1
+    where n.nspname = any(string_to_array($1, E'\\x1f'))
       and not exists (
         select 1 from pg_depend d
         where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype in ('i', 'a', 'e')
       )
   `,
-    [SCRATCH],
+    [schemas.join("\u001f")],
   );
+  const named = (row: Readonly<Record<string, unknown>>): string =>
+    `${quoteIdent(cellText(row.schema))}.${quoteIdent(cellText(row.name))}`;
   const views = rows.filter((row) => cellText(row.kind) === "v" || cellText(row.kind) === "m");
-  // The schema is okm's own, so `cascade` only takes the views that read the one dropped.
+  // The schemas are okm's own, so `cascade` only takes the views that read the one dropped.
   for (const row of views) {
     const kind = cellText(row.kind) === "m" ? "materialized view" : "view";
-    await runner.query(
-      `drop ${kind} if exists ${quoteIdent(SCRATCH)}.${quoteIdent(cellText(row.name))} cascade`,
-    );
+    await runner.query(`drop ${kind} if exists ${named(row)} cascade`);
   }
   for (const row of routines) {
-    const args = cellText(row.args);
     const word = cellText(row.kind) === "p" ? "procedure" : "function";
     await runner
-      .query(
-        `drop ${word} if exists ${quoteIdent(SCRATCH)}.${quoteIdent(cellText(row.name))}(${args})`,
-      )
+      .query(`drop ${word} if exists ${named(row)}(${cellText(row.args)})`)
       .catch(() => undefined);
   }
   for (const row of rows) {
     if (cellText(row.kind) !== "r") continue;
-    await runner
-      .query(`drop table if exists ${quoteIdent(SCRATCH)}.${quoteIdent(cellText(row.name))}`)
-      .catch(() => undefined);
+    await runner.query(`drop table if exists ${named(row)}`).catch(() => undefined);
   }
-  await runner.query(`drop schema if exists ${quoteIdent(SCRATCH)} cascade`);
+  for (const schema of schemas) {
+    await runner.query(`drop schema if exists ${quoteIdent(schema)} cascade`);
+  }
 }
