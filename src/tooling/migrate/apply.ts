@@ -90,6 +90,7 @@ import {
   catalogQuery,
   invalidIndexReport,
   liveIntrospectOptions,
+  omitUndeclaredFunctions,
   sealAuthored,
   sealStoredChecks,
   unmanagedComments,
@@ -982,7 +983,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       if (searchPath !== undefined) await sql.unsafe(`set search_path to ${searchPath}`);
       const sealed = await sealAuthored(runner, request.after);
       const unpulled = unpulledKeys(request.unpulled);
-      const { live, author } = omitRetired(
+      const { live: read, author } = omitRetired(
         await sealStoredChecks(
           runner,
           await introspectNamespaces(
@@ -1000,6 +1001,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         sealed,
         await readRetired((text) => sql.unsafe(text), catalogNamespaces(sealed, schema)),
       );
+      const { live } = omitUndeclaredFunctions(read, author, request.commentAuthority, schema);
       const invalid = await invalidIndexReport(runner, catalogNamespaces(sealed, schema));
       if (invalid.length > 0) {
         throw new OkmError("OKM1520", invalid.join("\n"), {

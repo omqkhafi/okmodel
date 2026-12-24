@@ -38,6 +38,22 @@ type Marker = {
 };
 
 /**
+ * Whether `object` is a function okm wrote for a series, in `namespace`.
+ *
+ * @param object - A catalog object
+ * @param namespace - Namespace the function must be in
+ */
+export function isSeriesFunction(object: CatalogObject, namespace: string): boolean {
+  if (object.kind !== "function") return false;
+  const home = object.identity.namespace;
+  return (
+    home.form === "static" &&
+    home.name === namespace &&
+    readMarker(object.definition.body) !== undefined
+  );
+}
+
+/**
  * Removes generated counter objects and stores the series on the column.
  *
  * A catalog with no marker is returned as given.

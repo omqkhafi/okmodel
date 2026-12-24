@@ -148,7 +148,12 @@ export async function assertAuthorDrift(
       retired,
     );
     const authorOnServer = omitted.author;
-    const live = omitted.live;
+    const { live, calls } = omitUndeclaredFunctions(
+      omitted.live,
+      authorOnServer,
+      commentAuthority,
+      schema,
+    );
     const invalid = await invalidIndexReport(runner, namespaces);
     // Pull lists policies and does not write them. After baseline, okm_meta
     // exists, so a full plan would drop that security. A schema with no
@@ -181,7 +186,7 @@ export async function assertAuthorDrift(
     const sqlText = plan.steps.map((step) => step.sql).join("\n");
     throw new OkmError(
       "OKM1520",
-      `The database differs from the schema.\n${[...invalid, sqlText].filter((line) => line.length > 0).join("\n")}${weaker}`,
+      `The database differs from the schema.\n${[...invalid, ...calls, sqlText].filter((line) => line.length > 0).join("\n")}${weaker}`,
       {
         fix: {
           summary:
@@ -1080,6 +1085,61 @@ function extensionNames(catalog: Catalog): string[] {
     if (object.kind === "extension") names.push(object.identity.name);
   }
   return names;
+}
+
+/**
+ * Leaves out a function the project never declared, in a schema it declares no function in.
+ *
+ * Introspection reads such a function only because a trigger calls it. A plan may drop it when
+ * the stored catalog of the last apply or push names it. Any other one was written by hand, so
+ * it stays out of the plan and the trigger that calls it is named.
+ *
+ * @param live - Introspected catalog
+ * @param author - Schema catalog
+ * @param stored - Catalog of the last migration snapshot, when one exists
+ * @param schema - Catalog schema
+ * @returns The catalog to plan, and one line for each trigger that calls a function left out
+ */
+export function omitUndeclaredFunctions(
+  live: Catalog,
+  author: Catalog,
+  stored: Catalog | undefined,
+  schema: string,
+): { readonly live: Catalog; readonly calls: readonly string[] } {
+  const read = new Set([schema, ...routineSchemas(author)]);
+  const named = new Set(
+    [...author.objects, ...(stored?.objects ?? [])].map((object) => identityKey(object.identity)),
+  );
+  const omitted = new Set<string>();
+  const objects = live.objects.filter((object) => {
+    if (object.kind !== "function") return true;
+    const home = object.identity.namespace;
+    if (home.form !== "static" || read.has(home.name)) return true;
+    const key = identityKey(object.identity);
+    if (named.has(key)) return true;
+    omitted.add(key);
+    return false;
+  });
+  if (omitted.size === 0) return { live, calls: [] };
+  const calls = objects.flatMap((object) => {
+    if (object.kind !== "trigger") return [];
+    const called = object.definition.calls;
+    if (!omitted.has(identityKey({ kind: "function", ...called }))) return [];
+    if (called.namespace.form !== "static") return [];
+    return [
+      `Trigger ${object.identity.name} on ${object.identity.parent.name} calls ${called.namespace.name}.${called.name}(), which the schema does not declare. okm does not drop that function.`,
+    ];
+  });
+  // A plan refuses an edge to an object the catalog does not hold.
+  const unlinked = objects.map((object) => {
+    const dependencies = object.dependencies.filter(
+      (edge) => !omitted.has(identityKey(edge.target)),
+    );
+    return dependencies.length === object.dependencies.length
+      ? object
+      : ({ ...object, dependencies } as CatalogObject);
+  });
+  return { live: { version: live.version, objects: unlinked }, calls };
 }
 
 /**
