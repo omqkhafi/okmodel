@@ -26,7 +26,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -72,8 +72,8 @@ async function project(
   }
 }
 
-function planOf(dir: string): { planHash: string; class: string; sql: string } {
-  const ran = okm(dir, ["migrate", "plan", "--json"], ENV);
+async function planOf(dir: string): Promise<{ planHash: string; class: string; sql: string }> {
+  const ran = await okm(dir, ["migrate", "plan", "--json"], ENV);
   // A plan with an unacknowledged finding exits 1 and still prints the plan.
   expect(ran.code === 0 || ran.code === 1).toBe(true);
   const data = JSON.parse(ran.stdout.split("\n")[0] ?? "").data as {
@@ -106,7 +106,7 @@ postgresTest(
       1,
       `, seen: t.timestamptz().nullable()${PRIO}, ownerId: t.integer().nullable().references("owners")`,
       async ({ dir, url }) => {
-        expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+        expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
         const sql = openPostgres(url);
         try {
           await sql.unsafe(
@@ -121,10 +121,10 @@ postgresTest(
           expect(volatile).toContain(
             '-- class: expand\n-- kind: add-column\n-- action: ddl\n-- lock: ACCESS EXCLUSIVE\nalter table "public"."tasks" alter column "prio" set not null',
           );
-          const checked = okm(dir, ["migrate", "verify"], ENV);
+          const checked = await okm(dir, ["migrate", "verify"], ENV);
           expect(checked.code).toBe(0);
           expect(checked.stdout).toContain("ok 4 migrations");
-          const applied = okm(dir, ["migrate", "apply"], ENV);
+          const applied = await okm(dir, ["migrate", "apply"], ENV);
           expect(applied.code).toBe(0);
           expect(applied.stdout).toContain("applied 0004_fk");
           const history = await sql<{ n: string }[]>`
@@ -159,11 +159,11 @@ postgresTest(
   "a volatile default generated now is class contract with a new plan hash",
   async () => {
     await project(1, `, seen: t.timestamp().nullable()${PRIO}`, async ({ dir }) => {
-      const planned = planOf(dir);
+      const planned = await planOf(dir);
       expect(planned.class).toBe("contract");
       expect(planned.planHash).toMatch(/^[0-9a-f]{64}$/);
       expect(planned.planHash).not.toBe(OLD_VOLATILE_HASH);
-      expect(okm(dir, ["generate", "volatile"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "volatile"], ENV)).code).toBe(0);
       const written = lastFile(dir);
       expect(written).toContain("-- class: contract\n-- kind: set-not-null");
       expect(written).not.toContain(
@@ -179,17 +179,17 @@ postgresTest(
   "a timestamp change generated now pins UTC and has a new plan hash",
   async () => {
     await project(2, `, seen: t.timestamptz().nullable()${PRIO}`, async ({ dir }) => {
-      const planned = planOf(dir);
+      const planned = await planOf(dir);
       expect(planned.planHash).not.toBe(OLD_ZONE_HASH);
       expect(planned.sql).toContain(`using "seen" at time zone 'UTC'`);
       expect(planned.sql).not.toContain(`"seen"::timestamptz`);
-      const generated = okm(dir, ["generate", "zone", "--ack", "OKM1524=fixture"], ENV);
+      const generated = await okm(dir, ["generate", "zone", "--ack", "OKM1524=fixture"], ENV);
       expect(generated.code).toBe(0);
       const written = lastFile(dir);
       expect(written).toContain("-- Time zone UTC");
       expect(written).toContain(`using "seen" at time zone 'UTC'`);
       // A generated file with the note still parses, checks, and applies.
-      expect(okm(dir, ["migrate", "verify"], ENV).stdout).toContain("ok 3 migrations");
+      expect((await okm(dir, ["migrate", "verify"], ENV)).stdout).toContain("ok 3 migrations");
     });
   },
   120_000,

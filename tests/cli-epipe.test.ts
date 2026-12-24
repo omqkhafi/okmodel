@@ -29,6 +29,7 @@ type ExitWait = {
 test("node okm exits when stderr is closed", async () => {
   const dir = mkdtempSync(join(tmpdir(), "okm-epipe-"));
   const outfile = join(dir, "okm.mjs");
+  // A real process: a closed pipe (EPIPE) belongs to one.
   const built = spawnSync(
     "bun",
     ["build", join(repoRoot(), "src/tooling/cli.ts"), "--target", "node", "--outfile", outfile],

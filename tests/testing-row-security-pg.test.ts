@@ -25,10 +25,10 @@ import {
   visibleTitles,
   type RowSecurityFlags,
 } from "./row-security-fixtures.js";
+import { runEntry } from "../packages/harness/src/in-process.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
-const CLI_TIMEOUT_MS = 90_000;
 
 /** The flags the server stores for `notes`, read on a pool of its own. */
 async function flags(url: string): Promise<RowSecurityFlags> {
@@ -42,25 +42,7 @@ async function flags(url: string): Promise<RowSecurityFlags> {
 
 /** Runs `okm <argv>` in `cwd` and returns what it printed. A non-zero exit throws. */
 async function okm(cwd: string, argv: readonly string[]): Promise<string> {
-  const script = [
-    `import { OkmError } from ${JSON.stringify(join(root, "src/contracts/error.ts"))};`,
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    "try {",
-    `  await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) });`,
-    "  process.stdout.write(lines.join(''));",
-    "} catch (error) {",
-    "  process.stdout.write(lines.join(''));",
-    "  process.stderr.write(error instanceof OkmError ? `error ${error.code}: ${error.message}\\n${error.fix.summary}\\n` : String(error));",
-    "  process.exitCode = 1;",
-    "}",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const timer = setTimeout(() => proc.kill(), CLI_TIMEOUT_MS);
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
-  clearTimeout(timer);
+  const { code, stdout, stderr } = await runEntry(cwd, argv);
   if (code !== 0) throw new Error(`okm ${argv.join(" ")} failed:\n${stderr}${stdout}`);
   return stdout;
 }

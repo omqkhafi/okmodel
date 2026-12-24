@@ -10,6 +10,7 @@ import { isAbsolute, join, resolve } from "node:path";
 
 import { nearestName } from "../../contracts/nearest.js";
 import { OkmError } from "../../contracts/error.js";
+import { forgetRoutines } from "../../dialects/pg/fn/registry.js";
 import { warningBody } from "../errors/body.js";
 import { renderUntrusted, untrustedText } from "../untrusted.js";
 import { errorDoc } from "../errors/registry.js";
@@ -108,6 +109,7 @@ export function formatFailure(
 export async function run(argv: readonly string[], io?: CommandIo): Promise<void> {
   const stdout = io?.stdout ?? writeOut;
   const cwd = io?.cwd ?? process.cwd();
+  forgetRoutines();
   let parsed: ParsedCli;
   try {
     parsed = parseCli(argv);

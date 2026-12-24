@@ -25,10 +25,10 @@ import {
 } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import { CHECK_REPLAY_LIMIT } from "../src/tooling/migrate/check.js";
+import { runEntry } from "../packages/harness/src/in-process.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
-const CLI_TIMEOUT_MS = 60_000;
 
 const ATOMIC_BODIES = [
   "create function public.f() returns int language sql begin atomic select 1; end",
@@ -414,25 +414,7 @@ async function expectCheckCode(cwd: string, code: string): Promise<void> {
 }
 
 async function cli(cwd: string, argv: readonly string[]): Promise<string> {
-  const script = [
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    `await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) });`,
-    "process.stdout.write(lines.join(''));",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    proc.kill();
-  }, CLI_TIMEOUT_MS);
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
-  clearTimeout(timer);
-  if (timedOut) {
-    throw new Error(`okm ${argv.join(" ")} timed out after ${String(CLI_TIMEOUT_MS)}ms`);
-  }
+  const { code, stdout, stderr } = await runEntry(cwd, argv);
   if (code !== 0) throw new Error(stderr.length > 0 ? stderr : stdout);
   return stdout;
 }

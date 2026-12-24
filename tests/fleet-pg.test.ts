@@ -22,7 +22,7 @@ import { repoRoot } from "../scripts/root.js";
 import { applyFleet, ensureHead } from "../src/tooling/migrate/index.js";
 import type { FleetConfig, FleetEvent, FleetTarget } from "../src/tooling/migrate/index.js";
 import { planFleet, statusFleet } from "../src/tooling/migrate/fleet-engine.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -93,7 +93,7 @@ async function project(targets: readonly FleetTarget[]): Promise<string> {
   const cwd = mkdtempSync(join(tmpdir(), "okm-fleet-"));
   writeFileSync(join(cwd, "schema.ts"), schemaText());
   writeFileSync(join(cwd, "okmodel.config.ts"), configText(targets));
-  const generated = okm(cwd, ["generate", "init"]);
+  const generated = await okm(cwd, ["generate", "init"]);
   if (generated.code !== 0) throw new Error(safe(generated.stderr || "generate failed"));
   return cwd;
 }
@@ -125,7 +125,7 @@ postgresTest(
     const database = await createIsolatedDatabase();
     const cwd = await project([{ name: "acme", url: database.url }]);
     try {
-      const ran = okm(cwd, ["migrate", "status", "--fleet", "--json"]);
+      const ran = await okm(cwd, ["migrate", "status", "--fleet", "--json"]);
       expect(ran.code).toBe(0);
       const lines = ran.stdout
         .trim()
@@ -697,7 +697,7 @@ postgresTest(
       const quiet = await statusFleet({ targets: asFleet(listed) }, { cwd });
       expect(quiet.rows[0]?.state).toBe("current");
       const report = join(cwd, "fleet.json");
-      const ran = okm(cwd, ["migrate", "status", "--fleet", "--json"]);
+      const ran = await okm(cwd, ["migrate", "status", "--fleet", "--json"]);
       expect(ran.code).toBe(0);
       const body = JSON.parse(ran.stdout) as {
         schema: string;
@@ -705,7 +705,7 @@ postgresTest(
       };
       expect(body.schema).toBe("okm.cli/1");
       expect(body.data.targets.map((target) => target.name)).toEqual(["acme"]);
-      const reported = okm(cwd, ["migrate", "apply", "--fleet", "--report", report]);
+      const reported = await okm(cwd, ["migrate", "apply", "--fleet", "--report", report]);
       expect(reported.code).toBe(0);
       const written = readFileSync(report, "utf8");
       const shown = `${ran.stdout}\n${ran.stderr}\n${reported.stdout}\n${reported.stderr}\n${written}\n${plain.text}`;
@@ -731,8 +731,8 @@ postgresTest(
       const page = readFileSync(join(root, "site/content/docs/migrations/fleet.mdx"), "utf8");
       writeFileSync(join(cwd, "schema.ts"), rewrite(fence(page, "schema.ts")));
       writeFileSync(join(cwd, "okmodel.config.ts"), rewrite(fence(page, "okmodel.config.ts")));
-      expect(okm(cwd, ["generate", "init"]).code).toBe(0);
-      const applied = okm(cwd, ["migrate", "apply", "--fleet"]);
+      expect((await okm(cwd, ["generate", "init"])).code).toBe(0);
+      const applied = await okm(cwd, ["migrate", "apply", "--fleet"]);
       expect(applied.code).toBe(0);
       expect(await hasNotes(database.url)).toBe(true);
       const signup = await createIsolatedDatabase();
@@ -745,7 +745,7 @@ postgresTest(
         writeFileSync(join(dir, "schema.ts"), rewrite(fence(guide, "schema.ts")));
         writeFileSync(join(dir, "okmodel.config.ts"), rewrite(fence(guide, "okmodel.config.ts")));
         process.env.TENANT_URL = signup.url;
-        expect(okm(dir, ["generate", "init"]).code).toBe(0);
+        expect((await okm(dir, ["generate", "init"])).code).toBe(0);
         writeFileSync(join(dir, "signup.ts"), rewrite(fence(guide, "signup.ts")));
         const ran = spawnSync("bun", ["signup.ts"], {
           cwd: dir,

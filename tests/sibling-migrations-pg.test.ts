@@ -16,7 +16,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -53,11 +53,11 @@ postgresTest(
         `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", database: ${JSON.stringify(database.url)} });\n`,
       );
       writeFileSync(join(dir, "schema.ts"), users(""));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
 
       writeFileSync(join(dir, "schema.ts"), users(", locale: t.text().nullable()"));
-      expect(okm(dir, ["generate", "b_locale"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "b_locale"], ENV)).code).toBe(0);
       for (const file of readdirSync(join(dir, "migrations"))) {
         if (file.startsWith("0002_b_locale")) {
           cpSync(join(dir, "migrations", file), join(branch, file));
@@ -65,8 +65,8 @@ postgresTest(
         }
       }
       writeFileSync(join(dir, "schema.ts"), users(", avatar: t.text().nullable()"));
-      expect(okm(dir, ["generate", "a_avatar"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "a_avatar"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
 
       for (const file of readdirSync(branch))
         cpSync(join(branch, file), join(dir, "migrations", file));
@@ -75,7 +75,7 @@ postgresTest(
         users(", avatar: t.text().nullable(), locale: t.text().nullable()"),
       );
 
-      const applied = okm(dir, ["migrate", "apply"], ENV);
+      const applied = await okm(dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(1);
       expect(applied.stderr).toContain("OKM1548");
       expect(applied.stderr).toContain(
@@ -84,27 +84,27 @@ postgresTest(
       expect(applied.stderr).toContain("Delete 0002_b_locale.sql and 0002_b_locale.catalog.json");
       expect(await columns(database.url)).toEqual(["avatar", "id", "name"]);
 
-      const generated = okm(dir, ["generate", "fix"], ENV);
+      const generated = await okm(dir, ["generate", "fix"], ENV);
       expect(generated.code).toBe(1);
       expect(generated.stderr).toContain("OKM1548");
       expect(existsSync(join(dir, "migrations", "0003_fix.sql"))).toBe(false);
 
-      const checked = okm(dir, ["migrate", "verify"], ENV);
+      const checked = await okm(dir, ["migrate", "verify"], ENV);
       expect(checked.code).toBe(1);
       expect(checked.stderr).toContain("OKM1548");
       expect(checked.stderr).toContain("Delete 0002_b_locale.sql");
 
-      const doctor = okm(dir, ["doctor"], ENV);
+      const doctor = await okm(dir, ["doctor"], ENV);
       expect(doctor.stdout).toContain("OKM1548 0002_a_avatar and 0002_b_locale");
 
       rmSync(join(dir, "migrations", "0002_b_locale.sql"));
       rmSync(join(dir, "migrations", "0002_b_locale.catalog.json"));
-      expect(okm(dir, ["generate", "fix"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "fix"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       expect(await columns(database.url)).toEqual(["avatar", "id", "locale", "name"]);
-      expect(okm(dir, ["migrate", "verify"], ENV).code).toBe(0);
-      expect(okm(dir, ["check"], ENV).code).toBe(0);
-      expect(okm(dir, ["doctor"], ENV).stdout).not.toContain("OKM1548");
+      expect((await okm(dir, ["migrate", "verify"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["check"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["doctor"], ENV)).stdout).not.toContain("OKM1548");
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(branch, { recursive: true, force: true });

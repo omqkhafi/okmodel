@@ -1,5 +1,5 @@
 /**
- * The closed loop for one `schema()` program, run through the real CLI.
+ * The closed loop for one `schema()` program, run through the CLI.
  *
  * `generate init`, `migrate apply`, `check`, `migrate verify`, then `pull`
  * into an empty directory and `check` on that pulled project. Each step
@@ -24,6 +24,7 @@ import { delimiter, dirname, join, relative } from "node:path";
 import { openPostgres } from "../packages/harness/src/postgres.js";
 import { replicaUrl } from "../packages/harness/src/topology.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
+import { runOkm, type Ran } from "./okm-run.js";
 
 const root = join(import.meta.dir, "..");
 const cli = join(root, "src/tooling/cli.ts");
@@ -122,7 +123,7 @@ export type LoopOptions = {
   readonly files?: Readonly<Record<string, string>>;
   /** A module `bun --preload` loads before every command. */
   readonly preload?: string;
-  /** A Bun script run in the project after `migrate verify`. It has to exit 0. Its output is `outputs.script`. */
+  /** A Bun script run, as its own process, in the project after `migrate verify`. It has to exit 0. Its output is `outputs.script`. */
   readonly script?: string;
   /** Arguments after `pull`, such as `--namespace public --namespace app`. */
   readonly pullArgs?: readonly string[];
@@ -163,7 +164,7 @@ export type LoopOptions = {
 };
 
 /** One CLI run. */
-export type Ran = { readonly status: number; readonly out: string };
+export type { Ran };
 
 /**
  * Points a program at the replicas this topology publishes.
@@ -288,6 +289,7 @@ export async function closedLoop(
               argv: [],
               dir: project,
               label: "script",
+              // A real process: the program runs as an application, and has to exit.
               run: (): Promise<Ran> => spawn(["bun", join(project, "script.ts")], project, url),
             },
           ]),
@@ -550,11 +552,13 @@ async function okm(
   url: string,
   preload: string | undefined,
 ): Promise<Ran> {
-  return spawn(
-    ["bun", ...(preload === undefined ? [] : ["--preload", preload]), cli, ...argv],
-    dir,
-    url,
-  );
+  // A real process: --preload is loaded as one starts.
+  if (preload !== undefined) return spawn(["bun", "--preload", preload, cli, ...argv], dir, url);
+  return runOkm(dir, argv, commandEnv(url));
+}
+
+function commandEnv(url: string): Record<string, string | undefined> {
+  return { ...process.env, DATABASE_URL: url, NO_COLOR: "1", PATH: pathWithoutFormatter() };
 }
 
 /**
@@ -575,7 +579,7 @@ function pathWithoutFormatter(): string {
 async function spawn(command: readonly string[], dir: string, url: string): Promise<Ran> {
   const proc = Bun.spawn([...command], {
     cwd: dir,
-    env: { ...process.env, DATABASE_URL: url, NO_COLOR: "1", PATH: pathWithoutFormatter() },
+    env: commandEnv(url),
     stdout: "pipe",
     stderr: "pipe",
   });

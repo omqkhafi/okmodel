@@ -8,7 +8,6 @@
  */
 
 import { expect } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +16,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import { errorsSchema, schemaProblems } from "../src/tooling/cli/schema.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -40,7 +40,7 @@ postgresTest(
     try {
       writeProject(cwd, database.url, "title: t.text()");
 
-      const preview = push(cwd, ["--dry-run"]);
+      const preview = await push(cwd, ["--dry-run"]);
       expect(dataOf(preview)).toMatchObject({
         planned: ["push-1"],
         applied: [],
@@ -49,7 +49,7 @@ postgresTest(
       expect(dataOf(preview).text).toContain("would apply push-1");
       expect(await relations(database.url)).toEqual([]);
 
-      const first = push(cwd, []);
+      const first = await push(cwd, []);
       expect(dataOf(first)).toEqual({
         text: "target default\napplied push-1\n",
         planned: ["push-1"],
@@ -57,7 +57,7 @@ postgresTest(
         nothingApplied: false,
       });
 
-      const again = push(cwd, []);
+      const again = await push(cwd, []);
       expect(dataOf(again)).toEqual({
         text: "target default\nno changes\n",
         planned: [],
@@ -65,7 +65,7 @@ postgresTest(
         nothingApplied: true,
       });
 
-      const current = push(cwd, ["--dry-run"]);
+      const current = await push(cwd, ["--dry-run"]);
       expect(dataOf(current)).toEqual({
         text: "target default\nno changes\n",
         planned: [],
@@ -74,7 +74,7 @@ postgresTest(
       });
 
       writeProject(cwd, database.url, "title: t.text(), note: t.text().nullable()");
-      const pending = push(cwd, ["--dry-run"]);
+      const pending = await push(cwd, ["--dry-run"]);
       expect(dataOf(pending)).toMatchObject({
         planned: ["push-2"],
         applied: [],
@@ -82,7 +82,7 @@ postgresTest(
       });
       expect(await columns(database.url)).toEqual(["id", "title"]);
       expect(await historyIds(database.url)).toEqual(["push-1"]);
-      const second = push(cwd, []);
+      const second = await push(cwd, []);
       expect(dataOf(second)).toMatchObject({
         planned: ["push-2"],
         applied: ["push-2"],
@@ -105,14 +105,14 @@ postgresTest(
     const cwd = mkdtempSync(join(tmpdir(), "okm-push-json-ns-"));
     try {
       writeProject(cwd, database.url, "title: t.text()", 'namespace: "ledgered"');
-      const preview = push(cwd, ["--dry-run"]);
+      const preview = await push(cwd, ["--dry-run"]);
       expect(dataOf(preview)).toMatchObject({
         planned: ["push-1"],
         applied: [],
         nothingApplied: true,
       });
       expect(await schemaNames(database.url)).not.toContain("ledgered");
-      const applied = push(cwd, []);
+      const applied = await push(cwd, []);
       expect(dataOf(applied)).toMatchObject({ planned: ["push-1"], applied: ["push-1"] });
       expect(await schemaNames(database.url)).toContain("ledgered");
     } finally {
@@ -131,7 +131,7 @@ postgresTest(
     const cwd = mkdtempSync(join(tmpdir(), "okm-push-json-fail-"));
     try {
       writeProject(cwd, database.url, "title: t.text()");
-      expect(push(cwd, []).exit).toBe(0);
+      expect((await push(cwd, [])).exit).toBe(0);
       const admin = openPostgres(database.url);
       try {
         await admin.unsafe("insert into notes (id, title) values (1, 'kept')");
@@ -140,7 +140,7 @@ postgresTest(
       }
       writeProject(cwd, database.url, "");
       for (const flags of [[], ["--dry-run"]]) {
-        const refused = push(cwd, flags);
+        const refused = await push(cwd, flags);
         expect(refused.exit).toBe(1);
         expect(refused.ok).toBe(false);
         expect(refused.data).toEqual({});
@@ -165,7 +165,7 @@ postgresTest(
     const cwd = mkdtempSync(join(tmpdir(), "okm-push-json-blocking-"));
     try {
       writeProject(cwd, database.url, "n: t.integer()");
-      expect(push(cwd, []).exit).toBe(0);
+      expect((await push(cwd, [])).exit).toBe(0);
       const admin = openPostgres(database.url);
       try {
         // Both pushes read pg_class.reltuples. Autovacuum can analyze this
@@ -177,8 +177,8 @@ postgresTest(
       }
       writeProject(cwd, database.url, "n: t.bigint()");
 
-      const real = push(cwd, []);
-      const dry = push(cwd, ["--dry-run"]);
+      const real = await push(cwd, []);
+      const dry = await push(cwd, ["--dry-run"]);
       for (const refused of [real, dry]) {
         expect(refused.exit).toBe(4);
         expect(refused.ok).toBe(false);
@@ -189,7 +189,7 @@ postgresTest(
       expect(await columnTypes(database.url)).toEqual(["integer", "integer"]);
       expect(await historyIds(database.url)).toEqual(["push-1"]);
 
-      const allowed = push(cwd, ["--dry-run", "--allow-blocking"]);
+      const allowed = await push(cwd, ["--dry-run", "--allow-blocking"]);
       expect(dataOf(allowed)).toMatchObject({
         planned: ["push-2"],
         applied: [],
@@ -198,7 +198,7 @@ postgresTest(
       expect(await columnTypes(database.url)).toEqual(["integer", "integer"]);
       expect(await historyIds(database.url)).toEqual(["push-1"]);
 
-      const applied = push(cwd, ["--allow-blocking"]);
+      const applied = await push(cwd, ["--allow-blocking"]);
       expect(dataOf(applied)).toMatchObject({ planned: ["push-2"], applied: ["push-2"] });
       expect(await columnTypes(database.url)).toEqual(["integer", "bigint"]);
     } finally {
@@ -216,11 +216,8 @@ function dataOf(pushed: Pushed): Record<string, unknown> & { readonly text: stri
   return pushed.data as Record<string, unknown> & { readonly text: string };
 }
 
-function push(cwd: string, flags: readonly string[]): Pushed {
-  const proc = spawnSync("bun", [join(root, "src/tooling/cli.ts"), "push", ...flags, "--json"], {
-    cwd,
-    encoding: "utf8",
-  });
+async function push(cwd: string, flags: readonly string[]): Promise<Pushed> {
+  const proc = await runOkmStreams(cwd, ["push", ...flags, "--json"]);
   const envelope = JSON.parse(proc.stdout) as Omit<Pushed, "exit"> & { readonly exit: number };
   expect(proc.status).toBe(envelope.exit);
   return envelope;

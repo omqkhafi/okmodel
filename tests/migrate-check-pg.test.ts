@@ -17,6 +17,8 @@ import { repoRoot } from "../scripts/root.js";
 import { POSTGRES_FEATURES } from "../src/tooling/capabilities/postgres.js";
 import { CHECK_REPLAY_LIMIT, CHECK_SCHEMA_PREFIX } from "../src/tooling/migrate/check.js";
 import { run } from "../src/tooling/migrate/commands.js";
+import { runEntry } from "../packages/harness/src/in-process.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -772,14 +774,8 @@ postgresTest(
       await cli(cwd, ["generate", "init"]);
       const sqlPath = migrationPath(cwd, ".sql");
       writeFileSync(sqlPath, `${readFileSync(sqlPath, "utf8")}\n/* note */ truncate logs;\n`);
-      const proc = Bun.spawn(["bun", join(root, "src/tooling/cli.ts"), "migrate", "verify"], {
-        cwd,
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const stderr = await new Response(proc.stderr).text();
-      const code = await proc.exited;
-      expect(code).not.toBe(0);
+      const { status, stderr } = await runOkmStreams(cwd, ["migrate", "verify"]);
+      expect(status).not.toBe(0);
       expect(stderr).toContain("OKM1510");
       expect(stderr).toContain("OKM1542");
       const applied = await rejected(["migrate", "apply"], cwd);
@@ -1110,25 +1106,7 @@ function writeConfig(
 }
 
 async function cli(cwd: string, argv: readonly string[]): Promise<string> {
-  const script = [
-    `import { OkmError } from ${JSON.stringify(join(root, "src/contracts/error.ts"))};`,
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    "try {",
-    `  await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) });`,
-    "  process.stdout.write(lines.join(''));",
-    "} catch (error) {",
-    "  process.stdout.write(lines.join(''));",
-    "  if (error instanceof OkmError) {",
-    "    process.stderr.write(`error ${error.code}: ${error.message}\\n${error.fix.summary}\\n`);",
-    "  }",
-    "  process.exitCode = 1;",
-    "}",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
+  const { code, stdout, stderr } = await runEntry(cwd, argv);
   if (code !== 0) throw new Error(stderr.length > 0 ? stderr : stdout);
   return stdout;
 }
@@ -1180,13 +1158,7 @@ async function jsonOf(
     }[];
   };
 }> {
-  const proc = Bun.spawn(["bun", join(root, "src/tooling/cli.ts"), ...argv], {
-    cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const stdout = await new Response(proc.stdout).text();
-  await proc.exited;
+  const { stdout } = await runOkmStreams(cwd, argv);
   return JSON.parse(stdout) as Awaited<ReturnType<typeof jsonOf>>;
 }
 

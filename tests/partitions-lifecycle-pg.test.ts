@@ -17,7 +17,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -73,8 +73,8 @@ function children(url: string, parent: string): Promise<string> {
   );
 }
 
-function ok(dir: string, args: readonly string[]): string {
-  const ran = okm(dir, args, ENV);
+async function ok(dir: string, args: readonly string[]): Promise<string> {
+  const ran = await okm(dir, args, ENV);
   expect(ran.stderr).not.toContain("error");
   expect(ran.code).toBe(0);
   return ran.stdout;
@@ -89,17 +89,17 @@ postgresTest(
         join(dir, "schema.ts"),
         schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 4`),
       );
-      ok(dir, ["generate", "init"]);
-      ok(dir, ["migrate", "apply"]);
+      await ok(dir, ["generate", "init"]);
+      await ok(dir, ["migrate", "apply"]);
       expect(await children(url, "audit_logs")).toBe("5");
       writeFileSync(
         join(dir, "schema.ts"),
         schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 6`),
       );
-      ok(dir, ["generate", "p"]);
-      ok(dir, ["migrate", "apply"]);
+      await ok(dir, ["generate", "p"]);
+      await ok(dir, ["migrate", "apply"]);
       expect(await children(url, "audit_logs")).toBe("7");
-      ok(dir, ["check"]);
+      await ok(dir, ["check"]);
     });
   },
   180_000,
@@ -110,30 +110,30 @@ postgresTest(
   "maintain then generate writes a migration with no SQL for the children maintain created, and check is ok",
   async () => {
     await open(async (dir, url) => {
-      ok(dir, ["generate", "init"]);
-      ok(dir, ["migrate", "apply"]);
+      await ok(dir, ["generate", "init"]);
+      await ok(dir, ["migrate", "apply"]);
       writeFileSync(
         join(dir, "schema.ts"),
         schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 3`),
       );
-      const created = ok(dir, ["partitions", "maintain", "audit_logs"]);
+      const created = await ok(dir, ["partitions", "maintain", "audit_logs"]);
       expect(created).toContain("attach partition");
       expect(await children(url, "audit_logs")).toBe("4");
       // The children exist, so the migration has no SQL. It carries the new rule.
-      expect(ok(dir, ["generate", "n"])).toContain("_n.sql");
+      expect(await ok(dir, ["generate", "n"])).toContain("_n.sql");
       expect(readFileSync(join(dir, "migrations", "0002_n.sql"), "utf8")).toContain("-- no steps");
-      ok(dir, ["migrate", "apply"]);
-      ok(dir, ["check"]);
+      await ok(dir, ["migrate", "apply"]);
+      await ok(dir, ["check"]);
       writeFileSync(
         join(dir, "schema.ts"),
         schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 5`),
       );
-      ok(dir, ["partitions", "maintain", "audit_logs"]);
-      ok(dir, ["generate", "later"]);
-      ok(dir, ["migrate", "apply"]);
+      await ok(dir, ["partitions", "maintain", "audit_logs"]);
+      await ok(dir, ["generate", "later"]);
+      await ok(dir, ["migrate", "apply"]);
       expect(await children(url, "audit_logs")).toBe("6");
-      expect(ok(dir, ["generate", "again"])).toBe("no changes\n");
-      ok(dir, ["check"]);
+      expect(await ok(dir, ["generate", "again"])).toBe("no changes\n");
+      await ok(dir, ["check"]);
     });
   },
   240_000,
@@ -144,18 +144,18 @@ postgresTest(
   "generate, apply, maintain, then generate says no changes, and check is ok",
   async () => {
     await open(async (dir, url) => {
-      ok(dir, ["generate", "init"]);
-      ok(dir, ["migrate", "apply"]);
+      await ok(dir, ["generate", "init"]);
+      await ok(dir, ["migrate", "apply"]);
       writeFileSync(
         join(dir, "schema.ts"),
         schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 3`),
       );
-      ok(dir, ["generate", "n"]);
-      ok(dir, ["migrate", "apply"]);
-      expect(ok(dir, ["partitions", "maintain", "audit_logs"])).toBe("nothing to do\n");
-      expect(ok(dir, ["generate", "again"])).toBe("no changes\n");
+      await ok(dir, ["generate", "n"]);
+      await ok(dir, ["migrate", "apply"]);
+      expect(await ok(dir, ["partitions", "maintain", "audit_logs"])).toBe("nothing to do\n");
+      expect(await ok(dir, ["generate", "again"])).toBe("no changes\n");
       expect(await children(url, "audit_logs")).toBe("4");
-      ok(dir, ["check"]);
+      await ok(dir, ["check"]);
     });
   },
   180_000,
@@ -169,15 +169,15 @@ postgresTest(
   async () => {
     await open(async (dir, url) => {
       writeFileSync(join(dir, "schema.ts"), schemaText("logs", KEEP));
-      ok(dir, ["generate", "init"]);
-      ok(dir, ["migrate", "apply"]);
+      await ok(dir, ["generate", "init"]);
+      await ok(dir, ["migrate", "apply"]);
       const old = monthStart(-6).slice(0, 7).replace("-", "_");
       await scalar(
         url,
         `insert into logs (id, at, body) values (1, '${monthStart(-6)}T12:00:00Z', 'old'), (2, '${monthStart(-6)}T13:00:00Z', 'older') returning 1`,
       );
       const attached = Number(await children(url, "logs"));
-      const detached = ok(dir, ["partitions", "maintain", "logs"]);
+      const detached = await ok(dir, ["partitions", "maintain", "logs"]);
       expect(detached).toContain("detach partition");
       expect(detached).toContain("insert into");
       const standalone = Number(
@@ -190,9 +190,9 @@ postgresTest(
       expect(Number(await children(url, "logs"))).toBe(attached - standalone);
       expect(await scalar(url, `select count(*) from logs_${old}`)).toBe("2");
 
-      ok(dir, ["check"]);
-      expect(ok(dir, ["partitions", "maintain", "logs"])).toBe("nothing to do\n");
-      const pushed = okm(dir, ["push"], ENV);
+      await ok(dir, ["check"]);
+      expect(await ok(dir, ["partitions", "maintain", "logs"])).toBe("nothing to do\n");
+      const pushed = await okm(dir, ["push"], ENV);
       expect(pushed.code).toBe(0);
       expect(
         Number(
@@ -203,7 +203,7 @@ postgresTest(
         ),
       ).toBe(standalone);
       expect(await scalar(url, `select count(*) from logs_${old}`)).toBe("2");
-      expect(ok(dir, ["generate", "again"])).toBe("no changes\n");
+      expect(await ok(dir, ["generate", "again"])).toBe("no changes\n");
       expect(
         await scalar(url, "select count(*) from okm_meta where id like 'retired:logs\\_%'"),
       ).toBe(String(standalone));
@@ -218,8 +218,8 @@ postgresTest(
   async () => {
     await open(async (dir, url) => {
       writeFileSync(join(dir, "schema.ts"), schemaText("logs", KEEP));
-      ok(dir, ["generate", "init"]);
-      ok(dir, ["migrate", "apply"]);
+      await ok(dir, ["generate", "init"]);
+      await ok(dir, ["migrate", "apply"]);
       const old = monthStart(-6).slice(0, 7).replace("-", "_");
       const sql = openPostgres(url);
       try {
@@ -227,7 +227,7 @@ postgresTest(
       } finally {
         await sql.end({ timeout: 5 });
       }
-      const drift = okm(dir, ["check"], ENV);
+      const drift = await okm(dir, ["check"], ENV);
       expect(drift.code).toBe(1);
       expect(drift.stderr).toContain("OKM1520");
       expect(drift.stderr).toContain(`drop table "public"."logs_${old}"`);

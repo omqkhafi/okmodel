@@ -14,9 +14,9 @@ import { join } from "node:path";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, withPostgres } from "../packages/harness/src/postgres.js";
 import { sqlStatements } from "../src/tooling/migrate/sql-lex.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = join(import.meta.dir, "..");
-const cli = join(root, "src/tooling/cli.ts");
 const gate = await loadPostgresGate();
 
 const imports: readonly (readonly [string, string])[] = [
@@ -43,17 +43,11 @@ function writeFence(cwd: string, name: string, body: string): void {
   writeFileSync(join(cwd, name), next.endsWith("\n") ? next : `${next}\n`);
 }
 
-function cliProc(
+async function cliProc(
   cwd: string,
   argv: readonly string[],
-): { status: number | null; stdout: string; stderr: string } {
-  const proc = spawnSync("bun", [cli, ...argv], {
-    cwd,
-    encoding: "utf8",
-    timeout: 30_000,
-    env: { ...process.env, NO_COLOR: "1" },
-  });
-  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return runOkmStreams(cwd, argv, { ...process.env, NO_COLOR: "1" });
 }
 
 function spawnOk(cwd: string, name: string, body: string): void {
@@ -81,9 +75,9 @@ postgresTest(
     try {
       writeFence(cwd, "schema.ts", fence(checklist, "ts", "schema.ts"));
       writeFence(cwd, "okmodel.config.ts", fence(checklist, "ts", "okmodel.config.ts"));
-      const generated = cliProc(cwd, ["generate", "init"]);
+      const generated = await cliProc(cwd, ["generate", "init"]);
       expect(generated.status, generated.stderr).toBe(0);
-      const applied = cliProc(cwd, ["migrate", "apply", "--target", "production"]);
+      const applied = await cliProc(cwd, ["migrate", "apply", "--target", "production"]);
       expect(applied.status, applied.stderr).toBe(0);
       expect(fence(checklist, "sh", "apply.sh").trim()).toBe(
         "okm migrate apply --target production",
@@ -225,9 +219,9 @@ postgresTest(
       );
       writeFence(cwd, "schema.ts", fence(environments, "ts", "schema.ts"));
       writeFence(cwd, "okmodel.config.ts", fence(environments, "ts", "okmodel.config.ts"));
-      const generated = cliProc(cwd, ["generate", "init"]);
+      const generated = await cliProc(cwd, ["generate", "init"]);
       expect(generated.status, generated.stderr).toBe(0);
-      const applied = cliProc(cwd, ["migrate", "apply", "--target", "preview"]);
+      const applied = await cliProc(cwd, ["migrate", "apply", "--target", "preview"]);
       expect(applied.status, applied.stderr).toBe(0);
     } finally {
       if (previous === undefined) delete process.env.PREVIEW_DATABASE_URL;

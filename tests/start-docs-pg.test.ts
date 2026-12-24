@@ -15,8 +15,8 @@ import { join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
+import { runOkmStreams } from "./okm-run.js";
 const root = join(import.meta.dir, "..");
-const cli = join(root, "src/tooling/cli.ts");
 const install = readFileSync(join(root, "site/content/docs/start/installation.mdx"), "utf8");
 const first = readFileSync(join(root, "site/content/docs/start/first-schema.mdx"), "utf8");
 const structure = readFileSync(join(root, "site/content/docs/start/project-structure.mdx"), "utf8");
@@ -30,7 +30,7 @@ const imports: readonly (readonly [string, string])[] = [
 
 const gate = await loadPostgresGate();
 
-test("okm init writes the project-structure file list", () => {
+test("okm init writes the project-structure file list", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-start-init-"));
   try {
     writeFileSync(
@@ -38,11 +38,7 @@ test("okm init writes the project-structure file list", () => {
       `${JSON.stringify({ name: "notes", private: true }, null, 2)}\n`,
     );
     writeFileSync(join(cwd, "bun.lock"), "");
-    const proc = spawnSync("bun", [cli, "init"], {
-      cwd,
-      encoding: "utf8",
-      env: { ...process.env, NO_COLOR: "1" },
-    });
+    const proc = await runOkmStreams(cwd, ["init"], { ...process.env, NO_COLOR: "1" });
     expect(proc.status).toBe(0);
     expect(proc.stderr).toBe("");
     const wrote = treePaths(fence(structure, "text", "init.tree"));
@@ -71,11 +67,11 @@ postgresTest(
       writeFence(cwd, "db.ts", fence(install, "ts", "db.ts"));
       writeFence(cwd, "okmodel.config.ts", fence(migration, "ts", "okmodel.config.ts"));
 
-      const planned = cliProc(cwd, ["migrate", "plan", "init"]);
+      const planned = await cliProc(cwd, ["migrate", "plan", "init"]);
       expect(planned.status, planned.stderr).toBe(0);
       expect(planned.stdout).toBe(fence(migration, "text", "plan-init.out"));
 
-      const generated = cliProc(cwd, ["generate", "init"]);
+      const generated = await cliProc(cwd, ["generate", "init"]);
       expect(generated.status, generated.stderr).toBe(0);
       expect(generated.stdout).toBe(`${join(cwd, "migrations", "0001_init.sql")}\n`);
       expect(readFileSync(join(cwd, "migrations", "0001_init.sql"), "utf8")).toBe(
@@ -88,15 +84,15 @@ postgresTest(
       expect(statSync(join(cwd, ".okm", "catalog.hash")).isFile()).toBe(true);
       expect(statSync(join(cwd, ".okm", "types.d.ts")).isFile()).toBe(true);
 
-      const again = cliProc(cwd, ["migrate", "plan", "init"]);
+      const again = await cliProc(cwd, ["migrate", "plan", "init"]);
       expect(again.status, again.stderr).toBe(0);
       expect(again.stdout).toBe(fence(migration, "text", "plan-init-again.out"));
 
-      const applied = cliProc(cwd, ["migrate", "apply"]);
+      const applied = await cliProc(cwd, ["migrate", "apply"]);
       expect(applied.status, applied.stderr).toBe(0);
       expect(applied.stdout).toBe(fence(migration, "text", "apply-init.out"));
 
-      const checked = cliProc(cwd, ["check"]);
+      const checked = await cliProc(cwd, ["check"]);
       expect(checked.status, checked.stderr).toBe(0);
       expect(checked.stdout).toBe(fence(migration, "text", "check.out"));
 
@@ -104,36 +100,36 @@ postgresTest(
       expect(inserted.stdout).toBe(fence(migration, "text", "insert.out"));
 
       writeFence(cwd, "schema.ts", fence(migration, "ts", "schema-required.ts"));
-      const rejected = cliProc(cwd, ["migrate", "plan", "add-body"]);
+      const rejected = await cliProc(cwd, ["migrate", "plan", "add-body"]);
       expect(rejected.status).toBe(1);
       expect(rejected.stdout).toBe(fence(migration, "text", "plan-body.out"));
       expect(withoutConfig(rejected.stderr)).toBe(fence(migration, "text", "lint.err"));
-      const checkedRejected = cliProc(cwd, ["check"]);
+      const checkedRejected = await cliProc(cwd, ["check"]);
       expect(checkedRejected.status).toBe(1);
       expect(withoutConfig(checkedRejected.stderr)).toBe(fence(migration, "text", "lint.err"));
-      const generatedBad = cliProc(cwd, ["generate", "add-body"]);
+      const generatedBad = await cliProc(cwd, ["generate", "add-body"]);
       expect(generatedBad.status).toBe(1);
       expect(generatedBad.stdout).toBe("");
       expect(generatedBad.stderr).toContain("OKM1525");
       expect(generatedBad.stderr).toContain("--fill");
 
       writeFence(cwd, "schema.ts", fence(migration, "ts", "schema.ts"));
-      const accepted = cliProc(cwd, ["migrate", "plan", "add-body"]);
+      const accepted = await cliProc(cwd, ["migrate", "plan", "add-body"]);
       expect(accepted.status, accepted.stderr).toBe(0);
       expect(accepted.stdout).toBe(fence(migration, "text", "plan-body-ok.out"));
 
-      const added = cliProc(cwd, ["generate", "add-body"]);
+      const added = await cliProc(cwd, ["generate", "add-body"]);
       expect(added.status, added.stderr).toBe(0);
       expect(added.stdout).toBe(`${join(cwd, "migrations", "0002_add-body.sql")}\n`);
       expect(readFileSync(join(cwd, "migrations", "0002_add-body.sql"), "utf8")).toBe(
         fence(migration, "sql", "0002_add-body.sql"),
       );
 
-      const appliedBody = cliProc(cwd, ["migrate", "apply"]);
+      const appliedBody = await cliProc(cwd, ["migrate", "apply"]);
       expect(appliedBody.status, appliedBody.stderr).toBe(0);
       expect(appliedBody.stdout).toBe(fence(migration, "text", "apply-body.out"));
 
-      const status = cliProc(cwd, ["migrate", "status"]);
+      const status = await cliProc(cwd, ["migrate", "status"]);
       expect(status.status, status.stderr).toBe(0);
       const catalogHash = readFileSync(join(cwd, ".okm", "catalog.hash"), "utf8").trim();
       expect(status.stdout).toBe(
@@ -160,12 +156,12 @@ postgresTest(
     try {
       writeFence(cwd, "schema.ts", fence(install, "ts", "schema.ts"));
       writeFence(cwd, "okmodel.config.ts", fence(first, "ts", "okmodel.config.ts"));
-      const pushed = cliProc(cwd, ["push"]);
+      const pushed = await cliProc(cwd, ["push"]);
       expect(pushed.status, pushed.stderr).toBe(0);
       writeFence(cwd, "okmodel.config.ts", fence(migration, "ts", "okmodel.config.ts"));
-      const generated = cliProc(cwd, ["generate", "init"]);
+      const generated = await cliProc(cwd, ["generate", "init"]);
       expect(generated.status, generated.stderr).toBe(0);
-      const applied = cliProc(cwd, ["migrate", "apply"]);
+      const applied = await cliProc(cwd, ["migrate", "apply"]);
       expect(applied.status).toBe(1);
       expect(withoutConfig(applied.stderr)).toBe(fence(migration, "text", "apply-after-push.err"));
     } finally {
@@ -194,12 +190,12 @@ postgresTest(
       const check = spawnOk(cwd, "check.ts", fence(install, "ts", "check.ts"));
       expect(check.stdout).toBe(fence(install, "text", "connected.out"));
 
-      const pushed = cliProc(cwd, ["push"]);
+      const pushed = await cliProc(cwd, ["push"]);
       expect(pushed.status).toBe(0);
       expect(pushed.stdout).toBe(fence(first, "text", "push.out"));
       expect(pushed.stderr).toContain("config: ");
       expect(pushed.stderr).toContain("okmodel.config.ts");
-      const again = cliProc(cwd, ["push"]);
+      const again = await cliProc(cwd, ["push"]);
       expect(again.status).toBe(0);
       expect(again.stdout).toBe(fence(first, "text", "push-again.out"));
 
@@ -383,19 +379,13 @@ function treePaths(text: string): string[] {
   return files;
 }
 
-function cliProc(
+async function cliProc(
   cwd: string,
   argv: readonly string[],
-): {
+): Promise<{
   status: number | null;
   stdout: string;
   stderr: string;
-} {
-  const proc = spawnSync("bun", [cli, ...argv], {
-    cwd,
-    encoding: "utf8",
-    timeout: 20_000,
-    env: { ...process.env, NO_COLOR: "1" },
-  });
-  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+}> {
+  return runOkmStreams(cwd, argv, { ...process.env, NO_COLOR: "1" });
 }

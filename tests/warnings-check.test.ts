@@ -3,15 +3,14 @@
  */
 
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { repoRoot } from "../scripts/root.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
-const cli = join(root, "src/tooling/cli.ts");
 
 function project(warnings: string): string {
   const cwd = mkdtempSync(join(tmpdir(), "okm-warn-"));
@@ -40,22 +39,21 @@ function project(warnings: string): string {
   return cwd;
 }
 
-function run(
+async function run(
   cwd: string,
   json: boolean,
-): { readonly code: number; readonly stdout: string; readonly stderr: string } {
-  const args = json ? [cli, "check", "--lint-only", "--json"] : [cli, "check", "--lint-only"];
-  const proc = spawnSync("bun", args, { cwd, encoding: "utf8" });
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
+  const args = json ? ["check", "--lint-only", "--json"] : ["check", "--lint-only"];
+  return runOkmStreams(cwd, args);
 }
 
-test("okm check lists a project ignore with its reason", () => {
+test("okm check lists a project ignore with its reason", async () => {
   const cwd = project('  warnings: { ignore: [{ rule: "unordered-limit", reason: "one row" }] },');
-  const human = run(cwd, false);
+  const human = await run(cwd, false);
   expect(human.code).toBe(0);
   expect(human.stdout).toContain("ignore unordered-limit:");
   expect(human.stdout).toContain("one row");
-  const json = run(cwd, true);
+  const json = await run(cwd, true);
   expect(json.code).toBe(0);
   const envelope = JSON.parse(json.stdout) as {
     data: {
@@ -89,9 +87,9 @@ test("okm check lists a project ignore with its reason", () => {
   ).toBe(true);
 });
 
-test("okm check refuses an ignore without a reason", () => {
+test("okm check refuses an ignore without a reason", async () => {
   const cwd = project('  warnings: { ignore: [{ rule: "deep-offset" }] },');
-  const result = run(cwd, true);
+  const result = await run(cwd, true);
   expect(result.code).toBe(2);
   expect(result.stdout).toContain("reason");
 });

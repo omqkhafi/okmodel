@@ -5,7 +5,6 @@
  */
 
 import { expect } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,9 +13,9 @@ import { pathToFileURL } from "node:url";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = join(import.meta.dir, "..");
-const cli = join(root, "src/tooling/cli.ts");
 const docs = join(root, "site/content/docs");
 
 const imports: readonly (readonly [string, string])[] = [
@@ -43,7 +42,7 @@ postgresTest(
       writeFileSync(join(cwd, "schema.ts"), rewrite(body(page, "ts", "schema.ts")));
       writeFileSync(join(cwd, "okmodel.config.ts"), rewrite(body(page, "ts", "okmodel.config.ts")));
 
-      const generated = cliProc(cwd, ["generate", "init"]);
+      const generated = await cliProc(cwd, ["generate", "init"]);
       expect(generated.status, generated.stderr).toBe(0);
       expect(readFileSync(join(cwd, "migrations", "0001_init.sql"), "utf8")).toBe(
         body(page, "sql", "0001_init.sql"),
@@ -52,11 +51,11 @@ postgresTest(
         body(page, "ts", ".okm/types.d.ts"),
       );
 
-      const applied = cliProc(cwd, ["migrate", "apply"]);
+      const applied = await cliProc(cwd, ["migrate", "apply"]);
       expect(applied.status, applied.stderr).toBe(0);
       expect(applied.stdout).toBe(body(page, "text", "apply.out"));
 
-      const checked = cliProc(cwd, ["check"]);
+      const checked = await cliProc(cwd, ["check"]);
       expect(checked.status, checked.stderr).toBe(0);
       expect(checked.stdout).toBe(body(page, "text", "check.out"));
 
@@ -73,7 +72,7 @@ postgresTest(
         await sql.end({ timeout: 5 });
       }
 
-      const drifted = cliProc(cwd, ["check"]);
+      const drifted = await cliProc(cwd, ["check"]);
       expect(drifted.status).toBe(1);
       expect(withoutConfig(drifted.stderr)).toBe(body(page, "text", "check-drift.err"));
     } finally {
@@ -96,17 +95,11 @@ async function call(example: Example, name: string, url: string): Promise<unknow
   return (fn as (url: string) => Promise<unknown>)(url);
 }
 
-function cliProc(
+async function cliProc(
   cwd: string,
   argv: readonly string[],
-): { status: number | null; stdout: string; stderr: string } {
-  const proc = spawnSync("bun", [cli, ...argv], {
-    cwd,
-    encoding: "utf8",
-    timeout: 60_000,
-    env: { ...process.env, NO_COLOR: "1" },
-  });
-  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return runOkmStreams(cwd, argv, { ...process.env, NO_COLOR: "1" });
 }
 
 function rewrite(source: string): string {

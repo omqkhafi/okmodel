@@ -4,7 +4,6 @@
  * No network and no database.
  */
 
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
@@ -15,9 +14,9 @@ import { repoRoot } from "../scripts/root.js";
 import { configDistance, pickNearestConfig } from "../src/tooling/migrate/discover.js";
 import { parseWorkspaceAnswer } from "../src/tooling/init/monorepo.js";
 import { posixRelative, type WorkspacePackage } from "../src/tooling/workspaces.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
-const cli = join(root, "src/tooling/cli.ts");
 
 test("windows path distance treats two packages as a tie", () => {
   const win = path.win32;
@@ -47,7 +46,7 @@ test("a workspace answer accepts numbers, names, and all", () => {
   expect(parseWorkspaceAnswer("9", packages).ok).toBe(false);
 });
 
-test("two equally near configs fail check and migrate status", () => {
+test("two equally near configs fail check and migrate status", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-discover-"));
   try {
     writeConfig(join(cwd, "packages/api"));
@@ -56,7 +55,7 @@ test("two equally near configs fail check and migrate status", () => {
       ["check", "--json"],
       ["migrate", "status", "--json"],
     ]) {
-      const result = run(args, cwd);
+      const result = await run(args, cwd);
       expect(result.code, args.join(" ")).toBe(3);
       const body = JSON.parse(result.stdout) as {
         errors: readonly { code?: string; summary?: string }[];
@@ -65,14 +64,17 @@ test("two equally near configs fail check and migrate status", () => {
       expect(body.errors[0]?.summary).toContain("packages/api/okmodel.config.ts");
       expect(body.errors[0]?.summary).toContain("packages/web/okmodel.config.ts");
     }
-    const picked = run(["check", "--json", "--config", "packages/api/okmodel.config.ts"], cwd);
+    const picked = await run(
+      ["check", "--json", "--config", "packages/api/okmodel.config.ts"],
+      cwd,
+    );
     expect(`${picked.stdout}\n${picked.stderr}`).not.toContain("OKM1891");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
 
-test("one config is printed before the check report", () => {
+test("one config is printed before the check report", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-discover-one-"));
   try {
     writeSchema(cwd);
@@ -88,7 +90,7 @@ test("one config is printed before the check report", () => {
       ].join("\n"),
     );
     mkdirSync(join(cwd, "migrations"));
-    const result = run(["check", "--lint-only"], cwd);
+    const result = await run(["check", "--lint-only"], cwd);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("ok (lint only)\n");
     expect(result.stderr).toBe(`config: ${join(cwd, "okmodel.config.ts")}\n`);
@@ -117,15 +119,9 @@ function packageAt(dir: string, rel: string, name: string): WorkspacePackage {
   return { dir, rel, name, dependencies: new Set() };
 }
 
-function run(
+async function run(
   args: readonly string[],
   cwd: string,
-): { readonly code: number; readonly stdout: string; readonly stderr: string } {
-  const proc = spawnSync("bun", [cli, ...args], {
-    cwd,
-    encoding: "utf8",
-    env: process.env,
-    timeout: 20_000,
-  });
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
+  return runOkmStreams(cwd, args);
 }

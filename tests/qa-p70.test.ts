@@ -17,9 +17,9 @@ import { formatFailure, run } from "../src/tooling/migrate/commands.js";
 import { assertDirectConnection } from "../src/tooling/migrate/policy.js";
 import { detectPooler, refusePooler } from "../src/tooling/migrate/pooler.js";
 import { repoRoot } from "../scripts/root.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
-const cli = `${root}/src/tooling/cli.ts`;
 
 test("QA-M6: port 6432 is a pooler URL", async () => {
   expect(() => assertDirectConnection("postgres://u@127.0.0.1:6432/app", false)).toThrow(OkmError);
@@ -31,7 +31,7 @@ test("QA-M6: port 6432 is a pooler URL", async () => {
   expect(doc?.escapeHatches?.[0]?.name).toBe("--allow-pooler");
   // `--allow-pooler` is a boolean flag for one invocation. It takes no reason.
   expect(doc?.escapeHatches?.[0]?.requiresHumanReason).toBe(false);
-  const doctor = await spawn(["doctor", "OKM1854"]);
+  const doctor = await runOkmStreams(process.cwd(), ["doctor", "OKM1854"]);
   expect(doctor.code).toBe(0);
   expect(doctor.stdout).toContain("OKM1854");
   expect(doctor.stdout).toContain("--allow-pooler");
@@ -108,12 +108,12 @@ test("QA-M9: prototype keys are OKM1123 and parse applies the allowed operators"
 
 test("QA-L7: okm with no command, help, and a command help exit 0", async () => {
   for (const args of [[], ["help"], ["--help"], ["-h"]]) {
-    const result = await spawn(args);
+    const result = await runOkmStreams(process.cwd(), args);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("migrate apply");
     expect(result.stderr).toBe("");
   }
-  const check = await spawn(["check", "--help"]);
+  const check = await runOkmStreams(process.cwd(), ["check", "--help"]);
   expect(check.code).toBe(0);
   expect(check.stdout).toContain("check");
   expect(check.stdout).toContain("Flags:");
@@ -214,18 +214,4 @@ function capture(runCall: () => void): OkmError {
     throw error;
   }
   throw new Error("expected OkmError");
-}
-
-async function spawn(args: readonly string[]): Promise<{
-  readonly code: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}> {
-  const proc = Bun.spawn(["bun", cli, ...args], { stdout: "pipe", stderr: "pipe" });
-  const code = await proc.exited;
-  return {
-    code,
-    stdout: await new Response(proc.stdout).text(),
-    stderr: await new Response(proc.stderr).text(),
-  };
 }

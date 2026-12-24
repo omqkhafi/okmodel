@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { OkmError } from "../../../src/contracts/error.js";
+import { runEntry } from "./in-process.js";
 
 /** Result of one in-process `okm` invocation. */
 export type LifecycleCliResult = {
@@ -17,6 +18,7 @@ export type LifecycleCliResult = {
   readonly code?: string;
   readonly message?: string;
   readonly kind?: OkmError["kind"];
+  readonly fieldReason?: string;
 };
 
 /** Where the temp project directory is created. */
@@ -81,7 +83,7 @@ export function openLifecycleProject(
       );
     },
     async cli(argv: readonly string[]): Promise<string> {
-      const result = await invokeLifecycleCli(root, cwd, argv);
+      const result = await invokeLifecycleCli(cwd, argv);
       if (result.code !== undefined) {
         throw new OkmError(
           result.code,
@@ -125,35 +127,24 @@ export function allowFlagsOf(error: unknown): string[] {
 }
 
 /**
- * Runs `okm` argv against a project via `bun -e` and the migrate command entry.
+ * Runs `okm` argv against a project through the migrate command entry, in this process.
  *
- * @param root - Repository root
  * @param cwd - Project directory
  * @param argv - CLI arguments after `okm`
  * @returns Captured stdout / error envelope
  */
 export async function invokeLifecycleCli(
-  root: string,
   cwd: string,
   argv: readonly string[],
 ): Promise<LifecycleCliResult> {
-  const script = [
-    `import { OkmError } from ${JSON.stringify(join(root, "src/contracts/error.ts"))};`,
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    "try {",
-    `  await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) });`,
-    "  process.stdout.write(JSON.stringify({ stdout: lines.join('') }));",
-    "} catch (error) {",
-    "  const mapped = OkmError.from(error);",
-    "  process.stdout.write(JSON.stringify({ stdout: lines.join(''), code: mapped.code, message: mapped.message, kind: mapped.kind }));",
-    "  process.exit(1);",
-    "}",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
-  if (stdout.startsWith("{")) return JSON.parse(stdout) as LifecycleCliResult;
-  throw new Error(stderr.length > 0 ? stderr : `okm exited ${String(code)} with ${stdout}`);
+  const { stdout, error } = await runEntry(cwd, argv);
+  if (error === undefined) return { stdout };
+  const { code, message, kind, fieldReason } = OkmError.from(error);
+  return {
+    stdout,
+    code,
+    message,
+    kind,
+    ...(fieldReason === undefined ? {} : { fieldReason }),
+  };
 }

@@ -20,7 +20,7 @@ import { parseReplace } from "../src/tooling/migrate/values.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -45,8 +45,8 @@ async function project(labels: readonly string[]): Promise<Project> {
     `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", database: ${JSON.stringify(database.url)} });\n`,
   );
   writeFileSync(join(dir, "schema.ts"), accounts(labels));
-  expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-  expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+  expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+  expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
   return { dir, database };
 }
 
@@ -92,7 +92,7 @@ postgresTest(
     try {
       await seed(p.database.url);
       writeFileSync(join(p.dir, "schema.ts"), accounts(["free", "business", "pro"]));
-      const generated = okm(
+      const generated = await okm(
         p.dir,
         ["generate", "rename_team", "--replace", "accounts.plan.team=business"],
         ENV,
@@ -102,10 +102,10 @@ postgresTest(
       expect(file).toContain(`alter type "public"."plan" rename value 'team' to 'business'`);
       expect(file).not.toContain("plan_old");
       expect(file).not.toContain("update ");
-      const applied = okm(p.dir, ["migrate", "apply"], ENV);
+      const applied = await okm(p.dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(0);
       expect(await rowsOf(p.database.url)).toEqual(["1:free", "2:business", "3:business", "4:pro"]);
-      expect(okm(p.dir, ["migrate", "verify"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["migrate", "verify"], ENV)).code).toBe(0);
     } finally {
       await dispose(p);
     }
@@ -121,7 +121,7 @@ postgresTest(
     try {
       await seed(p.database.url);
       writeFileSync(join(p.dir, "schema.ts"), accounts(["free", "pro"]));
-      const refused = okm(
+      const refused = await okm(
         p.dir,
         ["generate", "drop_team", "--replace", "accounts.plan.team=pro"],
         ENV,
@@ -132,21 +132,23 @@ postgresTest(
       expect(refused.stderr).toContain("Confirm that each row with a removed label");
       expect(refused.stderr).not.toContain("Move every column off the enum first");
       expect(
-        okm(
-          p.dir,
-          [
-            "generate",
-            "drop_team",
-            "--replace",
-            "accounts.plan.team=pro",
-            "--ack",
-            "OKM1513=the plan moves every column first",
-          ],
-          ENV,
+        (
+          await okm(
+            p.dir,
+            [
+              "generate",
+              "drop_team",
+              "--replace",
+              "accounts.plan.team=pro",
+              "--ack",
+              "OKM1513=the plan moves every column first",
+            ],
+            ENV,
+          )
         ).code,
       ).toBe(0);
       expect(lastFile(p.dir)).toContain("plan_old");
-      expect(okm(p.dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["migrate", "apply"], ENV)).code).toBe(0);
       expect(await rowsOf(p.database.url)).toEqual(["1:free", "2:pro", "3:pro", "4:pro"]);
     } finally {
       await dispose(p);
@@ -163,7 +165,7 @@ postgresTest(
     try {
       await seed(p.database.url);
       writeFileSync(join(p.dir, "schema.ts"), accounts(["free", "business"]));
-      const generated = okm(
+      const generated = await okm(
         p.dir,
         [
           "generate",
@@ -178,7 +180,7 @@ postgresTest(
         ENV,
       );
       expect(generated.code).toBe(0);
-      const applied = okm(p.dir, ["migrate", "apply"], ENV);
+      const applied = await okm(p.dir, ["migrate", "apply"], ENV);
       expect(applied.stderr).not.toContain("invalid input value for enum");
       expect(applied.code).toBe(0);
       expect(await rowsOf(p.database.url)).toEqual([

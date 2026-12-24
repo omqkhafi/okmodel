@@ -16,7 +16,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -69,8 +69,8 @@ async function open<T>(
   }
 }
 
-function ok(dir: string, args: readonly string[]): string {
-  const ran = okm(dir, args, ENV);
+async function ok(dir: string, args: readonly string[]): Promise<string> {
+  const ran = await okm(dir, args, ENV);
   expect(ran.stderr).not.toContain("error");
   expect(ran.code, ran.stdout + ran.stderr).toBe(0);
   return ran.stdout + ran.stderr;
@@ -80,11 +80,13 @@ function ok(dir: string, args: readonly string[]): string {
  * What `check` says and what `maintain` would run. `flagged` is a non-zero exit, which is drift the
  * missing children cause, or an OKM2130 line.
  */
-function reading(dir: string): { readonly flagged: boolean; readonly maintain: string } {
-  const checked = okm(dir, ["check"], ENV);
+async function reading(
+  dir: string,
+): Promise<{ readonly flagged: boolean; readonly maintain: string }> {
+  const checked = await okm(dir, ["check"], ENV);
   return {
     flagged: checked.code !== 0 || (checked.stdout + checked.stderr).includes("OKM2130"),
-    maintain: ok(dir, ["partitions", "maintain", "events", "--dry-run"]),
+    maintain: await ok(dir, ["partitions", "maintain", "events", "--dry-run"]),
   };
 }
 
@@ -103,9 +105,9 @@ for (const [every, aheads] of RULES) {
       `a ${every} rule with ahead ${String(ahead)} does not warn when maintain has nothing to do`,
       async () => {
         await open(every, ahead, async (dir) => {
-          ok(dir, ["generate", "init"]);
-          ok(dir, ["migrate", "apply"]);
-          const read = reading(dir);
+          await ok(dir, ["generate", "init"]);
+          await ok(dir, ["migrate", "apply"]);
+          const read = await reading(dir);
           expect(read.maintain).toContain("nothing to do");
           expect(read.flagged).toBe(false);
         });
@@ -120,15 +122,15 @@ postgresTest(
   "a daily rule that fell behind is flagged, maintain creates the children, and check clears",
   async () => {
     await open("day", 1, async (dir) => {
-      ok(dir, ["generate", "init"]);
-      ok(dir, ["migrate", "apply"]);
+      await ok(dir, ["generate", "init"]);
+      await ok(dir, ["migrate", "apply"]);
       // The window moves with the clock. Widening `ahead` is the same state: children are due.
       writeFileSync(join(dir, "schema.ts"), schemaText("day", 3));
-      const behind = reading(dir);
+      const behind = await reading(dir);
       expect(behind.flagged).toBe(true);
       expect(behind.maintain).not.toContain("nothing to do");
-      ok(dir, ["partitions", "maintain", "events"]);
-      const after = reading(dir);
+      await ok(dir, ["partitions", "maintain", "events"]);
+      const after = await reading(dir);
       expect(after.flagged).toBe(false);
       expect(after.maintain).toContain("nothing to do");
     });

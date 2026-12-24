@@ -4,7 +4,6 @@
  * No network and no database. Each test works in its own temporary directory.
  */
 
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -37,9 +36,9 @@ import { planAgents, planDecline, statusAgents } from "../src/tooling/agents/pla
 import { schemaFor, schemaProblems } from "../src/tooling/cli/schema.js";
 import { readPackageVersion } from "../src/tooling/cli/version.js";
 import { contentHash } from "../src/tooling/init/engine.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
-const cli = join(root, "src/tooling/cli.ts");
 const VERSION = "0.10.0-next.1";
 const NEXT = "0.10.0-next.2";
 const BEGIN = `<!-- BEGIN OKMODEL v${VERSION} -->`;
@@ -78,12 +77,11 @@ function install(dir: string, targets: readonly ("claude" | "agents")[] = [], ve
   return { plan, done };
 }
 
-function okm(
+async function okm(
   args: readonly string[],
   cwd: string,
-): { readonly code: number; readonly stdout: string; readonly stderr: string } {
-  const proc = spawnSync("bun", [cli, ...args], { cwd, encoding: "utf8", stdio: "pipe" });
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
+  return runOkmStreams(cwd, args);
 }
 
 function stateOf(dir: string, version = VERSION): Record<string, string> {
@@ -198,7 +196,7 @@ test("a CLAUDE.md that already imports AGENTS.md is current and is not touched",
   expect(read(dir, "CLAUDE.md")).toBe("See below.\n@AGENTS.md\n");
 });
 
-test("damaged or duplicated markers are refused and nothing is written", () => {
+test("damaged or duplicated markers are refused and nothing is written", async () => {
   const block = renderAgentsBlock({
     version: VERSION,
     tenancy: "none",
@@ -226,7 +224,7 @@ test("damaged or duplicated markers are refused and nothing is written", () => {
     }
   }
   const dir = project({ "AGENTS.md": `${BEGIN}\nno end\n` });
-  const status = okm(["agents", "status", "--json"], dir);
+  const status = await okm(["agents", "status", "--json"], dir);
   expect(status.code).toBe(4);
   expect(JSON.parse(status.stdout).errors[0].code).toBe("OKM1882");
   expect(read(dir, "AGENTS.md")).toBe(`${BEGIN}\nno end\n`);
@@ -372,7 +370,7 @@ test("a symlinked agent file is refused", () => {
   expect(read(dir, "real.md")).toBe("# real\n");
 });
 
-test("--dry-run prints the plan that the run then executes", () => {
+test("--dry-run prints the plan that the run then executes", async () => {
   const dir = project({ "AGENTS.md": "# Mine\n", ".claude/keep": "" });
   const plan = planAgents({ root: dir, mode: "install", version: VERSION });
   const planned = plan.writes.map((write) => ({ path: write.path, action: write.action }));
@@ -383,18 +381,18 @@ test("--dry-run prints the plan that the run then executes", () => {
   const cliDir = project({ "AGENTS.md": "# Mine\n" });
   install(cliDir, [], "0.0.1");
   const before = read(cliDir, "AGENTS.md");
-  const dry = okm(["agents", "update", "--dry-run", "--json"], cliDir);
+  const dry = await okm(["agents", "update", "--dry-run", "--json"], cliDir);
   expect(dry.code).toBe(0);
   expect(JSON.parse(dry.stdout).data.status).toBe("planned");
   expect(read(cliDir, "AGENTS.md")).toBe(before);
 });
 
-test("the CLI plan, its hash, and the executed actions agree", () => {
+test("the CLI plan, its hash, and the executed actions agree", async () => {
   const dir = project({ "AGENTS.md": "# Mine\n" });
   install(dir);
-  const version = JSON.parse(okm(["--version", "--json"], dir).stdout || "{}");
+  const version = JSON.parse((await okm(["--version", "--json"], dir)).stdout || "{}");
   expect(typeof version).toBe("object");
-  const dry = okm(["agents", "remove", "--dry-run", "--json"], dir);
+  const dry = await okm(["agents", "remove", "--dry-run", "--json"], dir);
   expect(dry.code).toBe(0);
   const plan = JSON.parse(dry.stdout).data as {
     status: string;
@@ -403,10 +401,13 @@ test("the CLI plan, its hash, and the executed actions agree", () => {
   };
   expect(plan.status).toBe("planned");
   expect(schemaProblems(schemaFor("agents remove"), plan)).toEqual([]);
-  const wrong = okm(["agents", "remove", "--yes", "--plan-hash", "0".repeat(64), "--json"], dir);
+  const wrong = await okm(
+    ["agents", "remove", "--yes", "--plan-hash", "0".repeat(64), "--json"],
+    dir,
+  );
   expect(wrong.code).not.toBe(0);
   expect(read(dir, "AGENTS.md")).toContain("OKMODEL");
-  const run = okm(["agents", "remove", "--yes", "--plan-hash", plan.planHash, "--json"], dir);
+  const run = await okm(["agents", "remove", "--yes", "--plan-hash", plan.planHash, "--json"], dir);
   expect(run.code).toBe(0);
   const applied = JSON.parse(run.stdout).data as typeof plan;
   expect(applied.status).toBe("applied");
@@ -417,9 +418,9 @@ test("the CLI plan, its hash, and the executed actions agree", () => {
   expect(read(dir, "AGENTS.md")).toBe("# Mine\n");
 });
 
-test("status exits non-zero on drift, prints each state, and warns about CLAUDE.local.md", () => {
+test("status exits non-zero on drift, prints each state, and warns about CLAUDE.local.md", async () => {
   const dir = project({ "CLAUDE.local.md": "mine\n" });
-  const missing = okm(["agents", "status", "--json"], dir);
+  const missing = await okm(["agents", "status", "--json"], dir);
   expect(missing.code).toBe(1);
   const body = JSON.parse(missing.stdout);
   expect(body.errors[0].code).toBe("OKM1881");
@@ -430,29 +431,29 @@ test("status exits non-zero on drift, prints each state, and warns about CLAUDE.
   ).toBe(true);
 
   install(dir, [], readPackageVersion());
-  const current = okm(["agents", "status"], dir);
+  const current = await okm(["agents", "status"], dir);
   expect(current.code).toBe(0);
   expect(current.stdout).toContain("AGENTS.md: current");
   expect(current.stdout).toContain("CLAUDE.local.md");
   const none = project();
-  expect(okm(["agents", "status"], none).stdout).toContain("AGENTS.md: missing");
+  expect((await okm(["agents", "status"], none)).stdout).toContain("AGENTS.md: missing");
 });
 
-test("update and remove refuse to change an existing file without a yes", () => {
+test("update and remove refuse to change an existing file without a yes", async () => {
   const dir = project({ "AGENTS.md": "# Mine\n" });
   install(dir);
-  const refused = okm(["agents", "remove", "--json"], dir);
+  const refused = await okm(["agents", "remove", "--json"], dir);
   expect(refused.code).toBe(3);
   expect(JSON.parse(refused.stdout).errors[0].code).toBe("OKM1884");
   expect(read(dir, "AGENTS.md")).toContain("OKMODEL");
-  const plain = okm(["agents", "remove"], dir);
+  const plain = await okm(["agents", "remove"], dir);
   expect(plain.code).toBe(3);
   expect(read(dir, "AGENTS.md")).toContain("OKMODEL");
 });
 
-test("update on a project that never installed anything writes nothing", () => {
+test("update on a project that never installed anything writes nothing", async () => {
   const dir = project({ "AGENTS.md": "# Mine\n" });
-  const run = okm(["agents", "update", "--yes"], dir);
+  const run = await okm(["agents", "update", "--yes"], dir);
   expect(run.code).toBe(0);
   expect(read(dir, "AGENTS.md")).toBe("# Mine\n");
   expect(existsSync(join(dir, ".okm"))).toBe(false);
@@ -491,7 +492,7 @@ test("a hand-edited record cannot widen what a run deletes", () => {
   expect(read(dir, "keep.md")).toBe("mine\n");
 });
 
-test("--no-agents is recorded, and a later run does not install or ask", () => {
+test("--no-agents is recorded, and a later run does not install or ask", async () => {
   const dir = project();
   const plan = planDecline(dir);
   expect(plan.writes.map((write) => write.path)).toEqual([".okm/init.json"]);
@@ -501,14 +502,14 @@ test("--no-agents is recorded, and a later run does not install or ask", () => {
   expect(planDecline(dir).writes).toEqual([]);
   expect(planDecline(dir).data.status).toBe("unchanged");
   expect(statusAgents(dir, VERSION).data.status).toBe("declined");
-  expect(okm(["agents", "status"], dir).code).toBe(0);
+  expect((await okm(["agents", "status"], dir)).code).toBe(0);
   const update = planAgents({ root: dir, mode: "update", version: VERSION });
   expect(update.writes).toEqual([]);
 });
 
-test("okm init --agents writes the files, --no-agents records the choice", () => {
+test("okm init --agents writes the files, --no-agents records the choice", async () => {
   const withAgents = project({ "package.json": '{"name":"x"}\n', "AGENTS.md": "# Mine\n" });
-  const dry = okm(
+  const dry = await okm(
     ["init", "--driver", "postgresjs", "--no-install", "--agents", "claude", "--dry-run", "--json"],
     withAgents,
   );
@@ -519,17 +520,17 @@ test("okm init --agents writes the files, --no-agents records the choice", () =>
   };
   expect(plan.agents.files.map((file) => file.path)).toContain("AGENTS.md");
   expect(read(withAgents, "AGENTS.md")).toBe("# Mine\n");
-  const run = okm(
+  const run = await okm(
     ["init", "--driver", "postgresjs", "--no-install", "--agents", "claude", "--yes", "--json"],
     withAgents,
   );
   expect(run.code).toBe(0);
   expect(read(withAgents, "AGENTS.md")).toContain(BEGIN.slice(0, 22));
   expect(existsSync(join(withAgents, ".claude/skills/okmodel/SKILL.md"))).toBe(true);
-  expect(okm(["agents", "status"], withAgents).code).toBe(0);
+  expect((await okm(["agents", "status"], withAgents)).code).toBe(0);
 
   const declined = project({ "package.json": '{"name":"y"}\n' });
-  const none = okm(
+  const none = await okm(
     ["init", "--driver", "postgresjs", "--no-install", "--no-agents", "--yes"],
     declined,
   );
@@ -539,9 +540,9 @@ test("okm init --agents writes the files, --no-agents records the choice", () =>
   expect(record.agents.choice).toBe("no");
 });
 
-test("init without a terminal never asks and never writes agent files unasked", () => {
+test("init without a terminal never asks and never writes agent files unasked", async () => {
   const dir = project({ "package.json": '{"name":"z"}\n' });
-  const run = okm(["init", "--driver", "postgresjs", "--no-install", "--yes"], dir);
+  const run = await okm(["init", "--driver", "postgresjs", "--no-install", "--yes"], dir);
   expect(run.code).toBe(0);
   expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
   expect(existsSync(join(dir, "CLAUDE.md"))).toBe(false);
@@ -609,12 +610,12 @@ test("a link between two listed files works, and a link to anything else is refu
   expect(existsSync(join(tasks, ".vscode/skills"))).toBe(false);
 });
 
-test("okm init --agents writes nothing when a skills directory is a dangling symlink", () => {
+test("okm init --agents writes nothing when a skills directory is a dangling symlink", async () => {
   const dir = project({ "package.json": '{"name":"x"}\n' });
   const before = read(dir, "package.json");
   mkdirSync(join(dir, ".agents"));
   symlinkSync("/tmp/does-not-exist-okm-skills", join(dir, ".agents/skills"));
-  const run = okm(
+  const run = await okm(
     ["init", "--driver", "postgresjs", "--no-install", "--agents", "agents", "--yes"],
     dir,
   );
@@ -630,7 +631,7 @@ test("okm init --agents writes nothing when a skills directory is a dangling sym
   expect(read(dir, "package.json")).toBe(before);
 });
 
-test("a skill another tool installed is not adopted, in either order", () => {
+test("a skill another tool installed is not adopted, in either order", async () => {
   const shipped = shippedSkill().find((file) => file.rel === "SKILL.md");
   expect(shipped).toBeDefined();
   const text = shipped?.text ?? "";
@@ -668,7 +669,7 @@ test("a skill another tool installed is not adopted, in either order", () => {
     "package.json": '{"name":"x"}\n',
     [agentsSkill]: `${text}Extra.\n`,
   });
-  const init = okm(
+  const init = await okm(
     ["init", "--driver", "postgresjs", "--no-install", "--agents", "agents", "--yes"],
     edited,
   );
@@ -677,16 +678,16 @@ test("a skill another tool installed is not adopted, in either order", () => {
     `${agentsSkill} was installed by another tool, so okm left it as it is.`,
   );
   expect(read(edited, agentsSkill)).toBe(`${text}Extra.\n`);
-  const body = JSON.parse(okm(["agents", "status", "--json"], edited).stdout) as {
+  const body = JSON.parse((await okm(["agents", "status", "--json"], edited)).stdout) as {
     data: { status: string; files: { path: string; state: string }[] };
   };
   expect(body.data.status).toBe("current");
   expect(body.data.files.find((file) => file.path === agentsSkill)?.state).toBe("external");
   expect(schemaProblems(schemaFor("agents status"), body.data)).toEqual([]);
-  const human = okm(["agents", "status"], edited);
+  const human = await okm(["agents", "status"], edited);
   expect(human.code).toBe(0);
   expect(human.stdout).toContain(`${agentsSkill}: installed by another tool`);
-  const removed = okm(["agents", "remove", "--yes"], edited);
+  const removed = await okm(["agents", "remove", "--yes"], edited);
   expect(removed.code).toBe(0);
   expect(read(edited, agentsSkill)).toBe(`${text}Extra.\n`);
 

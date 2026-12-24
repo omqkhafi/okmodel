@@ -14,7 +14,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -50,7 +50,7 @@ postgresTest(
       await sql.unsafe("insert into okm_feed_cursors values ('a')");
       const before = await inventory(database.url);
       for (const driver of ["postgresjs", "pg"]) {
-        const ran = okm(cwd, ["driver", "test", driver, "--url", database.url]);
+        const ran = await okm(cwd, ["driver", "test", driver, "--url", database.url]);
         expect(ran.stderr).toBe("");
         expect(ran.code).toBe(0);
         expect(ran.stdout).toContain("counts");
@@ -88,19 +88,19 @@ postgresTest(
           "",
         ].join("\n"),
       );
-      expect(okm(cwd, ["generate", "init"]).code).toBe(0);
-      expect(okm(cwd, ["migrate", "apply"]).code).toBe(0);
+      expect((await okm(cwd, ["generate", "init"])).code).toBe(0);
+      expect((await okm(cwd, ["migrate", "apply"])).code).toBe(0);
       const before = await inventory(database.url);
       expect(before).toContain("okm_history");
       for (const driver of ["postgresjs", "pg"]) {
-        const ran = okm(cwd, ["driver", "test", driver, "--url", database.url]);
+        const ran = await okm(cwd, ["driver", "test", driver, "--url", database.url]);
         expect(ran.code).not.toBe(0);
         expect(ran.stderr).toContain("OKM1943");
         expect(ran.stderr).toContain("scratch database");
         expect(ran.stdout).not.toContain("counts");
         expect(await inventory(database.url)).toBe(before);
       }
-      expect(okm(cwd, ["migrate", "status"]).code).toBe(0);
+      expect((await okm(cwd, ["migrate", "status"])).code).toBe(0);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
       await database.close();

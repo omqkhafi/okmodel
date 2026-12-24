@@ -7,7 +7,6 @@
  * the rows, the check ends validated, and a second plan is empty.
  */
 
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +16,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -47,12 +47,8 @@ function writeConfig(cwd: string, database: string): void {
   );
 }
 
-function okm(cwd: string, args: readonly string[]) {
-  const result = spawnSync("bun", [join(root, "src/tooling/cli.ts"), ...args], {
-    cwd,
-    encoding: "utf8",
-  });
-  return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+async function okm(cwd: string, args: readonly string[]) {
+  return runOkmStreams(cwd, args);
 }
 
 function steps(cwd: string): string {
@@ -70,15 +66,15 @@ postgresTest(
     try {
       writeFileSync(join(cwd, "schema.ts"), schemaText('"draft", "active", "done"'));
       writeConfig(cwd, database.url);
-      expect(okm(cwd, ["generate", "init"]).code).toBe(0);
-      expect(okm(cwd, ["migrate", "apply"]).code).toBe(0);
+      expect((await okm(cwd, ["generate", "init"])).code).toBe(0);
+      expect((await okm(cwd, ["migrate", "apply"])).code).toBe(0);
       await sql.unsafe(
         `insert into tasks (id, status) values (1, 'draft'), (2, 'active'), (3, 'done')`,
       );
 
       writeFileSync(join(cwd, "schema.ts"), schemaText('"active", "done"'));
       const flag = ["--replace", "tasks.status.draft=active"];
-      const planned = okm(cwd, ["migrate", "plan", "drop_draft", ...flag]);
+      const planned = await okm(cwd, ["migrate", "plan", "drop_draft", ...flag]);
       expect(planned.code, planned.stderr).toBe(0);
       const kinds = [...planned.stdout.matchAll(/^-- kind: (\S+)$/gm)].map((match) => match[1]);
       expect(kinds).toEqual([
@@ -89,12 +85,12 @@ postgresTest(
         "narrow-check",
       ]);
 
-      const generated = okm(cwd, ["generate", "drop_draft", ...flag]);
+      const generated = await okm(cwd, ["generate", "drop_draft", ...flag]);
       expect(generated.code, generated.stderr).toBe(0);
       expect(generated.stderr).not.toContain("OKM1510");
       expect(generated.stderr).not.toContain("OKM1531");
 
-      const applied = okm(cwd, ["migrate", "apply"]);
+      const applied = await okm(cwd, ["migrate", "apply"]);
       expect(applied.code, applied.stderr).toBe(0);
       const rows = await sql<
         { id: number; status: string }[]
@@ -104,10 +100,10 @@ postgresTest(
         select convalidated from pg_constraint where conname = 'tasks_status_check'`;
       expect(check.map((row) => row.convalidated)).toEqual([true]);
 
-      expect(okm(cwd, ["generate"]).stdout).toBe("no changes\n");
-      const again = okm(cwd, ["migrate", "plan", "again"]);
+      expect((await okm(cwd, ["generate"])).stdout).toBe("no changes\n");
+      const again = await okm(cwd, ["migrate", "plan", "again"]);
       expect(again.stdout).toContain("-- no steps");
-      expect(okm(cwd, ["check"]).code).toBe(0);
+      expect((await okm(cwd, ["check"])).code).toBe(0);
     } finally {
       await sql.end({ timeout: 5 });
       rmSync(cwd, { recursive: true, force: true });
@@ -129,9 +125,9 @@ postgresTest(
       for (const cwd of [live, dark]) {
         writeFileSync(join(cwd, "schema.ts"), schemaText('"draft", "active", "done"'));
         writeConfig(cwd, database.url);
-        expect(okm(cwd, ["generate", "init"]).code).toBe(0);
+        expect((await okm(cwd, ["generate", "init"])).code).toBe(0);
       }
-      expect(okm(live, ["migrate", "apply"]).code).toBe(0);
+      expect((await okm(live, ["migrate", "apply"])).code).toBe(0);
       await sql.unsafe(`insert into tasks (id, status) values (1, 'draft'), (2, 'done')`);
 
       const flag = ["--replace", "tasks.status.draft=active"];
@@ -139,23 +135,23 @@ postgresTest(
         writeFileSync(join(cwd, "schema.ts"), schemaText('"active", "done"'));
       }
       writeConfig(dark, UNREACHABLE);
-      const offline = okm(dark, ["generate", "drop_draft", ...flag]);
+      const offline = await okm(dark, ["generate", "drop_draft", ...flag]);
       expect(offline.code, offline.stderr).toBe(0);
       expect(offline.stderr).toContain(
         "note: I could not reach the target, so this plan has no row estimates and no live comparison.",
       );
-      expect(okm(live, ["generate", "drop_draft", ...flag]).code).toBe(0);
+      expect((await okm(live, ["generate", "drop_draft", ...flag])).code).toBe(0);
       expect(steps(dark)).toBe(steps(live));
 
       writeConfig(dark, database.url);
-      const applied = okm(dark, ["migrate", "apply"]);
+      const applied = await okm(dark, ["migrate", "apply"]);
       expect(applied.code, applied.stderr).toBe(0);
       const rows = await sql<{ status: string }[]>`select status from tasks order by id`;
       expect(rows.map((row) => row.status)).toEqual(["active", "done"]);
       const check = await sql<{ convalidated: boolean }[]>`
         select convalidated from pg_constraint where conname = 'tasks_status_check'`;
       expect(check.map((row) => row.convalidated)).toEqual([true]);
-      expect(okm(dark, ["generate"]).stdout).toBe("no changes\n");
+      expect((await okm(dark, ["generate"])).stdout).toBe("no changes\n");
     } finally {
       await sql.end({ timeout: 5 });
       rmSync(live, { recursive: true, force: true });

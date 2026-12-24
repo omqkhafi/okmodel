@@ -16,7 +16,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -69,7 +69,7 @@ async function project(): Promise<Project> {
   const aside = mkdtempSync(join(tmpdir(), "okm-sib-aside-"));
   writeFileSync(join(dir, "okmodel.config.ts"), config(database.url));
   writeFileSync(join(dir, "schema.ts"), users(""));
-  expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
+  expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
   return { dir, aside, database };
 }
 
@@ -86,13 +86,13 @@ postgresTest(
     const p = await project();
     try {
       // The target ran 0002_z_locale. The merge brings 0002_a_avatar, which sorts first.
-      expect(okm(p.dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["migrate", "apply"], ENV)).code).toBe(0);
       writeFileSync(join(p.dir, "schema.ts"), users(", avatar: t.text().nullable()"));
-      expect(okm(p.dir, ["generate", "a_avatar"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "a_avatar"], ENV)).code).toBe(0);
       setAside(p.dir, "0002_a_avatar", p.aside);
       writeFileSync(join(p.dir, "schema.ts"), users(", locale: t.text().nullable()"));
-      expect(okm(p.dir, ["generate", "z_locale"], ENV).code).toBe(0);
-      expect(okm(p.dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "z_locale"], ENV)).code).toBe(0);
+      expect((await okm(p.dir, ["migrate", "apply"], ENV)).code).toBe(0);
       const rows = openPostgres(p.database.url);
       try {
         await rows.unsafe("insert into users (id, name) values (1, 'ada')");
@@ -105,22 +105,22 @@ postgresTest(
         users(", avatar: t.text().nullable(), locale: t.text().nullable()"),
       );
 
-      const applied = okm(p.dir, ["migrate", "apply"], ENV);
+      const applied = await okm(p.dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(1);
       expect(applied.stderr).toContain("OKM1548");
       expect(applied.stderr).toContain("0002_z_locale already ran on target default");
       expect(applied.stderr).toContain("Delete 0002_a_avatar.sql and 0002_a_avatar.catalog.json");
       expect(applied.stderr).not.toContain("Delete 0002_z_locale");
 
-      const generated = okm(p.dir, ["generate", "fix"], ENV);
+      const generated = await okm(p.dir, ["generate", "fix"], ENV);
       expect(generated.code).toBe(1);
       expect(generated.stderr).toContain("0002_z_locale already ran");
       expect(generated.stderr).toContain("Delete 0002_a_avatar.sql");
 
       rmSync(join(p.dir, "migrations", "0002_a_avatar.sql"));
       rmSync(join(p.dir, "migrations", "0002_a_avatar.catalog.json"));
-      expect(okm(p.dir, ["generate", "fix"], ENV).code).toBe(0);
-      expect(okm(p.dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "fix"], ENV)).code).toBe(0);
+      expect((await okm(p.dir, ["migrate", "apply"], ENV)).code).toBe(0);
       expect(await columns(p.database.url)).toEqual(["avatar", "id", "locale", "name"]);
       const kept = openPostgres(p.database.url);
       try {
@@ -145,41 +145,42 @@ postgresTest(
     const dir = mkdtempSync(join(tmpdir(), "okm-sib-split-"));
     const branchA = mkdtempSync(join(tmpdir(), "okm-sib-split-a-"));
     const branchB = mkdtempSync(join(tmpdir(), "okm-sib-split-b-"));
-    const apply = (target: string) => okm(dir, ["migrate", "apply", "--target", target], ENV);
+    const apply = async (target: string) =>
+      await okm(dir, ["migrate", "apply", "--target", target], ENV);
     try {
       writeFileSync(
         join(dir, "okmodel.config.ts"),
         `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", targets: { staging: ${JSON.stringify(staging.url)}, production: ${JSON.stringify(production.url)} } });\n`,
       );
       writeFileSync(join(dir, "schema.ts"), users(""));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(apply("staging").code).toBe(0);
-      expect(apply("production").code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await apply("staging")).code).toBe(0);
+      expect((await apply("production")).code).toBe(0);
       writeFileSync(join(dir, "schema.ts"), users(", avatar: t.text().nullable()"));
-      expect(okm(dir, ["generate", "a_avatar"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "a_avatar"], ENV)).code).toBe(0);
       setAside(dir, "0002_a_avatar", branchA);
       writeFileSync(join(dir, "schema.ts"), users(", locale: t.text().nullable()"));
-      expect(okm(dir, ["generate", "b_locale"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "b_locale"], ENV)).code).toBe(0);
       setAside(dir, "0002_b_locale", branchB);
       // Staging ran branch A's file, production ran branch B's.
       bring(dir, branchA);
-      expect(apply("staging").code).toBe(0);
+      expect((await apply("staging")).code).toBe(0);
       setAside(dir, "0002_a_avatar", branchA);
       bring(dir, branchB);
-      expect(apply("production").code).toBe(0);
+      expect((await apply("production")).code).toBe(0);
       bring(dir, branchA);
 
-      const refused = apply("staging");
+      const refused = await apply("staging");
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("OKM1548");
-      const generated = okm(dir, ["generate", "fix"], ENV);
+      const generated = await okm(dir, ["generate", "fix"], ENV);
       expect(generated.code).toBe(1);
       expect(generated.stderr).toContain("Both ran, on different targets");
       expect(generated.stderr).toContain("0002_a_avatar ran on target staging");
       expect(generated.stderr).toContain("0002_b_locale ran on target production");
       expect(generated.stderr).toContain("Neither file can be deleted");
       expect(generated.stderr).not.toContain("Delete 0002_");
-      const doctor = okm(dir, ["doctor"], ENV);
+      const doctor = await okm(dir, ["doctor"], ENV);
       expect(doctor.stdout).toContain("Both ran, on different targets");
     } finally {
       for (const path of [dir, branchA, branchB]) rmSync(path, { recursive: true, force: true });
@@ -197,12 +198,12 @@ postgresTest(
     const p = await project();
     try {
       writeFileSync(join(p.dir, "schema.ts"), users(", labels: t.text().nullable()"));
-      expect(okm(p.dir, ["generate", "add_labels"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "add_labels"], ENV)).code).toBe(0);
       setAside(p.dir, "0002_add_labels", p.aside);
       writeFileSync(join(p.dir, "schema.ts"), users(", priority: t.integer().nullable()"));
-      expect(okm(p.dir, ["generate", "add_priority"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "add_priority"], ENV)).code).toBe(0);
       // Provision from the head of one branch: no migration step runs.
-      const provisioned = okm(p.dir, ["migrate", "apply"], ENV);
+      const provisioned = await okm(p.dir, ["migrate", "apply"], ENV);
       expect(provisioned.code).toBe(0);
       expect(await columns(p.database.url)).toEqual(["id", "name", "priority"]);
 
@@ -211,14 +212,14 @@ postgresTest(
         join(p.dir, "schema.ts"),
         users(", labels: t.text().nullable(), priority: t.integer().nullable()"),
       );
-      const applied = okm(p.dir, ["migrate", "apply"], ENV);
+      const applied = await okm(p.dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(1);
       expect(applied.stderr).toContain("OKM1548");
       expect(applied.stderr).toContain("provisioned from 0002_add_priority");
       expect(applied.stderr).toContain("0002_add_labels never ran");
       expect(await columns(p.database.url)).toEqual(["id", "name", "priority"]);
 
-      const status = okm(p.dir, ["migrate", "status"], ENV);
+      const status = await okm(p.dir, ["migrate", "status"], ENV);
       expect(status.stdout).not.toMatch(/\tcurrent\t/);
     } finally {
       await dispose(p);
@@ -234,17 +235,17 @@ postgresTest(
     const p = await project();
     try {
       writeFileSync(join(p.dir, "schema.ts"), users(", priority: t.integer().nullable()"));
-      expect(okm(p.dir, ["generate", "add_priority"], ENV).code).toBe(0);
-      expect(okm(p.dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "add_priority"], ENV)).code).toBe(0);
+      expect((await okm(p.dir, ["migrate", "apply"], ENV)).code).toBe(0);
       rmSync(join(p.dir, "migrations", "0002_add_priority.sql"));
       rmSync(join(p.dir, "migrations", "0002_add_priority.catalog.json"));
       writeFileSync(
         join(p.dir, "schema.ts"),
         users(", priority: t.integer().nullable(), labels: t.text().nullable()"),
       );
-      expect(okm(p.dir, ["generate", "add_both"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "add_both"], ENV)).code).toBe(0);
 
-      const applied = okm(p.dir, ["migrate", "apply"], ENV);
+      const applied = await okm(p.dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(1);
       expect(applied.stderr).toContain("provisioned from a file that is gone");
       expect(applied.stderr).toContain("0002_add_priority");
@@ -264,12 +265,12 @@ postgresTest(
     const p = await project();
     try {
       writeFileSync(join(p.dir, "schema.ts"), users(", avatar: t.text().nullable()"));
-      expect(okm(p.dir, ["generate", "a_avatar"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "a_avatar"], ENV)).code).toBe(0);
       setAside(p.dir, "0002_a_avatar", p.aside);
       writeFileSync(join(p.dir, "schema.ts"), users(", locale: t.text().nullable()"));
-      expect(okm(p.dir, ["generate", "b_locale"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "b_locale"], ENV)).code).toBe(0);
       bring(p.dir, p.aside);
-      const checked = okm(p.dir, ["migrate", "verify"], ENV);
+      const checked = await okm(p.dir, ["migrate", "verify"], ENV);
       expect(checked.code).toBe(1);
       const first = checked.stderr.split("\n")[0] ?? "";
       expect(first.startsWith("error OKM1548: ")).toBe(true);

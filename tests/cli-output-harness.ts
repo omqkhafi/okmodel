@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { repoRoot } from "../scripts/root.js";
 
+// Real processes: these prove what pipes and a terminal show, and that a run ends.
 const bin = join(repoRoot(), "src/tooling/cli.ts");
 const ESC = String.fromCharCode(27);
 const CURSOR_MOVES = new RegExp(`${ESC}\\[\\d*[GJK]`, "g");
@@ -23,7 +24,7 @@ export type Ran = {
   readonly stderr: string;
 };
 
-function cleanEnv(extra: Readonly<Record<string, string>>): Record<string, string> {
+export function cleanEnv(extra: Readonly<Record<string, string>>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !(MODE_VARIABLES as readonly string[]).includes(key)) {

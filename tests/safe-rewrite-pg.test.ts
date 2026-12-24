@@ -30,6 +30,7 @@ import { sealTableChecks } from "../src/tooling/migrate/drift.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import { lintMigrationDirectory } from "../src/tooling/migrate/lint.js";
 import { planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
+import { runEntry } from "../packages/harness/src/in-process.js";
 
 const gate = await loadPostgresGate();
 const { url, withPostgresSchema } = await createFileDatabase(gate);
@@ -276,13 +277,13 @@ postgresTest(
     const sql = openPostgres(database.url);
     try {
       writeProject(cwd, root, database.url, false);
-      const generated = await okm(root, cwd, ["generate"]);
+      const generated = await okm(cwd, ["generate"]);
       expect(generated).toContain(".sql");
-      const applied = await okm(root, cwd, ["migrate", "apply"]);
+      const applied = await okm(cwd, ["migrate", "apply"]);
       expect(applied).toContain("applied");
       await sql.unsafe(`insert into tasks (id, title) values (1, 'a')`);
       writeProject(cwd, root, database.url, true);
-      const pushed = await okm(root, cwd, ["push"]);
+      const pushed = await okm(cwd, ["push"]);
       expect(pushed).toMatch(/applied push-\d+/);
       expect(await indexValid(sql, "public", "tasks_title_idx")).toBe(true);
       const note = await sql<{ column_name: string }[]>`
@@ -290,7 +291,7 @@ postgresTest(
         where table_schema = 'public' and table_name = 'tasks' and column_name = 'note'
       `;
       expect(note).toHaveLength(1);
-      const checked = await okm(root, cwd, ["check"]);
+      const checked = await okm(cwd, ["check"]);
       expect(checked).toBe("ok\n");
     } finally {
       await sql.end({ timeout: 5 });
@@ -314,8 +315,8 @@ postgresTest(
         id: "t.integer().primaryKey()",
         title: "t.text()",
       });
-      expect(await okm(root, cwd, ["generate", "init"])).toContain(".sql");
-      expect(await okm(root, cwd, ["migrate", "apply"])).toContain("applied");
+      expect(await okm(cwd, ["generate", "init"])).toContain(".sql");
+      expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
       await sql.unsafe(`insert into tasks (id, title) values (1, 'a'), (2, 'b')`);
 
       writeTasksProject(cwd, root, database.url, {
@@ -323,18 +324,18 @@ postgresTest(
         title: "t.text()",
         status: 't.varchar(20).picklist(["draft", "active", "done"]).default("draft")',
       });
-      const generated = await okm(root, cwd, ["generate", "add_status"]);
+      const generated = await okm(cwd, ["generate", "add_status"]);
       expect(generated).toContain("add_status");
       const findings = lintMigrationDirectory(join(cwd, "migrations"));
       expect(findings.map((item) => item.code)).not.toContain("OKM1531");
-      expect(await okm(root, cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
-      expect(await okm(root, cwd, ["migrate", "apply"])).toContain("applied");
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
       const statuses = await sql<{ status: string }[]>`select status from tasks order by id`;
       expect(statuses.map((row) => row.status)).toEqual(["draft", "draft"]);
       expect(await constraintValidated(sql, "public", "tasks_status_check")).toBe(true);
-      expect(await okm(root, cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
-      expect(await okm(root, cwd, ["check"])).toContain("ok");
-      expect(await okm(root, cwd, ["generate"])).toBe("no changes\n");
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["check"])).toContain("ok");
+      expect(await okm(cwd, ["generate"])).toBe("no changes\n");
 
       writeTasksProject(cwd, root, database.url, {
         id: "t.integer().primaryKey()",
@@ -344,7 +345,7 @@ postgresTest(
       // Every stored title is in the list, so the count is zero and no acknowledgement is asked
       // for. The file records what was counted. A reviewer who removes that line leaves the file
       // apply must refuse.
-      await okm(root, cwd, ["generate", "title_picklist"]);
+      await okm(cwd, ["generate", "title_picklist"]);
       const written = join(
         cwd,
         "migrations",
@@ -358,7 +359,7 @@ postgresTest(
       expect(lintMigrationDirectory(join(cwd, "migrations")).map((item) => item.code)).toContain(
         "OKM1531",
       );
-      const refused = await catchError(() => okm(root, cwd, ["migrate", "apply"]));
+      const refused = await catchError(() => okm(cwd, ["migrate", "apply"]));
       expect(messageOf(refused)).toContain("OKM1531");
     } finally {
       await sql.end({ timeout: 5 });
@@ -509,26 +510,8 @@ function writeTasksProject(
   );
 }
 
-async function okm(root: string, cwd: string, args: readonly string[]): Promise<string> {
-  const script = [
-    `import { OkmError } from ${JSON.stringify(join(root, "src/contracts/error.ts"))};`,
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    "try {",
-    `  await run(${JSON.stringify(args)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) });`,
-    "  process.stdout.write(lines.join(''));",
-    "} catch (error) {",
-    "  process.stdout.write(lines.join(''));",
-    "  if (error instanceof OkmError) {",
-    "    process.stderr.write(`error ${error.code}: ${error.message}\\n${error.fix.summary}\\n`);",
-    "  }",
-    "  process.exitCode = 1;",
-    "}",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
+async function okm(cwd: string, args: readonly string[]): Promise<string> {
+  const { code, stdout, stderr } = await runEntry(cwd, args);
   if (code !== 0) throw new Error(stderr.length > 0 ? stderr : stdout);
   return stdout;
 }

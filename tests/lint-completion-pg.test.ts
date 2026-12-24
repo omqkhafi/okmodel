@@ -15,6 +15,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import { CHECK_REPLAY_LIMIT } from "../src/tooling/migrate/check.js";
+import { runEntry } from "../packages/harness/src/in-process.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -330,16 +331,6 @@ async function cli(
   cwd: string,
   argv: readonly string[],
 ): Promise<{ readonly code: number; readonly text: string }> {
-  const script = [
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    `try { await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) }); }`,
-    "catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); }",
-    "process.stdout.write(lines.join(''));",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { cwd, stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
+  const { code, stdout, stderr } = await runEntry(cwd, argv);
   return { code, text: `${stdout}${stderr}` };
 }

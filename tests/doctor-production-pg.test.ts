@@ -4,7 +4,6 @@
  * names the URL, host, user, or password.
  */
 
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +25,7 @@ import {
 } from "../src/tooling/migrate/doctor-production.js";
 import { listTargets } from "../src/tooling/migrate/policy.js";
 import { openProject } from "../src/tooling/migrate/project.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -114,8 +114,8 @@ function login(fx: Fixture, kind: string, databaseUrl: string): { url: string; s
 
 async function applyTo(url: string, schemaSource: string): Promise<void> {
   const dir = projectDir(schemaSource, `database: { url: ${JSON.stringify(url)} },`);
-  expect(okm(["generate", "init"], dir).code).toBe(0);
-  const applied = okm(["migrate", "apply"], dir);
+  expect((await okm(["generate", "init"], dir)).code).toBe(0);
+  const applied = await okm(["migrate", "apply"], dir);
   expect(applied.code).toBe(0);
 }
 
@@ -147,21 +147,17 @@ function targetsProject(
   return projectDir(schemaSource, `targets: ${JSON.stringify(targets)},\n  ${extra}`);
 }
 
-function okm(args: readonly string[], cwd: string) {
-  const proc = spawnSync("bun", [join(root, "src/tooling/cli.ts"), ...args], {
-    cwd,
-    encoding: "utf8",
-  });
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+async function okm(args: readonly string[], cwd: string) {
+  return runOkmStreams(cwd, args);
 }
 
-function production(
+async function production(
   dir: string,
   args: readonly string[],
   secrets: readonly string[],
-): { code: number; envelope: Envelope; text: string; report: ProductionReport } {
-  const json = okm(["doctor", "--production", "--json", ...args], dir);
-  const human = okm(["doctor", "--production", ...args], dir);
+): Promise<{ code: number; envelope: Envelope; text: string; report: ProductionReport }> {
+  const json = await okm(["doctor", "--production", "--json", ...args], dir);
+  const human = await okm(["doctor", "--production", ...args], dir);
   expect(human.code).toBe(json.code);
   const everything = `${json.stdout}\n${json.stderr}\n${human.stdout}\n${human.stderr}`;
   for (const secret of [...secrets, "127.0.0.1", "postgres://", "postgresql://"]) {
@@ -187,7 +183,7 @@ postgresTest(
     const fx = await fixtures();
     const who = login(fx, "timed", fx.applied.url);
     const dir = targetsProject({ production: { url: who.url, protected: true } });
-    const run = production(dir, [], who.secrets);
+    const run = await production(dir, [], who.secrets);
     expect(run.code).toBe(0);
     expect(run.envelope.ok).toBe(true);
     expect(run.report.target).toBe("production");
@@ -220,7 +216,7 @@ postgresTest(
     const fx = await fixtures();
     const who = login(fx, "app", fx.applied.url);
     const dir = targetsProject({ production: { url: who.url } });
-    const run = production(dir, [], who.secrets);
+    const run = await production(dir, [], who.secrets);
     expect(run.code).toBe(1);
     expect(run.envelope.ok).toBe(false);
     expect(run.envelope.errors[0]?.code).toBe("OKM2204");
@@ -241,7 +237,7 @@ postgresTest(
     const fx = await fixtures();
     const who = login(fx, "superuser", fx.applied.url);
     const dir = targetsProject({ production: { url: who.url, protected: true } });
-    const run = production(dir, [], who.secrets);
+    const run = await production(dir, [], who.secrets);
     expect(run.code).toBe(1);
     expect(find(run.report, "role-privilege")).toMatchObject({ severity: "fail", code: "OKM1707" });
     expect(find(run.report, "role-privilege").summary).toContain("superuser");
@@ -256,7 +252,7 @@ postgresTest(
     const fx = await fixtures();
     const who = login(fx, "bypass", fx.applied.url);
     const dir = targetsProject({ production: { url: who.url, protected: true } });
-    const run = production(dir, [], who.secrets);
+    const run = await production(dir, [], who.secrets);
     expect(run.code).toBe(1);
     expect(find(run.report, "role-privilege")).toMatchObject({ severity: "fail", code: "OKM1707" });
     expect(find(run.report, "role-privilege").summary).toContain("BYPASSRLS");
@@ -271,7 +267,7 @@ postgresTest(
     const fx = await fixtures();
     const who = login(fx, "owner", fx.owned.url);
     const dir = targetsProject({ production: { url: who.url, protected: true } });
-    const run = production(dir, [], who.secrets);
+    const run = await production(dir, [], who.secrets);
     expect(run.code).toBe(0);
     const owner = find(run.report, "role-owns-tables");
     expect(owner.severity).toBe("warn");
@@ -279,7 +275,7 @@ postgresTest(
     expect(find(run.report, "role-privilege").severity).toBe("ok");
     expect(run.text).toContain("fix:");
     const plain = login(fx, "app", fx.applied.url);
-    const other = production(
+    const other = await production(
       targetsProject({ production: { url: plain.url, protected: true } }),
       [],
       plain.secrets,
@@ -299,7 +295,7 @@ postgresTest(
       { production: { url: bare.url, protected: true } },
       "timeouts: { lock: 0 },",
     );
-    const zero = production(dir, [], bare.secrets);
+    const zero = await production(dir, [], bare.secrets);
     expect(zero.code).toBe(0);
     expect(find(zero.report, "lock-timeout")).toMatchObject({ severity: "warn", code: "OKM2201" });
     expect(find(zero.report, "lock-timeout").summary).toContain("lock_timeout to 0");
@@ -310,7 +306,7 @@ postgresTest(
     expect(zero.envelope.warnings.filter((item) => item.code === "OKM2201")).toHaveLength(2);
 
     const timed = login(fx, "timed", fx.applied.url);
-    const set = production(
+    const set = await production(
       targetsProject({ production: { url: timed.url, protected: true } }),
       [],
       timed.secrets,
@@ -328,12 +324,12 @@ postgresTest(
     const fx = await fixtures();
     const who = login(fx, "timed", fx.empty.url);
     const dir = targetsProject({ production: { url: who.url, protected: true } });
-    const run = production(dir, [], who.secrets);
+    const run = await production(dir, [], who.secrets);
     expect(run.code).toBe(1);
     const meta = find(run.report, "okm-meta");
     expect(meta).toMatchObject({ severity: "fail", code: "OKM1520" });
     expect(meta.summary).toContain("cannot see connect() options");
-    const present = production(
+    const present = await production(
       targetsProject({
         production: { url: login(fx, "timed", fx.applied.url).url, protected: true },
       }),
@@ -353,13 +349,13 @@ postgresTest(
     const who = login(fx, "timed", fx.applied.url);
     const pooled = `${who.url}?pgbouncer=true`;
     const dir = targetsProject({ production: { url: pooled, protected: true } });
-    const warned = production(dir, [], who.secrets);
+    const warned = await production(dir, [], who.secrets);
     expect(warned.code).toBe(0);
     expect(find(warned.report, "pooler")).toMatchObject({ severity: "warn", code: "OKM2203" });
-    const allowed = production(dir, ["--allow-pooler"], who.secrets);
+    const allowed = await production(dir, ["--allow-pooler"], who.secrets);
     expect(allowed.code).toBe(1);
     expect(find(allowed.report, "pooler")).toMatchObject({ severity: "fail", code: "OKM2203" });
-    const configured = production(
+    const configured = await production(
       targetsProject({ production: { url: pooled, protected: true } }, "allowPooler: true,"),
       [],
       who.secrets,
@@ -381,15 +377,15 @@ postgresTest(
       staging: { url: b.url },
     });
     const secrets = [...a.secrets, "127.0.0.1"];
-    const refused = okm(["doctor", "--production", "--json"], dir);
+    const refused = await okm(["doctor", "--production", "--json"], dir);
     expect(refused.code).toBe(2);
     const envelope = JSON.parse(refused.stdout) as Envelope;
     expect(envelope.errors[0]?.code).toBe("OKM1853");
     for (const secret of secrets) expect(refused.stdout + refused.stderr).not.toContain(secret);
-    const picked = production(dir, ["--target", "production"], secrets);
+    const picked = await production(dir, ["--target", "production"], secrets);
     expect(picked.code).toBe(0);
     expect(picked.report.target).toBe("production");
-    const staging = production(dir, ["--target", "staging"], secrets);
+    const staging = await production(dir, ["--target", "staging"], secrets);
     expect(staging.code).toBe(1);
     expect(staging.report.target).toBe("staging");
   },
@@ -406,8 +402,8 @@ postgresTest(
         protected: true,
       },
     });
-    const json = okm(["doctor", "--production", "--json"], dir);
-    const human = okm(["doctor", "--production"], dir);
+    const json = await okm(["doctor", "--production", "--json"], dir);
+    const human = await okm(["doctor", "--production"], dir);
     expect(json.code).toBe(5);
     expect(human.code).toBe(5);
     const everything = `${json.stdout}${json.stderr}${human.stdout}${human.stderr}`;
@@ -430,7 +426,7 @@ postgresTest(
       { production: { url: who.url, protected: true } },
       `roles: { migration: { name: ${JSON.stringify(who.secrets[0])} }, app: { name: ${JSON.stringify(missing)} } },`,
     );
-    const run = production(dir, [], who.secrets);
+    const run = await production(dir, [], who.secrets);
     expect(run.code).toBe(1);
     const roles = find(run.report, "role-config");
     expect(roles.severity).toBe("fail");
@@ -459,7 +455,7 @@ postgresTest(
           "",
           trigramSchema(),
         );
-        const run = production(dir, [], who.secrets);
+        const run = await production(dir, [], who.secrets);
         expect(find(run.report, "extensions").severity).toBe("ok");
         expect(find(run.report, "extensions").summary).toMatch(/pg_trgm \d+\.\d+/);
       }
@@ -485,7 +481,7 @@ postgresTest(
       join(dir, "migrations", "0001_present.catalog.json"),
       '{"version":1,"objects":[]}\n',
     );
-    const failing = production(dir, [], empty.secrets);
+    const failing = await production(dir, [], empty.secrets);
     expect(failing.code).toBe(1);
     expect(find(failing.report, "extensions")).toMatchObject({ severity: "fail", code: "OKM1811" });
   },
@@ -498,7 +494,7 @@ postgresTest(
   async () => {
     const fx = await fixtures();
     const who = login(fx, "timed", fx.applied.url);
-    const run = production(
+    const run = await production(
       targetsProject({ production: { url: who.url, protected: true } }),
       [],
       who.secrets,
@@ -658,7 +654,7 @@ postgresTest(
     }
     const who = login(fx, "app", database.url);
     const dir = targetsProject({ production: { url: who.url, protected: true } });
-    const run = production(dir, [], who.secrets);
+    const run = await production(dir, [], who.secrets);
     expect(find(run.report, "view-invoker")).toMatchObject({ severity: "warn", code: "OKM1902" });
     expect(find(run.report, "view-invoker").summary).toContain("ledger_v");
   },

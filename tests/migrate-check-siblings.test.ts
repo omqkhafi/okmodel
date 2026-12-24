@@ -20,7 +20,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { repoRoot } from "../scripts/root.js";
 import { exitCodeForCode } from "../src/tooling/cli/outcome.js";
-import { okm, okmWithin } from "./cli-output-harness.js";
+// `okmWithin` starts real processes: a hung run has to be killed.
+import { okmWithin } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const root = repoRoot();
 const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
@@ -62,12 +64,12 @@ beforeAll(async () => {
   // Two branches generated from `0001_init`, then merged: `0002_a_avatar` and `0002_b_locale`.
   writeFileSync(join(dir, "okmodel.config.ts"), config(undefined));
   writeFileSync(join(dir, "schema.ts"), users(""));
-  expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
+  expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
   writeFileSync(join(dir, "schema.ts"), users(", avatar: t.text().nullable()"));
-  expect(okm(dir, ["generate", "a_avatar"], ENV).code).toBe(0);
+  expect((await okm(dir, ["generate", "a_avatar"], ENV)).code).toBe(0);
   setAside(dir, "0002_a_avatar", branchA);
   writeFileSync(join(dir, "schema.ts"), users(", locale: t.text().nullable()"));
-  expect(okm(dir, ["generate", "b_locale"], ENV).code).toBe(0);
+  expect((await okm(dir, ["generate", "b_locale"], ENV)).code).toBe(0);
   for (const file of readdirSync(branchA))
     cpSync(join(branchA, file), join(dir, "migrations", file));
   writeFileSync(

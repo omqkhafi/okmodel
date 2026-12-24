@@ -15,6 +15,7 @@
  * `<program>.plan.out` shows `okm migrate plan` and one titled `<program>.check.out` shows
  * `okm check`, both run on the empty database before the first apply. Each is compared with the
  * real output. `OKM_DOCS_PAGE=schema/indexes.mdx,schema/views.mdx` runs only those pages.
+ * The programs run in `OKM_DOCS_WORKERS` processes (default: the CPU count, up to 4).
  * `OKM_DOCS_SHARD=1/3` runs every third program (`scripts/docs-shard.ts`), and the other tests of
  * this file run on shard 1 only. Unset runs everything.
  *
@@ -39,7 +40,7 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -66,9 +67,10 @@ import {
   shownOutput,
 } from "../site/lib/handbook-fences.js";
 import { closedLoop, withProject } from "./closed-loop.js";
+import { outputFence, programId, runProgram, type ProgramResult } from "./docs-program.js";
+import { runOkmStreams, type RanStreams } from "./okm-run.js";
 
 const root = join(import.meta.dir, "..");
-const cli = join(root, "src/tooling/cli.ts");
 const docs = join(root, "site/content/docs");
 const gate = await loadPostgresGate();
 
@@ -136,11 +138,8 @@ postgresTest(
         }
       },
     });
-    const idOf = (sample: DocsProgram): string => `${sample.rel}#${sample.title}`;
-    const rank = new Map(cache.arrange(dealt.map(idOf)).map((id, index) => [id, index]));
-    const queue = dealt
-      .filter((sample) => rank.has(idOf(sample)))
-      .sort((a, b) => (rank.get(idOf(a)) ?? 0) - (rank.get(idOf(b)) ?? 0));
+    const byId = new Map(dealt.map((sample) => [programId(sample), sample]));
+    const queue = cache.arrange([...byId.keys()]);
     let passed = 0;
     let failures = 0;
     let cached = 0;
@@ -149,124 +148,69 @@ postgresTest(
     let shown = 0;
     let refused = 0;
     let onPgvector = 0;
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      for (let index = next++; index < queue.length; index = next++) {
-        const sample = queue[index];
-        if (sample === undefined) return;
-        const id = idOf(sample);
-        const runner = exportedRunner(sample.body);
-        const owned = capturedOutputs(sample.text, sample.title);
-        const key = cache.key([
-          sample.title,
-          sample.body,
-          String(sample.roles),
-          outputFence(sample.text, sample.title) ?? "",
-          ...owned.flatMap((output) => [output.title, output.argv.join(" "), output.expected]),
-        ]);
-        if (cache.hit(id, key, pgvectorImage())) {
-          cached += 1;
-          continue;
-        }
-        const problems: string[] = [];
-        let image: string | null = null;
-        let loopPassed = false;
-        const database = await createIsolatedDatabase();
-        try {
-          if (
-            outputFence(sample.text, sample.title) !== undefined &&
-            (runner === undefined || !sample.body.includes("console.log("))
-          ) {
-            problems.push(
-              `${sample.rel} ${sample.title} has an .out fence and nothing in the program prints it`,
-            );
-          }
-          const attempt = (url: string): ReturnType<typeof closedLoop> =>
-            closedLoop(sample.body, url, {
-              documented: (code) => sample.text.includes(code),
-              capture: owned.map((output) => output.argv),
-              ...(sample.roles ? { roles: true } : {}),
-              ...(runner === undefined ? {} : { script: runner }),
-            });
-          let outcome = await attempt(database.url);
-          if (outcome.kind === "refused" && outcome.code === "OKM1811") {
-            // The topology image has no pgvector. The proof image has, so the program runs there.
-            const proof = await pgvectorServer();
-            if (proof.ok) {
-              const second = await createIsolatedDatabase(proof.url);
-              try {
-                outcome = await attempt(second.url);
-                if (outcome.kind === "passed") {
-                  onPgvector += 1;
-                  image = pgvectorImage();
-                }
-              } finally {
-                await second.close();
-              }
-            }
-          }
-          loopPassed = outcome.kind === "passed";
-          if (outcome.kind === "passed" || outcome.kind === "refused") {
-            for (const output of owned) {
-              shown += 1;
-              const printed = shownOutput(
-                outcome.outputs[`capture ${output.argv.join(" ")}`] ?? "",
-                sample.title,
-              );
-              if (printed !== output.expected.trim()) {
-                problems.push(
-                  `${sample.rel} ${output.title} printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(output.expected.trim())}`,
-                );
-              }
-            }
-          }
-          if (outcome.kind === "passed") {
-            const expected = outputFence(sample.text, sample.title);
-            if (runner !== undefined) ran += 1;
-            if (
-              runner !== undefined &&
-              expected !== undefined &&
-              sample.body.includes("console.log(")
-            ) {
-              compared += 1;
-              // The loop writes the program as schema.ts, and a source location names that file.
-              const printed = outcome.outputs["script"]?.replaceAll(
-                "schema.ts:",
-                `${sample.title}:`,
-              );
-              if (printed?.trim() !== expected.trim()) {
-                problems.push(
-                  `${sample.rel} ${sample.title} printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(expected)}`,
-                );
-              }
-            }
-          } else if (outcome.kind === "refused") {
-            refused += 1;
-            refusals.push(`${sample.rel} ${sample.title} ${outcome.code}`);
-          } else if (outcome.kind === "extension") {
-            extensions.set(outcome.name, (extensions.get(outcome.name) ?? 0) + 1);
-          } else {
-            problems.push(`${sample.rel} ${sample.title} at ${outcome.step}: ${outcome.detail}`);
-          }
-        } finally {
-          await database.close();
-        }
-        unexpected.push(...problems);
-        if (problems.length > 0) {
-          failures += 1;
-          cache.fail(id);
-        } else if (loopPassed) {
-          passed += 1;
-          cache.pass(id, key, image);
-        } else cache.forget(id);
+    const keys = new Map<string, string>();
+    const todo: string[] = [];
+    for (const id of queue) {
+      const sample = byId.get(id) as DocsProgram;
+      const key = cache.key([
+        sample.title,
+        sample.body,
+        String(sample.roles),
+        outputFence(sample.text, sample.title) ?? "",
+        ...capturedOutputs(sample.text, sample.title).flatMap((output) => [
+          output.title,
+          output.argv.join(" "),
+          output.expected,
+        ]),
+      ]);
+      keys.set(id, key);
+      if (cache.hit(id, key, pgvectorImage())) cached += 1;
+      else todo.push(id);
+    }
+    const judge = (id: string, result: ProgramResult, image: string | null): void => {
+      const sample = byId.get(id) as DocsProgram;
+      shown += result.shown;
+      ran += result.ran;
+      compared += result.compared;
+      if (result.kind === "refused") {
+        refused += 1;
+        refusals.push(`${sample.rel} ${sample.title} ${result.code ?? ""}`);
       }
+      if (result.extension !== undefined) {
+        extensions.set(result.extension, (extensions.get(result.extension) ?? 0) + 1);
+      }
+      unexpected.push(...result.problems);
+      if (result.problems.length > 0) {
+        failures += 1;
+        cache.fail(id);
+      } else if (result.kind === "passed") {
+        passed += 1;
+        cache.pass(id, keys.get(id) ?? "", image);
+      } else cache.forget(id);
     };
-    await Promise.all(Array.from({ length: 4 }, worker));
+    // The topology image has no pgvector. A program that needs it runs again here, on the proof
+    // image, after the workers: one process starts that container.
+    const needPgvector: { readonly id: string; readonly first: ProgramResult }[] = [];
+    await runWorkers(todo, (id, result) => {
+      if (result.kind === "refused" && result.code === "OKM1811") {
+        needPgvector.push({ id, first: result });
+      } else judge(id, result, null);
+    });
+    for (const { id, first } of needPgvector) {
+      const proof = await pgvectorServer();
+      if (!proof.ok) {
+        judge(id, first, null);
+        continue;
+      }
+      const second = await runProgram(byId.get(id) as DocsProgram, proof.url);
+      if (second.kind === "passed") onPgvector += 1;
+      judge(id, second, second.kind === "passed" ? pgvectorImage() : null);
+    }
     const skipped = (counts: ReadonlyMap<string, number>): string =>
       [...counts.entries()].map(([name, count]) => `${name}=${String(count)}`).join(", ") || "none";
     // Pruning needs every page: a run of some pages must keep what it did not look at.
     const full = only === undefined && shard === undefined;
-    cache.finish(full && !cache.failedOnly ? new Set(samples.map(idOf)) : undefined);
+    cache.finish(full && !cache.failedOnly ? new Set(samples.map(programId)) : undefined);
     console.log(
       `docs schema examples${shard === undefined ? "" : ` shard ${String(shard.index)}/${String(shard.count)}`}: closed loop on ${String(queue.length)} of ${String(samples.length)} complete programs${cache.failedOnly ? " (only the programs that failed last time)" : ""}: passed ${String(passed)} failed ${String(failures)} (exported function run ${String(ran)}, output compared ${String(compared)}, plan and check output compared ${String(shown)}) passed on the pgvector image ${String(onPgvector)} cached ${String(cached)}${cache.enabled ? "" : " (cache off)"} refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
     );
@@ -387,9 +331,9 @@ wholeFileTest(
         join(cwd, "okmodel.config.ts"),
         `import { defineConfig } from ${JSON.stringify(join(root, "src/tooling/migrate/index.ts"))};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", database: process.env.DATABASE_URL! });\n`,
       );
-      const first = cliProc(cwd, ["push"]);
+      const first = await cliProc(cwd, ["push"]);
       expect(first.status, first.stderr).toBe(0);
-      const second = cliProc(cwd, ["push"]);
+      const second = await cliProc(cwd, ["push"]);
       expect(second.status, second.stderr).toBe(0);
       expect(second.stdout).toContain("no changes");
     } finally {
@@ -401,37 +345,6 @@ wholeFileTest(
   },
   120_000,
 );
-
-/**
- * A script that calls the one exported `async function name(url: string)` of a program.
- *
- * Such a program holds its `connect()` inside that function, so the closed loop can load
- * the schema and then run the function against the database it built.
- *
- * @param body - Fence source
- * @returns The script, or `undefined` when the program exports no such function
- */
-function exportedRunner(body: string): string | undefined {
-  const names = [...body.matchAll(/^export\s+async\s+function\s+(\w+)\(url: string\)/gm)].map(
-    (match) => match[1] ?? "",
-  );
-  if (names.length !== 1) return undefined;
-  return `import { ${names[0] ?? ""} } from "./schema.ts";\n\nawait ${names[0] ?? ""}(process.env.DATABASE_URL!);\n`;
-}
-
-/**
- * The text fence a page shows as the output of `file.ts`, titled `file.out`.
- *
- * @param text - Page source
- * @param title - Title of the program fence
- * @returns The fence body, or `undefined` when the page shows none
- */
-function outputFence(text: string, title: string): string | undefined {
-  const out = title.replace(/\.ts$/, ".out");
-  return new RegExp(
-    `\`\`\`text title="${out.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\n([\\s\\S]*?)\`\`\``,
-  ).exec(text)?.[1];
-}
 
 /**
  * Pushes the page schema, runs the script, and compares both outputs.
@@ -454,7 +367,7 @@ async function runPush(
   try {
     writeFence(cwd, "schema.ts", fence(page, "ts", "schema.ts"));
     writeFence(cwd, "okmodel.config.ts", fence(page, "ts", "okmodel.config.ts"));
-    const pushed = cliProc(cwd, ["push"]);
+    const pushed = await cliProc(cwd, ["push"]);
     expect(pushed.status, pushed.stderr).toBe(0);
     if (pushOut !== undefined) expect(pushed.stdout).toBe(fence(page, "text", pushOut));
     const ran = spawnFile(cwd, script, fence(page, "ts", script));
@@ -481,11 +394,11 @@ async function runProduction(page: string): Promise<void> {
   try {
     writeFence(cwd, "schema.ts", fence(page, "ts", "schema.ts"));
     writeFence(cwd, "okmodel.config.ts", fence(page, "ts", "okmodel.config.ts"));
-    const generated = cliProc(cwd, ["generate", "init"]);
+    const generated = await cliProc(cwd, ["generate", "init"]);
     expect(generated.status, generated.stderr).toBe(0);
-    const applied = cliProc(cwd, ["migrate", "apply"]);
+    const applied = await cliProc(cwd, ["migrate", "apply"]);
     expect(applied.status, applied.stderr).toBe(0);
-    const checked = cliProc(cwd, ["check"]);
+    const checked = await cliProc(cwd, ["check"]);
     expect(checked.status, checked.stderr).toBe(0);
     expect(checked.stdout).toBe(fence(page, "text", "check.out"));
   } finally {
@@ -493,6 +406,63 @@ async function runProduction(page: string): Promise<void> {
     else process.env.DATABASE_URL = previous;
     rmSync(cwd, { recursive: true, force: true });
     await database.close();
+  }
+}
+
+/**
+ * How many worker processes run the programs: `OKM_DOCS_WORKERS`, else the CPU count up to 4.
+ */
+function workerCount(): number {
+  const value = process.env.OKM_DOCS_WORKERS;
+  if (value === undefined || value === "") return Math.min(4, availableParallelism());
+  if (!/^[1-9]\d*$/.test(value)) {
+    throw new Error(`OKM_DOCS_WORKERS must be a positive integer, got ${JSON.stringify(value)}`);
+  }
+  return Number(value);
+}
+
+/**
+ * Runs the programs in worker processes and hands over each result as it arrives.
+ *
+ * @param ids - Programs to run, in order
+ * @param judge - Receives one result per id
+ */
+async function runWorkers(
+  ids: readonly string[],
+  judge: (id: string, result: ProgramResult) => void,
+): Promise<void> {
+  if (ids.length === 0) return;
+  const count = Math.min(workerCount(), ids.length);
+  const home = mkdtempSync(join(tmpdir(), "okm-docs-workers-"));
+  const list = join(home, "ids.json");
+  writeFileSync(list, JSON.stringify(ids));
+  const waiting = new Set(ids);
+  const workers = Array.from({ length: count }, (_, index) =>
+    Bun.spawn(
+      [
+        process.execPath,
+        join(root, "tests/docs-examples.worker.ts"),
+        list,
+        `${index + 1}/${count}`,
+      ],
+      {
+        cwd: root,
+        stdout: "inherit",
+        stderr: "inherit",
+        ipc(message: { readonly id: string; readonly result: ProgramResult }) {
+          waiting.delete(message.id);
+          judge(message.id, message.result);
+        },
+      },
+    ),
+  );
+  try {
+    const codes = await Promise.all(workers.map((worker) => worker.exited));
+    expect(codes, "a docs worker failed; its error is above").toEqual(codes.map(() => 0));
+    expect([...waiting], "programs no worker reported").toEqual([]);
+  } finally {
+    for (const worker of workers) worker.kill();
+    rmSync(home, { recursive: true, force: true });
   }
 }
 
@@ -532,17 +502,8 @@ function writeFence(cwd: string, name: string, body: string): void {
  * @param cwd - Project directory
  * @param argv - Arguments after the program name
  */
-function cliProc(
-  cwd: string,
-  argv: readonly string[],
-): { status: number | null; stdout: string; stderr: string } {
-  const proc = spawnSync("bun", [cli, ...argv], {
-    cwd,
-    encoding: "utf8",
-    timeout: 30_000,
-    env: { ...process.env, NO_COLOR: "1" },
-  });
-  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+function cliProc(cwd: string, argv: readonly string[]): Promise<RanStreams> {
+  return runOkmStreams(cwd, argv, { ...process.env, NO_COLOR: "1" });
 }
 
 /**

@@ -23,10 +23,10 @@ import {
 import { repoRoot } from "../scripts/root.js";
 import { reprintCheck, reprintDomainCheck } from "../src/dialects/pg/introspect.js";
 import { catalogQuery } from "../src/tooling/migrate/drift.js";
+import { runEntry } from "../packages/harness/src/in-process.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
-const CLI_TIMEOUT_MS = 60_000;
 
 type Sql = ReturnType<typeof openPostgres>;
 
@@ -315,40 +315,14 @@ function writeConfig(cwd: string, url: string): void {
   );
 }
 
-async function spawnCli(
-  cwd: string,
-  argv: readonly string[],
-): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
-  const script = [
-    `import { OkmError } from ${JSON.stringify(join(root, "src/contracts/error.ts"))};`,
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    "try {",
-    `  await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) });`,
-    "  process.stdout.write(lines.join(''));",
-    "} catch (error) {",
-    "  process.stdout.write(lines.join(''));",
-    "  process.stderr.write(error instanceof OkmError ? `error ${error.code}: ${error.message}\\n${error.fix.summary}\\n` : String(error));",
-    "  process.exitCode = 1;",
-    "}",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const timer = setTimeout(() => proc.kill(), CLI_TIMEOUT_MS);
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
-  clearTimeout(timer);
-  return { code, stdout, stderr };
-}
-
 async function cli(cwd: string, argv: readonly string[]): Promise<string> {
-  const result = await spawnCli(cwd, argv);
+  const result = await runEntry(cwd, argv);
   if (result.code !== 0) throw new Error(result.stderr.length > 0 ? result.stderr : result.stdout);
   return result.stdout;
 }
 
 async function failure(cwd: string, argv: readonly string[]): Promise<string> {
-  const result = await spawnCli(cwd, argv);
+  const result = await runEntry(cwd, argv);
   expect(result.code).not.toBe(0);
   return `${result.stdout}${result.stderr}`;
 }

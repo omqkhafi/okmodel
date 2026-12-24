@@ -17,7 +17,9 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { hasPty, okm, okmPty, stripAnsi } from "./cli-output-harness.js";
+// `okmPty` starts real processes: a question is asked only on a terminal.
+import { hasPty, okmPty, stripAnsi } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -96,8 +98,8 @@ async function scratch(item: Case): Promise<Scratch> {
     `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", database: ${JSON.stringify(database.url)} });\n`,
   );
   writeFileSync(join(dir, "schema.ts"), item.before);
-  expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-  expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+  expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+  expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
   await query(database.url, item.seed);
   writeFileSync(join(dir, "schema.ts"), item.after);
   return {
@@ -143,7 +145,7 @@ for (const item of CASES) {
       const env = await scratch(item);
       try {
         const before = migrations(env.dir);
-        const refused = okm(env.dir, ["generate", "next", ...(item.flags ?? [])], ENV);
+        const refused = await okm(env.dir, ["generate", "next", ...(item.flags ?? [])], ENV);
         expect(refused.code).toBe(1);
         expect(refused.stderr).toContain("OKM1510");
         expect(refused.stderr).toContain("Nothing was written.");
@@ -165,7 +167,7 @@ for (const item of CASES) {
       const env = await scratch(item);
       try {
         const digest = await query(env.url, item.digestBefore);
-        const made = okm(
+        const made = await okm(
           env.dir,
           ["generate", "next", ...(item.flags ?? []), ...allowFlags(item.codes)],
           ENV,
@@ -175,12 +177,12 @@ for (const item of CASES) {
         for (const code of item.codes) {
           expect(text).toContain(`-- okm-allow ${code}: the test acknowledges ${code}`);
         }
-        expect(okm(env.dir, ["migrate", "verify"], ENV).code).toBe(0);
-        const applied = okm(env.dir, ["migrate", "apply"], ENV);
+        expect((await okm(env.dir, ["migrate", "verify"], ENV)).code).toBe(0);
+        const applied = await okm(env.dir, ["migrate", "apply"], ENV);
         expect(applied.stderr + applied.stdout).not.toContain("OKM1510");
         expect(applied.code).toBe(0);
         expect(await query(env.url, item.digestAfter)).toBe(digest);
-        expect(okm(env.dir, ["check"], ENV).code).toBe(0);
+        expect((await okm(env.dir, ["check"], ENV)).code).toBe(0);
       } finally {
         await env.close();
       }
@@ -208,7 +210,7 @@ for (const item of CASES) {
         }
         expect(plain).toContain("Allow it? [y/N]");
         expect(plain).toContain("Lock: ");
-        expect(okm(env.dir, ["migrate", "apply"], ENV).code).toBe(0);
+        expect((await okm(env.dir, ["migrate", "apply"], ENV)).code).toBe(0);
       } finally {
         await env.close();
       }

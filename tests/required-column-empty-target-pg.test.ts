@@ -15,7 +15,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -56,14 +56,14 @@ postgresTest(
     try {
       writeFileSync(join(dir, "okmodel.config.ts"), config(database.url));
       writeFileSync(join(dir, "schema.ts"), notes(""));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       await query(database.url, "insert into notes (id, title) values (1, 'a'), (2, 'b')");
 
       // The author's machine cannot reach the target.
       writeFileSync(join(dir, "okmodel.config.ts"), config(UNREACHABLE));
       writeFileSync(join(dir, "schema.ts"), notes(", body: t.text()"));
-      const generated = okm(dir, ["generate", "add_body"], ENV);
+      const generated = await okm(dir, ["generate", "add_body"], ENV);
       expect(generated.stderr).not.toContain("OKM1510");
       expect(generated.stderr).not.toContain("--ack OKM1525");
       expect(generated.stderr).toContain(
@@ -84,7 +84,7 @@ postgresTest(
         database.url,
         "select count(*)::text as n from okm_history",
       );
-      const applied = okm(dir, ["migrate", "apply"], ENV);
+      const applied = await okm(dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(1);
       expect(applied.stderr).toContain("OKM1525");
       expect(applied.stderr).toContain("notes.body has 2 rows with no value");
@@ -106,7 +106,7 @@ postgresTest(
 
       // Empty the table: the same file applies.
       await query(database.url, "delete from notes");
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       const nullable = await query<{ is_nullable: string }>(
         database.url,
         "select is_nullable from information_schema.columns where table_name = 'notes' and column_name = 'body'",
@@ -129,23 +129,23 @@ postgresTest(
     try {
       writeFileSync(join(dir, "okmodel.config.ts"), config(database.url));
       writeFileSync(join(dir, "schema.ts"), notes(""));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       await query(database.url, "insert into notes (id, title) values (1, 'a')");
       writeFileSync(join(dir, "schema.ts"), notes(", body: t.text()"));
-      const refused = okm(dir, ["generate", "add_body"], ENV);
+      const refused = await okm(dir, ["generate", "add_body"], ENV);
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("OKM1525");
       expect(refused.stderr).toContain("--fill notes.body=<sql expression>");
       expect(refused.stderr).toContain("constant .default()");
       expect(refused.stderr).not.toContain("--ack OKM1525");
 
-      const filled = okm(dir, ["generate", "add_body", "--fill", "notes.body=''"], ENV);
+      const filled = await okm(dir, ["generate", "add_body", "--fill", "notes.body=''"], ENV);
       expect(filled.code).toBe(0);
       const file = newest(dir);
       // The same class and kind as the manual path in the required-column guide.
       expect(file).toMatch(/-- class: contract\n-- kind: set-not-null\n/);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       const rows = await query<{ body: string }>(database.url, "select body from notes");
       expect(rows.map((row) => row.body)).toEqual([""]);
     } finally {
@@ -165,12 +165,12 @@ postgresTest(
     try {
       writeFileSync(join(dir, "okmodel.config.ts"), config(database.url));
       writeFileSync(join(dir, "schema.ts"), notes(""));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
       writeFileSync(join(dir, "schema.ts"), notes(", body: t.text()"));
-      const generated = okm(dir, ["generate", "add_body"], ENV);
+      const generated = await okm(dir, ["generate", "add_body"], ENV);
       expect(generated.stderr).not.toContain("does not exist");
       expect(generated.code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       await database.close();

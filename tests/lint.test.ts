@@ -36,6 +36,7 @@ import {
   planMigration,
   type MigrationPlan,
 } from "../src/tooling/migrate/plan.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const tasks = () => table("tasks", { id: t.identity(), title: t.text() });
 
@@ -580,7 +581,7 @@ test("generate writes the file, and plan and check fail on an error", async () =
   }
 });
 
-test("okm generate exits 1 on an error finding and writes nothing", () => {
+test("okm generate exits 1 on an error finding and writes nothing", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-gen-err-"));
   try {
     writeProject(cwd, repoRoot(), 'table("notes", { id: t.identity(), name: t.text() })');
@@ -593,17 +594,10 @@ test("okm generate exits 1 on an error finding and writes nothing", () => {
         }).catalog,
       ),
     );
-    const proc = Bun.spawnSync(
-      ["bun", join(repoRoot(), "src/tooling/cli.ts"), "generate", "drop"],
-      {
-        cwd,
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-    expect(proc.exitCode).toBe(1);
-    const stderr = proc.stderr.toString();
-    expect(proc.stdout.toString()).toBe("");
+    const proc = await runOkmStreams(cwd, ["generate", "drop"]);
+    expect(proc.status).toBe(1);
+    const stderr = proc.stderr;
+    expect(proc.stdout).toBe("");
     expect(readdirSync(join(cwd, "migrations")).filter((file) => file.endsWith(".sql"))).toEqual(
       [],
     );
@@ -616,7 +610,7 @@ test("okm generate exits 1 on an error finding and writes nothing", () => {
   }
 });
 
-test("a second okm generate stays failed while the pending migration has an error", () => {
+test("a second okm generate stays failed while the pending migration has an error", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-gen-retry-"));
   try {
     writeProject(cwd, repoRoot(), 'table("notes", { id: t.identity(), name: t.text() })');
@@ -629,26 +623,22 @@ test("a second okm generate stays failed while the pending migration has an erro
         }).catalog,
       ),
     );
-    const args = ["bun", join(repoRoot(), "src/tooling/cli.ts"), "generate", "drop"] as const;
-    const first = Bun.spawnSync([...args, "--ack", "OKM1511=the notes are unused"], {
-      cwd,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(first.exitCode).toBe(0);
+    const args = ["generate", "drop"] as const;
+    const first = await runOkmStreams(cwd, [...args, "--ack", "OKM1511=the notes are unused"]);
+    expect(first.status).toBe(0);
     // A reviewer who removes the acknowledgement leaves a pending file that apply refuses.
     const pending = join(cwd, "migrations", "0002_drop.sql");
     writeFileSync(pending, readFileSync(pending, "utf8").replace(/^-- okm-allow .*\n/gm, ""));
-    const second = Bun.spawnSync([...args], { cwd, stdout: "pipe", stderr: "pipe" });
-    expect(second.exitCode).not.toBe(0);
-    expect(second.stdout.toString()).not.toContain("no changes");
-    expect(second.stderr.toString()).toContain("OKM1511");
+    const second = await runOkmStreams(cwd, args);
+    expect(second.status).not.toBe(0);
+    expect(second.stdout).not.toContain("no changes");
+    expect(second.stderr).toContain("OKM1511");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
 
-test("okm generate prints a warning once and keeps it out of OKM1510", () => {
+test("okm generate prints a warning once and keeps it out of OKM1510", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-gen-both-"));
   const root = repoRoot();
   try {
@@ -680,37 +670,28 @@ test("okm generate prints a warning once and keeps it out of OKM1510", () => {
         }).catalog,
       ),
     );
-    const proc = Bun.spawnSync(["bun", join(root, "src/tooling/cli.ts"), "generate", "edit"], {
-      cwd,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(proc.exitCode).toBe(1);
-    const stderr = proc.stderr.toString();
-    expect(proc.stdout.toString()).toBe("");
+    const proc = await runOkmStreams(cwd, ["generate", "edit"]);
+    expect(proc.status).toBe(1);
+    const stderr = proc.stderr;
+    expect(proc.stdout).toBe("");
     expect(stderr).not.toContain("warning ");
     expect(stderr.split("error OKM1511").length - 1).toBe(1);
     expect(stderr).toContain('--ack OKM1511="<reason>"');
-    const allowed = Bun.spawnSync(
-      [
-        "bun",
-        join(root, "src/tooling/cli.ts"),
-        "generate",
-        "edit",
-        "--ack",
-        "OKM1511=the notes are unused",
-      ],
-      { cwd, stdout: "pipe", stderr: "pipe" },
-    );
-    expect(allowed.exitCode).toBe(0);
-    expect(allowed.stdout.toString().split("warning OKM1538").length - 1).toBe(1);
-    expect(allowed.stderr.toString()).not.toContain("warning ");
+    const allowed = await runOkmStreams(cwd, [
+      "generate",
+      "edit",
+      "--ack",
+      "OKM1511=the notes are unused",
+    ]);
+    expect(allowed.status).toBe(0);
+    expect(allowed.stdout.split("warning OKM1538").length - 1).toBe(1);
+    expect(allowed.stderr).not.toContain("warning ");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
 
-test("okm generate exits 0 on a warning-only finding", () => {
+test("okm generate exits 0 on a warning-only finding", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-gen-warn-"));
   const root = repoRoot();
   try {
@@ -737,17 +718,13 @@ test("okm generate exits 0 on a warning-only finding", () => {
         schema({ tables: [table("tasks", { id: t.identity(), title: t.char(3) })] }).catalog,
       ),
     );
-    const proc = Bun.spawnSync(["bun", join(root, "src/tooling/cli.ts"), "generate", "widen"], {
-      cwd,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(proc.exitCode).toBe(0);
-    const stdout = proc.stdout.toString();
+    const proc = await runOkmStreams(cwd, ["generate", "widen"]);
+    expect(proc.status).toBe(0);
+    const stdout = proc.stdout;
     expect(stdout.split("\n")[0]?.endsWith(".sql")).toBe(true);
     expect(stdout).toContain("warning OKM1538");
     expect(stdout).not.toContain("error OKM");
-    expect(proc.stderr.toString()).not.toContain("apply will refuse");
+    expect(proc.stderr).not.toContain("apply will refuse");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

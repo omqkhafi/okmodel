@@ -4,7 +4,6 @@
  * No network and no database. Fixtures live under `tests/fixtures/init/`.
  */
 
-import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -23,16 +22,16 @@ import { expect, test } from "bun:test";
 import { repoRoot } from "../scripts/root.js";
 import { schemaFor, schemaProblems } from "../src/tooling/cli/schema.js";
 import { hasGitMarker } from "../src/tooling/workspaces.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
-const cli = join(root, "src/tooling/cli.ts");
 const fixtures = join(root, "tests/fixtures/init");
 
-test("a pnpm workspace proposes per-service and fails until a flag is passed", () => {
+test("a pnpm workspace proposes per-service and fails until a flag is passed", async () => {
   const cwd = copyFixture("pnpm-workspace");
   try {
     const before = tree(cwd);
-    const refused = run(["init", "--json", "--yes"], cwd);
+    const refused = await run(["init", "--json", "--yes"], cwd);
     expect(refused.code).toBe(3);
     const body = envelope(refused.stdout);
     expect(body.errors[0]?.code).toBe("OKM1892");
@@ -44,17 +43,17 @@ test("a pnpm workspace proposes per-service and fails until a flag is passed", (
   }
 });
 
-test("layout B writes each package, a base file, catalog:, and root scripts", () => {
+test("layout B writes each package, a base file, catalog:, and root scripts", async () => {
   const cwd = copyFixture("pnpm-workspace");
   try {
-    const dry = run(["init", "--json", "--dry-run", "--yes", "--all-workspaces"], cwd);
+    const dry = await run(["init", "--json", "--dry-run", "--yes", "--all-workspaces"], cwd);
     expect(dry.code).toBe(0);
     const planned = envelope(dry.stdout);
     expect(schemaProblems(schemaFor("init"), planned.data)).toEqual([]);
     expect(planned.data.layout).toBe("per-service");
     expect(planned.data.base).toBe("okmodel.base.ts");
     expect(planned.data.install).toBe(false);
-    const apply = run(
+    const apply = await run(
       ["init", "--json", "--yes", "--all-workspaces", "--plan-hash", planned.data.planHash],
       cwd,
     );
@@ -81,7 +80,7 @@ test("layout B writes each package, a base file, catalog:, and root scripts", ()
     expect(rootPkg.scripts?.["db:check"]).toBe("pnpm -r db:check");
     expect(rootPkg.scripts?.build).toBe("pnpm -r build");
     const before = tree(cwd);
-    const again = run(["init", "--yes", "--all-workspaces"], cwd);
+    const again = await run(["init", "--yes", "--all-workspaces"], cwd);
     expect(again.code).toBe(0);
     expect(again.stdout).toContain("nothing to do");
     expect(tree(cwd)).toEqual(before);
@@ -90,13 +89,13 @@ test("layout B writes each package, a base file, catalog:, and root scripts", ()
   }
 });
 
-test("init from inside one package leaves the root and its sibling alone", () => {
+test("init from inside one package leaves the root and its sibling alone", async () => {
   const cwd = copyFixture("pnpm-workspace");
   const api = join(cwd, "packages/api");
   const rootText = readFileSync(join(cwd, "package.json"), "utf8");
   const webText = readFileSync(join(cwd, "packages/web/package.json"), "utf8");
   try {
-    const result = run(["init", "--json", "--yes"], api);
+    const result = await run(["init", "--json", "--yes"], api);
     expect(result.code).toBe(0);
     const body = envelope(result.stdout);
     expect(body.data.layout).toBeUndefined();
@@ -112,13 +111,13 @@ test("init from inside one package leaves the root and its sibling alone", () =>
   }
 });
 
-test("layout C writes the shared database package and a note for the apps", () => {
+test("layout C writes the shared database package and a note for the apps", async () => {
   const cwd = copyFixture("bun-workspace");
   const rootText = readFileSync(join(cwd, "package.json"), "utf8");
   const webText = readFileSync(join(cwd, "packages/web/package.json"), "utf8");
   const apiText = readFileSync(join(cwd, "packages/api/package.json"), "utf8");
   try {
-    const result = run(["init", "--json", "--yes"], cwd);
+    const result = await run(["init", "--json", "--yes"], cwd);
     expect(result.code).toBe(0);
     const body = envelope(result.stdout);
     expect(schemaProblems(schemaFor("init"), body.data)).toEqual([]);
@@ -146,11 +145,11 @@ test("layout C writes the shared database package and a note for the apps", () =
   }
 });
 
-test("several candidates with no flag write nothing", () => {
+test("several candidates with no flag write nothing", async () => {
   const cwd = copyFixture("candidates");
   try {
     const before = tree(cwd);
-    const result = run(["init", "--json", "--yes"], cwd);
+    const result = await run(["init", "--json", "--yes"], cwd);
     expect(result.code).toBe(3);
     expect(envelope(result.stdout).errors[0]?.code).toBe("OKM1892");
     expect(tree(cwd)).toEqual(before);
@@ -159,11 +158,11 @@ test("several candidates with no flag write nothing", () => {
   }
 });
 
-test("an ancestor config is inherited through okmodel.base.ts", () => {
+test("an ancestor config is inherited through okmodel.base.ts", async () => {
   const cwd = copyFixture("ancestor");
   const rootConfig = readFileSync(join(cwd, "okmodel.config.ts"), "utf8");
   try {
-    const result = run(["init", "--json", "--yes"], cwd);
+    const result = await run(["init", "--json", "--yes"], cwd);
     expect(result.code).toBe(0);
     const body = envelope(result.stdout);
     expect(body.data.base).toBe("okmodel.base.ts");
@@ -181,12 +180,12 @@ test("an ancestor config is inherited through okmodel.base.ts", () => {
   }
 });
 
-test("two packages on one migrations directory write nothing", () => {
+test("two packages on one migrations directory write nothing", async () => {
   const cwd = copyFixture("shared-migrations");
   const original = readFileSync(join(cwd, "packages/api/okmodel.config.ts"), "utf8");
   try {
     const before = tree(cwd);
-    const result = run(["init", "--json", "--yes", "--all-workspaces"], cwd);
+    const result = await run(["init", "--json", "--yes", "--all-workspaces"], cwd);
     expect(result.code).toBe(4);
     const body = envelope(result.stdout);
     expect(body.errors[0]?.code).toBe("OKM1893");
@@ -199,12 +198,12 @@ test("two packages on one migrations directory write nothing", () => {
   }
 });
 
-test("a symlinked schema directory is not followed out of the package", () => {
+test("a symlinked schema directory is not followed out of the package", async () => {
   const cwd = copyFixture("pnpm-workspace");
   const outside = mkdtempSync(join(tmpdir(), "okm-init-mono-out-"));
   try {
     symlinkSync(outside, join(cwd, "packages/api/db"));
-    const result = run(["init", "--yes", "--workspace", "api"], cwd);
+    const result = await run(["init", "--yes", "--workspace", "api"], cwd);
     expect(result.code).toBe(5);
     expect(result.stderr).toContain("OKM1865");
     expect(readdirSync(outside)).toEqual([]);
@@ -231,17 +230,11 @@ function copyFixture(name: string): string {
   return dest;
 }
 
-function run(
+async function run(
   args: readonly string[],
   cwd: string,
-): { readonly code: number; readonly stdout: string; readonly stderr: string } {
-  const proc = spawnSync("bun", [cli, ...args], {
-    cwd,
-    encoding: "utf8",
-    env: process.env,
-    timeout: 20_000,
-  });
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
+  return runOkmStreams(cwd, args);
 }
 
 type InitEnvelope = {

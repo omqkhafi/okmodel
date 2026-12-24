@@ -3,7 +3,6 @@
  */
 
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,9 +31,9 @@ import {
   writeProtectedStore,
 } from "../src/tooling/migrate/protected-store.js";
 import { repoRoot } from "../scripts/root.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
-const cli = join(root, "src/tooling/cli.ts");
 const URL = "postgres://okm:secret@DB.Example:5432/App";
 
 const STATE_CHANGING = [
@@ -296,11 +295,8 @@ test("command names, exports, and bins have no reset command", () => {
   }
 });
 
-test("protect remove without a terminal exits 4", () => {
-  const result = spawnSync("bun", [cli, "protect", "remove", "--json"], {
-    cwd: root,
-    encoding: "utf8",
-  });
+test("protect remove without a terminal exits 4", async () => {
+  const result = await runOkmStreams(root, ["protect", "remove", "--json"]);
   expect(result.status).toBe(4);
   const body = JSON.parse(result.stdout) as {
     readonly exit: number;
@@ -311,11 +307,11 @@ test("protect remove without a terminal exits 4", () => {
   expect(body.errors[0]?.summary).not.toContain("postgres://");
 });
 
-test("a project-protected push names project config and exits 4", () => {
+test("a project-protected push names project config and exits 4", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-protect-push-"));
   try {
     writeProject(cwd, "postgres://127.0.0.1:1/db", true);
-    const result = spawnSync("bun", [cli, "push", "--json"], { cwd, encoding: "utf8" });
+    const result = await runOkmStreams(cwd, ["push", "--json"]);
     expect(result.status).toBe(4);
     const body = JSON.parse(result.stdout) as {
       readonly errors: readonly { readonly code: string; readonly summary: string }[];

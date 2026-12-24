@@ -19,7 +19,7 @@ import { connect } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -50,19 +50,19 @@ postgresTest(
     try {
       writeFileSync(join(dir, "okmodel.config.ts"), config(database.url));
       writeFileSync(join(dir, "schema.ts"), users(""));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(okm(dir, ["build"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["build"], ENV)).code).toBe(0);
       cpSync(join(dir, ".okm"), catalog1, { recursive: true });
       // The release 1 checkout: its files stop at 0001_init.
       cpSync(dir, checkout1, { recursive: true });
       // Release 1: the empty database is provisioned from the head snapshot.
-      const first = okm(dir, ["migrate", "apply"], ENV);
+      const first = await okm(dir, ["migrate", "apply"], ENV);
       expect(first.code).toBe(0);
 
       // Release 2: an expand migration on top of the provision mark.
       writeFileSync(join(dir, "schema.ts"), users(", display_name: t.text().nullable()"));
-      expect(okm(dir, ["generate", "add_display_name"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "add_display_name"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
 
       const sql = openPostgres(database.url);
       try {
@@ -76,7 +76,7 @@ postgresTest(
       }
 
       // Release 1 comes back (a rollback). Status already calls this ahead by expand.
-      const status = okm(checkout1, ["migrate", "status"], ENV);
+      const status = await okm(checkout1, ["migrate", "status"], ENV);
       expect(status.stdout).toContain("ahead by expand");
 
       const db = connect(database.url, { schema: release1, max: 1, catalogDir: catalog1 });

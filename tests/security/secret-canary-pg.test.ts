@@ -39,7 +39,6 @@
  */
 
 import { Wait, Version } from "../../src/runtime/pg/lock.js";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,6 +78,7 @@ import type { Connected } from "../../src/runtime/types.js";
 import { archivable, versioned } from "../../src/runtime/traits/index.js";
 import { testing } from "../../src/tooling/testing/index.js";
 import { repoRoot } from "../../scripts/root.js";
+import { runOkmStreams } from "../okm-run.js";
 
 const CANARY = {
   token: "okmcanary-token-7f3a9c2e",
@@ -984,10 +984,7 @@ test(
         join(dir, "node_modules", "postgres", "package.json"),
         JSON.stringify({ name: "postgres", version: "3.4.5" }),
       );
-      const init = spawnSync("bun", [join(root, "src/tooling/cli.ts"), "generate", "init"], {
-        cwd: dir,
-        encoding: "utf8",
-      });
+      const init = await runOkmStreams(dir, ["generate", "init"]);
       expect(init.status, init.stderr).toBe(0);
       mkdirSync(join(dir, "migrations"), { recursive: true });
       writeFileSync(
@@ -996,10 +993,12 @@ test(
       );
       writeFileSync(join(dir, ".env"), `SECRET=${plainOf("env")}\n`);
       const out = join(dir, "doctor-bundle.json");
-      const result = spawnSync(
-        "bun",
-        [join(root, "src/tooling/cli.ts"), "doctor", "--bundle", "--out", out, "--force-file"],
-        { cwd: dir, encoding: "utf8" },
+      // The bin's runtime loads `.env` into the environment, so the value is set as it would be.
+      const env = { ...process.env, SECRET: plainOf("env") };
+      const result = await runOkmStreams(
+        dir,
+        ["doctor", "--bundle", "--out", out, "--force-file"],
+        env,
       );
       expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
       const bundle = readFileSync(out, "utf8");

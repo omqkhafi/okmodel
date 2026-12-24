@@ -6,15 +6,14 @@
  */
 
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { repoRoot } from "../scripts/root.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
-const cli = join(root, "src/tooling/cli.ts");
 const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
 
 type Envelope = {
@@ -74,16 +73,12 @@ function project(warnings: string, tables: string): string {
   return cwd;
 }
 
-function run(cwd: string, json: boolean): { code: number; stdout: string; stderr: string } {
-  const proc = spawnSync(
-    "bun",
-    json ? [cli, "check", "--lint-only", "--json"] : [cli, "check", "--lint-only"],
-    {
-      cwd,
-      encoding: "utf8",
-    },
-  );
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+async function run(
+  cwd: string,
+  json: boolean,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  const args = json ? ["check", "--lint-only", "--json"] : ["check", "--lint-only"];
+  return runOkmStreams(cwd, args);
 }
 
 const BAD = `
@@ -114,9 +109,9 @@ function parse(stdout: string): Envelope {
   return JSON.parse(stdout) as Envelope;
 }
 
-test("okm check prints the three schema warnings and exits 0", () => {
+test("okm check prints the three schema warnings and exits 0", async () => {
   const cwd = project("", BAD);
-  const human = run(cwd, false);
+  const human = await run(cwd, false);
   expect(human.code).toBe(0);
   expect(human.stdout).toContain("warn OKM2101 posts.authorId:");
   expect(human.stdout).toContain("warn OKM2102 events:");
@@ -124,7 +119,7 @@ test("okm check prints the three schema warnings and exits 0", () => {
   expect(human.stdout).toContain("warn OKM2103 notes.rank:");
   expect(human.stdout).toContain("ok (lint only)");
 
-  const json = run(cwd, true);
+  const json = await run(cwd, true);
   expect(json.code).toBe(0);
   const envelope = parse(json.stdout);
   const found = envelope.warnings.filter((item) => item.code?.startsWith("OKM21"));
@@ -142,17 +137,17 @@ test("okm check prints the three schema warnings and exits 0", () => {
   expect(found[2]?.location).toEqual({ file: "src/routes.ts", line: 3 });
 });
 
-test("okm check stays silent on a schema where every key and filter is indexed", () => {
+test("okm check stays silent on a schema where every key and filter is indexed", async () => {
   const cwd = project("", FIXED);
-  const json = run(cwd, true);
+  const json = await run(cwd, true);
   expect(json.code).toBe(0);
   expect(parse(json.stdout).warnings.filter((item) => item.code?.startsWith("OKM21"))).toEqual([]);
-  expect(run(cwd, false).stdout).not.toContain("OKM21");
+  expect((await run(cwd, false)).stdout).not.toContain("OKM21");
 });
 
-test("a level of error exits non-zero with the rule code, off hides, hint downgrades", () => {
+test("a level of error exits non-zero with the rule code, off hides, hint downgrades", async () => {
   const strict = project('  warnings: { levels: { "table-without-primary-key": "error" } },', BAD);
-  const failed = run(strict, true);
+  const failed = await run(strict, true);
   expect(failed.code).not.toBe(0);
   const envelope = parse(failed.stdout);
   expect(envelope.ok).toBe(false);
@@ -163,7 +158,7 @@ test("a level of error exits non-zero with the rule code, off hides, hint downgr
     '  warnings: { levels: { "unindexed-foreign-key": "off", "table-without-primary-key": "hint" } },',
     BAD,
   );
-  const result = run(quiet, true);
+  const result = await run(quiet, true);
   expect(result.code).toBe(0);
   const items = parse(result.stdout).warnings.filter((item) => item.code?.startsWith("OKM21"));
   expect(items.some((item) => item.code === "OKM2101")).toBe(false);
@@ -171,7 +166,7 @@ test("a level of error exits non-zero with the rule code, off hides, hint downgr
   expect(items.find((item) => item.code === "OKM2102")?.severity).toBe("medium");
 });
 
-test("an ignore silences its target, is listed with the reason, and a stale one is reported", () => {
+test("an ignore silences its target, is listed with the reason, and a stale one is reported", async () => {
   const cwd = project(
     [
       "  warnings: {",
@@ -184,7 +179,7 @@ test("an ignore silences its target, is listed with the reason, and a stale one 
     ].join("\n"),
     BAD,
   );
-  const human = run(cwd, false);
+  const human = await run(cwd, false);
   expect(human.code).toBe(0);
   expect(human.stdout).not.toContain("OKM2102");
   expect(human.stdout).not.toContain("OKM2101");
@@ -194,7 +189,7 @@ test("an ignore silences its target, is listed with the reason, and a stale one 
     "ignore unindexed-filter-column notes.gone (stale: matched nothing)",
   );
 
-  const envelope = parse(run(cwd, true).stdout);
+  const envelope = parse((await run(cwd, true)).stdout);
   expect(
     envelope.data.ignores?.map((item) => `${item.rule} ${item.target} ${item.status}`),
   ).toEqual([
@@ -211,8 +206,8 @@ test("an ignore silences its target, is listed with the reason, and a stale one 
   expect(envelope.warnings.filter((item) => item.code === "OKM2103")).toHaveLength(2);
 });
 
-test("a project ignore without a reason or with a blank target is refused", () => {
-  const noReason = run(
+test("a project ignore without a reason or with a blank target is refused", async () => {
+  const noReason = await run(
     project(
       '  warnings: { ignore: [{ rule: "table-without-primary-key", target: "events" }] },',
       BAD,
@@ -220,7 +215,7 @@ test("a project ignore without a reason or with a blank target is refused", () =
     true,
   );
   expect(noReason.code).toBe(2);
-  const blank = run(
+  const blank = await run(
     project(
       '  warnings: { ignore: [{ rule: "table-without-primary-key", target: " ", reason: "x" }] },',
       BAD,

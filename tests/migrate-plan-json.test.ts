@@ -19,6 +19,7 @@ import {
   type PlanDocument,
 } from "../src/tooling/migrate/plan-json.js";
 import type { Finding } from "../src/tooling/migrate/lint.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
 
@@ -114,13 +115,10 @@ test("an error finding exits after the json document", async () => {
   try {
     await capture(cwd, ["generate", "init"]);
     writeSchema(cwd, "title");
-    const proc = Bun.spawnSync(
-      ["bun", join(root, "src/tooling/cli.ts"), "migrate", "plan", "drop", "--json"],
-      { cwd, stdout: "pipe", stderr: "pipe" },
-    );
-    expect(proc.exitCode).toBe(1);
-    expect(proc.stderr.toString()).toBe("");
-    const envelope = JSON.parse(proc.stdout.toString()) as {
+    const proc = await runOkmStreams(cwd, ["migrate", "plan", "drop", "--json"]);
+    expect(proc.status).toBe(1);
+    expect(proc.stderr).toBe("");
+    const envelope = JSON.parse(proc.stdout) as {
       schema: string;
       exit: number;
       errors: { code: string }[];

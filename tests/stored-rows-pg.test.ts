@@ -16,7 +16,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -52,8 +52,8 @@ async function scratch(before: string, after: string, seed: string): Promise<Scr
     `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", database: ${JSON.stringify(database.url)} });\n`,
   );
   writeFileSync(join(dir, "schema.ts"), before);
-  expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-  expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+  expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+  expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
   await query(database.url, seed);
   writeFileSync(join(dir, "schema.ts"), after);
   return {
@@ -99,7 +99,7 @@ postgresTest(
   async () => {
     const env = await scratch(BEFORE_FK, AFTER_FK, ORPHANS);
     try {
-      const plan = okm(env.dir, ["migrate", "plan"], ENV);
+      const plan = await okm(env.dir, ["migrate", "plan"], ENV);
       const text = plan.stdout + plan.stderr;
       expect(text).toContain("3 rows in orders point at no customers row");
       expect(text).toContain("customerId=41 (2 rows)");
@@ -108,7 +108,7 @@ postgresTest(
       expect(text).not.toContain("customerId=1 ");
 
       const before = files(env.dir);
-      const refused = okm(env.dir, ["generate", "next"], ENV);
+      const refused = await okm(env.dir, ["generate", "next"], ENV);
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("OKM1560");
       expect(refused.stderr).toContain("3 rows in orders point at no customers row");
@@ -129,7 +129,7 @@ postgresTest(
   async () => {
     const env = await scratch(BEFORE_FK, AFTER_FK, ORPHANS);
     try {
-      const made = okm(
+      const made = await okm(
         env.dir,
         ["generate", "next", "--ack", "OKM1532=I will clean the orders before apply"],
         ENV,
@@ -138,7 +138,7 @@ postgresTest(
       expect(made.stderr).toContain("3 rows in orders point at no customers row");
       expect(written(env.dir)).toContain("-- okm-allow OKM1532: I will clean the orders");
 
-      const stopped = okm(env.dir, ["migrate", "apply"], ENV);
+      const stopped = await okm(env.dir, ["migrate", "apply"], ENV);
       expect(stopped.code).toBe(1);
       const text = stopped.stderr + stopped.stdout;
       expect(text).toContain("OKM1560");
@@ -149,7 +149,7 @@ postgresTest(
       expect(await query(env.url, "select count(*)::text from okm_history")).toBe("1");
 
       await query(env.url, 'delete from orders where "customerId" in (41, 42)');
-      const applied = okm(env.dir, ["migrate", "apply"], ENV);
+      const applied = await okm(env.dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(0);
       expect(await constraints(env.url, "orders")).toBe("1");
       expect(
@@ -167,12 +167,12 @@ postgresTest(
   async () => {
     const env = await scratch(BEFORE_FK, AFTER_FK, ORPHANS);
     try {
-      expect(okm(env.dir, ["generate", "next"], ENV).code).toBe(1);
+      expect((await okm(env.dir, ["generate", "next"], ENV)).code).toBe(1);
       await query(env.url, 'delete from orders where "customerId" in (41, 42)');
-      const made = okm(env.dir, ["generate", "next"], ENV);
+      const made = await okm(env.dir, ["generate", "next"], ENV);
       expect(made.code).toBe(0);
       expect(written(env.dir)).toContain("-- okm-allow OKM1532: checked at okm generate");
-      expect(okm(env.dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(env.dir, ["migrate", "apply"], ENV)).code).toBe(0);
     } finally {
       await env.close();
     }
@@ -182,9 +182,9 @@ postgresTest(
 postgresTest(gate, "a foreign key with 0 orphans needs no acknowledgement", async () => {
   const env = await scratch(BEFORE_FK, AFTER_FK, NO_ORPHANS);
   try {
-    const plan = okm(env.dir, ["migrate", "plan"], ENV);
+    const plan = await okm(env.dir, ["migrate", "plan"], ENV);
     expect(plan.stdout + plan.stderr).toContain("0 rows in orders point at no customers row");
-    const made = okm(env.dir, ["generate", "next"], ENV);
+    const made = await okm(env.dir, ["generate", "next"], ENV);
     expect(made.code).toBe(0);
     const file = written(env.dir);
     expect(file).toContain("-- okm-allow OKM1532: checked at okm generate: no stored row fails it");
@@ -192,7 +192,7 @@ postgresTest(gate, "a foreign key with 0 orphans needs no acknowledgement", asyn
     expect(file).toContain(
       'SHARE ROW EXCLUSIVE on "public"."orders"; SHARE ROW EXCLUSIVE on "public"."customers"',
     );
-    expect(okm(env.dir, ["migrate", "apply"], ENV).code).toBe(0);
+    expect((await okm(env.dir, ["migrate", "apply"], ENV)).code).toBe(0);
   } finally {
     await env.close();
   }
@@ -207,16 +207,20 @@ postgresTest(
     try {
       await holder.begin(async (tx) => {
         await tx.unsafe("lock table orders in access exclusive mode");
-        const plan = okm(env.dir, ["migrate", "plan"], ENV);
+        const plan = await okm(env.dir, ["migrate", "plan"], ENV);
         expect(plan.stdout + plan.stderr).toContain(
           "I could not count rows in orders that point at no customers row in 2 s",
         );
         // Unknown is not a refusal of its own: today's acknowledgement is asked for.
-        const refused = okm(env.dir, ["generate", "next"], ENV);
+        const refused = await okm(env.dir, ["generate", "next"], ENV);
         expect(refused.code).toBe(1);
         expect(refused.stderr).toContain("OKM1510");
         expect(refused.stderr).not.toContain("OKM1560");
-        const made = okm(env.dir, ["generate", "next", "--ack", "OKM1532=count timed out"], ENV);
+        const made = await okm(
+          env.dir,
+          ["generate", "next", "--ack", "OKM1532=count timed out"],
+          ENV,
+        );
         expect(made.code).toBe(0);
         expect(written(env.dir)).toContain("-- okm-allow OKM1532: count timed out");
       });
@@ -234,7 +238,7 @@ postgresTest(
   async () => {
     const env = await scratch(BEFORE_CHECK, AFTER_CHECK, FAILING_ROWS);
     try {
-      const plan = okm(env.dir, ["migrate", "plan"], ENV);
+      const plan = await okm(env.dir, ["migrate", "plan"], ENV);
       const text = plan.stdout + plan.stderr;
       expect(text).toContain('3 rows in tasks fail check "tasks_n_positive_check"');
       expect(text).toContain("id=7, id=9, id=12");
@@ -243,27 +247,27 @@ postgresTest(
       expect(text.replaceAll(env.dir, "")).not.toContain("-3");
 
       const before = files(env.dir);
-      const refused = okm(env.dir, ["generate", "next"], ENV);
+      const refused = await okm(env.dir, ["generate", "next"], ENV);
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("OKM1560");
       expect(refused.stderr).toContain("id=7, id=9, id=12");
       expect(refused.stderr).toContain('--ack OKM1531="<reason>"');
       expect(files(env.dir)).toEqual(before);
 
-      const made = okm(
+      const made = await okm(
         env.dir,
         ["generate", "next", "--ack", "OKM1531=fixing the rows later"],
         ENV,
       );
       expect(made.code).toBe(0);
-      const stopped = okm(env.dir, ["migrate", "apply"], ENV);
+      const stopped = await okm(env.dir, ["migrate", "apply"], ENV);
       expect(stopped.code).toBe(1);
       expect(stopped.stderr + stopped.stdout).toContain("3 rows in tasks fail check");
       expect(stopped.stderr + stopped.stdout).toContain("Nothing was changed.");
       expect(await constraints(env.url, "tasks")).toBe("0");
 
       await query(env.url, "update tasks set n = 0 where n < 0");
-      expect(okm(env.dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(env.dir, ["migrate", "apply"], ENV)).code).toBe(0);
       expect(await constraints(env.url, "tasks")).toBe("1");
     } finally {
       await env.close();
@@ -274,10 +278,10 @@ postgresTest(
 postgresTest(gate, "a new check no row fails needs no acknowledgement", async () => {
   const env = await scratch(BEFORE_CHECK, AFTER_CHECK, "insert into tasks (id, n) values (1, 5)");
   try {
-    const made = okm(env.dir, ["generate", "next"], ENV);
+    const made = await okm(env.dir, ["generate", "next"], ENV);
     expect(made.code).toBe(0);
     expect(written(env.dir)).toContain("-- okm-allow OKM1531: checked at okm generate");
-    expect(okm(env.dir, ["migrate", "apply"], ENV).code).toBe(0);
+    expect((await okm(env.dir, ["migrate", "apply"], ENV)).code).toBe(0);
   } finally {
     await env.close();
   }

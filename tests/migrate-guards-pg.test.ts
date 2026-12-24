@@ -25,7 +25,7 @@ import { applyRoles } from "../src/tooling/migrate/roles-cmd.js";
 import { seedProject } from "../src/tooling/migrate/seed.js";
 import { readTargetStatus, statusProjectRows, statusText } from "../src/tooling/migrate/status.js";
 import { driverUrl } from "../src/tooling/migrate/driver-url.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const { url, withPostgresSchema } = await createFileDatabase(gate);
@@ -285,7 +285,7 @@ postgresTest(
             "",
           ].join("\n"),
         );
-        const status = okm(cwd, ["migrate", "status"]);
+        const status = await okm(cwd, ["migrate", "status"]);
         expect(status.code).toBe(0);
         const note = status.stdout.split("\n").find((line) => line.startsWith("note:"));
         expect(note).toContain("note: apply is refused here: contract is blocked");
@@ -430,12 +430,12 @@ postgresTest(
           expect(statusText(rows[0] as NonNullable<(typeof rows)[0]>)).toContain(
             "behind by contract",
           );
-          const status = okm(cwd, ["migrate", "status"]);
+          const status = await okm(cwd, ["migrate", "status"]);
           expect(status.code).toBe(0);
           expect(status.stdout).toContain("behind by contract");
           const statusNote = status.stdout.split("\n").find((line) => line.startsWith("note:"));
           expect(statusNote).toContain(`note: apply is refused here: ${wanted.split(" ")[0]}`);
-          const json = okm(cwd, ["migrate", "status", "--json"]);
+          const json = await okm(cwd, ["migrate", "status", "--json"]);
           expect(json.code).toBe(0);
           const body = JSON.parse(json.stdout) as {
             ok: boolean;
@@ -447,7 +447,7 @@ postgresTest(
           if (label === "relabelled") {
             // The table still differs from the schema, as it did in 0.11.2: check fails with
             // the drift (OKM1520, exit 1), and the note that apply is refused follows.
-            const drifted = okm(cwd, ["check"]);
+            const drifted = await okm(cwd, ["check"]);
             expect(drifted.code).toBe(1);
             expect(drifted.stderr).toContain("OKM1520");
             expect(drifted.stderr).toContain(statusNote ?? "missing");
@@ -460,11 +460,11 @@ postgresTest(
             `note: apply is refused here: ${rows[0]?.applyRefusal?.message}`,
           );
           expect(checked.applyNote).toBe(statusNote);
-          const check = okm(cwd, ["check"]);
+          const check = await okm(cwd, ["check"]);
           expect(check.code).toBe(0);
           expect(check.stdout).toContain(statusNote ?? "missing");
           if (label === "unclassified") {
-            const checkJson = okm(cwd, ["check", "--json"]);
+            const checkJson = await okm(cwd, ["check", "--json"]);
             expect(checkJson.code).toBe(0);
             const checkBody = JSON.parse(checkJson.stdout) as {
               ok: boolean;
@@ -473,7 +473,7 @@ postgresTest(
             expect(checkBody.ok).toBe(true);
             expect(checkBody.data.applyRefusals).toEqual(body.data.applyRefusals);
           }
-          const cliApply = okm(cwd, ["migrate", "apply"]);
+          const cliApply = await okm(cwd, ["migrate", "apply"]);
           expect(cliApply.code).toBe(4);
           expect(cliApply.stderr).toContain("OKM1850");
           expect(cliApply.stderr).toContain(rows[0]?.applyRefusal?.message ?? "missing");
@@ -493,7 +493,7 @@ postgresTest(
             "",
           ].join("\n"),
         );
-        const plain = okm(cwd, ["migrate", "status"]);
+        const plain = await okm(cwd, ["migrate", "status"]);
         expect(plain.code).toBe(0);
         expect(plain.stdout).not.toContain("note:");
         const rows = await statusProjectRows(cwd, { allowProtected: false, allowPooler: false });

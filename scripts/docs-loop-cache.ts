@@ -36,6 +36,7 @@ type CacheFile = {
 /** The files the loop runs besides `src/` and `packages/harness/`, and what it imports from them. */
 const LOOP_ROOTS = [
   "tests/docs-examples-pg.test.ts",
+  "tests/docs-examples.worker.ts",
   "tests/closed-loop.ts",
   "site/lib/handbook-fences.ts",
 ] as const;
@@ -82,7 +83,7 @@ const CODE_DIRECTORIES = ["src", "packages/harness"] as const;
  * What can change the output of a docs program, as paths from the repository root.
  *
  * The cache key hashes these, and the CI path filter starts the loop on a pull request that touches
- * one. `directories` holds all of `src/` (the CLI the loop spawns and the packages the programs
+ * one. `directories` holds all of `src/` (the CLI the loop runs and the packages the programs
  * import) and `packages/harness/`. `files` holds the loop's own import closure and the config files.
  * The handbook pages are not here: the key hashes the program and its fences instead.
  *

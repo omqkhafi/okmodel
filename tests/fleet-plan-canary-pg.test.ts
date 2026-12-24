@@ -15,7 +15,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -65,47 +65,53 @@ postgresTest(
         `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", fleet: { targets: ${JSON.stringify(record)}, canary: 1 } });\n`,
       );
       writeFileSync(join(dir, "schema.ts"), notes(""));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
 
-      expect(okm(dir, ["migrate", "plan", "--fleet", "--out", "fleet.plan.json"], ENV).code).toBe(
-        0,
-      );
+      expect(
+        (await okm(dir, ["migrate", "plan", "--fleet", "--out", "fleet.plan.json"], ENV)).code,
+      ).toBe(0);
       const plan = JSON.parse(readFileSync(join(dir, "fleet.plan.json"), "utf8")) as {
         canary: string;
       };
       const canary = plan.canary;
       const other = canary === "acme" ? "beta" : "acme";
-      const wave = okm(dir, ["migrate", "apply", "--fleet", "--group", "canary"], ENV);
+      const wave = await okm(dir, ["migrate", "apply", "--fleet", "--group", "canary"], ENV);
       expect(wave.code).toBe(0);
       expect(wave.stdout).toContain(`${canary}  applied`);
 
-      const rest = okm(dir, ["migrate", "apply", "--fleet", "--plan-file", "fleet.plan.json"], ENV);
+      const rest = await okm(
+        dir,
+        ["migrate", "apply", "--fleet", "--plan-file", "fleet.plan.json"],
+        ENV,
+      );
       expect(rest.stderr + rest.stdout).not.toContain("OKM1933");
       expect(rest.code).toBe(0);
       expect(rest.stdout).toContain(`${canary}  skipped, already applied`);
       expect(rest.stdout).toContain(`${other}  applied`);
 
-      const status = okm(dir, ["migrate", "status", "--fleet"], ENV);
+      const status = await okm(dir, ["migrate", "status", "--fleet"], ENV);
       expect(status.stdout).not.toContain("provisioned@");
       expect(rows(status.stdout).get("acme")?.at(-1)).toBe("0001_init");
       expect(rows(status.stdout).get("beta")?.at(-1)).toBe("0001_init");
 
       // A second round: the plan sees both at 0001 and one change after it.
       writeFileSync(join(dir, "schema.ts"), notes(", body: t.text().nullable()"));
-      expect(okm(dir, ["generate", "body"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "plan", "--fleet", "--out", "second.plan.json"], ENV).code).toBe(
-        0,
-      );
+      expect((await okm(dir, ["generate", "body"], ENV)).code).toBe(0);
+      expect(
+        (await okm(dir, ["migrate", "plan", "--fleet", "--out", "second.plan.json"], ENV)).code,
+      ).toBe(0);
       const second = JSON.parse(readFileSync(join(dir, "second.plan.json"), "utf8")) as {
         canary: string;
       };
-      expect(okm(dir, ["migrate", "apply", "--fleet", "--group", "canary"], ENV).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply", "--fleet", "--group", "canary"], ENV)).code).toBe(
+        0,
+      );
       const changed = second.canary === "acme" ? beta : acme;
       await sqlOn(
         changed.url,
         "update okm_meta set catalog_hash = 'changed after the plan' where id = 'head'",
       );
-      const refused = okm(
+      const refused = await okm(
         dir,
         ["migrate", "apply", "--fleet", "--plan-file", "second.plan.json"],
         ENV,

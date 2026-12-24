@@ -4,7 +4,6 @@
  * the in-process run blocks every socket.
  */
 
-import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
@@ -29,6 +28,7 @@ import { schemaFor, schemaProblems } from "../src/tooling/cli/schema.js";
 import { readPackageVersion } from "../src/tooling/cli/version.js";
 import { BUNDLE_FORMAT, DEFAULT_BUNDLE_PATH } from "../src/tooling/migrate/doctor-bundle.js";
 import { run } from "../src/tooling/migrate/commands.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
 
@@ -56,7 +56,10 @@ const SECRET_ENV: Readonly<Record<string, string>> = {
 
 type Fixture = { readonly dir: string; readonly out: string };
 
-function fixture(options?: { readonly broken?: boolean; readonly bare?: boolean }): Fixture {
+async function fixture(options?: {
+  readonly broken?: boolean;
+  readonly bare?: boolean;
+}): Promise<Fixture> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "okm-bundle-")));
   if (options?.bare === true) return { dir, out: join(dir, DEFAULT_BUNDLE_PATH) };
   const schema =
@@ -88,7 +91,7 @@ function fixture(options?: { readonly broken?: boolean; readonly bare?: boolean 
   );
   mkdirSync(join(dir, "migrations"));
   if (options?.broken !== true) {
-    expect(okm(["generate", "init"], dir).code).toBe(0);
+    expect((await okm(["generate", "init"], dir)).code).toBe(0);
     const sql = readdirSync(join(dir, "migrations")).find((file) => file.endsWith(".sql")) ?? "";
     expect(sql).not.toBe("");
     appendFileSync(join(dir, "migrations", sql), "-- 4111-1111-1111-1111 zq_ledger_table\n");
@@ -110,13 +113,10 @@ function fixture(options?: { readonly broken?: boolean; readonly bare?: boolean 
   return { dir, out: join(dir, DEFAULT_BUNDLE_PATH) };
 }
 
-function okm(args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>) {
-  const proc = spawnSync("bun", [join(root, "src/tooling/cli.ts"), ...args], {
-    cwd,
-    encoding: "utf8",
-    env: { ...process.env, ...SECRET_ENV, ...env },
-  });
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+async function okm(args: readonly string[], cwd: string, env?: Readonly<Record<string, string>>) {
+  // The bin's runtime loads `.env` into the environment, so the fixture's value is set as it would be.
+  const dotenv = { SECRET: "zq_dotenv_secret_c19d" };
+  return runOkmStreams(cwd, args, { ...process.env, ...dotenv, ...SECRET_ENV, ...env });
 }
 
 function read(path: string): string {
@@ -138,10 +138,10 @@ function scan(text: string, dir: string): readonly string[] {
   return needles.filter((needle) => needle.length > 1 && text.includes(needle));
 }
 
-test("the bundle has the documented top-level keys and matches its schema", () => {
-  const fx = fixture();
+test("the bundle has the documented top-level keys and matches its schema", async () => {
+  const fx = await fixture();
   try {
-    const result = okm(["doctor", "--bundle"], fx.dir);
+    const result = await okm(["doctor", "--bundle"], fx.dir);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(`wrote ${DEFAULT_BUNDLE_PATH}`);
     expect(result.stderr).toBe("");
@@ -180,15 +180,15 @@ test("the bundle has the documented top-level keys and matches its schema", () =
   }
 });
 
-test("the bundle holds no secret, name, SQL, or path outside the project", () => {
-  const fx = fixture();
+test("the bundle holds no secret, name, SQL, or path outside the project", async () => {
+  const fx = await fixture();
   try {
-    const result = okm(["doctor", "--bundle"], fx.dir);
+    const result = await okm(["doctor", "--bundle"], fx.dir);
     expect(result.code).toBe(0);
     const text = read(fx.out);
     expect(scan(text, fx.dir)).toEqual([]);
     expect(scan(`${result.stdout}${result.stderr}`, fx.dir)).toEqual([]);
-    const json = okm(["doctor", "--bundle", "--json", "--out", "-"], fx.dir);
+    const json = await okm(["doctor", "--bundle", "--json", "--out", "-"], fx.dir);
     expect(json.code).toBe(0);
     expect(scan(json.stdout, fx.dir)).toEqual([]);
     for (const value of Object.values(SECRET_ENV)) expect(text).not.toContain(value);
@@ -209,12 +209,12 @@ test("the bundle holds no secret, name, SQL, or path outside the project", () =>
   }
 });
 
-test("the same project writes the same bytes, with sorted keys", () => {
-  const fx = fixture();
+test("the same project writes the same bytes, with sorted keys", async () => {
+  const fx = await fixture();
   try {
-    expect(okm(["doctor", "--bundle"], fx.dir).code).toBe(0);
+    expect((await okm(["doctor", "--bundle"], fx.dir)).code).toBe(0);
     const first = read(fx.out);
-    expect(okm(["doctor", "--bundle", "--force-file"], fx.dir).code).toBe(0);
+    expect((await okm(["doctor", "--bundle", "--force-file"], fx.dir)).code).toBe(0);
     expect(read(fx.out)).toBe(first);
     expect(keysSorted(JSON.parse(first))).toBe(true);
     expect(first.endsWith("\n")).toBe(true);
@@ -224,10 +224,10 @@ test("the same project writes the same bytes, with sorted keys", () => {
   }
 });
 
-test("check results list every rule, and the loose table fails OKM2102", () => {
-  const fx = fixture();
+test("check results list every rule, and the loose table fails OKM2102", async () => {
+  const fx = await fixture();
   try {
-    expect(okm(["doctor", "--bundle"], fx.dir).code).toBe(0);
+    expect((await okm(["doctor", "--bundle"], fx.dir)).code).toBe(0);
     const bundle = JSON.parse(read(fx.out)) as {
       readonly checks: {
         readonly codes: readonly string[];
@@ -247,10 +247,10 @@ test("check results list every rule, and the loose table fails OKM2102", () => {
   }
 });
 
-test("a schema that does not load still writes a bundle with a closed code", () => {
-  const fx = fixture({ broken: true });
+test("a schema that does not load still writes a bundle with a closed code", async () => {
+  const fx = await fixture({ broken: true });
   try {
-    const result = okm(["doctor", "--bundle"], fx.dir);
+    const result = await okm(["doctor", "--bundle"], fx.dir);
     expect(result.code).toBe(0);
     const text = read(fx.out);
     expect(scan(text, fx.dir)).toEqual([]);
@@ -266,10 +266,10 @@ test("a schema that does not load still writes a bundle with a closed code", () 
   }
 });
 
-test("a directory with no project still writes a bundle", () => {
-  const fx = fixture({ bare: true });
+test("a directory with no project still writes a bundle", async () => {
+  const fx = await fixture({ bare: true });
   try {
-    const result = okm(["doctor", "--bundle"], fx.dir);
+    const result = await okm(["doctor", "--bundle"], fx.dir);
     expect(result.code).toBe(0);
     const bundle = JSON.parse(read(fx.out)) as {
       readonly config: { readonly found: boolean; readonly file: string | null };
@@ -284,8 +284,8 @@ test("a directory with no project still writes a bundle", () => {
   }
 });
 
-test("a package inside a workspace reports the monorepo layout", () => {
-  const fx = fixture({ bare: true });
+test("a package inside a workspace reports the monorepo layout", async () => {
+  const fx = await fixture({ bare: true });
   try {
     writeFileSync(join(fx.dir, "package.json"), JSON.stringify({ workspaces: ["packages/*"] }));
     writeFileSync(join(fx.dir, "pnpm-lock.yaml"), "");
@@ -293,7 +293,7 @@ test("a package inside a workspace reports the monorepo layout", () => {
     mkdirSync(app, { recursive: true });
     writeFileSync(join(app, "package.json"), JSON.stringify({ name: "zq-app" }));
     writeFileSync(join(app, "okmodel.config.ts"), "export default {};\n");
-    const result = okm(["doctor", "--bundle"], app);
+    const result = await okm(["doctor", "--bundle"], app);
     expect(result.code).toBe(0);
     const text = read(join(app, DEFAULT_BUNDLE_PATH));
     expect(scan(text, fx.dir)).toEqual([]);
@@ -307,36 +307,36 @@ test("a package inside a workspace reports the monorepo layout", () => {
   }
 });
 
-test("an existing file is refused without --force-file", () => {
-  const fx = fixture();
+test("an existing file is refused without --force-file", async () => {
+  const fx = await fixture();
   try {
-    expect(okm(["doctor", "--bundle"], fx.dir).code).toBe(0);
+    expect((await okm(["doctor", "--bundle"], fx.dir)).code).toBe(0);
     writeFileSync(fx.out, "kept\n");
-    const refused = okm(["doctor", "--bundle"], fx.dir);
+    const refused = await okm(["doctor", "--bundle"], fx.dir);
     expect(refused.code).toBe(4);
     expect(refused.stderr).toContain("OKM1855");
     expect(refused.stderr).toContain("already exists");
     expect(refused.stderr).toContain("--force-file");
     expect(read(fx.out)).toBe("kept\n");
-    const json = okm(["doctor", "--bundle", "--json"], fx.dir);
+    const json = await okm(["doctor", "--bundle", "--json"], fx.dir);
     expect(json.code).toBe(4);
     expect(JSON.parse(json.stdout).errors[0].code).toBe("OKM1855");
     expect(read(fx.out)).toBe("kept\n");
-    expect(okm(["doctor", "--bundle", "--force-file"], fx.dir).code).toBe(0);
+    expect((await okm(["doctor", "--bundle", "--force-file"], fx.dir)).code).toBe(0);
     expect(read(fx.out)).not.toBe("kept\n");
   } finally {
     rmSync(fx.dir, { recursive: true, force: true });
   }
 });
 
-test("a symlink at the bundle path that leaves the project is not followed", () => {
-  const fx = fixture();
+test("a symlink at the bundle path that leaves the project is not followed", async () => {
+  const fx = await fixture();
   const outside = mkdtempSync(join(tmpdir(), "okm-bundle-out-"));
   const target = join(outside, "escaped.json");
   writeFileSync(target, "secret\n");
   try {
     symlinkSync(target, fx.out);
-    const escaped = okm(["doctor", "--bundle", "--force-file"], fx.dir);
+    const escaped = await okm(["doctor", "--bundle", "--force-file"], fx.dir);
     expect(escaped.code).not.toBe(0);
     expect(escaped.stderr).toContain("symlink");
     expect(read(target)).toBe("secret\n");
@@ -345,7 +345,7 @@ test("a symlink at the bundle path that leaves the project is not followed", () 
     const inside = join(fx.dir, ".okm", "inside.json");
     writeFileSync(inside, "old\n");
     symlinkSync(inside, fx.out);
-    expect(okm(["doctor", "--bundle", "--force-file"], fx.dir).code).toBe(0);
+    expect((await okm(["doctor", "--bundle", "--force-file"], fx.dir)).code).toBe(0);
     expect(read(inside)).toContain("bundleFormat");
   } finally {
     rmSync(fx.dir, { recursive: true, force: true });
@@ -353,14 +353,14 @@ test("a symlink at the bundle path that leaves the project is not followed", () 
   }
 });
 
-test("--out sets the path, and --json keeps the envelope free of a target", () => {
-  const fx = fixture();
+test("--out sets the path, and --json keeps the envelope free of a target", async () => {
+  const fx = await fixture();
   try {
-    const custom = okm(["doctor", "--bundle", "--out", "sent/bundle.json"], fx.dir);
+    const custom = await okm(["doctor", "--bundle", "--out", "sent/bundle.json"], fx.dir);
     expect(custom.code).toBe(0);
     expect(existsSync(join(fx.dir, "sent/bundle.json"))).toBe(true);
     expect(existsSync(fx.out)).toBe(false);
-    const json = okm(["doctor", "--bundle", "--json", "--out", "second.json"], fx.dir);
+    const json = await okm(["doctor", "--bundle", "--json", "--out", "second.json"], fx.dir);
     expect(json.code).toBe(0);
     const envelope = JSON.parse(json.stdout) as {
       readonly command: string;
@@ -381,7 +381,7 @@ test("--out sets the path, and --json keeps the envelope free of a target", () =
 });
 
 test("the bundle runs with every socket blocked", async () => {
-  const fx = fixture();
+  const fx = await fixture();
   const connect = net.connect;
   const create = net.createConnection;
   const fetched = globalThis.fetch;
@@ -420,23 +420,23 @@ test("the bundle module imports no adapter, driver, or network module", () => {
   }
 });
 
-test("flags that do not fit --bundle are usage errors, and plain doctor is unchanged", () => {
-  const fx = fixture();
+test("flags that do not fit --bundle are usage errors, and plain doctor is unchanged", async () => {
+  const fx = await fixture();
   try {
-    const code = okm(["doctor", "--bundle", "OKM1020"], fx.dir);
+    const code = await okm(["doctor", "--bundle", "OKM1020"], fx.dir);
     expect(code.code).toBe(2);
     expect(code.stderr).toContain("--bundle does not take an error code");
-    const target = okm(["doctor", "--bundle", "--target", "default"], fx.dir);
+    const target = await okm(["doctor", "--bundle", "--target", "default"], fx.dir);
     expect(target.code).toBe(2);
     expect(target.stderr).toContain("--bundle does not connect");
-    const force = okm(["doctor", "--force-file"], fx.dir);
+    const force = await okm(["doctor", "--force-file"], fx.dir);
     expect(force.code).toBe(2);
     expect(force.stderr).toContain("--force-file needs --bundle");
-    const out = okm(["doctor", "--out", "x.json"], fx.dir);
+    const out = await okm(["doctor", "--out", "x.json"], fx.dir);
     expect(out.code).toBe(2);
     expect(out.stderr).toContain("--out needs --json");
     expect(existsSync(fx.out)).toBe(false);
-    const explained = okm(["doctor", "OKM1020"], fx.dir);
+    const explained = await okm(["doctor", "OKM1020"], fx.dir);
     expect(explained.code).toBe(0);
     expect(explained.stdout).toContain("OKM1020");
     const parsed = parseCli(["doctor", "--bundle", "--force-file", "--out", "b.json"]);

@@ -16,7 +16,9 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { hasPty, okm, okmPty, stripAnsi } from "./cli-output-harness.js";
+// `okmPty` starts real processes: a cancel is typed on a terminal and ends the run.
+import { hasPty, okmPty, stripAnsi } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -63,8 +65,8 @@ async function cancelledAt(scenario: Scenario): Promise<void> {
   try {
     writeFileSync(join(cwd, "okmodel.config.ts"), configText(database.url));
     writeFileSync(join(cwd, "schema.ts"), schemaText(scenario.before));
-    expect(okm(cwd, ["generate", "init"]).code).toBe(0);
-    expect(okm(cwd, ["migrate", "apply"]).code).toBe(0);
+    expect((await okm(cwd, ["generate", "init"])).code).toBe(0);
+    expect((await okm(cwd, ["migrate", "apply"])).code).toBe(0);
     await sql.unsafe("insert into tasks (id) select n from generate_series(1, 5) as n");
     writeFileSync(join(cwd, "schema.ts"), schemaText(scenario.after));
     const before = readdirSync(join(cwd, "migrations")).sort();
