@@ -1,7 +1,8 @@
 /**
  * Distance, similarity, and headline compile next to `matches` and `relevance`.
  *
- * Existing `ts_rank` text stays as it was. `rank: "cover"` is the only new form.
+ * Both rank functions read the query in a scalar subquery. `any-word` is the
+ * same query in `where`, the rank, and `headline`.
  */
 
 import { expect, test } from "bun:test";
@@ -152,7 +153,9 @@ test("relevance without rank stays ts_rank, and cover is ts_rank_cd", async () =
       limit: 1,
     }),
   );
-  expect(plain.text).toContain(`order by ts_rank(t."document", websearch_to_tsquery($1)) desc`);
+  expect(plain.text).toContain(
+    `order by ts_rank(t."document", (select websearch_to_tsquery($1))) desc`,
+  );
   expect(plain.text.includes("ts_rank_cd")).toBe(false);
 
   const cover = await sql(
@@ -162,7 +165,7 @@ test("relevance without rank stays ts_rank, and cover is ts_rank_cd", async () =
     }),
   );
   expect(cover.text).toContain(
-    `order by ts_rank_cd(t."document", websearch_to_tsquery($1::regconfig, $2)) desc`,
+    `order by ts_rank_cd(t."document", (select websearch_to_tsquery($1::regconfig, $2))) desc`,
   );
   expect(cover.params).toEqual(["english", "fast orm", "1"]);
 });
@@ -234,4 +237,31 @@ test("a missing text distance or similarity is the extension error", () => {
     new DriverError("function similarity(integer, unknown) does not exist", { sqlstate: "42883" }),
   );
   expect(integer.code).not.toBe("OKM1811");
+});
+
+test("headline reads the any-word query with and without a language", async () => {
+  const db = await connectPglite(stub(), { schema: app });
+  const plain = await sql(
+    db.articles.find({
+      select: { snippet: headline("body", matches("fast orm", { match: "any-word" })) },
+      limit: 1,
+    }),
+  );
+  expect(plain.text).toContain(
+    `ts_headline(current_setting('default_text_search_config')::regconfig, t."body", replace(plainto_tsquery($1)::text, ' & ', ' | ')::tsquery) as "snippet"`,
+  );
+  expect(plain.params).toEqual(["fast orm", "1"]);
+
+  const english = await sql(
+    db.articles.find({
+      select: {
+        snippet: headline("body", matches("fast orm", { match: "any-word", language: "english" })),
+      },
+      limit: 1,
+    }),
+  );
+  expect(english.text).toContain(
+    `ts_headline($1::regconfig, t."body", replace(plainto_tsquery($2::regconfig, $3)::text, ' & ', ' | ')::tsquery) as "snippet"`,
+  );
+  expect(english.params).toEqual(["english", "english", "fast orm", "1"]);
 });

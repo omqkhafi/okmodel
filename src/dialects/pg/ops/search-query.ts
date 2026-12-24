@@ -9,7 +9,13 @@ import { closedKeys, refuseValue } from "../../../contracts/option.js";
 import type { MatchValue, SearchMatch } from "../operators.js";
 
 /** The ways a search text is read. */
-export const MATCHES: readonly SearchMatch[] = ["natural", "all-words", "phrase", "advanced"];
+export const MATCHES: readonly SearchMatch[] = [
+  "natural",
+  "any-word",
+  "all-words",
+  "phrase",
+  "advanced",
+];
 
 /** Options `matches` and `relevance` take. */
 export type SearchOptions = {
@@ -38,7 +44,7 @@ export function checkSearchOptions(
       where,
       "the option `match`",
       match,
-      'Pass match: "natural", "all-words", "phrase", or "advanced", or leave match out.',
+      'Pass match: "natural", "any-word", "all-words", "phrase", or "advanced", or leave match out.',
     );
   }
   if (language !== undefined && typeof language !== "string") {

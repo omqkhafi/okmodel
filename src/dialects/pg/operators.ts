@@ -127,10 +127,11 @@ export type Path<V extends string | number | boolean> = Tagged<"path", PathValue
 /**
  * How search text is matched.
  *
- * `natural` is web-search style. `all-words` requires every word. `phrase`
- * keeps the words in order. `advanced` is PostgreSQL query syntax.
+ * `natural` is web-search style. `any-word` requires at least one word, and
+ * `all-words` requires every word. `phrase` keeps the words in order.
+ * `advanced` is PostgreSQL query syntax.
  */
-export type SearchMatch = "natural" | "all-words" | "phrase" | "advanced";
+export type SearchMatch = "natural" | "any-word" | "all-words" | "phrase" | "advanced";
 
 /** Text to look for, how to match it, and the text search language when one was passed. */
 export type MatchValue = {
