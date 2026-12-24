@@ -10,6 +10,7 @@ import { assertIdentifier } from "../../contracts/catalog/identifier.js";
 import { closedKeys } from "../../contracts/option.js";
 import { OkmError } from "../../contracts/error.js";
 import { refuseTenant } from "./refuse.js";
+import { closedTables } from "./closed.js";
 import { ColumnBuilder, retarget, type ReferenceModifier } from "../../dialects/pg/column.js";
 import { assertTenantKeyType, tenantKey, tenantWire, type TenantKeyType } from "./key-type.js";
 import { definition, refuseGlobalTenantIndexes } from "../../dialects/pg/misuse.js";
@@ -87,6 +88,7 @@ export function compositeTenancy<
   const tenants = new Set<string>();
   const globals = new Map<string, string>();
   const exemptions = new Map<string, { name: string; reason: string }[]>();
+  const unscoped = closedTables();
   const encodeKey = (name: string, value: string): string => {
     const at = keys.indexOf(name);
     const encode = at < 0 ? undefined : encodes[at];
@@ -104,7 +106,7 @@ export function compositeTenancy<
       tenants.clear();
       globals.clear();
       exemptions.clear();
-      return rewriteTables(
+      const next = rewriteTables(
         keys,
         columns,
         encodes,
@@ -116,9 +118,12 @@ export function compositeTenancy<
         prefixIndexes,
         names,
       );
+      unscoped.collect(tables, tenants);
+      return next;
     },
     column: () => columns[0] ?? tenantKey(input.type).column,
     predicate(spec) {
+      unscoped.refuse(spec.table, spec.scope);
       return writePredicate(keys, tenants, spec, encodeKey);
     },
     guard(table, field, kind) {
@@ -168,6 +173,8 @@ export function compositeTenancy<
       refuseTenant("OKM1701", `Table ${table} is tenant-scoped. Call for({ ${keys.join(", ")} }).`);
     },
   };
+  // `adhoc()` reads this: a typed-in text never reaches `predicate`.
+  Object.assign(api, { closed: unscoped.closed });
   return api as ColumnTenancy & {
     readonly key: Keys[number];
     readonly keys: Keys;
@@ -283,7 +290,7 @@ function rewriteTenant(
   const named = options?.unique;
   if (named !== undefined) {
     for (const [name, fields] of Object.entries(named)) {
-      unique[name] = covers(fields, keys) ? fields : [...keys, ...fields];
+      unique[name] = covers(fields, keys) ? fields : [...missing(keys, fields), ...fields];
     }
   }
   const notes: { name: string; reason: string }[] = [];
@@ -324,7 +331,9 @@ function rewriteTenant(
   }
   const primary = primaryFields(item);
   const primaryKey =
-    primary.length > 0 && !covers(primary, keys) ? [...primary, ...keys] : undefined;
+    primary.length > 0 && !covers(primary, keys)
+      ? [...primary, ...missing(keys, primary)]
+      : undefined;
   const declared = extras.get(item.name);
   if (declared !== undefined && declared.length > 0) {
     const named = declared.join("_");
@@ -359,8 +368,12 @@ function rewriteTenant(
 }
 
 function covers(fields: readonly string[], keys: readonly string[]): boolean {
-  for (const key of keys) if (!fields.includes(key)) return false;
-  return true;
+  return missing(keys, fields).length === 0;
+}
+
+/** The keys a column list does not name. A key the author named stays where it is. */
+function missing(keys: readonly string[], fields: readonly string[]): readonly string[] {
+  return keys.filter((key) => !fields.includes(key));
 }
 
 function tenantClear(reference: ReferenceModifier, keys: readonly string[]): string | undefined {
@@ -407,9 +420,9 @@ function widenReference(
   const remote = reference.columns ?? (target === undefined ? undefined : primaryFields(target));
   if (remote === undefined || remote.length === 0) return undefined;
   const along = [...(reference.along ?? [])];
-  let columns = remote;
-  if (!covers(remote, keys)) columns = [...remote, ...keys];
-  for (const key of keys) if (!along.includes(key)) along.push(key);
+  const columns = [...remote, ...missing(keys, remote)];
+  // `along` pairs with the referenced columns by position, so it takes their order.
+  for (const name of columns) if (keys.includes(name) && !along.includes(name)) along.push(name);
   if (covers(remote, keys) && covers(reference.along ?? [], keys)) return undefined;
   return { ...reference, columns, along };
 }

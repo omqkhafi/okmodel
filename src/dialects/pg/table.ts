@@ -425,7 +425,7 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
    * `false` forbids `unscoped()` on this table.
    *
    * Under `rlsTenancy` the `{table}_unscoped_select` policy is not generated and the
-   * startup check expects it absent. Under either tenancy a call on `unscoped()` that
+   * startup check expects it absent. Under every tenancy a call on `unscoped()` that
    * touches the table throws OKM1703 before it reaches the database. Only `false` is accepted:
    * omit the option to keep today's behaviour.
    */

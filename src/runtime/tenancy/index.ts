@@ -9,7 +9,8 @@
 import { assertIdentifier } from "../../contracts/catalog/identifier.js";
 import { closedKeys } from "../../contracts/option.js";
 import { OkmError } from "../../contracts/error.js";
-import { refuseHatch, refuseTenant } from "./refuse.js";
+import { refuseTenant } from "./refuse.js";
+import { closedTables } from "./closed.js";
 import { ColumnBuilder, retarget, type ReferenceModifier } from "../../dialects/pg/column.js";
 import { assertTenantKeyType, tenantKey, tenantWire, type TenantKeyType } from "./key-type.js";
 import { definition, refuseGlobalTenantIndexes } from "../../dialects/pg/misuse.js";
@@ -37,7 +38,6 @@ type TableOptions = {
   readonly unique?: Readonly<Record<string, readonly string[]>>;
   readonly primaryKey?: readonly string[];
   readonly tenantIndexes?: boolean;
-  readonly unscoped?: false;
   readonly indexes?: (columns: Readonly<Record<string, { readonly name: string }>>) => readonly {
     readonly columns: readonly string[];
     readonly expression?: string;
@@ -113,8 +113,7 @@ export function columnTenancy<const Key, const Type extends TenantKeyType>(input
   const tenants = new Set<string>();
   const globals = new Map<string, string>();
   const exemptions = new Map<string, { name: string; reason: string }[]>();
-  /** Tenant tables declared `unscoped: false`. */
-  const closed = new Set<string>();
+  const unscoped = closedTables();
   const api: ColumnTenancy & { readonly key: string } = {
     key,
     type: input.type,
@@ -123,7 +122,6 @@ export function columnTenancy<const Key, const Type extends TenantKeyType>(input
       tenants.clear();
       globals.clear();
       exemptions.clear();
-      closed.clear();
       const next = rewriteTables(
         key,
         column,
@@ -136,27 +134,12 @@ export function columnTenancy<const Key, const Type extends TenantKeyType>(input
         prefixIndexes,
         names,
       );
-      for (const item of tables) {
-        if ((item.options as TableOptions | undefined)?.unscoped !== false) continue;
-        if (!tenants.has(item.name)) {
-          definition(
-            `Table ${item.name} sets unscoped: false, and the table is not a tenant table. Only a tenant table has an unscoped read to forbid.`,
-          );
-        }
-        closed.add(item.name);
-      }
+      unscoped.collect(tables, tenants);
       return next;
     },
     column: () => column,
     predicate(spec) {
-      if (spec.scope !== undefined && "unscoped" in spec.scope && closed.has(spec.table)) {
-        refuseHatch(
-          `Table ${spec.table} is declared unscoped: false, so unscoped() cannot read or write it.`,
-          "Use for({ ... }) to read this table as one tenant.",
-          { hatch: "unscoped" },
-          spec.table,
-        );
-      }
+      unscoped.refuse(spec.table, spec.scope);
       return writePredicate(key, tenants, spec, encode);
     },
     guard(table, field, kind) {
@@ -207,7 +190,7 @@ export function columnTenancy<const Key, const Type extends TenantKeyType>(input
     },
   };
   // `adhoc()` reads this: a typed-in text never reaches `predicate`.
-  Object.assign(api, { closed });
+  Object.assign(api, { closed: unscoped.closed });
   return api as ColumnTenancy & {
     readonly key: Key extends string ? Key : string;
     readonly type: Type;

@@ -720,7 +720,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1703",
     title: "Escape hatch refused",
     summary:
-      "A cross-tenant read was refused. Either the session's hatch list does not include the caller's kind, or the table is declared with the cross-tenant read turned off. On a column tenancy, adhoc() is refused too while any table is declared so. The error is kind forbidden with reason hatch, and fields() has the hatch and the kind. Nothing reached the database.",
+      "A cross-tenant read was refused. Either the session's hatch list does not include the caller's kind, or the table is declared with the cross-tenant read turned off. On a column or composite tenancy, adhoc() is refused too while any table is declared so. The error is kind forbidden with reason hatch, and fields() has the hatch and the kind. Nothing reached the database.",
     fix: "Call the hatch only from a caller whose kind the session lists, with db.with({ kind }) first. A table declared with the read turned off has none: use for({ tenantId }).",
   },
   {

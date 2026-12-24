@@ -76,7 +76,7 @@ The first query checks the roles. A superuser, a table owner, or `BYPASSRLS` wit
 
 `adhoc(text, { limit })` runs one `SELECT`, `WITH`, `VALUES`, or `TABLE` statement, returns at most `limit` rows (1000 when absent), and rolls back. A second statement, a data-modifying `WITH`, `SET`, `DO`, `COPY`, and any write are OKM1713. Cells are text. A login that can execute `dblink` or `postgres_fdw` functions gets OKM1712, because those write through a second connection.
 
-### On a column tenancy
+### On a column or composite tenancy
 
 Under `rlsTenancy` the database filters the statement, on every client. A column or composite tenancy filters in the client, which cannot filter a text. There `adhoc` runs only on `unscoped(reason)`, and it reads every tenant, as a typed read on that client does:
 
@@ -103,7 +103,7 @@ export async function count(url: string, tenantId: string) {
 }
 ```
 
-On a column tenancy, a schema with a table declared `unscoped: false` has no `adhoc` (OKM1703), because OKModel does not read the text to see which tables it names.
+On either of those, a schema with a table declared `unscoped: false` has no `adhoc` (OKM1703), because OKModel does not read the text to see which tables it names.
 
 Know what it does not do.
 
