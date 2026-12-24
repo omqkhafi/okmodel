@@ -21,6 +21,8 @@ const gate = await loadPostgresGate();
 const root = repoRoot();
 
 const PINNED = '{ version: "1.6" }';
+/** Installs the version {@link PINNED} names. A server's default is newer from 18 on. */
+const INSTALL_PINNED = "create extension citext version '1.6'";
 
 postgresTest(
   gate,
@@ -41,7 +43,7 @@ postgresTest(
   gate,
   "citext the admin installed in the declared schema is used as it is",
   async () => {
-    await withTarget(PINNED, ["create extension citext"], async (target) => {
+    await withTarget(PINNED, [INSTALL_PINNED], async (target) => {
       await passes(target);
       expect(await target.installed("citext")).toEqual(["public 1.6"]);
     });
@@ -75,7 +77,7 @@ postgresTest(
   async () => {
     const admin = [
       "create schema ext",
-      "create extension citext schema ext",
+      `${INSTALL_PINNED} schema ext`,
       "grant usage on schema ext to public",
     ];
     await withTarget("", admin, async (target) => {
@@ -104,7 +106,9 @@ postgresTest(
   async () => {
     await withTarget('{ namespace: "ext" }', [], async (target) => {
       expect((await target.okm("push")).status).toBe(0);
-      expect(await target.installed("citext")).toEqual(["ext 1.6"]);
+      // No pin, so the role installed the server's default version.
+      const installed = [`ext ${await defaultVersion("citext")}`];
+      expect(await target.installed("citext")).toEqual(installed);
       target.declare("");
       // The role owns the extension, and the bootstrap superuser owns its types.
       for (const command of ["check", "push"]) {
@@ -114,7 +118,7 @@ postgresTest(
         expect(ran.out).toContain("have a superuser move it");
         expect(ran.out).not.toContain("must be owner");
       }
-      expect(await target.installed("citext")).toEqual(["ext 1.6"]);
+      expect(await target.installed("citext")).toEqual(installed);
     });
   },
   120_000,
@@ -178,6 +182,20 @@ postgresTest(
   },
   120_000,
 );
+
+/** The version `create extension` installs when none is named. */
+async function defaultVersion(name: string): Promise<string> {
+  const cluster = openPostgres();
+  try {
+    const [row] = await cluster<{ version: string }[]>`
+      select default_version as version from pg_available_extensions where name = ${name}
+    `;
+    if (row === undefined) throw new Error(`${name} is not available`);
+    return row.version;
+  } finally {
+    await cluster.end({ timeout: 5 });
+  }
+}
 
 type Target = {
   readonly cwd: string;

@@ -153,6 +153,7 @@ export async function testing<const S extends TestingSchema>(
   if (applied) {
     const names = declaredExtensions(schema.catalog);
     await prepareExtensions(pool, names);
+    await refuseInstalledExtensions(pool, names);
     const ticket = await claimTemplate(pool, schema.catalog, names);
     if (ticket?.dump === undefined) {
       try {
@@ -295,7 +296,7 @@ function createdObject(
   statement: string,
 ): { readonly kind: "table" | "extension" | "type"; readonly name: string } | undefined {
   const text = statement.trimStart();
-  const extension = /^create extension\s+(?:if\s+not\s+exists\s+)?/i.exec(text);
+  const extension = /^create extension\s+/i.exec(text);
   if (extension !== null) {
     const name = readIdent(text.slice(extension[0].length));
     return name === undefined ? undefined : { kind: "extension", name: name.value };
@@ -415,6 +416,30 @@ async function prepareExtensions(pool: DriverPool, names: readonly string[]): Pr
 }
 
 /**
+ * Refuses a declared extension that is already installed, before anything is created.
+ *
+ * {@link Testing.close} drops what the catalog declares, with `cascade`, so the harness only
+ * takes a database where it creates every extension itself.
+ *
+ * @param pool - Driver from `open()`
+ * @param names - Extension names the catalog declares
+ * @throws OkmError OKM1894
+ */
+async function refuseInstalledExtensions(
+  pool: DriverPool,
+  names: readonly string[],
+): Promise<void> {
+  if (names.length === 0) return;
+  const placeholders = names.map((_, index) => `$${String(index + 1)}`).join(", ");
+  const installed = await pool.execute(
+    `select extname from pg_extension where extname in (${placeholders}) order by extname`,
+    names,
+  );
+  const name = installed.rows[0]?.[0];
+  if (typeof name === "string") testingObjectConflict("extension", name);
+}
+
+/**
  * Claims the process's prepared template for this catalog on a PGlite pool.
  *
  * The key is the catalog hash and the extension set. The adapter keeps a dump only for a key
@@ -445,8 +470,11 @@ async function claimTemplate(
  * @param catalog - Schema catalog
  */
 async function applyCatalog(pool: DriverPool, catalog: Catalog): Promise<void> {
-  for (const statement of renderCatalog(catalog, "public")) {
-    if (statement.trim().length === 0) continue;
+  for (const rendered of renderCatalog(catalog, "public")) {
+    if (rendered.trim().length === 0) continue;
+    // An extension another session installed meanwhile must fail here, not be adopted: close()
+    // would drop it.
+    const statement = rendered.replace(/^create extension if not exists /, "create extension ");
     try {
       await pool.execute(statement);
     } catch (error) {
