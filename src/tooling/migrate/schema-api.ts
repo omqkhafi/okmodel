@@ -138,14 +138,10 @@ const DESCRIBE_FIX = "Pass the value schema() returns. Load stored JSON with bui
  */
 export function describe(schema: SchemaValue, options?: DescribeOptions): SchemaDescription {
   const value = assertSchema(schema);
-  const source = schemaCatalog(value);
+  const source = printedCatalog(schemaCatalog(value));
   assertNotEnforcedDeclared(source, value.requires?.postgres);
   assertVirtualDeclared(source, value.requires?.postgres);
-  // A wrapper of the same objects, so the text with its held expressions is not cached on the
-  // schema's own catalog, where a later print and hash of that object would read it.
-  const document = JSON.parse(
-    serializeCatalog({ version: source.version, objects: source.objects }),
-  ) as Json;
+  const document = JSON.parse(serializeCatalog(source)) as Json;
   const computed = schemaMinPostgres(source, declaredFloor(value.requires));
   const asked = readMinPostgres(options);
   const floor = asked === undefined ? computed : (Math.max(asked, computed) as PostgresMajor);
@@ -157,11 +153,10 @@ export function describe(schema: SchemaValue, options?: DescribeOptions): Schema
     features,
     minVersion: { postgres: floor },
   };
-  const hashes = hashesOf(source);
   const text = canonicalJson({
     boundary: factsOf(value),
     catalog: document,
-    catalogHash: hashes.catalogHash,
+    catalogHash: catalogHash(source),
     extensions,
     logical: {
       format: LOGICAL_FORMAT,
@@ -170,7 +165,7 @@ export function describe(schema: SchemaValue, options?: DescribeOptions): Schema
     },
     minPostgres: floor,
     requirements,
-    startupHash: hashes.startupHash,
+    startupHash: startupHash(source),
   });
   return JSON.parse(text) as SchemaDescription;
 }
@@ -229,27 +224,25 @@ function readMinPostgres(options: DescribeOptions | undefined): PostgresMajor | 
   return asked;
 }
 
-type Hashes = { readonly catalogHash: string; readonly startupHash: string };
-
 /**
- * Hashes the catalog the way `connect()` and `okm migrate` do.
+ * The catalog with every generated expression printed, as `connect()` and `okm migrate` hash it.
  *
- * A generated expression written with a helper is held in this process until it is
- * printed, and both commands print it before they hash. The hash is of a copy that
- * is printed, so the schema's own catalog and the `catalog` field keep the held text.
- * A catalog with no generated column is hashed as it is.
+ * An expression written with a helper is held in this process until it is printed, so a held
+ * one cannot be hashed, and stored JSON could not be loaded by {@link buildCatalog}. The print
+ * is on a copy, so the schema's own catalog keeps the held text. A catalog with no generated
+ * column is returned as it is.
  *
- * @param source - The catalog {@link describe} reads
- * @returns Both hashes
+ * @param source - The catalog of the schema
+ * @returns The catalog to describe
  */
-function hashesOf(source: Catalog): Hashes {
-  const printed = source.objects.some(
+function printedCatalog(source: Catalog): Catalog {
+  const generated = source.objects.some(
     (object) => object.kind === "column" && object.definition.generated !== undefined,
-  )
-    ? structuredClone(source)
-    : source;
-  if (printed !== source) sealGenerated(printed);
-  return { catalogHash: catalogHash(printed), startupHash: startupHash(printed) };
+  );
+  if (!generated) return source;
+  const copy = structuredClone(source);
+  sealGenerated(copy);
+  return copy;
 }
 
 /**
