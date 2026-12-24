@@ -33,6 +33,9 @@ import { isScopePrelude, isTransactionControl, record } from "./record.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
 let planModule: Promise<typeof import("../migrate/plan.js")> | undefined;
+let generatedPrintModule:
+  | Promise<typeof import("../../dialects/pg/generated-print.js")>
+  | undefined;
 
 /** Options for {@link testing}. */
 export type TestingOptions<S extends TestingSchema = TestingSchema> = {
@@ -183,6 +186,13 @@ export async function testing<const S extends TestingSchema>(
     });
   }
   const applied = options.migrate !== false;
+  if (applied) {
+    // A generated expression written with a helper is held until it is printed. Print it before
+    // placement reads the text and the template key hashes it, as `okm` does when it loads a schema.
+    const { sealGenerated } = await (generatedPrintModule ??=
+      import("../../dialects/pg/generated-print.js"));
+    sealGenerated(schema.catalog);
+  }
   // Each table in the schema its `namespace` names, as `okm migrate apply` places it.
   const declared = declaredPlacement(schema);
   const catalog = placeCatalog(
