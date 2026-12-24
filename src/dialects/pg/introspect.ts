@@ -36,6 +36,7 @@ import {
 import { VIEW_DEPENDENCIES, viewDependencyEdges } from "./view/depend.js";
 import { qualify, typeRef } from "./ddl.js";
 import { visibleExtensionType } from "../extension-type.js";
+import { qualifyDefaults } from "./sequence-home.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 import { parseBound } from "./partition-compile.js";
 import type { PartitionChild, TablePartition } from "../../contracts/catalog/types.js";
@@ -912,10 +913,13 @@ export async function introspectNamespaces(
       objects.push(object);
     }
   }
+  // PostgreSQL prints a sequence's schema only when the search path misses it. Say it the way
+  // placement declares it, so the read does not depend on the session.
+  const defaulted = qualifyDefaults(objects, logical);
   // A replay reads each namespace from a scratch schema. A reference that names the scratch
   // schema is the namespace the catalog stores.
   const named =
-    aliases.size === 0 ? objects : objects.map((object) => renamedRefs(object, aliases));
+    aliases.size === 0 ? defaulted : defaulted.map((object) => renamedRefs(object, aliases));
   return foldSeries(catalog(named));
 }
 

@@ -20,6 +20,7 @@ import { DEFAULT_LOCK_MS, DEFAULT_STATEMENT_MS } from "./apply.js";
 import { configDuration } from "./config.js";
 import { driverUrl } from "./driver-url.js";
 import { catalogNamespace } from "./export.js";
+import { catalogNamespaces } from "./namespaces.js";
 import { sequenceFindings } from "./series-doctor.js";
 import {
   assertExtensionsAgainstPool,
@@ -752,7 +753,7 @@ async function readFacts(
     extensions: await extensionFacts(runner, opened, input),
     sessionKeys: keyTable === undefined ? undefined : await readSessionKeyFacts(runner, keyTable),
     invokerGaps: await invokerGaps(runner),
-    sequences: await sequenceFindings(runner, schema),
+    sequences: await sequenceFindings(runner, catalogNamespaces(opened.built.catalog, schema)),
   };
 }
 

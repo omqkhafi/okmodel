@@ -18,6 +18,7 @@ import { identityKey, staticNamespace } from "../../contracts/catalog/identity.j
 import { declaredFunctions } from "./constraint-index.js";
 import { namesNamespace } from "./fn/call-mark.js";
 import { quoteIdent } from "./quote.js";
+import { qualifyDefaults, sequenceUsers } from "./sequence-home.js";
 import { isWatchFunctionName } from "./watch-path.js";
 import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import type {
@@ -38,7 +39,8 @@ import type {
  * @param externalNamespaces - SQL table name to the owning catalog's namespace
  * @param named - Identities whose declaration named a namespace. They stay where it put them
  * @param declared - SQL table name to the schema its `namespace` option names. The table, and
- *   what hangs on it (columns, indexes, constraints, policies, triggers, owned sequences), live there
+ *   what hangs on it (columns, indexes, constraints, policies, triggers, owned sequences), live there.
+ *   `sequence-home.ts` says which sequences a column owns
  * @returns `source` when nothing moves, otherwise a new catalog
  */
 export function placeCatalog(
@@ -63,7 +65,7 @@ export function placeCatalog(
   });
   if (!changed) return source;
   retargetGrants(source.objects, objects);
-  return catalog(objects);
+  return catalog(qualifyDefaults(objects, namespace));
 }
 
 /** What a `schema()` result says about where its objects live. */
@@ -103,17 +105,17 @@ export function declaredPlacement(built: {
 }
 
 /**
- * Moves tables to other schemas in a catalog, with what hangs on them.
+ * Moves tables and sequences to other schemas in a catalog, with what hangs on them.
  *
  * The planner reads the catalog the last apply stored. When a table's `namespace` option changed,
  * that catalog still names the old schema, so a diff would drop the table and create it again.
  * This copy puts the table where the new declaration says, so the diff sees one table and the
  * planner writes `alter table ... set schema`. Columns, constraints, indexes, policies, triggers,
- * owned sequences, grants, and the edges other objects hold to them follow the table. Nothing else
- * moves, and no grant slot changes.
+ * grants, and the edges other objects hold to them follow the table. A sequence moves only when
+ * `targets` names it. Nothing else moves, and no grant slot changes.
  *
  * @param source - Catalog before the change
- * @param targets - SQL table name to the schema it moves to
+ * @param targets - SQL table or sequence name to the schema it moves to
  * @returns `source` when nothing moves, otherwise a new catalog
  */
 export function relocateTables(source: Catalog, targets: ReadonlyMap<string, string>): Catalog {
@@ -140,7 +142,7 @@ export function relocateTables(source: Catalog, targets: ReadonlyMap<string, str
   return changed ? catalog(objects) : source;
 }
 
-/** SQL name to schema for every table, and for each sequence a table owns. */
+/** SQL name to schema for every table and sequence. */
 export function tableNamespaces(source: Catalog): Map<string, string> {
   const homes = new Map<string, string>();
   for (const object of source.objects) {
@@ -148,11 +150,11 @@ export function tableNamespaces(source: Catalog): Map<string, string> {
       homes.set(object.identity.name, object.identity.namespace.name);
     }
   }
+  const tables = new Set(homes.keys());
   for (const object of source.objects) {
-    if (object.kind !== "sequence") continue;
-    for (const edge of object.dependencies) {
-      const home = edge.target.kind === "table" ? homes.get(edge.target.name) : undefined;
-      if (home !== undefined) homes.set(object.identity.name, home);
+    if (object.kind !== "sequence" || object.identity.namespace.form !== "static") continue;
+    if (!tables.has(object.identity.name)) {
+      homes.set(object.identity.name, object.identity.namespace.name);
     }
   }
   return homes;
@@ -368,14 +370,20 @@ function tableHomes(
           : namespace;
     homes.set(object.identity.name, home);
   }
-  // A sequence an owned column made lives where its table does.
+  // A sequence one column owns lives where its table does.
+  const users = sequenceUsers(source.objects);
   for (const object of source.objects) {
     if (object.kind !== "sequence" || pinned.has(identityKey(object.identity))) continue;
-    for (const edge of object.dependencies) {
-      if (edge.target.kind !== "table") continue;
-      const home = homes.get(edge.target.name);
-      if (home !== undefined && home !== namespace) homes.set(object.identity.name, home);
-    }
+    const edge = object.dependencies.find((item) => item.target.kind === "table");
+    const columns = users.get(object.identity.name);
+    const owner =
+      edge?.target.kind === "table"
+        ? edge.target.name
+        : columns?.length === 1
+          ? columns[0]?.identity.parent.name
+          : undefined;
+    const home = owner === undefined ? undefined : homes.get(owner);
+    if (home !== undefined && home !== namespace) homes.set(object.identity.name, home);
   }
   return homes;
 }
