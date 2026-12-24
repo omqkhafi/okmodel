@@ -116,6 +116,21 @@ export type IntrospectOptions = {
    */
   readonly routineSchemas?: ReadonlyMap<string, string>;
   /**
+   * Schemas a trigger's function may live in besides the one read, from the schema to read to
+   * the namespace stored on the call.
+   *
+   * A trigger calls a function in any namespace of the catalog, so the function is read with
+   * the trigger. The schemas in `routineSchemas` count too.
+   */
+  readonly calledSchemas?: ReadonlyMap<string, string>;
+  /**
+   * Leave a series as its counter, functions, trigger, and index.
+   *
+   * A series of a table in another schema has parts in two, so a reader of several schemas
+   * folds once, over all of them.
+   */
+  readonly keepSeries?: boolean;
+  /**
    * Refuse a reserved index name that was not omitted.
    *
    * `okm check` and `okm push` set this. The name is OKM1122, the same
@@ -658,6 +673,24 @@ export async function introspectSchema(
     }
   };
   readRoutines(functions, functionDeps, namespace);
+  // The namespace each schema is stored as, for a function that lives outside the one read.
+  const calledHomes = new Map(options?.calledSchemas);
+  for (const [named, read] of options?.routineSchemas ?? []) calledHomes.set(read, named);
+  // A function okm made in a namespace the schema no longer names, which its trigger still
+  // calls. It keeps its schema's name, so a plan can move the trigger off it.
+  for (const row of triggers) {
+    const schema = text(row, "function_schema");
+    if (text(row, "own_function") === "true" && !calledHomes.has(schema)) {
+      calledHomes.set(schema, schema);
+    }
+  }
+  calledHomes.delete(concrete);
+  const calledNamespace = (schema: string) => {
+    const named = calledHomes.get(schema);
+    return named === undefined
+      ? referencedNamespace(schema, concrete, namespace)
+      : staticNamespace(named);
+  };
   for (const [named, read] of options?.routineSchemas ?? []) {
     if (read === concrete) continue;
     const [rows, deps] = await Promise.all([
@@ -665,6 +698,32 @@ export async function introspectSchema(
       runner.query(FUNCTION_DEPS, [read]),
     ]);
     readRoutines(rows, deps, staticNamespace(named));
+  }
+  // A trigger's function outside what was read above. It is plpgsql, so it has no atomic edges.
+  const known = new Set(objects.map((object) => identityKey(object.identity)));
+  const elsewhere = new Map<string, Set<string>>();
+  for (const row of [...triggers, ...eventTriggers]) {
+    const schema = text(row, "function_schema");
+    const home = calledHomes.get(schema);
+    if (home === undefined) continue;
+    const name = text(row, "function");
+    // A trigger function has no arguments.
+    const call = {
+      kind: "function",
+      namespace: staticNamespace(home),
+      name,
+      argTypes: [],
+    } as const;
+    if (known.has(identityKey(call))) continue;
+    elsewhere.set(schema, (elsewhere.get(schema) ?? new Set()).add(name));
+  }
+  for (const [schema, names] of elsewhere) {
+    const rows = await runner.query(FUNCTIONS, [schema]);
+    readRoutines(
+      rows.filter((row) => names.has(text(row, "name"))),
+      [],
+      staticNamespace(calledHomes.get(schema) as string),
+    );
   }
   for (const row of triggers) {
     const bits = Number(text(row, "tgtype"));
@@ -681,7 +740,7 @@ export async function introspectSchema(
         events: triggerEvents(bits),
         level: (bits & 1) === 1 ? "row" : "statement",
         calls: {
-          namespace: referencedNamespace(text(row, "function_schema"), concrete, namespace),
+          namespace: calledNamespace(text(row, "function_schema")),
           name: text(row, "function"),
           argTypes,
         },
@@ -709,7 +768,7 @@ export async function introspectSchema(
         event: eventName(text(row, "event")),
         enabled,
         calls: {
-          namespace: referencedNamespace(text(row, "function_schema"), concrete, namespace),
+          namespace: calledNamespace(text(row, "function_schema")),
           name: text(row, "function"),
           argTypes: [],
         },
@@ -860,7 +919,8 @@ export async function introspectSchema(
   await includeOutsideReferences(runner, logical, provenance, objects);
   alignCompositeNulls(objects);
   applyComments(objects, comments);
-  return foldSeries(catalog(objects));
+  const read = catalog(objects);
+  return options?.keepSeries === true ? read : foldSeries(read);
 }
 
 /**
@@ -886,8 +946,17 @@ export async function introspectNamespaces(
   options: IntrospectOptions | undefined,
   tables: ReadonlyMap<string, string>,
 ): Promise<Catalog> {
-  const base = await introspectSchema(runner, concrete, logical, options);
-  if (tables.size === 0) return base;
+  if (tables.size === 0) return introspectSchema(runner, concrete, logical, options);
+  // A trigger in one namespace may call a function in any other, so every read resolves all of
+  // them. The catalog schema is last: it is stored as `logical`.
+  const calledSchemas = new Map([...tables].map(([name, schema]) => [schema, name]));
+  for (const [name, schema] of options?.routineSchemas ?? []) calledSchemas.set(schema, name);
+  calledSchemas.set(concrete, logical);
+  const base = await introspectSchema(runner, concrete, logical, {
+    ...options,
+    calledSchemas,
+    keepSeries: true,
+  });
   const names = new Set(tables.keys());
   const kept = base.objects.filter(
     (object) =>
@@ -903,7 +972,11 @@ export async function introspectNamespaces(
   if (concrete !== logical) aliases.set(concrete, logical);
   for (const [name, schema] of tables) {
     if (schema !== name) aliases.set(schema, name);
-    const part = await introspectSchema(runner, schema, name, rest);
+    const part = await introspectSchema(runner, schema, name, {
+      ...rest,
+      calledSchemas,
+      keepSeries: true,
+    });
     for (const object of part.objects) {
       if (!belongsToTable(object, name)) continue;
       const key = identityKey(object.identity);
@@ -3469,6 +3542,10 @@ const FUNCTIONS = `
 const TRIGGERS = `
   select t.tgname as name, c.relname as parent, t.tgtype::text as tgtype,
     p.proname as function, fns.nspname as function_schema,
+    (p.proowner = c.relowner and not exists (
+      select 1 from pg_depend d
+      where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e'
+    ))::text as own_function,
     (
       select coalesce(string_agg(format_type(x.oid, null), '|' order by x.ord), '')
       from unnest(p.proargtypes) with ordinality as x(oid, ord)

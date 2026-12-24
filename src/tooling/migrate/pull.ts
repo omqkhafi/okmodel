@@ -34,6 +34,7 @@ import type {
 import { driverUrl } from "./driver-url.js";
 import { catalogNamespace } from "./export.js";
 import { omitManagedObjects } from "./managed.js";
+import { foldSeries } from "./series-plan.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
@@ -310,7 +311,8 @@ function importExtValue(value: string): PullImportExt {
 }
 
 /**
- * Namespaces that hold a table of the role that owns the ledger: what okm made there.
+ * Namespaces that hold a table of the role that owns the ledger, or a function of that role a
+ * trigger calls: what okm made there.
  *
  * Schemas of other software (`auth`, `storage`) have other owners. A namespace with its own
  * `okm_meta` is another catalog's. With no ledger this returns nothing.
@@ -325,6 +327,17 @@ const OWNED_SCHEMAS = `
     and c.relname !~ '^okm_'
     and not exists (select 1 from pg_class other where other.relnamespace = n.oid and other.relname = 'okm_meta' and other.oid <> meta.oid)
     and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
+  union
+  select n.nspname, '(' || n.nspname || ')'
+  from pg_class meta
+  join pg_class c on c.relowner = meta.relowner
+  join pg_trigger t on t.tgrelid = c.oid and not t.tgisinternal
+  join pg_proc p on p.oid = t.tgfoid and p.proowner = meta.relowner
+  join pg_namespace n on n.oid = p.pronamespace
+  where meta.oid = to_regclass($1)
+    and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+    and not exists (select 1 from pg_class other where other.relnamespace = n.oid and other.relname = 'okm_meta' and other.oid <> meta.oid)
+    and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
   order by 1, 2
 `;
 
@@ -346,7 +359,7 @@ async function defaultSchemas(
     }
   }
   const rows = await query.query(
-    OWNED_SCHEMAS.replace("$1", quoteLiteral(qualify(base, "okm_meta"))),
+    OWNED_SCHEMAS.replaceAll("$1", quoteLiteral(qualify(base, "okm_meta"))),
   );
   return [base, ...distinctlyNamed(rows, base)];
 }
@@ -384,19 +397,26 @@ async function readCatalog(
 }> {
   try {
     const chosen = uniqueNames(requested);
+    // A trigger on a table of one selected schema may call a function in another.
+    const calledSchemas = new Map(chosen.map((name) => [name, name]));
     const parts: { schema: string; objects: readonly CatalogObject[] }[] = [];
     const reserved: IntrospectSkip[] = [];
     const notPulled: IntrospectSkip[] = [];
     for (const name of chosen) {
       // Logical name is the concrete schema so a foreign key to another
       // schema is recorded, instead of looking like a missing public table.
-      const live = await introspectSchema(queryOf(sql), name, name, { reserved, notPulled });
+      const live = await introspectSchema(queryOf(sql), name, name, {
+        reserved,
+        notPulled,
+        calledSchemas,
+        keepSeries: true,
+      });
       parts.push({ schema: name, objects: live.objects });
     }
     const merged = mergePulledSchemas(parts, base);
     return {
       inPublic: merged.inPublic,
-      catalog: omitManagedObjects(merged.catalog),
+      catalog: omitManagedObjects(foldSeries(merged.catalog)),
       schemas: chosen,
       outside: [
         ...merged.outside,
@@ -554,6 +574,17 @@ function rewriteSchema(
       },
     } as CatalogObject;
   }
+  if (object.kind === "trigger" || object.kind === "eventTrigger") {
+    // The call names the function where its own entry ends up.
+    const calls = object.definition.calls;
+    const namespace = mapNamespace(calls.namespace, selected, kept);
+    return {
+      ...object,
+      identity,
+      dependencies,
+      definition: { ...object.definition, calls: { ...calls, namespace } },
+    } as CatalogObject;
+  }
   return { ...object, identity, dependencies } as CatalogObject;
 }
 
@@ -565,11 +596,12 @@ function rewriteIdentity(
   switch (identity.kind) {
     case "table":
     case "sequence":
+    // A function outside the catalog schema keeps its schema, as `fn({ namespace })`.
+    case "function":
       return { ...identity, namespace: mapNamespace(identity.namespace, selected, kept) };
     case "view":
     case "materializedView":
     case "type":
-    case "function":
     case "defaultPrivilege":
       return { ...identity, namespace: mapNamespace(identity.namespace, selected) };
     case "column":

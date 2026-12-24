@@ -305,13 +305,13 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
     }
     case "create-trigger":
       return withObjectComment(
-        createRoutine(change.object, change.schema, "create-trigger"),
+        createRoutine(change.object, change.schema, "create-trigger", change.functionSchema),
         change.object,
         change.schema,
       );
     case "replace-trigger":
       return withObjectComment(
-        replaceTrigger(change.object, change.schema),
+        replaceTrigger(change.object, change.schema, change.functionSchema),
         change.object,
         change.schema,
       );
@@ -1304,8 +1304,9 @@ function createRoutine(
   object: FunctionObject | TriggerObject | ViewObject | MaterializedViewObject | SequenceObject,
   schema: string,
   kind: StepKind,
+  functionSchema?: string,
 ): readonly DdlStep[] {
-  const sql = createObjectSql(object, schema);
+  const sql = createObjectSql(object, schema, functionSchema);
   if (sql === undefined) return [];
   return [ddlStep(sql, kind, "ddl", ACCESS)];
 }
@@ -1321,8 +1322,15 @@ function dropRoutine(
 }
 
 /** `create or replace trigger` (PostgreSQL 14). It keeps the trigger and its comment. */
-function replaceTrigger(object: TriggerObject, schema: string): readonly DdlStep[] {
-  const sql = createObjectSql(object, schema)?.replace(/^create /, "create or replace ");
+function replaceTrigger(
+  object: TriggerObject,
+  schema: string,
+  functionSchema: string,
+): readonly DdlStep[] {
+  const sql = createObjectSql(object, schema, functionSchema)?.replace(
+    /^create /,
+    "create or replace ",
+  );
   if (sql === undefined) return [];
   return [ddlStep(sql, "replace-trigger", "ddl", "SHARE ROW EXCLUSIVE")];
 }

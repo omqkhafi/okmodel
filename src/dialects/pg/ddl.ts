@@ -208,10 +208,16 @@ export function dropObjectSql(object: CatalogObject, schema: string): string | u
  * SQL that creates one object that is not folded into a new table.
  *
  * @param object - Object to create
- * @param schema - Concrete schema name
+ * @param schema - Concrete schema name. For a trigger, the schema of its table
+ * @param functionSchema - Schema of the function a trigger calls. A caller that renders
+ *   everything into one schema leaves it out
  * @returns The statement
  */
-export function createObjectSql(object: CatalogObject, schema: string): string | undefined {
+export function createObjectSql(
+  object: CatalogObject,
+  schema: string,
+  functionSchema = schema,
+): string | undefined {
   switch (object.kind) {
     case "column":
       return `alter table ${qualify(schema, object.identity.parent.name)} add column ${columnSql(object, schema)}`;
@@ -228,7 +234,7 @@ export function createObjectSql(object: CatalogObject, schema: string): string |
     case "function":
       return functionSql(object, schema, false);
     case "trigger":
-      return triggerSql(object, schema);
+      return triggerSql(object, schema, functionSchema);
     case "eventTrigger":
       return eventTriggerSql(object);
     case "view":
@@ -615,7 +621,7 @@ export function refreshMaterializedViewSql(
   return `refresh materialized view${concurrently} ${qualify(schema, object.identity.name)}`;
 }
 
-function triggerSql(object: TriggerObject, schema: string): string {
+function triggerSql(object: TriggerObject, schema: string, functionSchema: string): string {
   const definition = object.definition;
   const timing = definition.timing === "instead" ? "instead of" : definition.timing;
   const events = definition.events
@@ -627,7 +633,7 @@ function triggerSql(object: TriggerObject, schema: string): string {
   const when = definition.when === undefined ? "" : ` when (${definition.when})`;
   const referencing = transitionSql(definition.referencing);
   const args = definition.calls.argTypes.join(", ");
-  const fn = `${qualify(schema, definition.calls.name)}(${args})`;
+  const fn = `${qualify(functionSchema, definition.calls.name)}(${args})`;
   return `create trigger ${quoteIdent(object.identity.name)} ${timing} ${events} on ${qualify(schema, object.identity.parent.name)}${referencing} for each ${definition.level}${when} execute function ${fn}`;
 }
 

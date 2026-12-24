@@ -204,6 +204,7 @@ export function alterSequence(
  * @param after - Next catalog, already folded
  * @param schema - Concrete schema name
  * @param createdTables - Tables this plan creates
+ * @param homes - SQL table name to its schema, for each table outside `schema`
  * @returns Statements and start warnings
  * @throws OkmError OKM2122 when the counter key would change
  */
@@ -212,6 +213,7 @@ export function counterSteps(
   after: Catalog,
   schema: string,
   createdTables: ReadonlySet<string>,
+  homes: ReadonlyMap<string, string> = new Map(),
 ): {
   readonly steps: readonly LoweredStep[];
   readonly warnings: readonly SeriesWarning[];
@@ -234,6 +236,7 @@ export function counterSteps(
           schema,
           after,
           !createdTables.has(item.column.identity.parent.name),
+          homes,
         ),
       );
       continue;
@@ -251,7 +254,7 @@ export function counterSteps(
       });
     }
     if (softKey(prior.series) !== softKey(item.series)) {
-      steps.push(...replaceCounter(item, users, schema, after));
+      steps.push(...replaceCounter(item, users, schema, after, homes));
     }
   }
   const kept = new Set(next.map((item) => item.series.name));
@@ -260,7 +263,7 @@ export function counterSteps(
     if (kept.has(item.series.name) || dropped.has(item.series.name)) continue;
     dropped.add(item.series.name);
     const users = previous.filter((entry) => entry.series.name === item.series.name);
-    steps.push(...dropCounter(item, users, schema));
+    steps.push(...dropCounter(item, users, schema, homes));
   }
   return { steps, warnings };
 }
@@ -301,6 +304,7 @@ function createCounter(
   schema: string,
   source: Catalog,
   seed: boolean,
+  homes: ReadonlyMap<string, string>,
 ): LoweredStep[] {
   const names = namesOf(item.series, item.column.identity.name);
   const marker = markerOf(item, names);
@@ -327,6 +331,7 @@ function createCounter(
   for (const user of users) {
     const own = namesOf(user.series, user.column.identity.name);
     const mark = markerOf(user, own);
+    const at = homes.get(user.column.identity.parent.name) ?? schema;
     steps.push(
       ddlStep(
         assignFunctionSql(
@@ -342,17 +347,21 @@ function createCounter(
       ),
     );
     const trigger = ddlStep(
-      triggerSql(user, own, schema),
+      triggerSql(user, own, schema, at),
       "create-trigger",
       "ddl",
       "SHARE ROW EXCLUSIVE",
     );
     steps.push(trigger);
-    const index = ddlStep(indexSql(user, own, schema), "create-index", "ddl", "SHARE");
+    const index = ddlStep(indexSql(user, own, at), "create-index", "ddl", "SHARE");
     steps.push(index);
   }
-  if (seed)
-    steps.push(ddlStep(seedSql(item, users, names, schema), "seed-counter", "ddl", "ROW SHARE"));
+  if (seed) {
+    const at = homes.get((users[0] ?? item).column.identity.parent.name) ?? schema;
+    steps.push(
+      ddlStep(seedSql(item, users, names, schema, at), "seed-counter", "ddl", "ROW SHARE"),
+    );
+  }
   if (item.series.comment !== undefined) {
     steps.push(
       ddlStep(
@@ -371,6 +380,7 @@ function replaceCounter(
   users: readonly SeriesColumn[],
   schema: string,
   source: Catalog,
+  homes: ReadonlyMap<string, string>,
 ): LoweredStep[] {
   const names = namesOf(item.series, item.column.identity.name);
   const steps: LoweredStep[] = [
@@ -383,9 +393,10 @@ function replaceCounter(
   ];
   for (const user of users) {
     const own = namesOf(user.series, user.column.identity.name);
+    const at = homes.get(user.column.identity.parent.name) ?? schema;
     steps.push(
       ddlStep(
-        `drop trigger if exists ${quoteIdent(own.assign)} on ${qualify(schema, user.column.identity.parent.name)}`,
+        `drop trigger if exists ${quoteIdent(own.assign)} on ${qualify(at, user.column.identity.parent.name)}`,
         "drop-trigger",
         "ddl",
         "ACCESS EXCLUSIVE",
@@ -406,7 +417,7 @@ function replaceCounter(
       ),
     );
     steps.push(
-      ddlStep(triggerSql(user, own, schema), "create-trigger", "ddl", "SHARE ROW EXCLUSIVE"),
+      ddlStep(triggerSql(user, own, schema, at), "create-trigger", "ddl", "SHARE ROW EXCLUSIVE"),
     );
   }
   return steps;
@@ -416,13 +427,15 @@ function dropCounter(
   item: SeriesColumn,
   users: readonly SeriesColumn[],
   schema: string,
+  homes: ReadonlyMap<string, string>,
 ): LoweredStep[] {
   const steps: LoweredStep[] = [];
   for (const user of users) {
     const own = namesOf(user.series, user.column.identity.name);
+    const at = homes.get(user.column.identity.parent.name) ?? schema;
     steps.push(
       ddlStep(
-        `drop trigger if exists ${quoteIdent(own.assign)} on ${qualify(schema, user.column.identity.parent.name)}`,
+        `drop trigger if exists ${quoteIdent(own.assign)} on ${qualify(at, user.column.identity.parent.name)}`,
         "drop-trigger",
         "ddl",
         "ACCESS EXCLUSIVE",
@@ -607,8 +620,9 @@ language plpgsql security invoker set search_path = pg_catalog, public
 as ${dollarQuote(body)}`;
 }
 
-function triggerSql(item: SeriesColumn, names: Names, schema: string): string {
-  return `create trigger ${quoteIdent(names.assign)} before insert or update on ${qualify(schema, item.column.identity.parent.name)} for each row execute function ${qualify(schema, names.assign)}()`;
+/** The trigger on the table in `at`, calling the assign function in `schema`. */
+function triggerSql(item: SeriesColumn, names: Names, schema: string, at: string): string {
+  return `create trigger ${quoteIdent(names.assign)} before insert or update on ${qualify(at, item.column.identity.parent.name)} for each row execute function ${qualify(schema, names.assign)}()`;
 }
 
 function indexSql(item: SeriesColumn, names: Names, schema: string): string {
@@ -626,10 +640,11 @@ function seedSql(
   users: readonly SeriesColumn[],
   names: Names,
   schema: string,
+  at: string,
 ): string {
   const series = item.series;
   const user = users[0] ?? item;
-  const table = qualify(schema, user.column.identity.parent.name);
+  const table = qualify(at, user.column.identity.parent.name);
   const number = quoteIdent(user.column.identity.name);
   const scope = series.scope ?? [];
   const cols = [
