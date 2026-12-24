@@ -126,6 +126,13 @@ export type IntrospectOptions = {
    */
   readonly calledSchemas?: ReadonlyMap<string, string>;
   /**
+   * Leave the database's event triggers out.
+   *
+   * A replay skips them, and the ones the database holds call functions in the real schemas,
+   * which a read of the scratch ones does not have.
+   */
+  readonly omitEventTriggers?: boolean;
+  /**
    * Leave a series as its counter, functions, trigger, and index.
    *
    * A series of a table in another schema has parts in two, so a reader of several schemas
@@ -252,7 +259,7 @@ export async function introspectSchema(
     policies,
     comments,
     ranges,
-    eventTriggers,
+    databaseEventTriggers,
   ] = await Promise.all([
     runner.query(TABLES, params),
     runner.query(COLUMNS, params),
@@ -693,6 +700,7 @@ export async function introspectSchema(
     ]);
     readRoutines(rows, deps, staticNamespace(named));
   }
+  const eventTriggers = options?.omitEventTriggers === true ? [] : databaseEventTriggers;
   // A trigger's function outside what was read above. It is plpgsql, so it has no atomic edges.
   const known = new Set(objects.map((object) => identityKey(object.identity)));
   const elsewhere = new Map<string, Set<string>>();

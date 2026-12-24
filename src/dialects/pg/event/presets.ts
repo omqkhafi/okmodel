@@ -261,7 +261,8 @@ export function auditDdl(options: AuditDdlOptions = {}): PresetDeclaration & {
       txid: t.text(),
       command_tag: t.text(),
       object_type: t.text(),
-      object_identity: t.text(),
+      // Null for GRANT, REVOKE, and ALTER DEFAULT PRIVILEGES: Postgres names no object for them.
+      object_identity: t.text().nullable(),
       schema_name: t.text().nullable(),
       cascade: t.boolean(),
     },

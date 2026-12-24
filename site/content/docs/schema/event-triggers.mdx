@@ -185,7 +185,7 @@ The presets live in `okmodel/event`. They are not a second list. Put them in `sc
 
 #### Guard DDL [feature="trigger.guardDdl"]
 
-`guardDdl({ block, allow?, schemas? })` refuses DDL that a session is not meant to run, so a stray `DROP TABLE` in a console fails instead of reaching production. `block: Guard.roles` is a role boundary: a session whose `session_user` is not a member of an `allow` role cannot run DDL. Membership is `pg_has_role(session_user, role, 'usage')` or `'set'` on PostgreSQL 16 and later, and `'member'` on 15. `SET ROLE` does not bypass it, because the check reads `session_user`. A superuser passes. `schemas` limits the end-of-command form to those schemas. The start form cannot see the schema, so it still refuses every non-member.
+`guardDdl({ block, allow?, schemas? })` refuses DDL that a session is not meant to run, so a stray `DROP TABLE` in a console fails instead of reaching production. `block: Guard.roles` is a role boundary: a session whose `session_user` is not a member of an `allow` role cannot run DDL. Membership is `pg_has_role(session_user, role, 'usage')` or `'set'` on PostgreSQL 16 and later, and `'member'` on 15. `SET ROLE` does not bypass it, because the check reads `session_user`. A superuser passes. `schemas` limits the end-of-command form to those schemas. The start form cannot see the schema, so it still refuses every non-member. The end-of-command form sees only commands PostgreSQL reports with a schema, so it does not refuse a `DROP`, a `GRANT`, or a `REVOKE`. Leave `schemas` out to refuse those too.
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
@@ -297,6 +297,21 @@ const app = schema({
 
 `auditDdl({ into? })` records who ran which DDL, so a schema change can be traced after the fact. It creates `audit.ddl_tx` and `audit.ddl_command` when you pass `transactions` and `commands` to `schema({ tables })`, in the schema `into` names (default `audit`). The migration role owns them. A security definer function writes them. Its `search_path` is pinned, and `EXECUTE` is revoked from `PUBLIC`. No other role gets a write grant. `reporting` gets `SELECT` when `roles.reporting` is configured. The function records successful commands only. A refused command rolls back, so it writes no row. Temporary tables and extension objects are skipped. Original drops are recorded, and a cascade is flagged. Columns are the transaction id, the time, the command tag, the object type and identity, the schema, `session_user`, `application_name`, the client address, and `current_query()`. `okm.application_user`, when set, is stored too. The client supplies that value. It is not proof of who ran the command.
 
+`GRANT`, `REVOKE`, and `ALTER DEFAULT PRIVILEGES` get a row too, but PostgreSQL reports no object for them, so `object_identity` and `schema_name` are null. `command_tag` says which statement it was, and `object_type` says which kind of object, in capitals:
+
+| `command_tag` | `object_type` | `object_identity` | `schema_name` |
+| --- | --- | --- | --- |
+| `CREATE TABLE` | `table` | `public.orders` | `public` |
+| `GRANT` | `TABLE` | null | null |
+| `REVOKE` | `SEQUENCE` | null | null |
+| `ALTER DEFAULT PRIVILEGES` | `TABLES` | null | null |
+
+No column says which table or role a grant names. `ddl_tx.query_text` is the statement the client sent for the first command the transaction recorded, so it names them only when the grant is that command.
+
+`object_identity` was not null in earlier versions, and the first `GRANT` after the trigger existed failed on it. The next `okm generate` writes `drop not null` for that column, ahead of the grants and revokes of the same migration. It changes no row and does not rewrite the table. Apply that migration before `okm roles apply`, which grants outside a migration.
+
+Creating the two event triggers takes a superuser, or a role your host has granted, and `okm migrate apply` runs as the migration role. See [Privilege to create an event trigger](#privilege-to-create-an-event-trigger).
+
 The two tables carry a `reporting` grant, so the schema needs `roles` in the config. Without it, the program is refused with [OKM1910](/docs/reference/errors#okm1910).
 
 ```ts title="audit-ddl.ts"
@@ -328,7 +343,7 @@ select cron.schedule('okm-audit-keep', '0 3 * * *', $$delete from audit.ddl_comm
 
 #### Notify on DDL [feature="trigger.notifyDdl"]
 
-`notifyDdl({ channel, tags? })` calls `pg_notify` after DDL, so a listener such as a cache or an API gateway learns that the schema changed. `channel` is an identifier. `tags` limits it to those commands, and with no `tags` every `ddl_command_end` command notifies. The payload is JSON with `tag` and `object`, cut at 8000 bytes. A listener has to use a direct connection. `LISTEN` does not work through a transaction pooler.
+`notifyDdl({ channel, tags? })` calls `pg_notify` after DDL, so a listener such as a cache or an API gateway learns that the schema changed. `channel` is an identifier. `tags` limits it to those commands, and with no `tags` every `ddl_command_end` command notifies. The payload is JSON with `tag` and `object`, cut at 8000 bytes. `object` is null for `GRANT`, `REVOKE`, and `ALTER DEFAULT PRIVILEGES`, which PostgreSQL reports without one. A listener has to use a direct connection. `LISTEN` does not work through a transaction pooler.
 
 ```ts title="notify-ddl.ts"
 import { schema, table, t } from "okmodel/pg";
