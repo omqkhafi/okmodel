@@ -16,6 +16,7 @@ import { OkmError } from "../../contracts/error.js";
 import { attachCliDetail } from "../errors/shape.js";
 import { errorDoc } from "../errors/registry.js";
 import { COLUMN_RULES, STEP_RULES, statementMayReprint, type LintSeverity } from "./lint-rules.js";
+import { overlapFinder } from "./exclusion-probe.js";
 import { REPRINT_CODE, reprintHits } from "./reprint.js";
 import { readMigrationPlan } from "./files.js";
 import type { MigrationPlan, PlanStep } from "./plan.js";
@@ -221,7 +222,11 @@ function lintStep(
   const multi = texts.length > 1;
   const earlierStatements = earlier.flatMap(contextSteps);
   const laterStatements = later.flatMap(contextSteps);
-  const perStatement: { readonly place: string; readonly hits: readonly Hit[] }[] = [];
+  const perStatement: {
+    readonly place: string;
+    readonly hits: readonly Hit[];
+    readonly sql: string;
+  }[] = [];
   const triggered = new Set<string>();
   texts.forEach((sql, index) => {
     const statement = multi ? withoutKind(step, sql) : withSql(step, sql);
@@ -252,7 +257,7 @@ function lintStep(
     const place = multi
       ? `step ${String(number)} statement ${String(index + 1)}`
       : `step ${String(number)}`;
-    perStatement.push({ place, hits });
+    perStatement.push({ place, hits, sql: statement.sql });
   });
   const silenced = new Set<string>();
   const findings: Finding[] = [];
@@ -279,11 +284,26 @@ function lintStep(
     for (const hit of item.hits) {
       if (silenced.has(hit.code)) continue;
       findings.push(
-        finding(hit.severity, hit.code, item.place, hit.reason, replacedEnumFix(hit.code, earlier)),
+        finding(
+          hit.severity,
+          hit.code,
+          item.place,
+          hit.reason,
+          replacedEnumFix(hit.code, earlier) ?? overlapFix(hit.code, item.sql),
+        ),
       );
     }
   }
   return findings;
+}
+
+/** OKM1528 text for a `without overlaps` key: overlapping rows are not duplicates. */
+function overlapFix(code: string, sql: string): string | undefined {
+  if (code !== "OKM1528") return undefined;
+  const query = overlapFinder(sql);
+  return query === undefined
+    ? undefined
+    : `Find the overlapping rows with "${query.replace(/;$/, "")}", then move or delete them.`;
 }
 
 /**

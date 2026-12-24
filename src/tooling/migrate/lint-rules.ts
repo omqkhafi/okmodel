@@ -13,6 +13,7 @@ import type {
 } from "../../contracts/catalog/types.js";
 import { checkRejectsNull, defaultViolatesCheck } from "./check-value.js";
 import { escapeRegExp } from "./escape-regexp.js";
+import { overlapFinder } from "./exclusion-probe.js";
 import { postgresProbeParses } from "./pg-probe.js";
 import type { PlanStep, StepKind } from "./plan.js";
 import { volatileDefault } from "./safe.js";
@@ -204,7 +205,13 @@ export const STEP_RULES: readonly StepRule[] = [
     "data-dependent",
     "error",
     "A new unique or primary key on an existing table fails when rows collide.",
-    (input) => hit(uniqueConstraint(input), "builds a unique or primary key"),
+    (input) =>
+      hit(
+        uniqueConstraint(input),
+        overlapFinder(input.step.sql) === undefined
+          ? "builds a unique or primary key"
+          : "adds a primary key without overlaps, which blocks writes while it builds and fails when rows overlap",
+      ),
   ),
   rule(
     "OKM1529",

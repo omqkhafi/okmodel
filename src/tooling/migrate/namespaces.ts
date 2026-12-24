@@ -254,7 +254,9 @@ export function schemasToCreate(
  *
  * The planner passes one `schema` to every change. A table, a column, an index, a constraint, a
  * policy, a trigger, and an owned sequence belong to a table, so their change takes that table's
- * schema, read from the catalogs. Every other change keeps the plan's schema.
+ * schema, read from the catalogs. So does a change that names its table as text. A change of a
+ * type keeps the plan's schema and gives each column it rewrites the schema of that column's table.
+ * Every other change keeps the plan's schema.
  *
  * @param dialect - The dialect that lowers
  * @param catalogs - The catalogs the plan reads, the stored one moved
@@ -273,9 +275,8 @@ export function placedDialect(dialect: DdlDialect, catalogs: readonly Catalog[])
   const lower = (change: LogicalChange): readonly DdlStep[] => {
     if (change.op === "privileges") return lowerPrivileges(dialect, change);
     const home = homeOfChange(change, homes, indexes);
-    return dialect.lower(
-      home === undefined ? change : ({ ...change, schema: home } as LogicalChange),
-    );
+    if (home !== undefined) return dialect.lower({ ...change, schema: home } as LogicalChange);
+    return dialect.lower(placeColumns(change, homes));
   };
   return Object.create(dialect, { lower: { value: lower } }) as DdlDialect;
 }
@@ -320,6 +321,22 @@ function lowerPrivileges(
   return steps;
 }
 
+/** A type change that rewrites columns, with each column in the schema of its table. */
+function placeColumns(change: LogicalChange, homes: ReadonlyMap<string, string>): LogicalChange {
+  if (
+    change.op !== "replace-enum" &&
+    change.op !== "swap-composite" &&
+    change.op !== "swap-range"
+  ) {
+    return change;
+  }
+  const columns = change.columns.map((column) => {
+    const schema = homes.get(column.table);
+    return schema === undefined ? column : { ...column, schema };
+  });
+  return { ...change, columns } as LogicalChange;
+}
+
 function homeOfChange(
   change: LogicalChange,
   homes: ReadonlyMap<string, string>,
@@ -329,9 +346,6 @@ function homeOfChange(
   switch (change.op) {
     case "rename-table":
       return homes.get(change.from) ?? homes.get(change.to);
-    case "rename-column":
-    case "rename-constraint":
-      return homes.get(change.table);
     case "rename-index":
       return indexes.get(change.from) ?? indexes.get(change.to);
     case "rename-sequence":
@@ -341,6 +355,8 @@ function homeOfChange(
     default:
       break;
   }
+  // A change that names its table as text: a column rename, a backfill, a check swap.
+  if (typeof fields["table"] === "string") return homes.get(fields["table"]);
   for (const key of [
     "object",
     "table",

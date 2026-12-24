@@ -90,19 +90,19 @@ export function assertGeneratedSwap(
  *
  * @param before - Generated column
  * @param after - Plain column
- * @param schema - Schema name
+ * @param schemaOf - Schema of each table
  * @param fills - Explicit fills
  * @returns Drop-expression, then the fill when the column was virtual
  */
 export function ungenerateSteps(
   before: ColumnObject,
   after: ColumnObject,
-  schema: string,
+  schemaOf: (table: string) => string,
   fills: readonly ColumnFill[],
 ): LoweredStep[] {
   const tableName = before.identity.parent.name;
   const column = before.identity.name;
-  const table = qualify(schema, tableName);
+  const table = qualify(schemaOf(tableName), tableName);
   const name = quoteIdent(column);
   const virtual = before.definition.generated?.stored === false;
   const steps: LoweredStep[] = [];
