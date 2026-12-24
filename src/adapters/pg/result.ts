@@ -30,9 +30,11 @@ function cell(value: unknown): WireValue {
 /**
  * Reads rows as arrays of wire text.
  *
- * Each driver row is dropped from the driver's list once it is converted, so a large
- * result holds the raw cells and the text of only the rows in between, not both in full.
- * The list is the result of this one call, which nothing reads again.
+ * A row that is an array is converted in place and becomes the wire row, so a cell that is
+ * already text costs nothing. Each driver row is dropped from the driver's list once it is
+ * converted, so a large result of byte cells holds the bytes and the text of only the rows in
+ * between, not both in full. The list and its rows are the result of this one call, which
+ * nothing reads again.
  *
  * @param value - A driver result, or its row list
  * @returns Wire rows
@@ -80,9 +82,8 @@ function rowCells(row: unknown): WireValue[] {
     : typeof row === "object" && row !== null
       ? Object.values(row)
       : [row];
-  const cells = Array.from<WireValue>({ length: list.length });
-  for (let index = 0; index < list.length; index += 1) cells[index] = cell(list[index]);
-  return cells;
+  for (let index = 0; index < list.length; index += 1) list[index] = cell(list[index]);
+  return list as WireValue[];
 }
 
 /**

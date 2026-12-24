@@ -20,6 +20,7 @@ import { timedOut } from "../error.js";
 import { driverErrors, mapFailure, rejectClosed } from "../failure.js";
 import { runCall, type Names, type Watch } from "./call.js";
 import {
+  asText,
   PgSession,
   type Canceller,
   type Counters,
@@ -197,19 +198,19 @@ async function sendBatch(
   last: number,
 ): Promise<readonly ExecuteResult[]> {
   const start = pool.notices.start();
-  // The types know only the queries the builder returns, not their `raw()` form.
+  // The types know only the queries the builder returns, not their `values()` form.
   const pending = sql.batch(
     statements.map(({ text, params }) =>
-      sql
-        .unsafe(
+      asText(
+        sql.unsafe(
           text,
           (params ?? []).map((value) =>
             value === null || typeof value === "string" ? sql.typed(value, UNKNOWN) : value,
           ) as unknown as string[],
           // Extended protocol for `begin` and `commit` too: a simple query would end the unit.
           { simple: false, prepare: false },
-        )
-        .raw(),
+        ),
+      ),
     ) as never,
   ) as unknown as Canceller & Promise<unknown[]>;
   const onAbort = (): void => {
@@ -268,7 +269,8 @@ export async function* stream(
   text: string,
   params?: readonly WireValue[],
 ): AsyncIterable<readonly (readonly WireValue[])[]> {
-  for await (const chunk of sql.unsafe(text, asParams(params)).cursor(64)) yield rowsFrom(chunk);
+  const rows = asText(sql.unsafe(text, asParams(params)));
+  for await (const chunk of rows.cursor(64)) yield rowsFrom(chunk);
 }
 
 type ReservedConnection = ReservedSql;
