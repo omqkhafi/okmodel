@@ -1,4 +1,4 @@
-<!-- Fill every section in order, once, after the last push. A body edit does not rerun `gate / check`. A small change still gets Summary, Changes with a code block, and Tests. Delete these comments. -->
+<!-- Fill every section in order, once, after the last push. A body edit runs no tests. A small change still gets Summary, Changes with a code block, and Tests. Delete these comments. -->
 
 ## Summary
 
