@@ -703,6 +703,9 @@ export type FunctionLanguage = "sql" | "plpgsql";
 /** One volatility. */
 export type FunctionVolatility = "volatile" | "stable" | "immutable";
 
+/** `PARALLEL SAFE` or `PARALLEL RESTRICTED`. The server's default, unsafe, is not stored. */
+export type FunctionParallel = "safe" | "restricted";
+
 /** `SECURITY INVOKER` or `SECURITY DEFINER`. */
 export type FunctionSecurity = "invoker" | "definer";
 
@@ -743,6 +746,8 @@ export type FunctionDefinition = {
   readonly security: FunctionSecurity;
   readonly body: string;
   readonly searchPath?: string;
+  /** Absent means the server's default, unsafe, so existing hashes stay. A procedure has none. */
+  readonly parallel?: FunctionParallel;
   /**
    * Role that owns the function after create.
    *

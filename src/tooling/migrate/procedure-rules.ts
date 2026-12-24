@@ -6,6 +6,7 @@
  * function body can hide a commit.
  */
 
+import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import { routineControl } from "../../dialects/pg/fn/control.js";
 import { warningRule, type WarningRule } from "../../runtime/warnings/catalog.js";
@@ -107,7 +108,8 @@ export function procedureFindings(
         });
       }
     }
-    found.push(...errcodeFindings(object));
+    // The functions of a signed session are okm's, and refuse with 42501 on purpose.
+    if (object.provenance.name !== SESSION_PROVENANCE) found.push(...errcodeFindings(object));
   }
   return found;
 }

@@ -662,6 +662,7 @@ export async function introspectSchema(
           language,
           ...(procedure ? {} : { volatility: volatilityOf(text(row, "volatility")) }),
           security: flag(row, "security") ? "definer" : "invoker",
+          ...(procedure ? {} : parallelOf(text(row, "parallel"))),
           body,
           ...(searchPath !== undefined ? { searchPath } : {}),
           ...(atomic ? { atomic: true } : {}),
@@ -1697,6 +1698,13 @@ function volatilityOf(value: string): FunctionVolatility {
   if (value === "s") return "stable";
   if (value === "i") return "immutable";
   return "volatile";
+}
+
+/** `proparallel`. `u`, the server's default, is not stored. */
+function parallelOf(value: string): { readonly parallel?: "safe" | "restricted" } {
+  if (value === "s") return { parallel: "safe" };
+  if (value === "r") return { parallel: "restricted" };
+  return {};
 }
 
 function searchPathOf(config: string): string | undefined {
@@ -3589,6 +3597,7 @@ const EXTENSIONS = `
 
 const FUNCTIONS = `
   select p.proname as name, l.lanname as language, p.provolatile as volatility,
+    p.proparallel as parallel,
     p.prosecdef as security, coalesce(p.proconfig::text, '') as config, p.prosrc as body,
     case when p.prokind = 'p' then '' else pg_get_function_result(p.oid) end as returns,
     p.prokind as kind, p.proargnames as arg_names,
