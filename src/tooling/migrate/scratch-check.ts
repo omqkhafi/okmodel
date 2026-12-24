@@ -52,13 +52,15 @@ export async function checkScratchOn(
   url: string | undefined,
 ): Promise<ScratchVerdict> {
   if (url === undefined) return checkScratch(statements);
+  let verdict: ScratchVerdict;
   try {
-    const verdict = await checkScratch(statements, { url });
-    if (!verdict.ok && FALLBACK.has(verdict.sqlstate)) return checkScratch(statements);
-    return verdict;
+    verdict = await checkScratch(statements, { url });
   } catch {
     return checkScratch(statements);
   }
+  // Outside the `try`, so a fallback that fails runs once.
+  if (!verdict.ok && FALLBACK.has(verdict.sqlstate)) return checkScratch(statements);
+  return verdict;
 }
 
 /**

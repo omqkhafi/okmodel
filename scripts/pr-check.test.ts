@@ -129,13 +129,28 @@ test("ci.yml plans with ci-paths, and every output it gates a job on is one ciPl
 });
 
 test("every path-selected job has a local step under --full or is named as not run", () => {
-  const gated = [...workflow.matchAll(/needs\.changes\.outputs\.(\w+) == 'true'/g)].map(
+  const gated = [...workflow.matchAll(/needs\.changes\.outputs\.(\w+) (?:==|!=) '/g)].map(
     (m) => m[1] as string,
   );
   expect([...new Set(gated)].sort()).toEqual(
-    ["docsloop", "examples", "floors", "lifecycle", "pack", "postgres", "site"].sort(),
+    [
+      "bench",
+      "docsloop",
+      "examples",
+      "floors",
+      "lifecycle",
+      "pack",
+      "pgfiles",
+      "pooler",
+      "postgres",
+      "site",
+    ].sort(),
   );
-  const paths = ["src/dialects/pg/table.ts", "src/runtime/client.ts", "src/adapters/pg/bunsql.ts"];
+  const paths = [
+    "src/dialects/pg/table.ts",
+    "src/runtime/client.ts",
+    "src/adapters/pg/postgresjs.ts",
+  ];
   const everything = names(paths, { full: true });
   for (const step of [
     "packed tarball",
@@ -180,7 +195,7 @@ test("the default run leaves the broad steps to --full", () => {
     "package / tarball (packed tarball)",
     "perf / bench",
     "suite / 18 (every shard, pooler / 18)",
-    "suite / 18 / docs (1/3 to 3/3)",
+    "suite / 18 / docs (1/2, 2/2)",
     "lifecycle / 18",
     "suite / pooler / 18 (framework examples)",
   ]);
