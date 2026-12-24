@@ -18,6 +18,7 @@ import type {
 } from "../../contracts/catalog/types.js";
 import { ddlStep } from "../../dialects/ddl-step.js";
 import { columnType, createObjectSql, qualify } from "../../dialects/pg/ddl.js";
+import { addKeyAction, keyIndexSql } from "../../dialects/pg/key-swap.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { notNullSteps } from "../../dialects/pg/table-safe.js";
 import { nullFillUpdate, primaryKeyColumns, type BackfillSpec } from "./backfill.js";
@@ -189,29 +190,38 @@ function notValidSteps(object: ConstraintObject, schema: string): readonly SafeS
 
 function usingIndexSteps(object: ConstraintObject, schema: string): readonly SafeStep[] {
   const table = qualify(schema, object.identity.parent.name);
-  const name = quoteIdent(object.identity.name);
-  const columns = object.definition.columns.map((column) => quoteIdent(column)).join(", ");
-  const nulls = object.definition.nullsNotDistinct ? " nulls not distinct" : "";
-  const verb = object.definition.constraintKind === "primaryKey" ? "primary key" : "unique";
-  const defer = object.definition.deferrable
-    ? ` deferrable initially ${object.definition.initially}`
-    : "";
+  const { name } = object.identity;
   return [
+    keyBuildStep(object, schema, name),
     {
-      sql: `create unique index concurrently ${name} on ${table} (${columns})${nulls}`,
-      kind: "create-index",
-      action: "ddl",
-      lock: SHARE_UPDATE,
-      transactional: false,
-    },
-    {
-      sql: `alter table ${table} add constraint ${name} ${verb} using index ${name}${defer}`,
+      sql: `alter table ${table} ${addKeyAction(object, name, name)}`,
       kind: "add-constraint",
       action: "ddl",
       lock: ACCESS,
       transactional: true,
     },
   ];
+}
+
+/**
+ * The concurrent build of the index a unique or primary key takes over.
+ *
+ * @param object - Declared key
+ * @param schema - Schema of its table
+ * @param indexName - Name the index is built under
+ */
+export function keyBuildStep(
+  object: ConstraintObject,
+  schema: string,
+  indexName: string,
+): SafeStep {
+  return {
+    sql: keyIndexSql(object, schema, indexName),
+    kind: "create-index",
+    action: "ddl",
+    lock: SHARE_UPDATE,
+    transactional: false,
+  };
 }
 
 function volatileColumnSteps(
