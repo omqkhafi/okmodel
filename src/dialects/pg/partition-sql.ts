@@ -27,6 +27,7 @@ import {
   policyCreatePlan,
   qualify,
 } from "./ddl.js";
+import { addKeyAction, dropKeyAction, isKey, keyIndexSql, sameKey } from "./key-swap.js";
 import { boundCheck, boundSql, childName } from "./partition-compile.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 
@@ -254,7 +255,7 @@ export function conversionStatements(
   });
   for (const key of swaps) {
     steps.push({
-      sql: keyIndexSql(key, schema, renamed(child, key.identity.name)),
+      sql: conversionIndexSql(key, schema, renamed(child, key.identity.name)),
       kind: "create-index",
       lock: SHARE_UPDATE,
       transactional: false,
@@ -487,30 +488,10 @@ function moveDependents(
   return steps;
 }
 
-function isKey(constraint: ConstraintObject): boolean {
-  const kind = constraint.definition.constraintKind;
-  return kind === "primaryKey" || kind === "unique";
-}
-
-/** Whether the index of the old key still is the index of the declared one. */
-function sameKey(old: ConstraintObject, next: ConstraintObject): boolean {
-  const shape = ({ definition }: ConstraintObject): string =>
-    JSON.stringify([
-      definition.constraintKind,
-      definition.columns,
-      definition.nullsNotDistinct,
-      definition.deferrable,
-      definition.deferrable ? definition.initially : "",
-      definition.withoutOverlaps === true,
-    ]);
-  return shape(old) === shape(next);
-}
-
-/** The concurrent unique index a changed key takes over with `using index`. */
-function keyIndexSql(key: ConstraintObject, schema: string, indexName: string): string {
-  const { definition } = key;
-  const table = key.identity.parent.name;
-  if (definition.withoutOverlaps === true) {
+/** The index a changed key is built on before the conversion. */
+function conversionIndexSql(key: ConstraintObject, schema: string, indexName: string): string {
+  if (key.definition.withoutOverlaps === true) {
+    const table = key.identity.parent.name;
     throw new OkmError(
       "OKM1932",
       `Constraint ${key.identity.name} on ${table} is WITHOUT OVERLAPS and changes in this conversion. PostgreSQL cannot build its index before the conversion.`,
@@ -523,20 +504,15 @@ function keyIndexSql(key: ConstraintObject, schema: string, indexName: string): 
       },
     );
   }
-  const columns = definition.columns.map((column) => quoteIdent(column)).join(", ");
-  const nulls = definition.nullsNotDistinct ? " nulls not distinct" : "";
-  return `create unique index concurrently ${quoteIdent(indexName)} on ${qualify(schema, table)} (${columns})${nulls}`;
+  return keyIndexSql(key, schema, indexName);
 }
 
 /** One `alter table` that drops each old key and adds the declared one on its built index. */
 function swapActions(keys: readonly ConstraintObject[], child: string): string {
-  const drops = keys.map((key) => `drop constraint ${quoteIdent(key.identity.name)}`);
+  const drops = keys.map((key) => dropKeyAction(key.identity.name));
   const adds = keys.map((key) => {
-    const { definition, identity } = key;
-    const indexName = quoteIdent(renamed(child, identity.name));
-    const kind = definition.constraintKind === "primaryKey" ? "primary key" : "unique";
-    const defer = definition.deferrable ? ` deferrable initially ${definition.initially}` : "";
-    return `add constraint ${indexName} ${kind} using index ${indexName}${defer}`;
+    const name = renamed(child, key.identity.name);
+    return addKeyAction(key, name, name);
   });
   return [...drops, ...adds].join(", ");
 }
