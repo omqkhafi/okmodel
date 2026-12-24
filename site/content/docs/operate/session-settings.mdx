@@ -352,7 +352,7 @@ export async function list(url: string, tenantId: string, principal: string) {
 }
 ```
 
-A signed setting takes no `name`: it lives inside the context. Pass the same value to `schema({ session })` so the schema generates the verifier `okm_ctx()`, one getter per setting, the key table `okm_session_keys`, and the policies that call them. Read a setting in SQL with its handle, which prints `(select "ns".okm_ctx_<name>())`.
+A signed setting takes no `name`: it lives inside the context. Pass the same value to `schema({ session })` so the schema generates the verifier `okm_ctx()`, one getter per setting, the key table `okm_session_keys`, and the policies that call them. Read a setting in SQL with its handle, which prints `(select "ns".okm_ctx_<name>())`. Inside [`includes()`](/docs/schema/policies#session-values) a `text[]` handle prints `(select "ns".okm_ctx_<name>())::text[]`.
 
 What the database does with a context:
 

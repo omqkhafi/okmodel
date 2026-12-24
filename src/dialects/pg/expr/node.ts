@@ -5,6 +5,7 @@
  * to build one. This union is plumbing.
  */
 
+import type { CallMark } from "../fn/call-mark.js";
 import type { CastTypes, Cond, ExtractField, SettingTypes } from "./index.js";
 
 type CastTo = keyof CastTypes;
@@ -57,5 +58,12 @@ export type Node =
   | { readonly k: "and"; readonly parts: readonly (Cond | Node)[] }
   | { readonly k: "or"; readonly parts: readonly (Cond | Node)[] }
   | { readonly k: "user" }
-  | { readonly k: "call"; readonly name: string }
+  | {
+      readonly k: "call";
+      readonly name: string;
+      /** The SQL type of a result builder that is an array, such as `text[]`. */
+      readonly array?: string;
+      /** The getter a signed handle names, kept by `includes()` so a policy links to it. */
+      readonly mark?: CallMark;
+    }
   | { readonly k: "includes"; readonly list: Node; readonly value: Node };
