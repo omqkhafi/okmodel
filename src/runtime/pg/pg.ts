@@ -39,7 +39,14 @@ import type { RoutedClient, TopologyOptions } from "../topology.js";
 
 registerListenDriver(2, openPgListen);
 import type { SessionContext } from "../session/index.js";
-import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
+import type {
+  Bounded,
+  ConnectOptions,
+  Connected,
+  Limits,
+  NoLimits,
+  SchemaSessionOf,
+} from "../types.js";
 
 export { type NodePostgresConfig } from "../../adapters/pg/nodepostgres.js";
 export { capabilities } from "../../adapters/pg/nodepostgres.js";
@@ -95,7 +102,7 @@ export function open(config: NodePostgresOpenOptions): DriverPool {
  * `prepared: named()` behind a transaction-mode pooler needs `max_prepared_statements` above 0, or it turns itself off.
  *
  * @typeParam S - Schema
- * @typeParam C - The `session` context
+ * @typeParam C - The `session` context. It defaults to the one `schema({ session })` carries
  * @typeParam D - The `limits` literal. It decides which reads need no `limit`
  * @param target - URL, an existing pool, or `{ primary, replicas }`
  * @param options - Schema, errors, logger, and driver options
@@ -103,7 +110,7 @@ export function open(config: NodePostgresOpenOptions): DriverPool {
  */
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(
   target: TopologyFeature,
@@ -111,7 +118,7 @@ export function connect<
 ): Promise<RoutedClient<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(
   target: NodePostgresTarget,
@@ -119,7 +126,7 @@ export function connect<
 ): Connected<Bounded<S, D>, C>;
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
 >(
   target: NodePostgresTarget | TopologyFeature,
   options: NodePostgresConnectOptions<S, C> & TopologyOptions,

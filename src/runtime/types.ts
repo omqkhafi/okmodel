@@ -3438,6 +3438,16 @@ type ViewsClient<S> = S extends { readonly "~views": infer V extends readonly un
  */
 type SettingsOf<C> = C extends SessionContext<infer M> ? M : SettingMap;
 
+/**
+ * The session type `schema({ session })` carries, or `undefined`. It is the default session of
+ * `connect` and `testing()`.
+ *
+ * @typeParam S - Schema
+ */
+export type SchemaSessionOf<S> = S extends { readonly "~session": infer C extends SessionContext }
+  ? C
+  : undefined;
+
 type SessionMethods<C, S extends QuerySchema, Root extends boolean> = {
   /**
    * Opens a client that sets these values before each unit of work.

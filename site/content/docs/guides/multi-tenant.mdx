@@ -207,7 +207,7 @@ export async function prove(url: string): Promise<void> {
 ```
 
 
-In a test, assert on `report.checked`. A tenant table with no factory fails with `Factory notes is missing.` A leak fails with the table, the query, and the row. For `rlsTenancy`, use a non-superuser role on real Postgres; see [Testing](/docs/operate/testing#isolation).
+In a test, assert on `report.checked`. A tenant table with no factory fails with `Factory notes is missing.` A leak fails with the table, the query, and the row. For `rlsTenancy`, leave `migrate` on: `testing()` runs the client as a role that owns nothing, on PGlite and on a server ([Row security](/docs/operate/testing#row-security)). With `migrate: false`, pass a login that does not own the tables and is not a superuser.
 
 ## What can go wrong
 

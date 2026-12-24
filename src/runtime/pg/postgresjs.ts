@@ -39,7 +39,14 @@ import type { RoutedClient, TopologyOptions } from "../topology.js";
 // import-once: allow armListen loader, stored once per adapter
 armListen(1, () => import("../listen-postgresjs.js").then((mod) => mod.openPostgresJsListen));
 import type { SessionContext } from "../session/index.js";
-import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
+import type {
+  Bounded,
+  ConnectOptions,
+  Connected,
+  Limits,
+  NoLimits,
+  SchemaSessionOf,
+} from "../types.js";
 
 export { type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
 export { capabilities } from "../../adapters/pg/postgresjs.js";
@@ -96,7 +103,7 @@ export function open(config: PostgresOpenOptions): DriverPool {
  * `prepared: named()` behind a transaction-mode pooler needs `max_prepared_statements` above 0, or it turns itself off.
  *
  * @typeParam S - Schema
- * @typeParam C - The `session` context
+ * @typeParam C - The `session` context. It defaults to the one `schema({ session })` carries
  * @typeParam D - The `limits` literal. It decides which reads need no `limit`
  * @param target - URL, an existing pool, or `{ primary, replicas }`
  * @param options - Schema, errors, logger, and driver options
@@ -104,7 +111,7 @@ export function open(config: PostgresOpenOptions): DriverPool {
  */
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(
   target: TopologyFeature,
@@ -112,12 +119,12 @@ export function connect<
 ): Promise<RoutedClient<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(target: PostgresTarget, options: PostgresConnectOptions<S, C, D>): Connected<Bounded<S, D>, C>;
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
 >(
   target: PostgresTarget | TopologyFeature,
   options: PostgresConnectOptions<S, C> & TopologyOptions,

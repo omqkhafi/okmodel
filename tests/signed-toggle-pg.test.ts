@@ -51,9 +51,13 @@ async function run(admin: ReturnType<typeof openPostgres>, statements: readonly 
 }
 
 /** Rows each tenant sees through the runtime. */
-async function scoped(url: string, built: Built, session: unknown): Promise<[number, number]> {
+async function scoped(
+  url: string,
+  built: Built | typeof signed,
+  session: unknown,
+): Promise<[number, number]> {
   const db = connect(open({ url: appUrl(url), max: 1 }), {
-    schema: built,
+    schema: built as Built,
     session: session as never,
   }) as never as {
     with(v: object): { for(v: object): { payments: { count(): Promise<number> } } };

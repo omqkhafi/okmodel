@@ -180,8 +180,9 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
    *
    * A signed context puts a verifier, one getter per setting, and a key table in the
    * database, and `rlsTenancy` policies read the tenant through them. Pass the value
-   * `sessionSettings()` returns, the same one `connect({ session })` takes. An
-   * unsigned context adds nothing.
+   * `sessionSettings()` returns. `connect()`, `createClient()`, and `testing()` use it when
+   * they get no `session`, so `db.with()` is there without passing it twice. An explicit
+   * `connect({ session })` wins. An unsigned context adds nothing to the catalog.
    */
   readonly session?: SchemaSession;
   /**
@@ -584,6 +585,14 @@ type SchemaViews<TViews extends readonly unknown[]> = TViews extends readonly []
   : { readonly "~views": TViews };
 
 /**
+ * `~session` when `schema({ session })` got one, so `connect` and `testing()` default their
+ * session type to it. Nothing at runtime carries the key.
+ */
+type SessionSlot<TSession> = TSession extends undefined
+  ? unknown
+  : { readonly "~session": TSession };
+
+/**
  * Compiles tables into a catalog.
  *
  * Names, dependencies, and provenance are fixed here. Calling it twice on
@@ -599,8 +608,10 @@ export function schema<
   const TTenancy extends ColumnTenancy | undefined = undefined,
   const TViews extends readonly unknown[] = readonly [],
   const TDefaults extends SchemaDefaults<"iso"> = SchemaDefaults<"iso">,
+  const TSession extends SchemaSession | undefined = undefined,
 >(
-  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults"> & {
+  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults" | "session"> & {
+    readonly session?: TSession;
     readonly traits: TTraits;
     readonly tenancy?: TTenancy;
     readonly views?: TViews;
@@ -608,7 +619,9 @@ export function schema<
     readonly defaults?: TDefaults;
   },
 ): ApplyCodecs<
-  TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & SchemaViews<TViews>,
+  TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> &
+    SchemaViews<TViews> &
+    SessionSlot<TSession>,
   TDefaults
 >;
 export function schema<
@@ -616,15 +629,19 @@ export function schema<
   const TTenancy extends ColumnTenancy | undefined = undefined,
   const TViews extends readonly unknown[] = readonly [],
   const TDefaults extends SchemaDefaults<"iso"> = SchemaDefaults<"iso">,
+  const TSession extends SchemaSession | undefined = undefined,
 >(
-  config: Omit<SchemaInput<TTables>, "tenancy" | "views" | "defaults"> & {
+  config: Omit<SchemaInput<TTables>, "tenancy" | "views" | "defaults" | "session"> & {
+    readonly session?: TSession;
     readonly tenancy?: TTenancy;
     readonly views?: TViews;
     readonly computed?: undefined;
     readonly defaults?: TDefaults;
   },
 ): ApplyCodecs<
-  TenancySchema<BuiltSchema<TTables>, TTables, TTenancy> & SchemaViews<TViews>,
+  TenancySchema<BuiltSchema<TTables>, TTables, TTenancy> &
+    SchemaViews<TViews> &
+    SessionSlot<TSession>,
   TDefaults
 >;
 export function schema<
@@ -635,8 +652,10 @@ export function schema<
   const TViews extends readonly unknown[] = readonly [],
   const TDefaults extends SchemaDefaults & { readonly time: "date" | "temporal" } =
     SchemaDefaults & { readonly time: "date" | "temporal" },
+  const TSession extends SchemaSession | undefined = undefined,
 >(
-  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults"> & {
+  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults" | "session"> & {
+    readonly session?: TSession;
     readonly traits?: TTraits;
     readonly tenancy?: TTenancy;
     readonly views?: TViews;
@@ -645,7 +664,9 @@ export function schema<
   },
 ): ApplyCodecs<
   TimedSchema<
-    TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & SchemaViews<TViews>,
+    TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> &
+      SchemaViews<TViews> &
+      SessionSlot<TSession>,
     TimeOf<TDefaults>
   >,
   TDefaults
@@ -672,8 +693,10 @@ export function schema<
   const TTenancy extends ColumnTenancy | undefined = undefined,
   const TViews extends readonly unknown[] = readonly [],
   const TDefaults extends SchemaDefaults<"iso"> = SchemaDefaults<"iso">,
+  const TSession extends SchemaSession | undefined = undefined,
 >(
-  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults"> & {
+  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults" | "session"> & {
+    readonly session?: TSession;
     readonly traits?: TTraits;
     readonly tenancy?: TTenancy;
     readonly views?: TViews;
@@ -682,7 +705,8 @@ export function schema<
   },
 ): ApplyCodecs<
   TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> &
-    SchemaViews<TViews> & { readonly "~computed": TComputed },
+    SchemaViews<TViews> &
+    SessionSlot<TSession> & { readonly "~computed": TComputed },
   TDefaults
 >;
 export function schema<
@@ -699,8 +723,10 @@ export function schema<
     readonly [],
   const TTenancy extends ColumnTenancy | undefined = undefined,
   const TViews extends readonly unknown[] = readonly [],
+  const TSession extends SchemaSession | undefined = undefined,
 >(
-  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults"> & {
+  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults" | "session"> & {
+    readonly session?: TSession;
     readonly traits?: TTraits;
     readonly tenancy?: TTenancy;
     readonly views?: TViews;
@@ -710,7 +736,8 @@ export function schema<
 ): ApplyCodecs<
   TimedSchema<
     TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> &
-      SchemaViews<TViews> & { readonly "~computed": TComputed },
+      SchemaViews<TViews> &
+      SessionSlot<TSession> & { readonly "~computed": TComputed },
     TimeOf<TDefaults>
   >,
   TDefaults

@@ -28,7 +28,14 @@ import {
 } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
-import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
+import type {
+  Bounded,
+  ConnectOptions,
+  Connected,
+  Limits,
+  NoLimits,
+  SchemaSessionOf,
+} from "../types.js";
 import { requireDuration, type Duration } from "../../contracts/option.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
@@ -71,7 +78,7 @@ export type NeonConnectOptions<
  * `prepared: named()` behind a transaction-mode pooler needs `max_prepared_statements` above 0, or it turns itself off.
  *
  * @typeParam S - Schema
- * @typeParam C - The `session` context
+ * @typeParam C - The `session` context. It defaults to the one `schema({ session })` carries
  * @typeParam D - The `limits` literal. It decides which reads need no `limit`
  * `timeout` and `signal` bound only the read-only startup check, not later calls.
  * A positive `timeout` that elapses is kind `timeout`. An aborted `signal` is kind
@@ -83,7 +90,7 @@ export type NeonConnectOptions<
  */
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(
   target: TopologyFeature,
@@ -91,7 +98,7 @@ export function connect<
 ): Promise<RoutedClient<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(
   target: NeonTarget,
@@ -99,12 +106,12 @@ export function connect<
 ): Promise<Omit<Connected<Bounded<S, D>, C>, "tx">>;
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
   const D extends Limits = NoLimits,
 >(target: NeonTarget, options: NeonConnectOptions<S, C, D>): Promise<Connected<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
-  const C extends SessionContext | undefined = undefined,
+  const C extends SessionContext | undefined = SchemaSessionOf<S>,
 >(
   target: NeonTarget | TopologyFeature,
   options: NeonConnectOptions<S, C> & TopologyOptions,
