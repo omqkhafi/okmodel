@@ -52,7 +52,8 @@ test("a wire session rejects in driver order", async () => {
 test("a postgres.js session rejects in driver order", async () => {
   const pending = (): unknown => {
     const rejected = refused();
-    return Object.assign(rejected, { raw: () => rejected });
+    const chain = () => rejected;
+    return Object.assign(rejected, { values: chain, parsers: chain, transform: chain });
   };
   const session = new PgSession(
     { unsafe: pending } as never,
