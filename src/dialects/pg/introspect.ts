@@ -34,8 +34,9 @@ import {
   viewObject,
 } from "../../contracts/catalog/view.js";
 import { VIEW_DEPENDENCIES, viewDependencyEdges } from "./view/depend.js";
-import { qualify, typeRef } from "./ddl.js";
+import { indexBody, qualify, typeRef } from "./ddl.js";
 import { visibleExtensionType } from "../extension-type.js";
+import { qualifyDefaults } from "./sequence-home.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 import { parseBound } from "./partition-compile.js";
 import type { PartitionChild, TablePartition } from "../../contracts/catalog/types.js";
@@ -47,6 +48,7 @@ import type {
   Catalog,
   CatalogObject,
   ColumnObject,
+  IndexDefinition,
   IndexElement,
   IndexStorage,
   FunctionVolatility,
@@ -520,18 +522,14 @@ export async function introspectSchema(
       if (leaveReserved(options?.reserved, "index", parent, indexName, [indexName])) continue;
       refuseReservedIndex(options, indexName);
       const predicate = text(row, "predicate");
-      const expression = indexExpression(row, columns);
-      const extras = indexExtras(row, columns, expression);
       objects.push(
         materializedViewIndex({
           parent,
           name: indexName,
-          columns,
           unique: flag(row, "is_unique"),
           provenance,
-          ...(expression.length > 0 && extras.method === undefined ? { expression } : {}),
           ...(predicate.length > 0 ? { predicate } : {}),
-          ...extras,
+          ...indexForm(row),
         }),
       );
       continue;
@@ -541,19 +539,15 @@ export async function introspectSchema(
     if (leaveReserved(options?.reserved, "index", parent, indexName, [indexName])) continue;
     refuseReservedIndex(options, indexName);
     const predicate = text(row, "predicate");
-    const expression = indexExpression(row, columns);
-    const extras = indexExtras(row, columns, expression);
     objects.push(
       index({
         parent,
         name: indexName,
         nameKey: columns.length > 0 ? columns.join("_") : "expr",
-        columns,
         unique: flag(row, "is_unique"),
         provenance,
-        ...(expression.length > 0 && extras.method === undefined ? { expression } : {}),
         ...(predicate.length > 0 ? { predicate } : {}),
-        ...extras,
+        ...indexForm(row),
       }),
     );
   }
@@ -912,10 +906,13 @@ export async function introspectNamespaces(
       objects.push(object);
     }
   }
+  // PostgreSQL prints a sequence's schema only when the search path misses it. Say it the way
+  // placement declares it, so the read does not depend on the session.
+  const defaulted = qualifyDefaults(objects, logical);
   // A replay reads each namespace from a scratch schema. A reference that names the scratch
   // schema is the namespace the catalog stores.
   const named =
-    aliases.size === 0 ? objects : objects.map((object) => renamedRefs(object, aliases));
+    aliases.size === 0 ? defaulted : defaulted.map((object) => renamedRefs(object, aliases));
   return foldSeries(catalog(named));
 }
 
@@ -1684,59 +1681,99 @@ function triggerEvents(bits: number): TriggerEvent[] {
   return events;
 }
 
-function indexExpression(
-  row: Readonly<Record<string, unknown>>,
-  columns: readonly string[],
-): string {
-  const method = text(row, "am");
-  const stored = text(row, "expression");
-  const btree = method.length === 0 || method === "btree";
-  if (btree) return stored;
-  // A gin or gist key is method plus elements. The expression tail was the old form.
-  if ((method === "gin" || method === "gist") && stored.length === 0) return "";
-  // hnsw and ivfflat have no default operator class that pg_get_indexdef keeps.
-  // `vector_l2_ops` is default and omitted there. `pg_opclass.opcname` is still
-  // unqualified, and the catalog stores it so the index round-trips.
-  const opclassColumn = method === "hnsw" || method === "ivfflat" ? "opc" : "opc_custom";
-  const custom = list(text(row, opclassColumn));
-  if (stored.length === 0 && custom.every((name) => name.length === 0)) return "";
-  const opclasses = list(text(row, "opc"));
-  const body = columns
-    .map((name, index) => {
-      const opclass = opclasses[index];
-      return opclass === undefined ? quoteIdent(name) : `${quoteIdent(name)} ${opclass}`;
-    })
-    .join(", ");
-  return `using ${method} (${body.length > 0 ? body : stored})`;
-}
-
-function indexExtras(
-  row: Readonly<Record<string, unknown>>,
-  columns: readonly string[],
-  expression: string,
-): {
+/** The fields of an index definition that Postgres holds. */
+type IndexForm = {
+  readonly columns: readonly string[];
+  readonly expression?: string;
   readonly method?: string;
   readonly include?: readonly string[];
   readonly elements?: readonly IndexElement[];
   readonly storage?: IndexStorage;
   readonly nullsNotDistinct?: true;
-} {
-  const method = text(row, "am");
+};
+
+/**
+ * One index in the form the builder stores.
+ *
+ * Introspection and the scratch reprint both read through here, so a declared
+ * index and the live one compare equal.
+ *
+ * decision:schema-and-ddl-one-spelling
+ */
+function indexForm(row: Readonly<Record<string, unknown>>): IndexForm {
+  const columns = list(text(row, "columns"));
   const include = list(text(row, "included"));
-  const btree = method.length === 0 || method === "btree";
-  const columnMethod = method === "gin" || method === "gist";
-  const elements =
-    btree || (columnMethod && expression.length === 0)
-      ? indexElements(columns, list(text(row, "indoption")), list(text(row, "opc_custom")))
-      : undefined;
   const storage = parseReloptions(row.reloptions);
   return {
-    ...(method.length > 0 && method !== "btree" && expression.length === 0 ? { method } : {}),
+    columns,
+    ...(text(row, "expression").length === 0
+      ? columnKeys(row, columns)
+      : expressionKeys(row, columns)),
     ...(include.length > 0 ? { include } : {}),
-    ...(elements !== undefined ? { elements } : {}),
     ...(storage !== undefined ? { storage } : {}),
     ...(flag(row, "nulls_not_distinct") ? { nullsNotDistinct: true as const } : {}),
   };
+}
+
+type IndexKeys = Pick<IndexForm, "expression" | "method" | "elements">;
+
+/** Keys that are all columns: `method` and `elements`, or an extension's `using` tail. */
+function columnKeys(row: Readonly<Record<string, unknown>>, columns: readonly string[]): IndexKeys {
+  const method = text(row, "am");
+  const btree = method.length === 0 || method === "btree";
+  const named = btree ? {} : { method };
+  if (btree || method === "gin" || method === "gist") {
+    const elements = orderedElements(row, columns);
+    return { ...named, ...(elements !== undefined ? { elements } : {}) };
+  }
+  // hnsw and ivfflat have no default operator class that pg_get_indexdef keeps.
+  // `vector_l2_ops` is default and omitted there. `pg_opclass.opcname` is still
+  // unqualified, and the catalog stores it so the index round-trips.
+  const opclassColumn = method === "hnsw" || method === "ivfflat" ? "opc" : "opc_custom";
+  if (list(text(row, opclassColumn)).every((name) => name.length === 0)) return named;
+  const opclasses = list(text(row, "opc"));
+  const body = columns.map((name, index) => {
+    const opclass = opclasses[index];
+    return opclass === undefined ? quoteIdent(name) : `${quoteIdent(name)} ${opclass}`;
+  });
+  return { expression: `using ${method} (${body.join(", ")})` };
+}
+
+/**
+ * Keys with an expression in them.
+ *
+ * The builder declares columns, then one expression with the default operator
+ * class and order. Any other list stays a `using` tail, as Postgres prints it.
+ */
+function expressionKeys(
+  row: Readonly<Record<string, unknown>>,
+  columns: readonly string[],
+): IndexKeys {
+  const method = text(row, "am");
+  const definition = text(row, "definition");
+  const open = definition.indexOf("(", definition.indexOf(` USING ${method} (`));
+  const keys = splitTop(definition.slice(open + 1, closingParen(definition, open)));
+  // Each key without its operator class, collation, and order.
+  const bare = JSON.parse(text(row, "keys")) as readonly string[];
+  const declarable =
+    keys.length === columns.length + 1 &&
+    flag(row, "ends_in_expression") &&
+    keys.at(-1) === bare.at(-1) &&
+    !keys.slice(0, -1).some((key) => key.includes(" COLLATE "));
+  if (!declarable) return { expression: `using ${method} (${keys.join(", ")})` };
+  const elements = orderedElements(row, columns);
+  return {
+    expression: text(row, "expression"),
+    ...(method !== "btree" ? { method } : {}),
+    ...(elements !== undefined ? { elements } : {}),
+  };
+}
+
+function orderedElements(
+  row: Readonly<Record<string, unknown>>,
+  columns: readonly string[],
+): readonly IndexElement[] | undefined {
+  return indexElements(columns, list(text(row, "indoption")), list(text(row, "opc_custom")));
 }
 
 function indexElements(
@@ -2130,15 +2167,6 @@ export type ReprintedIndex = {
   readonly expression: string;
   readonly columns: readonly string[];
   readonly predicate: string;
-  readonly elements?: readonly IndexElement[];
-  /**
-   * Access method of a `using` tail that prints no expression.
-   *
-   * A default operator class is omitted, so `using gist ("n" gist_int4_ops)`
-   * reads back as the column `n` alone. Introspection keeps the method in
-   * that case, and so does the reprint.
-   */
-  readonly method?: string;
 };
 
 /**
@@ -2146,16 +2174,14 @@ export type ReprintedIndex = {
  *
  * `lower( email )` reprints as `lower(email)`. A pure expression has no key
  * column, so `columns` comes back empty even when the declaration named the
- * column the expression uses. A `using` tail is created as written and read
- * back through the same access method, operator class, and `pg_get_expr`
- * text introspection stores, so a comment or a different spelling is not drift.
+ * column the expression uses.
  *
  * The table is temporary, with a random name, and so is each stand-in for a
- * type in `types`. Nothing is created in the target schema. A btree expression
- * is created as `((expression))`. A `using` tail is the index definition.
+ * type in `types`. Nothing is created in the target schema. The expression is
+ * created as `((expression))`.
  *
  * @param runner - Database connection
- * @param expression - Index expression, or a `using` tail
+ * @param expression - Index expression
  * @param columns - Columns of the parent table, so the expression resolves
  * @param types - Enums and domains the columns may name
  * @param options - Uniqueness and the partial predicate, when the index has one
@@ -2209,8 +2235,91 @@ async function reprintIndexOnce(
   options: { readonly unique: boolean; readonly predicate?: string },
   extensions: ExtensionTypes,
 ): Promise<ReprintedIndex> {
+  const where = options.predicate === undefined ? "" : ` where ${options.predicate}`;
+  const row = await onScratchIndex(
+    runner,
+    { unique: options.unique, body: ` ((${expression}))${where}` },
+    columns,
+    types,
+    extensions,
+    `select pg_get_expr(i.indexprs, i.indrelid) as expression,
+        coalesce(pg_get_expr(i.indpred, i.indrelid), '') as predicate,
+        (
+          select coalesce(string_agg(a.attname, ',' order by cols.ord), '')
+          from unnest(i.indkey) with ordinality as cols(attnum, ord)
+          join pg_attribute a on a.attrelid = i.indrelid and a.attnum = cols.attnum
+          where cols.attnum > 0
+        ) as columns`,
+  );
+  return {
+    expression: text(row, "expression"),
+    columns: list(text(row, "columns")),
+    predicate: text(row, "predicate"),
+  };
+}
+
+/**
+ * A declared index as introspection will read it once it is applied.
+ *
+ * The index is created on a scratch table with its own access method, keys,
+ * and predicate, then read through {@link indexForm}.
+ *
+ * @param runner - Database connection
+ * @param definition - Author or reprinted definition with an expression
+ * @param columns - Columns of the parent table, so the expression resolves
+ * @param types - Enums and domains the columns may name
+ * @param extensions - Extension type name to the schema that owns it
+ * @returns The definition in the server's spelling
+ */
+export async function reprintDeclaredIndex(
+  runner: CatalogQuery,
+  definition: IndexDefinition,
+  columns: readonly ReprintCheckColumn[] = [],
+  types: readonly ReprintType[] = [],
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
+): Promise<IndexDefinition> {
+  let current = definition;
+  let printed = "";
+  for (let pass = 0; pass < REPRINT_PASSES; pass += 1) {
+    const where = current.predicate === undefined ? "" : ` where ${current.predicate}`;
+    const row = await onScratchIndex(
+      runner,
+      { unique: current.unique, body: `${indexBody(current)}${where}` },
+      columns,
+      types,
+      extensions,
+      `select coalesce(pg_get_expr(i.indpred, i.indrelid), '') as predicate, ${INDEX_FIELDS}`,
+    );
+    const { expression: _e, method: _m, elements: _k, ...kept } = current;
+    const predicate = text(row, "predicate");
+    current = {
+      ...kept,
+      ...(predicate.length > 0 ? { predicate } : {}),
+      ...indexForm(row),
+    };
+    const next = JSON.stringify(current);
+    if (next === printed) break;
+    printed = next;
+  }
+  return current;
+}
+
+/**
+ * Creates one index on a temporary table and reads it from `pg_index`.
+ *
+ * `select` is read under the caller's own `search_path`, the one introspection
+ * reads with, so a name is qualified the same way in both.
+ */
+async function onScratchIndex(
+  runner: CatalogQuery,
+  made: { readonly unique: boolean; readonly body: string },
+  columns: readonly ReprintCheckColumn[],
+  types: readonly ReprintType[],
+  extensions: ExtensionTypes,
+  select: string,
+): Promise<Record<string, unknown>> {
   const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
-    reprintIndexOnce(query, expression, columns, types, options, next),
+    onScratchIndex(query, made, columns, types, next, select),
   );
   if (redirected !== undefined) return redirected.value;
   const table = scratchName("okm_idx");
@@ -2233,74 +2342,20 @@ async function reprintIndexOnce(
             .join(", ")
         : "id integer";
     await runner.query(`create temp table ${table} (${defs})`);
-    const unique = options.unique ? "unique " : "";
-    const where = options.predicate === undefined ? "" : ` where ${options.predicate}`;
-    const using = /^using\s/i.test(expression);
+    const unique = made.unique ? "unique " : "";
     await runner.query(
-      using
-        ? `create ${unique}index ${quoteIdent(index)} on pg_temp.${table} ${expression}${where}`
-        : `create ${unique}index ${quoteIdent(index)} on pg_temp.${table} ((${expression}))${where}`,
+      `create ${unique}index ${quoteIdent(index)} on pg_temp.${table}${made.body}`,
     );
+    await restoreSearchPath();
     const rows = await runner.query(
-      using
-        ? `select am.amname as am,
-            coalesce(pg_get_expr(i.indexprs, i.indrelid), '') as expression,
-            coalesce(pg_get_expr(i.indpred, i.indrelid), '') as predicate,
-            (
-              select coalesce(string_agg(a.attname, ',' order by cols.ord), '')
-              from unnest(i.indkey) with ordinality as cols(attnum, ord)
-              join pg_attribute a on a.attrelid = i.indrelid and a.attnum = cols.attnum
-              where cols.attnum > 0
-            ) as columns,
-            (
-              select coalesce(string_agg(opc.opcname, ',' order by cols.ord), '')
-              from unnest(i.indclass) with ordinality as cols(opcoid, ord)
-              join pg_opclass opc on opc.oid = cols.opcoid
-            ) as opc,
-            (
-              select coalesce(string_agg(
-                case when opc.opcdefault then '' else opc.opcname end,
-                ',' order by key.ord
-              ), '')
-              from unnest(i.indkey) with ordinality as key(attnum, ord)
-              join unnest(i.indclass) with ordinality as class(opcoid, ord) on class.ord = key.ord
-              join pg_opclass opc on opc.oid = class.opcoid
-              where key.attnum > 0
-            ) as opc_custom
-           from pg_index i
-           join pg_class idx on idx.oid = i.indexrelid
-           join pg_am am on am.oid = idx.relam
-           where i.indrelid = $1::regclass and idx.relname = $2`
-        : `select pg_get_expr(i.indexprs, i.indrelid) as expression,
-            coalesce(pg_get_expr(i.indpred, i.indrelid), '') as predicate,
-            (
-              select coalesce(string_agg(a.attname, ',' order by cols.ord), '')
-              from unnest(i.indkey) with ordinality as cols(attnum, ord)
-              join pg_attribute a on a.attrelid = i.indrelid and a.attnum = cols.attnum
-              where cols.attnum > 0
-            ) as columns
-           from pg_index i
-           join pg_class idx on idx.oid = i.indexrelid
-           where i.indrelid = $1::regclass and idx.relname = $2`,
+      `${select}
+         from pg_index i
+         join pg_class idx on idx.oid = i.indexrelid
+         join pg_am am on am.oid = idx.relam
+         where i.indrelid = $1::regclass and idx.relname = $2`,
       [`pg_temp.${table}`, index],
     );
-    const row = rows[0] ?? {};
-    const keyColumns = list(text(row, "columns"));
-    const method = text(row, "am");
-    const elements =
-      using && (method.length === 0 || method === "btree" || method === "gin" || method === "gist")
-        ? indexElements(keyColumns, [], list(text(row, "opc_custom")))
-        : undefined;
-    const printed = using ? indexExpression(row, keyColumns) : text(row, "expression");
-    return {
-      expression: printed,
-      columns: keyColumns,
-      predicate: text(row, "predicate"),
-      ...(elements !== undefined ? { elements } : {}),
-      ...(using && printed.length === 0 && method.length > 0 && method !== "btree"
-        ? { method }
-        : {}),
-    };
+    return rows[0] ?? {};
   } catch (error) {
     throw readOnlyReprint(error) ?? error;
   } finally {
@@ -3118,18 +3173,18 @@ const CONSTRAINTS = `
     and not exists (select 1 from pg_inherits i where i.inhrelid = rel.oid)
 `;
 
-const INDEXES = `
-  select tbl.relname as parent, idx.relname as name, i.indisunique as is_unique,
+/** What one `pg_index` row says. {@link indexForm} reads it. `i` is the index, `idx` its relation. */
+const INDEX_FIELDS = `
     (
       select coalesce(string_agg(a.attname, ',' order by cols.ord), '')
       from unnest(i.indkey) with ordinality as cols(attnum, ord)
-      join pg_attribute a on a.attrelid = tbl.oid and a.attnum = cols.attnum
+      join pg_attribute a on a.attrelid = i.indrelid and a.attnum = cols.attnum
       where cols.attnum > 0 and cols.ord <= i.indnkeyatts
     ) as columns,
     (
       select coalesce(string_agg(a.attname, ',' order by cols.ord), '')
       from unnest(i.indkey) with ordinality as cols(attnum, ord)
-      join pg_attribute a on a.attrelid = tbl.oid and a.attnum = cols.attnum
+      join pg_attribute a on a.attrelid = i.indrelid and a.attnum = cols.attnum
       where cols.attnum > 0 and cols.ord > i.indnkeyatts
     ) as included,
     (
@@ -3156,7 +3211,18 @@ const INDEXES = `
       join unnest(i.indclass) with ordinality as class(opcoid, ord) on class.ord = key.ord
       join pg_opclass opc on opc.oid = class.opcoid
       where key.attnum > 0
-    ) as opc_custom
+    ) as opc_custom,
+    pg_get_indexdef(i.indexrelid) as definition,
+    (
+      select jsonb_agg(pg_get_indexdef(i.indexrelid, key, false) order by key)
+      from generate_series(1, i.indnkeyatts) as key
+    )::text as keys,
+    i.indkey[i.indnkeyatts - 1] = 0 as ends_in_expression
+`;
+
+const INDEXES = `
+  select tbl.relname as parent, idx.relname as name, i.indisunique as is_unique,
+    ${INDEX_FIELDS}
   from pg_index i
   join pg_class idx on idx.oid = i.indexrelid
   join pg_class tbl on tbl.oid = i.indrelid

@@ -12,9 +12,10 @@
  * A suite that cannot reach Postgres fails; it is not skipped
  * (`REQUIRE_DOCKER=1`).
  *
- * The floors live in `package.json` `peerDependencies`. The workflow passes
- * each floor by number, and `tests/ci-driver-floor.test.ts` holds the two
- * equal.
+ * The floors live in `package.json` `peerDependencies`. {@link FLOOR_ENTRIES}
+ * names each one by number, and `tests/ci-driver-floor.test.ts` holds the two
+ * equal. The files that depend on the session time zone are not run here:
+ * a suite shard runs them on the locked drivers (`postgres-suite.ts --zones`).
  */
 
 import { spawnSync } from "node:child_process";
@@ -96,19 +97,26 @@ export const FLOOR_DRIVERS: Readonly<Record<string, FloorDriver>> = {
   },
 };
 
-/** Files whose results depend on the session time zone and read through the drivers. */
-export const TZ_FILES = [
-  "tests/time-modes-pg.test.ts",
-  "tests/interval-timetz-pg.test.ts",
-  "tests/pg-codecs.test.ts",
-  "tests/buckets-pg.test.ts",
-  "tests/partition-temporal.test.ts",
-  "tests/column-type-storage-pg.test.ts",
-  "tests/page-keyset-bound-pg.test.ts",
-] as const;
+/** One floor job: a driver at its declared floor or at the newest release. */
+export interface FloorEntry {
+  readonly driver: string;
+  readonly version: string;
+}
 
-/** Zones the time files run in: a fixed offset, and one that has a DST gap. */
-export const TZ_ZONES = ["Asia/Riyadh", "America/Los_Angeles"] as const;
+/**
+ * Every floor job. Before release runs them all, and a pull request the part `ci-paths.ts` plans.
+ * A floor is `peerDependencies` in `package.json`; `tests/ci-driver-floor.test.ts` holds this list
+ * and the workflow's default equal.
+ */
+export const FLOOR_ENTRIES: readonly FloorEntry[] = [
+  { driver: "postgres", version: "4.2.0" },
+  { driver: "postgres", version: "latest" },
+  { driver: "pg", version: "8.16.0" },
+  { driver: "pg", version: "latest" },
+  { driver: "neon", version: "1.2.1" },
+  { driver: "neon", version: "latest" },
+  { driver: "pglite", version: "0.6.1" },
+];
 
 /**
  * Directories whose `node_modules` hold a link to the package.
@@ -194,7 +202,6 @@ export function floor(name: string, version: string): void {
     run("bun", ["test", ...driver.shared, ...filter], env);
   }
   if (driver.own.length > 0) run("bun", ["test", ...driver.own], env);
-  for (const zone of TZ_ZONES) run("bun", ["test", ...TZ_FILES], { ...env, TZ: zone });
 }
 
 if (import.meta.main) {

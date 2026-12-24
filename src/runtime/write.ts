@@ -256,7 +256,7 @@ export async function executeWrite(
     );
     const more = prepared.follow?.(results);
     if (more === undefined || more.length === 0)
-      return finishQuery(host, querying, [results], () => prepared.finish(results));
+      return await finishQuery(host, querying, [results], () => prepared.finish(results));
     if (querying && wantsQueryParams(host.q)) {
       const { rememberSecrets } = await (host.q as QueryCarrier)["~query"]();
       rememberSecrets(more, host.schema, scope, input);
@@ -268,7 +268,7 @@ export async function executeWrite(
           )
         : undefined;
     const extra = await runWrite(host, more, prepared.options, undefined, followObserve);
-    return finishQuery(host, querying, [results, extra], () =>
+    return await finishQuery(host, querying, [results, extra], () =>
       prepared.finish(results.concat(extra)),
     );
   } catch (error) {

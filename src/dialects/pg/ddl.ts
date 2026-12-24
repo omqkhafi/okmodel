@@ -376,8 +376,14 @@ export function policyCreatePlan(object: PolicyObject, schema: string): readonly
   };
   if (object.definition.command !== "all") return [create];
   return [
-    { sql: `alter table ${table} enable row level security`, kind: "enable-rls" },
-    { sql: `alter table ${table} force row level security`, kind: "enable-rls" },
+    {
+      sql: `alter table ${table} enable row level security`,
+      kind: "enable-rls",
+    },
+    {
+      sql: `alter table ${table} force row level security`,
+      kind: "enable-rls",
+    },
     create,
   ];
 }
@@ -501,16 +507,28 @@ export function rlsTogglePlan(
   const name = qualify(schema, table);
   const steps: PolicyPlanStep[] = [];
   if (!before.enable && after.enable) {
-    steps.push({ sql: `alter table ${name} enable row level security`, kind: "enable-rls" });
+    steps.push({
+      sql: `alter table ${name} enable row level security`,
+      kind: "enable-rls",
+    });
   }
   if (!before.force && after.force) {
-    steps.push({ sql: `alter table ${name} force row level security`, kind: "enable-rls" });
+    steps.push({
+      sql: `alter table ${name} force row level security`,
+      kind: "enable-rls",
+    });
   }
   if (before.force && !after.force) {
-    steps.push({ sql: `alter table ${name} no force row level security`, kind: "disable-rls" });
+    steps.push({
+      sql: `alter table ${name} no force row level security`,
+      kind: "disable-rls",
+    });
   }
   if (before.enable && !after.enable) {
-    steps.push({ sql: `alter table ${name} disable row level security`, kind: "disable-rls" });
+    steps.push({
+      sql: `alter table ${name} disable row level security`,
+      kind: "disable-rls",
+    });
   }
   return steps;
 }
@@ -563,8 +581,14 @@ export function policyDropPlan(object: PolicyObject, schema: string): readonly P
   if (!isGeneratedPolicy(object) || object.definition.command !== "all") return [drop];
   return [
     drop,
-    { sql: `alter table ${table} no force row level security`, kind: "disable-rls" },
-    { sql: `alter table ${table} disable row level security`, kind: "disable-rls" },
+    {
+      sql: `alter table ${table} no force row level security`,
+      kind: "disable-rls",
+    },
+    {
+      sql: `alter table ${table} disable row level security`,
+      kind: "disable-rls",
+    },
   ];
 }
 
@@ -977,29 +1001,30 @@ export function createIndexSql(object: IndexObject, schema: string): string {
   const definition = object.definition;
   const unique = definition.unique ? "unique " : "";
   const where = definition.predicate === undefined ? "" : ` where ${definition.predicate}`;
-  const expression = definition.expression;
   const name = quoteIdent(object.identity.name);
   const on = qualify(schema, object.identity.parent.name);
-  const storage = indexStorageSql(definition.storage);
-  if (
+  return `create ${unique}index ${name} on ${on}${indexBody(definition)}${where}`;
+}
+
+/** What follows the table in CREATE INDEX, up to the predicate. It starts with a space. */
+export function indexBody(definition: IndexObject["definition"]): string {
+  const expression = definition.expression;
+  const raw =
     expression !== undefined &&
     expression.startsWith("using ") &&
     definition.method === undefined &&
-    definition.elements === undefined
-  ) {
-    return `create ${unique}index ${name} on ${on} ${expression}${storage}${where}`;
-  }
+    definition.elements === undefined;
   const method =
     definition.method !== undefined && definition.method !== "btree"
       ? ` using ${definition.method}`
       : "";
-  const keys = indexKeys(definition);
+  const keys = raw ? ` ${expression}` : `${method} (${indexKeys(definition)})`;
   const include =
     definition.include !== undefined && definition.include.length > 0
       ? ` include (${definition.include.map((column) => quoteIdent(column)).join(", ")})`
       : "";
   const nulls = definition.nullsNotDistinct === true ? " nulls not distinct" : "";
-  return `create ${unique}index ${name} on ${on}${method} (${keys})${include}${nulls}${storage}${where}`;
+  return `${keys}${include}${nulls}${indexStorageSql(definition.storage)}`;
 }
 
 function indexKeys(definition: IndexObject["definition"]): string {

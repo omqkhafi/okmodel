@@ -6,7 +6,8 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { FLOOR_DRIVERS, TZ_FILES } from "../scripts/ci-driver-floor.js";
+import { FLOOR_DRIVERS, FLOOR_ENTRIES } from "../scripts/ci-driver-floor.js";
+import { TZ_FILES } from "../scripts/postgres-suite.js";
 import { repoRoot } from "../scripts/root.js";
 
 const root = repoRoot();
@@ -17,9 +18,19 @@ const peers = (
 ).peerDependencies;
 const workflow = readFileSync(join(root, ".github/workflows/postgres-suite.yml"), "utf8");
 
-const entries = [...workflow.matchAll(/\{ driver: (\w+), version: "?([^",}\s]+)"? \}/g)].map(
-  (match) => ({ driver: match[1] as string, version: match[2] as string }),
-);
+const entries = FLOOR_ENTRIES;
+
+test("the workflow's default floors are every floor, which Before release runs", () => {
+  const input = /floors:\n(?: {8}.*\n)*? {8}default: '(.*)'\n/.exec(workflow)?.[1];
+  expect(JSON.parse(input ?? "null")).toEqual(FLOOR_ENTRIES);
+  const release = readFileSync(join(root, ".github/workflows/after-merge.yml"), "utf8");
+  expect(release).not.toContain("floors:");
+});
+
+test("one suite shard runs the time files in both zones", () => {
+  expect(workflow).toContain("matrix.shard == 's2'");
+  expect(workflow).toContain("run: bun ./scripts/postgres-suite.ts --zones");
+});
 
 test("each driver's exact entry in the floor job is the lowest version its peer range allows", () => {
   for (const [name, driver] of Object.entries(FLOOR_DRIVERS)) {

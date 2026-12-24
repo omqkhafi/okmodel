@@ -367,8 +367,14 @@ function retargetText(
   routines: ReadonlyMap<string, string>,
   bare = POLICY_STATEMENT.test(sql),
 ): string {
-  let next = replaceSchemaName(sql, source, schema, bare);
-  for (const [named, scratch] of routines) next = replaceSchemaName(next, named, scratch, bare);
+  let next = sql;
+  for (const [named, scratch] of [[source, schema] as const, ...routines]) {
+    // A `nextval()` default names its sequence in a literal, which the identifier pass keeps.
+    next = replaceSchemaName(next, named, scratch, bare).replaceAll(
+      `nextval('${named}.`,
+      `nextval('${scratch}.`,
+    );
+  }
   return next;
 }
 

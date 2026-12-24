@@ -20,32 +20,19 @@ name: CI
 # package, quickstart, release gate, provenance, specifiers, testing). They
 # run on every pull request, because `--changed` skips them when a change
 # touches what they check without touching what they import.
-# Postgres 18 runs when the diff touches src/dialects, src/adapters,
-# src/runtime, src/tooling/migrate, or what defines the suite
-# (postgres-suite.yml, scripts/postgres-suite.ts, scripts/postgres-exclusions.ts,
-# scripts/ci-postgres-shards.ts). A label does not start it. The driver floor
-# jobs of that workflow run only when the diff touches src/adapters,
-# packages/harness/, package.json, bun.lock, scripts/ci-driver-floor.ts, or
-# postgres-suite.yml. The docs loop (tests/docs-examples-pg.test.ts) runs in
-# three parts: inside the suite, or, for a diff that does not start the suite
-# but can change what a handbook program prints, as `docs loop / 18`: a page
-# under site/content/docs/, the loop and what it imports, packages/harness/,
-# any other path under src/, package.json, or the lockfile. When only pages
-# can change the result, only those pages run. The framework examples run when
-# the diff touches examples/, src/runtime/, src/dialects/, or Frameworks pages,
-# in the pooler job of the suite workflow. Site tests run when the diff touches
-# src/tooling or src/dialects. The Site workflow is not required. The packed
-# tarball is installed, and `bun ./scripts/packed-check.ts` run from it, when
-# the diff touches a path in package.json `files`, a root README, LICENSE,
-# LICENCE, CHANGELOG, CHANGES, or HISTORY name, src/, scripts/, package.json,
-# or packages/harness/ (the packed `okm driver test` runner is built from it).
-# scripts/ci-paths.ts holds the lists.
+#
+# Every other job starts only for what can change its result
+# (decision:an-optional-job-starts-only-for-what-can-change-its-result).
+# scripts/ci-paths.ts holds the lists and the rules, and writes one line per
+# skipped job to the summary of `changes / filter`. A path on no list starts
+# every job. When the Postgres 18 suite runs, `test / changed` leaves out the
+# files the suite runs. When it does not, the Postgres test files the diff
+# changes run in `changed postgres / 18`. The Site workflow is not required.
 #
 # An `edited` event runs no tests and waits for the run of the same commit
-# instead of cancelling it. A title edit runs `lint / pull request`, and the
-# gate takes the result of that lint and of every other job of the last full
-# run of the commit. A body edit repeats that commit's last `gate / check`
-# (scripts/ci-gate-mirror.ts).
+# instead of cancelling it. Every edit, of the title or the body, runs
+# `lint / pull request`, and the gate takes the result of that lint and of every
+# other job of the last full run of the commit (scripts/ci-gate-mirror.ts).
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
@@ -70,9 +57,11 @@ jobs:
       lifecycle: ${{ steps.plan.outputs.lifecycle }}
       site: ${{ steps.plan.outputs.site }}
       examples: ${{ steps.plan.outputs.examples }}
+      pooler: ${{ steps.plan.outputs.pooler }}
       pack: ${{ steps.plan.outputs.pack }}
       docsloop: ${{ steps.plan.outputs.docsloop }}
       docspages: ${{ steps.plan.outputs.docspages }}
+      pgfiles: ${{ steps.plan.outputs.pgfiles }}
       bench: ${{ steps.plan.outputs.bench }}
     steps:
       - name: Checkout
@@ -197,6 +186,7 @@ jobs:
     # shard's files into a scratch copy, and the last step prints it for
     # `scripts/ci-shard-timings.ts` and lists any file with no time.
     name: test / changed (${{ matrix.shard }})
+    needs: [changes]
     if: github.event.action != 'edited'
     runs-on: ubuntu-24.04
     strategy:
@@ -218,11 +208,17 @@ jobs:
       - name: Changed tests
         env:
           OKM_PROPERTY_SCALE: "0.25"
+          SUITE: ${{ needs.changes.outputs.postgres }}
         run: |
+          ignore=()
+          if [ "$SUITE" = "true" ]; then
+            flags="$(bun ./scripts/ci-postgres-shards.ts --ignore-flags)"
+            mapfile -t ignore <<< "$flags"
+          fi
           git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}"
           merge="$(git merge-base HEAD "${{ github.event.pull_request.base.sha }}")"
           cp tests/fixtures/ci-timings/changed.json "$RUNNER_TEMP/changed-timings.json"
-          bun test --timeout 30000 --changed="$merge" --parallel --shard="${{ matrix.shard }}" --timings="$RUNNER_TEMP/changed-timings.json" --update-timings --pass-with-no-tests
+          bun test --timeout 30000 --changed="$merge" --parallel --shard="${{ matrix.shard }}" --timings="$RUNNER_TEMP/changed-timings.json" --update-timings --pass-with-no-tests "${ignore[@]}"
 
       # Once per run, on the first shard, so the other shards do not repeat it.
       - name: Cross-cutting tests
@@ -262,10 +258,10 @@ jobs:
         run: bun ./scripts/perf-bench-pr.ts --base "$BASE" --suites "$SUITES"
 
   # The title lint, and both label steps. A fork's token cannot write labels, so those two steps
-  # are skipped there. A title edit runs this job and nothing else, without the path labels.
+  # are skipped there. Every edit runs this job and no other test, without the path labels: a body
+  # edit can replace a waiting title edit, so it lints the title too.
   pull:
     name: lint / pull request
-    if: github.event.action != 'edited' || github.event.changes.title
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -316,7 +312,9 @@ jobs:
   suite:
     name: suite
     needs: [changes]
-    if: needs.changes.outputs.postgres == 'true' || needs.changes.outputs.floors == 'true' || needs.changes.outputs.examples == 'true'
+    if: >-
+      needs.changes.outputs.postgres == 'true' || needs.changes.outputs.floors != '[]' ||
+      needs.changes.outputs.examples == 'true' || needs.changes.outputs.pooler == 'true'
     permissions:
       contents: read
       actions: read
@@ -324,8 +322,45 @@ jobs:
     with:
       versions: '["18"]'
       shards: ${{ needs.changes.outputs.postgres == 'true' }}
-      floors: ${{ needs.changes.outputs.floors == 'true' }}
+      floors: ${{ needs.changes.outputs.floors }}
       examples: ${{ needs.changes.outputs.examples == 'true' }}
+      pooler: ${{ needs.changes.outputs.pooler == 'true' }}
+
+  # The Postgres test files the diff changes, when the suite does not run them. Same lanes as a
+  # shard (`postgres-suite.ts --files`).
+  pgchanged:
+    name: changed postgres / 18
+    needs: [changes]
+    if: needs.changes.outputs.pgfiles != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup
+        uses: ./.github/actions/setup-bun
+
+      - name: Build
+        run: bun run build
+
+      - name: Start Postgres
+        uses: ./.github/actions/postgres-up
+        with:
+          version: "18"
+
+      - name: Changed Postgres tests
+        run: bun ./scripts/postgres-suite.ts --files "$FILES"
+        env:
+          FILES: ${{ needs.changes.outputs.pgfiles }}
+          REQUIRE_DOCKER: "1"
+          POSTGRES_VERSION: "18"
+
+      - name: Stop Postgres
+        if: always()
+        run: bun run db:down
+        env:
+          POSTGRES_VERSION: "18"
 
   docsloop:
     name: docs loop / 18 (${{ matrix.shard }})
@@ -336,7 +371,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/3", "2/3", "3/3"]
+        shard: ["1/2", "2/2"]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -426,6 +461,33 @@ jobs:
         working-directory: site
         run: bun run test --timeout 30000
 
+  # Needs the built package: the handbook programs are type-checked against it.
+  docscode:
+    name: docs code
+    needs: [changes]
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup
+        uses: ./.github/actions/setup-bun
+
+      - name: Install site
+        uses: ./.github/actions/setup-bun
+        with:
+          working-directory: site
+          lockfile: site/bun.lock
+
+      - name: Build library
+        run: bun run build
+
+      - name: Docs code
+        working-directory: site
+        run: bun test --timeout 30000 ./scripts/docs-code.site-test.ts
+
   pack:
     name: package / tarball
     needs: [changes]
@@ -456,7 +518,8 @@ jobs:
 
   check:
     name: gate / check
-    needs: [changes, static, test, pull, suite, lifecycle, site, pack, docsloop]
+    needs:
+      [changes, static, test, pull, suite, pgchanged, lifecycle, site, docscode, pack, docsloop]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -476,12 +539,11 @@ jobs:
           PLAN: ${{ toJSON(needs.changes.outputs) }}
         run: bun ./scripts/ci-gate.ts
 
-      # TITLE_RESULT is empty on a body edit, which repeats the last gate.
       - name: Read the last run on an edit
         if: github.event.action == 'edited'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_ID: ${{ github.run_id }}
-          TITLE_RESULT: ${{ github.event.changes.title && needs.pull.result || '' }}
+          TITLE_RESULT: ${{ needs.pull.result }}
         run: bun ./scripts/ci-gate-mirror.ts
