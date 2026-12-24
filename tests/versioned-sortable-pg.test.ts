@@ -14,8 +14,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { inc, schema, table, t } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
@@ -81,6 +80,8 @@ test("version checks, moves, and tenancy on pglite", async () => {
 }, 60_000);
 
 const gate = await loadPostgresGate();
+/** Its own database: `waitForAdvisoryWaiter` must not take another file's waiter for this one. */
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 postgresTest(
   gate,
@@ -90,19 +91,19 @@ postgresTest(
       for (const statement of renderCatalog(app.catalog, schemaName)) await sql.unsafe(statement);
       for (const statement of renderCatalog(tenantApp.catalog, schemaName))
         await sql.unsafe(statement);
-      const db = connectPostgres(primaryUrl(), { schema: app, searchPath: schemaName, max: 1 });
-      const other = connectPostgres(primaryUrl(), { schema: app, searchPath: schemaName, max: 1 });
-      const scoped = connectPostgres(primaryUrl(), {
+      const db = connectPostgres(url, { schema: app, searchPath: schemaName, max: 1 });
+      const other = connectPostgres(url, { schema: app, searchPath: schemaName, max: 1 });
+      const scoped = connectPostgres(url, {
         schema: tenantApp,
         searchPath: schemaName,
         max: 1,
       });
-      const wide = connectPostgres(primaryUrl(), {
+      const wide = connectPostgres(url, {
         schema: app,
         searchPath: schemaName,
         max: 8,
       });
-      const contender = connectPostgres(primaryUrl(), {
+      const contender = connectPostgres(url, {
         schema: app,
         searchPath: schemaName,
         max: 1,
@@ -395,7 +396,7 @@ async function proveAnyRace(db: Db): Promise<void> {
  * are what the planner emits.
  */
 async function proveReadCommittedRecheck(schemaName: string): Promise<void> {
-  const raw = postgres(primaryUrl(), {
+  const raw = postgres(url, {
     max: 2,
     connect_timeout: 5,
     idle_timeout: 1,
@@ -584,7 +585,8 @@ async function waitForAdvisoryWaiter(sql: LockPoll): Promise<void> {
   const deadline = Date.now() + 5_000;
   for (;;) {
     const found = await sql.unsafe(
-      "select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted",
+      `select count(*)::int as n from pg_locks l join pg_database d on d.oid = l.database
+       where d.datname = current_database() and l.locktype = 'advisory' and not l.granted`,
     );
     if (Number(found[0]?.n) > 0) return;
     if (Date.now() > deadline) {

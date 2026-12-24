@@ -61,7 +61,7 @@ async function sslOf(application: string): Promise<boolean | undefined> {
       select s.ssl
       from pg_stat_activity a
       join pg_stat_ssl s on s.pid = a.pid
-      where a.application_name = ${application}
+      where a.datname = current_database() and a.application_name = ${application}
       limit 1
     `;
     return rows[0]?.ssl;

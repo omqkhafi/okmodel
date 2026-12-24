@@ -518,13 +518,16 @@ postgresTest(
     if (target === undefined) throw new Error("no target");
 
     const admin = openPostgres(fx.applied.url);
+    // Roles are the cluster's, so only this file's are read. The doctor cannot create one: its
+    // one transaction is read only, which is asserted below.
     const digest = async (): Promise<string> => {
       const rows = await admin<{ d: string }[]>`
         select md5(
           (select coalesce(string_agg(relname || ':' || relowner::text || ':' || relkind::text, ',' order by relname), '')
              from pg_class where relnamespace = 'public'::regnamespace)
           || (select coalesce(string_agg(id || catalog_hash || migration_id, ',' order by id), '') from public.okm_meta)
-          || (select count(*)::text from pg_roles)
+          || (select coalesce(string_agg(rolname || ':' || coalesce(rolconfig::text, ''), ',' order by rolname), '')
+                from pg_roles where rolname like ${`%${tag}`})
           || (select count(*)::text from pg_namespace)
         ) as d
       `;

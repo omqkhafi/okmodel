@@ -16,8 +16,7 @@ import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import { columnTenancy, global } from "../src/runtime/tenancy/index.js";
 import { WRITE_PARAM_BUDGET } from "../src/runtime/write.js";
 import { testing, type Testing } from "../src/tooling/testing/index.js";
@@ -121,7 +120,7 @@ async function waitForLock(sql: Sql, table = "p92_tags"): Promise<void> {
   for (;;) {
     const rows = await sql<{ n: string }[]>`
       select count(*)::text as n from pg_stat_activity
-      where pid <> pg_backend_pid()
+      where datname = current_database() and pid <> pg_backend_pid()
         and wait_event_type = 'Lock'
         and query like ${pattern}
     `;
@@ -532,17 +531,15 @@ test("pglite first-or-create and per-row update; { id: 1 } vs { id: eq(1) } stay
 });
 
 const gate = await loadPostgresGate();
+/** Its own database: `waitForLock` reads the sessions of this database only. */
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 postgresTest(
   gate,
   "postgres.js first-or-create and per-row update; { id: 1 } vs { id: eq(1) } stays accepted",
   async () => {
     await withPostgresSchema(async (sql, schemaName) => {
-      await onPostgres(
-        (name) => openPostgres({ url: primaryUrl(), searchPath: name, max: 4 }),
-        sql,
-        schemaName,
-      );
+      await onPostgres((name) => openPostgres({ url, searchPath: name, max: 4 }), sql, schemaName);
     });
   },
   60_000,
@@ -554,7 +551,7 @@ postgresTest(
   async () => {
     await withPostgresSchema(async (sql, schemaName) => {
       await onPostgres(
-        (name) => openNodePostgres({ url: primaryUrl(), searchPath: name, max: 4 }),
+        (name) => openNodePostgres({ url, searchPath: name, max: 4 }),
         sql,
         schemaName,
       );
@@ -574,7 +571,7 @@ if (bunSql) {
         await onPostgres(
           (name) =>
             adapter.open({
-              url: primaryUrl(),
+              url,
               searchPath: name,
               max: 4,
             }),

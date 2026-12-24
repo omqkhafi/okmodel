@@ -354,7 +354,7 @@ for (const driver of ["postgres.js", "pg", "Bun.sql", "PGlite"] as const) {
         }
         expect(foreign).toEqual([]);
         const [[left]] = (await client.admin(
-          "select count(*)::text from pg_stat_activity where state like 'idle in transaction%'",
+          "select count(*)::text from pg_stat_activity where datname = current_database() and state like 'idle in transaction%'",
         )) as [[string]];
         expect(left).toBe("0");
       } finally {
