@@ -157,7 +157,7 @@ export type ApplyRequest = {
   readonly lockWaitMs?: number;
   readonly migrations: readonly StoredMigration[];
   /**
-   * Keys of a signed session. Apply makes `okm_session_keys` hold exactly these rows.
+   * Keys of a signed session. Apply and push make `okm_session_keys` hold exactly these rows.
    * Unset for a schema that is not signed.
    */
   readonly sessionKeys?: readonly SessionKeyRow[];
@@ -774,7 +774,9 @@ async function runResolved(
  * snapshot recorded it (D345). A comment OKM did not write stays.
  *
  * Declared `reference` rows are inserted when their key is missing, by the
- * function apply uses, with or without a plan to run.
+ * function apply uses, with or without a plan to run. The keys of a signed
+ * session are written the same way, so changing only the key list and pushing
+ * works.
  *
  * `--dry-run` plans the same way, runs the same refusals that need no write,
  * and stops. It creates no schema or ledger table and re-stamps nothing.
@@ -822,6 +824,7 @@ export async function pushProjectResult(
     commentAuthority: head.previous,
     renames: head.renames,
     tenancy: head.tenancy,
+    ...(head.sessionKeys !== undefined ? { sessionKeys: head.sessionKeys } : {}),
     catalogHash,
     ...(config.roles !== undefined
       ? {
@@ -884,6 +887,8 @@ type PushRequest = {
   readonly dryRun?: boolean;
   /** The tenancy to record in `okm_meta` when the push succeeds, for `okm pull`. */
   readonly tenancy?: TenancyRecord;
+  /** Keys of a signed session, as on {@link ApplyRequest}. Unset for a schema that is not signed. */
+  readonly sessionKeys?: readonly SessionKeyRow[];
 };
 
 /**
@@ -1027,6 +1032,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         request.catalogHash,
         concreteSchema(request),
       );
+      await syncPushKeys(connection, request, session);
       await grantMetaReaders(
         connection,
         request.appRole,
@@ -1119,6 +1125,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       session,
     );
     await insertReference(connection, request.reference, request);
+    await syncPushKeys(connection, request, session);
     await recordTenancy(connection, schema, request.tenancy);
     await grantMetaReaders(
       connection,
@@ -1139,6 +1146,26 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     if (clean) await finishQuiet(() => connection.release());
     await finishQuiet(() => pool.close());
   }
+}
+
+/**
+ * Writes the signing keys as the migration role, which owns the key table.
+ *
+ * A push with no steps has not assumed that role yet. An unsigned schema sends nothing.
+ *
+ * @param connection - Locked push connection
+ * @param request - The push
+ * @param session - Role already assumed
+ */
+async function syncPushKeys(
+  connection: DriverConnection,
+  request: PushRequest,
+  session: { setRole?: string },
+): Promise<void> {
+  if (request.sessionKeys === undefined) return;
+  // No migrations: the role DDL of this run, if any, is already done.
+  await prepareMigrationRole(connection, { ...request, migrations: [] }, session);
+  await syncSessionKeys(connection, concreteSchema(request), request.sessionKeys);
 }
 
 function tenancyField(
