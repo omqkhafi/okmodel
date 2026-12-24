@@ -8,7 +8,7 @@
 
 import { stampSearchPath } from "./search-path.js";
 import net from "node:net";
-import postgres, { type ISql, type Sql } from "postgres";
+import postgres, { type ISql, type PendingQuery, type Sql } from "postgres";
 
 import type {
   DriverPool,
@@ -598,13 +598,29 @@ function once(
   named: boolean,
 ): Pending {
   if (params === undefined || params.length === 0) {
-    return named ? sql.unsafe(text, [], { prepare: true }).raw() : sql.unsafe(text).raw();
+    return asText(named ? sql.unsafe(text, [], { prepare: true }) : sql.unsafe(text));
   }
-  return sql
-    .unsafe(text, named || !isWireText(params) ? asParams(params) : unknown(sql, params), {
+  return asText(
+    sql.unsafe(text, named || !isWireText(params) ? asParams(params) : unknown(sql, params), {
       prepare: named,
-    })
-    .raw();
+    }),
+  );
+}
+
+/** No parser for any column, so postgres.js keeps the server's text. */
+const serverText = (): null => null;
+
+/**
+ * Reads a query's rows as arrays of the server's text, with `null` for SQL NULL.
+ *
+ * Not `.raw()`: that makes a `Buffer` for every cell, and the driver holds all of them until the
+ * last row has arrived. `.transform(false)` keeps a `transform` from `driver` off the cells.
+ *
+ * @param query - A query that has not run
+ * @returns The same query
+ */
+export function asText<T extends readonly object[]>(query: PendingQuery<T>) {
+  return query.values().parsers(serverText).transform(false);
 }
 
 const asParams = (params?: readonly WireValue[]): string[] => (params ?? []) as unknown as string[];
