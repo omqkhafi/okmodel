@@ -85,7 +85,7 @@ await inspect.unscoped("console: sql").adhoc("select count(*) from notes"); // e
 await inspect.for({ tenantId }).adhoc("select count(*) from notes"); // OKM1702
 ```
 
-A schema with a table declared `unscoped: false` has no `adhoc` on such a tenancy (OKM1703), because OKModel does not read the text to see which tables it names.
+On a column tenancy, a schema with a table declared `unscoped: false` has no `adhoc` (OKM1703), because OKModel does not read the text to see which tables it names.
 
 Know what it does not do.
 

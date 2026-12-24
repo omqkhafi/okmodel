@@ -46,7 +46,7 @@ const REFUSED = new Set(["42601", "0A000", "25006"]);
  * @param required - Throws OKM1709 when the client skipped a required `with()`
  * @returns Column names, rows, and whether the limit cut them
  * @throws OKM1702 on a column or composite tenancy when the client is not `unscoped(reason)`
- * @throws OKM1703 there, when a table is declared `unscoped: false`
+ * @throws OKM1703 on a column tenancy with a table declared `unscoped: false`
  */
 export async function adhoc(
   held: object,
