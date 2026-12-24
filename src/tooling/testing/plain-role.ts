@@ -7,7 +7,7 @@
  * every connection of its client under `SET ROLE`.
  */
 
-import type { Catalog } from "../../contracts/catalog/types.js";
+import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import type {
   DriverConnection,
   DriverPool,
@@ -23,6 +23,7 @@ import {
   routineSchema,
 } from "../../dialects/pg/ddl.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
+import { homeOfObject } from "../migrate/namespaces.js";
 
 /** The role of one harness, and the pool whose connections run as it. */
 export type PlainRole = {
@@ -32,7 +33,7 @@ export type PlainRole = {
   drop(): Promise<void>;
 };
 
-/** Schema `testing()` applies into. */
+/** The catalog schema. A table or a function may declare its own. */
 const SCHEMA = "public";
 
 /** Named statements run on a connection of their own, which would not hold the role. */
@@ -92,18 +93,19 @@ function grants(catalog: Catalog, role: string): readonly string[] {
   const sequences: string[] = [];
   const routines: string[] = [];
   const members = new Set<string>();
-  const add = (list: string[], name: string): void => {
-    schemas.add(SCHEMA);
-    list.push(qualify(SCHEMA, name));
+  const add = (list: string[], object: CatalogObject, name: string): void => {
+    const schema = homeOfObject(object) ?? SCHEMA;
+    schemas.add(schema);
+    list.push(qualify(schema, name));
   };
   for (const object of catalog.objects) {
     if (object.owner === "external" || object.owner === "ignored") continue;
     if (object.kind === "table") {
-      if (object.identity.name !== "okm_session_keys") add(tables, object.identity.name);
+      if (object.identity.name !== "okm_session_keys") add(tables, object, object.identity.name);
     } else if (object.kind === "view" || object.kind === "materializedView") {
-      add(views, object.identity.name);
+      add(views, object, object.identity.name);
     } else if (object.kind === "sequence") {
-      if (!identitySequence(object, catalog)) add(sequences, object.identity.name);
+      if (!identitySequence(object, catalog)) add(sequences, object, object.identity.name);
     } else if (object.kind === "function") {
       const schema = routineSchema(object.identity.namespace, SCHEMA);
       schemas.add(schema);
