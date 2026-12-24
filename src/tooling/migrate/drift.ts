@@ -49,7 +49,11 @@ import { extensionTypeSchemas, reprintTypes } from "./reprint-types.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
-import { extensionSchemaPath } from "./extensions.js";
+import {
+  assertInstalledExtensions,
+  declaredExtensionState,
+  extensionSchemaPath,
+} from "./extensions.js";
 import { planMigration } from "./plan.js";
 import { omitRetired, readRetired } from "./retired.js";
 import { withoutUnpulled } from "./unpulled.js";
@@ -118,6 +122,16 @@ export async function assertAuthorDrift(
       ...(skipped.size > 0 ? { omit: skipped } : {}),
       refuseReserved: true,
     };
+    // Before any plan: a move or an upgrade the migration role cannot run is not proposed.
+    await assertInstalledExtensions(
+      {
+        execute: async (text, params) => ({
+          rows: await sql.unsafe(text, [...(params ?? [])]).values(),
+        }),
+      },
+      declaredExtensionState(author),
+      roles === undefined ? undefined : roles.migration.name,
+    );
     const present = await sql<{ reg: string | null }[]>`
       select to_regclass(${metaReg(schema)})::text as reg
     `;

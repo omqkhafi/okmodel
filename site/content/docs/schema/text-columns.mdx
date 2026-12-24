@@ -196,7 +196,7 @@ export async function run(url: string) {
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "citext" schema "public";
+create extension if not exists "citext" schema "public";
 
 -- class: expand
 -- kind: create-table

@@ -1067,7 +1067,7 @@ function createExtensionSql(object: CatalogObject & { readonly kind: "extension"
     version !== undefined && /^\d+(?:\.\d+)*$/.test(version)
       ? ` version ${quoteLiteral(version)}`
       : "";
-  return `create extension ${quoteIdent(object.identity.name)} schema ${quoteIdent(object.definition.schema)}${pinned}`;
+  return `create extension if not exists ${quoteIdent(object.identity.name)} schema ${quoteIdent(object.definition.schema)}${pinned}`;
 }
 
 function identityClause(identity: {
