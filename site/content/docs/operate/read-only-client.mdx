@@ -63,7 +63,7 @@ OKModel does not need `BYPASSRLS` on the login. It accepts it, because some cons
 `search` works as on the application client when the role holds the `tsvector`. A generated one is granted when the role holds every column it reads: see [visibility](/docs/schema/visibility#the-reporting-role-and-a-generated-tsvector). When it is not granted, the query fails as `forbidden`, and `okm check` names the column that closes it:
 
 ```text
-warn OKM2134 notes.tsv: oke_viewer cannot search notes.tsv: it reads secret, which is .hidden().
+warn OKM2134 notes.tsv: oke_viewer cannot search notes.tsv: it reads secret, which is .hidden(). -- fix: ...
 ```
 
 ## What is refused
