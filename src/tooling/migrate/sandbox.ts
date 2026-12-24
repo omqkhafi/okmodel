@@ -182,7 +182,7 @@ export async function replayCheckHistory(
       // SQL stores the first printer pass, and that pass is not always stable.
       const stored = retargetStoredText(migration.catalog, scratch, logical);
       const sealed = withoutEventTriggers(await sealAuthored(runner, stored));
-      const sealedLive = await sealStoredChecks(runner, withoutEventTriggers(live));
+      const sealedLive = await sealStoredChecks(runner, live);
       // A comment the previous snapshot did not record is unmanaged (D345).
       const previous = index === 0 ? undefined : history[index - 1]?.catalog;
       const back = planMigration({
@@ -1044,6 +1044,7 @@ async function introspectReplay(
   const options = {
     ...managedRoleOptions(config.roles),
     hostedExtensions: [...hosted.keys()],
+    omitEventTriggers: true,
     routineSchemas: scratchRoutineSchemas(stored, concrete, logical),
   };
   const source = await introspectNamespaces(
@@ -1059,15 +1060,17 @@ async function introspectReplay(
   const scratch = `${quoteIdent(concrete)}.`;
   const home = `${quoteIdent(logical)}.`;
   const objects = source.objects.map((object) => {
-    // A watch function names its tables in the schema it was created in. Read back from the
-    // scratch schema it names the scratch one, and the stored catalog names the logical one.
+    // A watch function and the audit function name their tables in the schema they were created
+    // in. Read back from the scratch schema they name the scratch one, and the stored catalog
+    // names the logical one.
     if (
       object.kind === "function" &&
-      isWatchFunctionName(object.identity.name) &&
+      (isWatchFunctionName(object.identity.name) || object.identity.name === "okm_audit_ddl") &&
       (object.definition.body.includes(scratch) || object.definition.body.includes(`"${concrete}_`))
     ) {
       changed = true;
-      // A `via()` parent in another namespace was replayed into `<scratch>_<namespace>`.
+      // A table in another namespace, such as a `via()` parent, was replayed into
+      // `<scratch>_<namespace>`.
       const body = object.definition.body
         .replaceAll(scratch, home)
         .replaceAll(`"${concrete}_`, '"');
@@ -1098,8 +1101,7 @@ async function introspectReplay(
  * The catalog without its event triggers.
  *
  * The replay leaves event triggers to apply, because their names are
- * database-wide. Whatever the replayed schema reads back is the database's
- * own, not the migration's, so the comparison leaves them out on both sides.
+ * database-wide, so its read holds none and the stored catalog drops them too.
  *
  * @param source - A catalog
  */
