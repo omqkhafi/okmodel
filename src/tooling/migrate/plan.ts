@@ -1144,7 +1144,7 @@ export function planMigration(
         ...take(
           object.kind === "function"
             ? dialect.lower({ op: "create-function", object, schema })
-            : dialect.lower({ op: "create-trigger", object, schema }),
+            : dialect.lower({ op: "create-trigger", object, schema, planSchema: schema }),
         ),
       );
     }
@@ -1154,7 +1154,11 @@ export function planMigration(
     if (change.kind !== "trigger") continue;
     const key = identityKey(change.after.identity);
     if (dropKeys.has(key)) continue;
-    steps.push(...take(dialect.lower({ op: "replace-trigger", object: change.after, schema })));
+    steps.push(
+      ...take(
+        dialect.lower({ op: "replace-trigger", object: change.after, schema, planSchema: schema }),
+      ),
+    );
   }
   for (const object of viewsInCreationOrder(request.after, createKeys, emitted)) {
     steps.push(

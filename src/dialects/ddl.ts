@@ -784,12 +784,18 @@ export type LogicalChange =
   | {
       readonly op: "create-trigger";
       readonly object: TriggerObject;
+      /** Schema of the table. */
       readonly schema: string;
+      /** The plan's schema, where a called function without its own namespace lives. */
+      readonly planSchema: string;
     }
   | {
       readonly op: "replace-trigger";
       readonly object: TriggerObject;
+      /** Schema of the table. */
       readonly schema: string;
+      /** The plan's schema, where a called function without its own namespace lives. */
+      readonly planSchema: string;
     }
   | {
       readonly op: "drop-trigger";
