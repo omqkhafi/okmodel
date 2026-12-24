@@ -262,7 +262,7 @@ create domain "public"."email" as text constraint "email_check" check (VALUE LIK
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on authors, new table
 create table "public"."authors" (
-  "email" email not null,
+  "email" "public"."email" not null,
   "id" bigint generated always as identity not null,
   constraint "authors_pkey" primary key ("id")
 );

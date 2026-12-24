@@ -53,6 +53,7 @@ import {
   assertInstalledExtensions,
   declaredExtensionState,
   extensionSchemaPath,
+  searchPathWithSql,
 } from "./extensions.js";
 import { planMigration } from "./plan.js";
 import { omitRetired, readRetired } from "./retired.js";
@@ -116,6 +117,10 @@ export async function assertAuthorDrift(
     ...(searchPath !== undefined ? { connection: { search_path: searchPath } } : {}),
   });
   try {
+    // A public catalog keeps the role's own path, and that path may not hold
+    // `public`. The server would then print a cast as `public.mood`, which does
+    // not match a scratch column of the temporary stand-in type.
+    if (searchPath === undefined) await sql.unsafe(searchPathWithSql(schema));
     const runner = catalogQuery(sql);
     const introspectOptions: IntrospectOptions = {
       ...liveIntrospectOptions(roles, author),

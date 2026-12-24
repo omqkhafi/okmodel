@@ -28,7 +28,14 @@ import type {
   TypeObject,
   ViewObject,
 } from "../../contracts/catalog/types.js";
-import { sealLowered, type DdlStep, type LogicalChange, type LoweredStep } from "../ddl.js";
+import {
+  sealLowered,
+  type DdlStep,
+  type LogicalChange,
+  type LoweredStep,
+  type TypeHome,
+} from "../ddl.js";
+import { typeInHome } from "./type-home.js";
 import {
   conversionStatements,
   liveAttachStatements,
@@ -52,6 +59,7 @@ import {
   policyCreatePlan,
   policyDropPlan,
   qualify,
+  signature,
   refreshMaterializedViewSql,
   routineSchema,
   validatesNotNull,
@@ -101,6 +109,11 @@ export function lowerPostgres(change: LogicalChange): readonly LoweredStep[] {
 }
 
 function lowerChange(change: LogicalChange): readonly DdlStep[] {
+  // The planner names the managed types. A change made by hand has only its own schema.
+  const types: TypeHome = change.types ?? {
+    schema: "schema" in change ? change.schema : "public",
+    names: new Set(),
+  };
   switch (change.op) {
     case "pending":
       return [];
@@ -186,7 +199,7 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
       return [
         ...schemaStep(schema, change.schema, owner),
         ddlStep(
-          createTableSql(change.table, change.catalog, schema),
+          createTableSql(change.table, change.catalog, schema, types),
           "create-table",
           "ddl",
           ACCESS,
@@ -207,7 +220,7 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
     }
     case "add-column":
       return withObjectComment(
-        addColumn(change.column, change.schema, change.tableIsNew),
+        addColumn(change.column, change.schema, change.tableIsNew, types),
         change.column,
         change.schema,
       );
@@ -236,6 +249,7 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
           change.schema,
           change.attach,
           change.others,
+          types,
         ),
       );
     case "create-index":
@@ -248,7 +262,7 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
       return dropIndex(change.index, change.schema, change.onExistingTable);
     case "create-type":
       return withObjectComment(
-        createType(change.object, change.schema),
+        createType(change.object, change.schema, types),
         change.object,
         change.schema,
       );
@@ -277,41 +291,51 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
         ...withOwner(
           withDefinerRevoke(
             withObjectComment(
-              createRoutine(change.object, schema, "create-function"),
+              createRoutine(change.object, schema, "create-function", schema, types),
               change.object,
               schema,
+              types,
             ),
             change.object,
             schema,
+            types,
           ),
           change.object,
           schema,
+          types,
         ),
       ];
     }
     case "drop-function":
-      return dropRoutine(change.object, homeOf(change.object, change.schema), "drop-function");
+      return dropRoutine(
+        change.object,
+        homeOf(change.object, change.schema),
+        "drop-function",
+        types,
+      );
     case "replace-function": {
       const schema = homeOf(change.object, change.schema);
       return withDefinerRevoke(
         withObjectComment(
-          replaceRoutine(functionSql(change.object, schema, true), "replace-function"),
+          replaceRoutine(functionSql(change.object, schema, true, types), "replace-function"),
           change.object,
           schema,
+          types,
         ),
         change.object,
         schema,
+        types,
       );
     }
     case "create-trigger":
       return withObjectComment(
-        createRoutine(change.object, change.schema, "create-trigger", change.planSchema),
+        createRoutine(change.object, change.schema, "create-trigger", change.planSchema, types),
         change.object,
         change.schema,
       );
     case "replace-trigger":
       return withObjectComment(
-        replaceTrigger(change.object, change.schema, change.planSchema),
+        replaceTrigger(change.object, change.schema, change.planSchema, types),
         change.object,
         change.schema,
       );
@@ -449,6 +473,7 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
         change.after,
         change.schema,
         change.recreated,
+        types,
       );
     case "create-sequence":
       return withObjectComment(
@@ -472,9 +497,9 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
     case "rewrite-values":
       return rewriteValues(change);
     case "alter-column":
-      return alterColumn(change.before, change.after, change.schema, change.catalogs);
+      return alterColumn(change.before, change.after, change.schema, change.catalogs, types);
     case "add-attribute":
-      return addAttribute(change);
+      return addAttribute(change, types);
     case "drop-attribute":
       return [
         ddlStep(
@@ -496,16 +521,16 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
     case "alter-attribute":
       return [
         ddlStep(
-          `alter type ${qualify(change.schema, change.type)} alter attribute ${quoteIdent(change.name)} type ${change.dataType}`,
+          `alter type ${qualify(change.schema, change.type)} alter attribute ${quoteIdent(change.name)} type ${typeInHome(change.dataType, types)}`,
           "alter-attribute",
           "ddl",
           ACCESS,
         ),
       ];
     case "swap-composite":
-      return swapComposite(change);
+      return swapComposite(change, types);
     case "swap-range":
-      return swapRange(change);
+      return swapRange(change, types);
     case "rename-type":
       return change.from === change.multirangeFrom
         ? [
@@ -622,6 +647,7 @@ function withOwner(
   steps: readonly DdlStep[],
   object: FunctionObject,
   schema: string,
+  types: TypeHome,
 ): readonly DdlStep[] {
   const owner = object.definition.ownedBy;
   if (owner === undefined) return steps;
@@ -632,7 +658,7 @@ function withOwner(
       { fix: { summary: "Add the role to okmodel.config.ts." } },
     );
   }
-  const sql = `${qualify(schema, object.identity.name)}(${object.identity.argTypes.join(", ")})`;
+  const sql = `${qualify(schema, object.identity.name)}(${signature(object.identity.argTypes, types)})`;
   return [...steps, ddlStep(ownerSql("function", sql, owner), "alter-owner", "ddl", ACCESS)];
 }
 
@@ -661,8 +687,10 @@ function withObjectComment(
   steps: readonly DdlStep[],
   object: CatalogObject,
   schema: string,
+  types?: TypeHome,
 ): readonly DdlStep[] {
-  const own = object.comment === undefined ? [] : commentChange(object, schema, object.comment);
+  const own =
+    object.comment === undefined ? [] : commentChange(object, schema, object.comment, types);
   return [...steps, ...own, ...viewColumnComments(object, schema)];
 }
 
@@ -703,8 +731,9 @@ function withDefinerRevoke(
   steps: readonly DdlStep[],
   object: FunctionObject,
   schema: string,
+  types: TypeHome,
 ): readonly DdlStep[] {
-  const sql = definerRevokeSql(object, schema);
+  const sql = definerRevokeSql(object, schema, types);
   if (sql === undefined) return steps;
   return [...steps, ddlStep(sql, "revoke", "ddl", ACCESS)];
 }
@@ -713,8 +742,9 @@ function commentChange(
   object: CatalogObject,
   schema: string,
   text: string | null,
+  types: TypeHome = { schema, names: new Set() },
 ): readonly DdlStep[] {
-  const target = commentTarget(object, schema);
+  const target = commentTarget(object, schema, types);
   if (target === undefined) return [];
   const value = text === null ? "null" : quoteLiteral(text);
   return [ddlStep(`comment on ${target} is ${value}`, "comment", "ddl", SHARE_UPDATE)];
@@ -750,7 +780,7 @@ function foldedComments(table: TableObject, catalog: Catalog, schema: string): r
   return steps;
 }
 
-function commentTarget(object: CatalogObject, schema: string): string | undefined {
+function commentTarget(object: CatalogObject, schema: string, types: TypeHome): string | undefined {
   switch (object.kind) {
     case "table":
       return `table ${qualify(schema, object.identity.name)}`;
@@ -763,7 +793,7 @@ function commentTarget(object: CatalogObject, schema: string): string | undefine
     case "materializedView":
       return `materialized view ${qualify(schema, object.identity.name)}`;
     case "function":
-      return `${object.definition.routine === "procedure" ? "procedure" : "function"} ${qualify(schema, object.identity.name)}(${object.identity.argTypes.join(", ")})`;
+      return `${object.definition.routine === "procedure" ? "procedure" : "function"} ${qualify(schema, object.identity.name)}(${signature(object.identity.argTypes, types)})`;
     case "trigger":
       return `trigger ${quoteIdent(object.identity.name)} on ${qualify(schema, object.identity.parent.name)}`;
     case "eventTrigger":
@@ -806,8 +836,13 @@ function dropRelation(object: CatalogObject, schema: string, kind: StepKind): re
   return [ddlStep(sql, kind, "ddl", ACCESS)];
 }
 
-function addColumn(column: ColumnObject, schema: string, tableIsNew: boolean): readonly DdlStep[] {
-  const sql = createObjectSql(column, schema);
+function addColumn(
+  column: ColumnObject,
+  schema: string,
+  tableIsNew: boolean,
+  types: TypeHome,
+): readonly DdlStep[] {
+  const sql = createObjectSql(column, schema, schema, types);
   if (sql === undefined) return [];
   const kind = requiredColumn(column) && !tableIsNew ? "add-column-required" : "add-column";
   const step = ddlStep(sql, kind, "ddl", ACCESS);
@@ -892,8 +927,8 @@ function concurrentDropIndexSql(sql: string): string {
   return `drop index concurrently ${sql.slice(prefix.length)}`;
 }
 
-function createType(object: TypeObject, schema: string): readonly DdlStep[] {
-  const sql = createObjectSql(object, schema);
+function createType(object: TypeObject, schema: string, types: TypeHome): readonly DdlStep[] {
+  const sql = createObjectSql(object, schema, schema, types);
   if (sql === undefined) return [];
   const composite = isComposite(object.definition);
   const kind = composite
@@ -922,16 +957,19 @@ function createType(object: TypeObject, schema: string): readonly DdlStep[] {
   return steps;
 }
 
-function addAttribute(change: {
-  readonly schema: string;
-  readonly type: string;
-  readonly name: string;
-  readonly dataType: string;
-  readonly comment?: string;
-}): readonly DdlStep[] {
+function addAttribute(
+  change: {
+    readonly schema: string;
+    readonly type: string;
+    readonly name: string;
+    readonly dataType: string;
+    readonly comment?: string;
+  },
+  types: TypeHome,
+): readonly DdlStep[] {
   const steps: DdlStep[] = [
     ddlStep(
-      `alter type ${qualify(change.schema, change.type)} add attribute ${quoteIdent(change.name)} ${change.dataType}`,
+      `alter type ${qualify(change.schema, change.type)} add attribute ${quoteIdent(change.name)} ${typeInHome(change.dataType, types)}`,
       "add-attribute",
       "ddl",
       ACCESS,
@@ -950,21 +988,24 @@ function addAttribute(change: {
   return steps;
 }
 
-function swapComposite(change: {
-  readonly schema: string;
-  readonly name: string;
-  readonly fields: readonly { readonly name: string; readonly dataType: string }[];
-  readonly columns: readonly {
-    readonly table: string;
-    readonly schema?: string;
-    readonly column: string;
-    readonly defaultExpression?: string;
-  }[];
-}): readonly DdlStep[] {
+function swapComposite(
+  change: {
+    readonly schema: string;
+    readonly name: string;
+    readonly fields: readonly { readonly name: string; readonly dataType: string }[];
+    readonly columns: readonly {
+      readonly table: string;
+      readonly schema?: string;
+      readonly column: string;
+      readonly defaultExpression?: string;
+    }[];
+  },
+  types: TypeHome,
+): readonly DdlStep[] {
   const fresh = `${change.name}_okm_new`;
   const retired = `${change.name}_okm_old`;
   const body = change.fields
-    .map((field) => `${quoteIdent(field.name)} ${field.dataType}`)
+    .map((field) => `${quoteIdent(field.name)} ${typeInHome(field.dataType, types)}`)
     .join(", ");
   const steps: DdlStep[] = [
     ddlStep(
@@ -1025,27 +1066,30 @@ function swapComposite(change: {
   return steps;
 }
 
-function swapRange(change: {
-  readonly schema: string;
-  readonly name: string;
-  readonly subtype: string;
-  readonly subtypeDiff?: string;
-  readonly collation?: string;
-  readonly multirange: string;
-  readonly columns: readonly {
-    readonly table: string;
-    readonly schema?: string;
-    readonly column: string;
-    readonly defaultExpression?: string;
-  }[];
-}): readonly DdlStep[] {
+function swapRange(
+  change: {
+    readonly schema: string;
+    readonly name: string;
+    readonly subtype: string;
+    readonly subtypeDiff?: string;
+    readonly collation?: string;
+    readonly multirange: string;
+    readonly columns: readonly {
+      readonly table: string;
+      readonly schema?: string;
+      readonly column: string;
+      readonly defaultExpression?: string;
+    }[];
+  },
+  types: TypeHome,
+): readonly DdlStep[] {
   const fresh = `${change.name}_okm_new`;
   const retired = `${change.name}_okm_old`;
   const freshMulti = `${fresh}_multirange`;
-  const parts = [`subtype = ${change.subtype}`];
+  const parts = [`subtype = ${typeInHome(change.subtype, types)}`];
   if (change.subtypeDiff !== undefined) parts.push(`subtype_diff = ${change.subtypeDiff}`);
   if (change.collation !== undefined) parts.push(`collation = ${quoteIdent(change.collation)}`);
-  parts.push(`multirange_type_name = ${quoteIdent(freshMulti)}`);
+  parts.push(`multirange_type_name = ${qualify(change.schema, freshMulti)}`);
   const steps: DdlStep[] = [
     ddlStep(
       `create type ${qualify(change.schema, fresh)} as range (${parts.join(", ")})`,
@@ -1321,11 +1365,10 @@ function createRoutine(
   schema: string,
   kind: StepKind,
   planSchema = schema,
+  types?: TypeHome,
 ): readonly DdlStep[] {
-  const sql =
-    object.kind === "trigger"
-      ? createObjectSql(object, schema, calledSchema(object, planSchema))
-      : createObjectSql(object, schema);
+  const functionSchema = object.kind === "trigger" ? calledSchema(object, planSchema) : schema;
+  const sql = createObjectSql(object, schema, functionSchema, types);
   if (sql === undefined) return [];
   return [ddlStep(sql, kind, "ddl", ACCESS)];
 }
@@ -1334,8 +1377,9 @@ function dropRoutine(
   object: FunctionObject | TriggerObject | ViewObject | MaterializedViewObject | SequenceObject,
   schema: string,
   kind: StepKind,
+  types?: TypeHome,
 ): readonly DdlStep[] {
-  const sql = dropObjectSql(object, schema);
+  const sql = dropObjectSql(object, schema, types);
   if (sql === undefined) return [];
   return [ddlStep(sql, kind, "ddl", ACCESS)];
 }
@@ -1345,8 +1389,9 @@ function replaceTrigger(
   object: TriggerObject,
   schema: string,
   planSchema: string,
+  types: TypeHome,
 ): readonly DdlStep[] {
-  const sql = createObjectSql(object, schema, calledSchema(object, planSchema))?.replace(
+  const sql = createObjectSql(object, schema, calledSchema(object, planSchema), types)?.replace(
     /^create /,
     "create or replace ",
   );
@@ -1386,8 +1431,9 @@ function privilegeSteps(
   after: readonly CatalogObject[],
   schema: string,
   recreated: readonly string[],
+  types: TypeHome,
 ): readonly DdlStep[] {
-  const planned = privilegeSql(before, after, schema, new Set(recreated));
+  const planned = privilegeSql(before, after, schema, new Set(recreated), types);
   const statements =
     phase === "revoke" ? planned.revoke : phase === "prepare" ? planned.prepare : planned.grant;
   return statements.map((item) => ddlStep(item.sql, item.kind, "ddl", ACCESS));
@@ -1408,9 +1454,10 @@ function alterColumn(
   after: ColumnObject,
   schema: string,
   catalogs: readonly Catalog[],
+  types: TypeHome,
 ): readonly DdlStep[] {
   const steps: DdlStep[] = [];
-  const statements = alterColumnSql(before, after, schema);
+  const statements = alterColumnSql(before, after, schema, types);
   const kinds = columnAlterKinds(before, after);
   for (let index = 0; index < statements.length; index += 1) {
     const sql = statements[index];

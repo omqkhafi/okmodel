@@ -27,6 +27,7 @@ import {
   policyCreatePlan,
   qualify,
 } from "./ddl.js";
+import type { TypeHome } from "../ddl.js";
 import { addKeyAction, dropKeyAction, isKey, keyIndexSql, sameKey } from "./key-swap.js";
 import { boundCheck, boundSql, childName } from "./partition-compile.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
@@ -212,6 +213,7 @@ function attachInto(
  * @param schema - Concrete schema
  * @param attach - Child the existing rows must fit
  * @param others - Children created empty on the new parent
+ * @param typesAt - Where the managed types are
  * @returns The conversion, with the attach marked blocking
  */
 export function conversionStatements(
@@ -221,6 +223,7 @@ export function conversionStatements(
   schema: string,
   attach: PartitionChild,
   others: readonly PartitionChild[],
+  typesAt: TypeHome = { schema, names: new Set() },
 ): readonly PartitionStatement[] {
   const name = table.identity.name;
   const temp = tempName(name);
@@ -290,7 +293,7 @@ export function conversionStatements(
       lock: ACCESS,
     });
   }
-  const created = createTableSql(table, after, schema).replace(
+  const created = createTableSql(table, after, schema, typesAt).replace(
     qualify(schema, name),
     qualify(schema, temp),
   );

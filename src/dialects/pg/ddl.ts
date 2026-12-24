@@ -40,6 +40,13 @@ import type {
   ViewObject,
 } from "../../contracts/catalog/types.js";
 import { quoteIdent, quoteLiteral } from "./quote.js";
+import type { TypeHome } from "../ddl.js";
+import { castsInHome, typeHome, typeInHome } from "./type-home.js";
+
+/** A type home that names no type: a column is then read from its own edges. */
+function unnamed(schema: string): TypeHome {
+  return { schema, names: new Set() };
+}
 
 const ARRAY_TAIL = /(?:\[\])+$/;
 
@@ -48,13 +55,13 @@ const ARRAY_TAIL = /(?:\[\])+$/;
  *
  * A name the catalog owns as a type object (an enum or a domain) goes through
  * {@link printedIdentifier}, so a mixed-case name, a space, a quote, or SQL text
- * in it stays one quoted name. A quoted name is schema-qualified when `schema`
- * is given. A bare lowercase name is unchanged, so existing plans keep their
- * text. Any other spelling is the stored builder type and is returned as written.
+ * in it stays one quoted name. With `schema` the name is always
+ * schema-qualified, so no `search_path` decides which type it is. Any other
+ * spelling is the stored builder type and is returned as written.
  *
  * @param dataType - Stored type, with a `[]` tail for an array
  * @param owns - Whether a name is a type the catalog owns
- * @param schema - Concrete schema, or `undefined` for a bare quoted name
+ * @param schema - Schema the type is in, or `undefined` for a bare name
  * @returns The type as SQL
  */
 export function typeRef(
@@ -65,24 +72,29 @@ export function typeRef(
   const tail = ARRAY_TAIL.exec(dataType)?.[0] ?? "";
   const scalar = dataType.slice(0, dataType.length - tail.length);
   if (!owns(scalar)) return dataType;
-  const printed = printedIdentifier(scalar);
-  if (schema === undefined || printed === scalar) return `${printed}${tail}`;
+  if (schema === undefined) return `${printedIdentifier(scalar)}${tail}`;
   return `${qualify(schema, scalar)}${tail}`;
 }
 
 /**
  * The type of one column as SQL.
  *
- * @param column - Column whose edges name an enum or domain it uses
- * @param schema - Concrete schema name
- * @returns The type, quoted and qualified when the column uses an enum or domain
+ * @param column - Column whose edges name the managed type it uses
+ * @param types - Where the types are. The table may be in another schema
+ * @returns The type, with its schema when it is managed
  */
-export function columnType(column: ColumnObject, schema: string): string {
+export function columnType(column: ColumnObject, types: TypeHome): string {
+  const managed = column.dependencies.some((edge) => edge.target.kind === "type");
   return typeRef(
     column.definition.dataType,
+    // A multirange column's edge names its range, so the name comes from the type home.
     (name) =>
-      column.dependencies.some((edge) => edge.target.kind === "type" && edge.target.name === name),
-    schema,
+      managed &&
+      (types.names.has(name) ||
+        column.dependencies.some(
+          (edge) => edge.target.kind === "type" && edge.target.name === name,
+        )),
+    types.schema,
   );
 }
 
@@ -98,12 +110,13 @@ export function columnType(column: ColumnObject, schema: string): string {
  */
 export function renderCatalog(source: Catalog, schema: string): readonly string[] {
   const folded = foldedKeys(source);
+  const types = typeHome([source], schema);
   const statements: string[] = [];
   const ordered = creationOrder(source);
   const created = uniqueBeforeForeignKey(ordered);
   for (const object of ordered) {
     if (object.kind !== "type" || object.owner === "ignored") continue;
-    const sql = createObjectSql(object, schema);
+    const sql = createObjectSql(object, schema, schema, types);
     if (sql !== undefined) statements.push(sql);
   }
   for (const object of created) {
@@ -122,18 +135,18 @@ export function renderCatalog(source: Catalog, schema: string): readonly string[
     if (object.owner === "ignored") continue;
     const key = identityKey(object.identity);
     if (object.kind === "table") {
-      statements.push(createTableSql(object, source, schema));
+      statements.push(createTableSql(object, source, schema, types));
       continue;
     }
     if (folded.has(key)) continue;
-    const sql = createObjectSql(object, schema);
+    const sql = createObjectSql(object, schema, schema, types);
     if (sql !== undefined) statements.push(sql);
   }
   // A policy may call a function or read a view, so the policies come after both.
   for (const kind of ["function", "trigger", "eventTrigger", "view", "materializedView"] as const) {
     for (const object of ordered) {
       if (object.kind !== kind || object.owner === "ignored") continue;
-      const sql = createObjectSql(object, schema);
+      const sql = createObjectSql(object, schema, schema, types);
       if (sql !== undefined) statements.push(sql);
     }
   }
@@ -151,10 +164,10 @@ export function renderCatalog(source: Catalog, schema: string): readonly string[
   }
   for (const object of ordered) {
     if (!ownedByView(object) || object.owner === "ignored") continue;
-    const sql = createObjectSql(object, schema);
+    const sql = createObjectSql(object, schema, schema, types);
     if (sql !== undefined) statements.push(sql);
   }
-  return statements;
+  return statements.map((sql) => castsInHome(sql, types));
 }
 
 /**
@@ -167,7 +180,11 @@ export function renderCatalog(source: Catalog, schema: string): readonly string[
  * @param schema - Concrete schema name
  * @returns The statement, or `undefined` when the object is not dropped alone
  */
-export function dropObjectSql(object: CatalogObject, schema: string): string | undefined {
+export function dropObjectSql(
+  object: CatalogObject,
+  schema: string,
+  types: TypeHome = unnamed(schema),
+): string | undefined {
   if (object.owner === "ignored") return undefined;
   switch (object.kind) {
     case "table":
@@ -185,7 +202,7 @@ export function dropObjectSql(object: CatalogObject, schema: string): string | u
     case "extension":
       return `drop extension ${quoteIdent(object.identity.name)}`;
     case "function":
-      return `drop ${object.definition.routine === "procedure" ? "procedure" : "function"} ${qualify(schema, object.identity.name)}(${object.identity.argTypes.join(", ")})`;
+      return `drop ${object.definition.routine === "procedure" ? "procedure" : "function"} ${qualify(schema, object.identity.name)}(${signature(object.identity.argTypes, types)})`;
     case "trigger":
       return `drop trigger ${quoteIdent(object.identity.name)} on ${qualify(schema, object.identity.parent.name)}`;
     case "eventTrigger":
@@ -212,10 +229,11 @@ export function createObjectSql(
   object: CatalogObject,
   schema: string,
   functionSchema = schema,
+  types: TypeHome = unnamed(schema),
 ): string | undefined {
   switch (object.kind) {
     case "column":
-      return `alter table ${qualify(schema, object.identity.parent.name)} add column ${columnSql(object, schema)}`;
+      return `alter table ${qualify(schema, object.identity.parent.name)} add column ${columnSql(object, types)}`;
     case "index":
       return createIndexSql(object, schema);
     case "constraint":
@@ -223,13 +241,13 @@ export function createObjectSql(
     case "sequence":
       return createSequenceSql(object, schema);
     case "type":
-      return createTypeSql(object, schema);
+      return createTypeSql(object, schema, types);
     case "extension":
       return createExtensionSql(object);
     case "function":
-      return functionSql(object, schema, false);
+      return functionSql(object, schema, false, types);
     case "trigger":
-      return triggerSql(object, schema, functionSchema);
+      return triggerSql(object, schema, functionSchema, types);
     case "eventTrigger":
       return eventTriggerSql(object);
     case "view":
@@ -254,14 +272,19 @@ export function createObjectSql(
  * @param replace - `CREATE OR REPLACE` when true
  * @returns The statement
  */
-export function functionSql(object: FunctionObject, schema: string, replace: boolean): string {
+export function functionSql(
+  object: FunctionObject,
+  schema: string,
+  replace: boolean,
+  types: TypeHome = unnamed(schema),
+): string {
   const definition = object.definition;
   const procedure = definition.routine === "procedure";
   const args = definition.arguments
     .map((argument) => {
       const mode = argument.mode === undefined || argument.mode === "in" ? "" : ` ${argument.mode}`;
       const fallback = argument.default === undefined ? "" : ` default ${argument.default}`;
-      return `${quoteIdent(argument.name)}${mode} ${argument.type}${fallback}`;
+      return `${quoteIdent(argument.name)}${mode} ${typeInHome(argument.type, types)}${fallback}`;
     })
     .join(", ");
   const word = procedure ? "procedure" : "function";
@@ -272,13 +295,23 @@ export function functionSql(object: FunctionObject, schema: string, replace: boo
   const parallel = definition.parallel === undefined ? "" : ` parallel ${definition.parallel}`;
   const tail = procedure
     ? `language ${definition.language}${security}${path}`
-    : `returns ${definition.returns} language ${definition.language} ${definition.volatility}${parallel}${security}${path}`;
+    : `returns ${typeInHome(definition.returns, types)} language ${definition.language} ${definition.volatility}${parallel}${security}${path}`;
   if (definition.atomic) return `${head} ${tail} ${definition.body}`;
   // A watch function names its tables in its own schema, whichever schema the plan creates it in.
   const body = isWatchFunctionName(object.identity.name)
     ? definition.body.replaceAll('"public".', `${quoteIdent(schema)}.`)
     : definition.body;
   return `${head} ${tail} as ${dollarQuote(body)}`;
+}
+
+/**
+ * The argument types of a routine, as a statement that names the routine writes them.
+ *
+ * @param argTypes - Types from the routine's identity
+ * @param types - Where the managed types are
+ */
+export function signature(argTypes: readonly string[], types: TypeHome): string {
+  return argTypes.map((type) => typeInHome(type, types)).join(", ");
 }
 
 /**
@@ -290,14 +323,18 @@ export function functionSql(object: FunctionObject, schema: string, replace: boo
  * @param schema - Concrete schema name
  * @returns The revoke, or `undefined` for an invoker
  */
-export function definerRevokeSql(object: FunctionObject, schema: string): string | undefined {
+export function definerRevokeSql(
+  object: FunctionObject,
+  schema: string,
+  types: TypeHome = unnamed(schema),
+): string | undefined {
   if (object.definition.security !== "definer") return undefined;
   // The verifier of a signed session context is called by the application role, through getters it
   // runs as itself. It answers only a context whose signature it checked, so PUBLIC may run it. What it
   // protects is the key table, which nobody but its owner can read.
   if (object.provenance.name === SESSION_PROVENANCE) return undefined;
   const word = object.definition.routine === "procedure" ? "procedure" : "function";
-  return `revoke execute on ${word} ${qualify(schema, object.identity.name)}(${object.identity.argTypes.join(", ")}) from public`;
+  return `revoke execute on ${word} ${qualify(schema, object.identity.name)}(${signature(object.identity.argTypes, types)}) from public`;
 }
 
 /**
@@ -641,7 +678,12 @@ export function refreshMaterializedViewSql(
   return `refresh materialized view${concurrently} ${qualify(schema, object.identity.name)}`;
 }
 
-function triggerSql(object: TriggerObject, schema: string, functionSchema: string): string {
+function triggerSql(
+  object: TriggerObject,
+  schema: string,
+  functionSchema: string,
+  types: TypeHome,
+): string {
   const definition = object.definition;
   const timing = definition.timing === "instead" ? "instead of" : definition.timing;
   const events = definition.events
@@ -652,7 +694,7 @@ function triggerSql(object: TriggerObject, schema: string, functionSchema: strin
     .join(" or ");
   const when = definition.when === undefined ? "" : ` when (${definition.when})`;
   const referencing = transitionSql(definition.referencing);
-  const args = definition.calls.argTypes.join(", ");
+  const args = signature(definition.calls.argTypes, types);
   const fn = `${qualify(functionSchema, definition.calls.name)}(${args})`;
   return `create trigger ${quoteIdent(object.identity.name)} ${timing} ${events} on ${qualify(schema, object.identity.parent.name)}${referencing} for each ${definition.level}${when} execute function ${fn}`;
 }
@@ -782,13 +824,15 @@ function zoneConversion(before: string, after: string): string | undefined {
  *
  * @param before - Column already applied
  * @param after - Column the plan must reach
- * @param schema - Concrete schema name
+ * @param schema - Schema of the table
+ * @param types - Where the managed types are
  * @returns Statements, empty when the definitions match
  */
 export function alterColumnSql(
   before: ColumnObject,
   after: ColumnObject,
   schema: string,
+  types: TypeHome = unnamed(schema),
 ): readonly string[] {
   const statements: string[] = [];
   const table = qualify(schema, after.identity.parent.name);
@@ -796,7 +840,7 @@ export function alterColumnSql(
   const typeChanged = before.definition.dataType !== after.definition.dataType;
   const collationChanged = before.definition.collation !== after.definition.collation;
   if (typeChanged || collationChanged) {
-    const type = columnType(after, schema);
+    const type = columnType(after, types);
     const zone = typeChanged
       ? zoneConversion(before.definition.dataType, after.definition.dataType)
       : undefined;
@@ -860,7 +904,12 @@ function foldedKeys(source: Catalog): ReadonlySet<string> {
  * @param schema - Concrete schema name
  * @returns The statement
  */
-export function createTableSql(tableObject: TableObject, source: Catalog, schema: string): string {
+export function createTableSql(
+  tableObject: TableObject,
+  source: Catalog,
+  schema: string,
+  types: TypeHome = unnamed(schema),
+): string {
   const parent = tableObject.identity.name;
   const columns = source.objects.filter(
     (object): object is ColumnObject =>
@@ -875,7 +924,7 @@ export function createTableSql(tableObject: TableObject, source: Catalog, schema
       object.definition.constraintKind === "primaryKey" &&
       object.identity.parent.name === parent,
   );
-  const lines = listed.map((column) => columnSql(column, schema));
+  const lines = listed.map((column) => columnSql(column, types));
   if (primary !== undefined) {
     const cols = keyList(
       primary.definition.columns,
@@ -949,34 +998,43 @@ function keyList(
   return [...head, tail].join(", ");
 }
 
-function createTypeSql(object: TypeObject, schema: string): string {
+function createTypeSql(object: TypeObject, schema: string, types: TypeHome): string {
+  // A type may be built on another managed type, which is in the same home.
+  const inner = (name: string): string => typeInHome(name, types);
   if (isRange(object.definition)) {
     const definition = object.definition;
-    const parts = [`subtype = ${sqlTypeName(definition.subtype)}`];
+    const subtype = types.names.has(definition.subtype)
+      ? inner(definition.subtype)
+      : sqlTypeName(definition.subtype);
+    const parts = [`subtype = ${subtype}`];
     if (definition.subtypeDiff !== undefined) {
       parts.push(`subtype_diff = ${sqlTypeName(definition.subtypeDiff)}`);
     }
     if (definition.collation !== undefined)
       parts.push(`collation = ${quoteIdent(definition.collation)}`);
-    parts.push(`multirange_type_name = ${quoteIdent(definition.multirange)}`);
+    // Left bare, the multirange is created in the role's creation schema, not beside its range.
+    parts.push(`multirange_type_name = ${qualify(schema, definition.multirange)}`);
     return `create type ${qualify(schema, object.identity.name)} as range (${parts.join(", ")})`;
   }
   if (isComposite(object.definition)) {
     const body = object.definition.fields
-      .map((field) => `${quoteIdent(field.name)} ${field.dataType}`)
+      .map((field) => `${quoteIdent(field.name)} ${inner(field.dataType)}`)
       .join(", ");
     return `create type ${qualify(schema, object.identity.name)} as (${body})`;
   }
   if (isDomain(object.definition)) {
     const name = object.identity.name;
     const constraint = quoteIdent(fitIdentifier(`${name}_check`));
+    // A domain over a range carries no edge, so its base is read from the type home.
     const base = typeRef(
       object.definition.base,
       (owned) =>
-        object.dependencies.some(
-          (edge) => edge.target.kind === "type" && edge.target.name === owned,
-        ),
-      schema,
+        owned !== name &&
+        (types.names.has(owned) ||
+          object.dependencies.some(
+            (edge) => edge.target.kind === "type" && edge.target.name === owned,
+          )),
+      types.schema,
     );
     return `create domain ${qualify(schema, name)} as ${base} constraint ${constraint} check (${object.definition.check})`;
   }
@@ -984,9 +1042,9 @@ function createTypeSql(object: TypeObject, schema: string): string {
   return `create type ${qualify(schema, object.identity.name)} as enum (${labels})`;
 }
 
-function columnSql(column: ColumnObject, schema: string): string {
+function columnSql(column: ColumnObject, types: TypeHome): string {
   const definition = column.definition;
-  let sql = `${quoteIdent(column.identity.name)} ${columnType(column, schema)}${collateSql(definition.collation)}`;
+  let sql = `${quoteIdent(column.identity.name)} ${columnType(column, types)}${collateSql(definition.collation)}`;
   if (definition.identity !== undefined) {
     sql += identityClause(definition.identity);
   } else if (definition.generated !== undefined) {

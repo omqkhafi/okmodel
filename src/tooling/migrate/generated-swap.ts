@@ -11,9 +11,10 @@
 import { OkmError } from "../../contracts/error.js";
 import type { CatalogObject, ColumnObject } from "../../contracts/catalog/types.js";
 import { ddlStep } from "../../dialects/ddl-step.js";
-import type { LoweredStep } from "../../dialects/ddl.js";
+import type { LoweredStep, TypeHome } from "../../dialects/ddl.js";
 import { qualify } from "../../dialects/pg/ddl.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
+import { typeInHome } from "../../dialects/pg/type-home.js";
 
 /** A fill for one column, from `--fill` or the plan request. */
 export type ColumnFill = {
@@ -99,6 +100,7 @@ export function ungenerateSteps(
   after: ColumnObject,
   schemaOf: (table: string) => string,
   fills: readonly ColumnFill[],
+  types: TypeHome,
 ): LoweredStep[] {
   const tableName = before.identity.parent.name;
   const column = before.identity.name;
@@ -145,7 +147,7 @@ export function ungenerateSteps(
   if (before.definition.dataType !== after.definition.dataType) {
     steps.push(
       ddlStep(
-        `alter table ${table} alter column ${name} set data type ${after.definition.dataType}`,
+        `alter table ${table} alter column ${name} set data type ${typeInHome(after.definition.dataType, types)}`,
         "set-column-type",
         "ddl",
         ACCESS,

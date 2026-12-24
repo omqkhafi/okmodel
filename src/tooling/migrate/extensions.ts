@@ -96,8 +96,17 @@ export function extensionSearchPathSql(sql: string, namespace: string): string |
   const statement = extensionStatement(sql);
   if (statement?.kind !== "create" || statement.schema === undefined) return undefined;
   if (statement.schema === namespace) return undefined;
-  const literal = quoteLiteral(quoteIdent(statement.schema));
-  return `select set_config('search_path', current_setting('search_path') || ', ' || ${literal}, false)`;
+  return searchPathWithSql(statement.schema);
+}
+
+/**
+ * `set_config` that puts `schema` last on the session `search_path`.
+ *
+ * @param schema - Schema the session has to find unqualified names in
+ */
+export function searchPathWithSql(schema: string): string {
+  const literal = quoteLiteral(quoteIdent(schema));
+  return `select set_config('search_path', concat_ws(', ', nullif(current_setting('search_path'), ''), ${literal}), false)`;
 }
 
 /**

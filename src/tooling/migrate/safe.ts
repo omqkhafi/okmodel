@@ -17,6 +17,7 @@ import type {
   ConstraintObject,
 } from "../../contracts/catalog/types.js";
 import { ddlStep } from "../../dialects/ddl-step.js";
+import type { TypeHome } from "../../dialects/ddl.js";
 import { columnType, createObjectSql, qualify } from "../../dialects/pg/ddl.js";
 import { addKeyAction, keyIndexSql } from "../../dialects/pg/key-swap.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
@@ -96,7 +97,7 @@ export type SchemaOf = (table: string) => string;
  *
  * @param object - Object the plan is creating
  * @param schemaOf - Schema of each table
- * @param typeSchema - Schema of the plan, where its types are
+ * @param types - Where the plan's types are
  * @param catalogs - Before and after catalogs, for volatility and name clashes
  * @param batchSize - Rows per batch written on a volatile-default fill
  * @returns The replacement steps, or `undefined` to keep the plain statement
@@ -104,13 +105,13 @@ export type SchemaOf = (table: string) => string;
 export function stepsForExistingTable(
   object: CatalogObject,
   schemaOf: SchemaOf,
-  typeSchema: string,
+  types: TypeHome,
   catalogs: readonly Catalog[],
   batchSize: number,
 ): readonly SafeStep[] | undefined {
   if (object.kind === "constraint") return constraintSteps(object, schemaOf);
   if (object.kind === "column" && volatileDefault(object.definition.defaultExpression, catalogs)) {
-    return volatileColumnSteps(object, schemaOf, typeSchema, catalogs, batchSize);
+    return volatileColumnSteps(object, schemaOf, types, catalogs, batchSize);
   }
   return undefined;
 }
@@ -242,7 +243,7 @@ export function keyBuildStep(
 function volatileColumnSteps(
   column: ColumnObject,
   schemaOf: SchemaOf,
-  typeSchema: string,
+  types: TypeHome,
   catalogs: readonly Catalog[],
   batchSize: number,
 ): readonly SafeStep[] {
@@ -260,7 +261,7 @@ function volatileColumnSteps(
   const backfill: BackfillSpec = filled.backfill;
   const steps: SafeStep[] = [
     {
-      sql: `alter table ${table} add column ${name} ${columnType(column, typeSchema)}${collate}`,
+      sql: `alter table ${table} add column ${name} ${columnType(column, types)}${collate}`,
       kind: "add-column",
       action: "ddl",
       lock: ACCESS,

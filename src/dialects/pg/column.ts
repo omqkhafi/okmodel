@@ -14,6 +14,7 @@ import type {
 } from "../../contracts/catalog/types.js";
 import { readClientGenerator, type ClientFill } from "../../contracts/generator.js";
 import type { ValidateFeature } from "../../contracts/feature.js";
+import { printedIdentifier } from "../../contracts/catalog/identifier.js";
 import { readArray, writeArray } from "./array-literal.js";
 import { closedKeys, readTag, refuseValue } from "../../contracts/option.js";
 import { compositeMark, rangeMark, tagComposite } from "./column-mark.js";
@@ -1254,7 +1255,12 @@ export function sqlOf<TValue>(state: ColumnState<TValue>, value: TValue): string
   const encoded = state.encode(value);
   const typed = formatType(state.baseType, state.dims);
   if (state.sqlForm === "cast") {
-    return `${quoteLiteral(encoded)}::${typed}`;
+    // A managed type's name is quoted when it needs it: `::Span` would cast to `span`.
+    const named =
+      state.typeDependency === undefined
+        ? typed
+        : formatType(printedIdentifier(state.baseType), state.dims);
+    return `${quoteLiteral(encoded)}::${named}`;
   }
   if (state.sqlForm === "json") {
     return `${quoteLiteral(encoded)}::json`;

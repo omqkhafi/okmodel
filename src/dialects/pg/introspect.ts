@@ -45,6 +45,7 @@ import { unvalidatedNotNullSql } from "./not-null.js";
 import { closingParen, literalEnd, splitTop, unwrapGroup } from "../sql-scan.js";
 import { columnPrivilege } from "./role/sql.js";
 import type {
+  Namespace,
   Catalog,
   CatalogObject,
   ColumnObject,
@@ -126,6 +127,11 @@ export type IntrospectOptions = {
    */
   readonly calledSchemas?: ReadonlyMap<string, string>;
   /**
+   * The types of the catalog schema, for a read of another schema. A table
+   * there may use them, and they are not rows of that read.
+   */
+  readonly catalogTypes?: CatalogTypes;
+  /**
    * Leave the database's event triggers out.
    *
    * A replay skips them, and the ones the database holds call functions in the real schemas,
@@ -198,6 +204,39 @@ function leaveReserved(
     reason: RESERVED_REASON,
   });
   return true;
+}
+
+/** The managed types of one schema: its names, where Postgres has it, and where the catalog stores it. */
+export type CatalogTypes = {
+  /** The types that are catalog objects. */
+  readonly objects: ReadonlySet<string>;
+  /** Those, and the multiranges Postgres creates with a range. */
+  readonly names: ReadonlySet<string>;
+  readonly schema: string;
+  readonly namespace: Namespace;
+};
+
+/** `format_type` output: an optional schema, a name, and array brackets. */
+const PRINTED_TYPE = /^(?:("(?:[^"]|"")*"|[^".[\]]+)\.)?("(?:[^"]|"")*"|[^".[\]]+)((?:\[\])*)$/;
+
+/**
+ * A managed type as the catalog stores it.
+ *
+ * `format_type` quotes a name that needs it and adds the schema when the
+ * search path misses it. The catalog holds the bare name, so a read does not
+ * depend on the session. Any other type is returned as printed.
+ */
+export function storedTypeName(
+  printed: string,
+  types: readonly Pick<CatalogTypes, "names" | "schema">[],
+): string {
+  const [, schema, name = "", tail = ""] = PRINTED_TYPE.exec(printed) ?? [];
+  const bare = unquotedPathName(name);
+  const known = types.some(
+    (item) =>
+      item.names.has(bare) && (schema === undefined || unquotedPathName(schema) === item.schema),
+  );
+  return known ? `${bare}${tail}` : printed;
 }
 
 /** A connection that can run one query. Parameters are `$1`, `$2`, … */
@@ -280,6 +319,18 @@ export async function introspectSchema(
     runner.query(RANGES, params),
     runner.query(EVENT_TRIGGERS, params),
   ]);
+  const own: CatalogTypes = {
+    objects: new Set(),
+    names: new Set([
+      ...enums.map((row) => text(row, "name")),
+      ...domains.map((row) => text(row, "name")),
+      ...composites.map((row) => text(row, "type_name")),
+      ...ranges.flatMap((row) => [text(row, "name"), text(row, "multirange")]),
+    ]),
+    schema: concrete,
+    namespace,
+  };
+  const typeHomes = [own, ...(options?.catalogTypes === undefined ? [] : [options.catalogTypes])];
   const objects: CatalogObject[] = [];
   const parents = new Map<string, ObjectRef>();
   const liveChildren = await partitionChildren(runner, concrete);
@@ -360,7 +411,7 @@ export async function introspectSchema(
   for (const row of domains) {
     const name = text(row, "name");
     const found = domainChecks.get(name) ?? {
-      base: text(row, "base"),
+      base: storedTypeName(text(row, "base"), typeHomes),
       checks: [],
     };
     const expression = checkExpression(text(row, "definition"));
@@ -382,7 +433,7 @@ export async function introspectSchema(
     const fields = compositeFields.get(name) ?? [];
     fields.push({
       name: text(row, "name"),
-      dataType: text(row, "type"),
+      dataType: storedTypeName(text(row, "type"), typeHomes),
       nullable: true,
     });
     compositeFields.set(name, fields);
@@ -402,7 +453,7 @@ export async function introspectSchema(
       rangeType({
         namespace,
         name,
-        subtype: text(row, "subtype"),
+        subtype: storedTypeName(text(row, "subtype"), typeHomes),
         multirange: text(row, "multirange"),
         provenance,
         ...(diff.length > 0 ? { subtypeDiff: diff } : {}),
@@ -425,7 +476,9 @@ export async function introspectSchema(
     const extensionName = text(row, "extension");
     const home = extensionName.length > 0 ? extensionHomes.get(extensionName) : undefined;
     const dataType =
-      home === undefined ? text(row, "type") : visibleExtensionType(text(row, "type"), home);
+      home === undefined
+        ? storedTypeName(text(row, "type"), typeHomes)
+        : visibleExtensionType(text(row, "type"), home);
     const extra: ObjectIdentity[] = [];
     if (extensionName.length > 0) extra.push({ kind: "extension", name: extensionName });
     const owned = sequenceIdentity.get(sequenceName);
@@ -586,6 +639,8 @@ export async function introspectSchema(
       }),
     );
   }
+  const storedType = (printed: string): string => storedTypeName(printed, typeHomes);
+  const storedTypes = (value: string): string[] => splitTypes(value).map(storedType);
   const readRoutines = (
     rows: readonly Record<string, unknown>[],
     deps: readonly Record<string, unknown>[],
@@ -611,7 +666,7 @@ export async function introspectSchema(
     for (const row of rows) {
       const name = text(row, "name");
       const language = text(row, "language");
-      const identityTypes = splitTypes(text(row, "identity_types"));
+      const identityTypes = storedTypes(text(row, "identity_types"));
       const procedure = text(row, "kind") === "p";
       if (language !== "sql" && language !== "plpgsql") {
         options?.notPulled?.push({
@@ -654,11 +709,11 @@ export async function introspectSchema(
           name,
           arguments: argumentList(
             row.arg_names,
-            splitTypes(text(row, "arg_types")),
+            storedTypes(text(row, "arg_types")),
             modes,
             text(row, "arg_defaults"),
           ),
-          returns: procedure ? "" : text(row, "returns"),
+          returns: procedure ? "" : storedType(text(row, "returns")),
           language,
           ...(procedure ? {} : { volatility: volatilityOf(text(row, "volatility")) }),
           security: flag(row, "security") ? "definer" : "invoker",
@@ -732,7 +787,7 @@ export async function introspectSchema(
     const bits = Number(text(row, "tgtype"));
     const updateOf = list(text(row, "update_of"));
     const when = unwrapTriggerWhen(text(row, "predicate"));
-    const argTypes = splitTypes(text(row, "arg_types"));
+    const argTypes = storedTypes(text(row, "arg_types"));
     const oldTable = text(row, "old_table");
     const newTable = text(row, "new_table");
     objects.push(
@@ -783,7 +838,10 @@ export async function introspectSchema(
   }
   for (const row of views) {
     const kind = text(row, "kind") === "m" ? "materializedView" : "view";
-    const columns = printedColumns(text(row, "columns"));
+    const columns = printedColumns(text(row, "columns")).map((column) => ({
+      ...column,
+      dataType: storedTypeName(column.dataType, typeHomes),
+    }));
     const query = normaliseViewQuery(text(row, "query"));
     const name = text(row, "name");
     const invoker = kind === "view" && securityInvokerOption(text(row, "options"));
@@ -915,6 +973,7 @@ export async function introspectSchema(
         objects,
         options.managedRoles,
         options.reportingRole,
+        storedType,
         options.routineSchemas,
       )),
     );
@@ -973,11 +1032,24 @@ export async function introspectNamespaces(
   const objects: CatalogObject[] = [...kept];
   const aliases = new Map<string, string>();
   if (concrete !== logical) aliases.set(concrete, logical);
+  const typeObjects = base.objects.filter((object) => object.kind === "type");
+  const catalogTypes: CatalogTypes = {
+    objects: new Set(typeObjects.map((object) => object.identity.name)),
+    names: new Set(
+      typeObjects.flatMap((object) => {
+        const multirange = "multirange" in object.definition ? object.definition.multirange : [];
+        return [object.identity.name, ...[multirange].flat()];
+      }),
+    ),
+    schema: concrete,
+    namespace: staticNamespace(logical),
+  };
   for (const [name, schema] of tables) {
     if (schema !== name) aliases.set(schema, name);
     const part = await introspectSchema(runner, schema, name, {
       ...rest,
       calledSchemas,
+      catalogTypes,
       keepSeries: true,
     });
     for (const object of part.objects) {
@@ -986,7 +1058,7 @@ export async function introspectNamespaces(
       const key = identityKey(object.identity);
       if (seen.has(key)) continue;
       seen.add(key);
-      objects.push(object);
+      objects.push(usingCatalogType(object, catalogTypes));
     }
   }
   // PostgreSQL prints a sequence's schema only when the search path misses it. Say it the way
@@ -997,6 +1069,20 @@ export async function introspectNamespaces(
   const named =
     aliases.size === 0 ? defaulted : defaulted.map((object) => renamedRefs(object, aliases));
   return foldSeries(catalog(named));
+}
+
+/**
+ * The edge from a column in another schema to the catalog-schema type it uses.
+ *
+ * That type is not a row of the column's own read, so the edge is added here,
+ * where the two reads are one catalog.
+ */
+function usingCatalogType(object: CatalogObject, types: CatalogTypes): CatalogObject {
+  if (object.kind !== "column") return object;
+  const name = object.definition.dataType.replace(/(?:\[\])+$/, "");
+  if (!types.objects.has(name)) return object;
+  const edge = { target: { kind: "type" as const, namespace: types.namespace, name } };
+  return { ...object, dependencies: [...object.dependencies, edge] };
 }
 
 function renamedRef(ref: ObjectRef, aliases: ReadonlyMap<string, string>): ObjectRef {
@@ -1348,6 +1434,7 @@ async function readPrivileges(
   built: readonly CatalogObject[],
   managedRoles: readonly string[],
   reportingRole: string | undefined,
+  storedType: (printed: string) => string,
   routineSchemas: ReadonlyMap<string, string> = new Map(),
 ): Promise<CatalogObject[]> {
   const managed = new Set(managedRoles);
@@ -1432,7 +1519,8 @@ async function readPrivileges(
   for (const { rows, home, schemaName } of routineGrants) {
     for (const row of rows) {
       const privilege = text(row, "privilege").toUpperCase();
-      const name = `${text(row, "name")}(${text(row, "args")})`;
+      const args = text(row, "args").split(",").map(storedType).join(",");
+      const name = `${text(row, "name")}(${args})`;
       const target = built.find(
         (object) =>
           object.kind === "function" &&
@@ -2938,7 +3026,9 @@ export function standInType(
     const home = extensions.get(name);
     if (home !== undefined) return `${qualify(home.schema, name)}${modifier}${tail}`;
   }
-  return typeRef(dataType, (name) => types.some((type) => type.name === name));
+  return typeRef(dataType, (name) =>
+    types.some((type) => type.name === name || type.multirange === name),
+  );
 }
 
 function namesType(dataType: string, name: string): boolean {
@@ -2971,7 +3061,10 @@ export function standInStatements(
   const seen = new Set<ReprintType>();
   const visit = (dataType: string): void => {
     for (const type of types) {
-      if (seen.has(type) || !namesType(dataType, type.name)) continue;
+      const named =
+        namesType(dataType, type.name) ||
+        (type.multirange !== undefined && namesType(dataType, type.multirange));
+      if (seen.has(type) || !named) continue;
       seen.add(type);
       if (type.base !== undefined) visit(type.base);
       if (type.fields !== undefined) {
