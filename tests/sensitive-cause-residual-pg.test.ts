@@ -14,8 +14,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { t, fragment, raw, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { primaryUrl } from "../packages/harness/src/topology.js";
+import { createFileDatabase } from "../packages/harness/src/postgres.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 
 const SECRET = "TOPSECRET-RESIDUAL-777";
@@ -32,6 +31,8 @@ const plain = table("plain_residual", {
 
 const app = schema({ casing: "snake", tables: [secrets, plain] });
 const gate = await loadPostgresGate();
+/** Its own database: the residual case kills a `pg_sleep(30)` it finds in this database. */
+const { url, withPostgresSchema } = await createFileDatabase(gate);
 
 function leakNowhere(error: OkmError, value: string): void {
   expect(error.message.includes(value)).toBe(false);
@@ -65,12 +66,9 @@ postgresTest(
   async () => {
     await withPostgresSchema(async (sql, schemaName) => {
       for (const statement of renderCatalog(app.catalog, schemaName)) await sql.unsafe(statement);
-      const db = connectPostgres(
-        openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 1 }),
-        {
-          schema: app,
-        },
-      );
+      const db = connectPostgres(openPostgres({ url, searchPath: schemaName, max: 1 }), {
+        schema: app,
+      });
       try {
         await db.connected;
         const failed = await raw(
@@ -103,13 +101,10 @@ postgresTest(
   async () => {
     await withPostgresSchema(async (sql, schemaName) => {
       for (const statement of renderCatalog(app.catalog, schemaName)) await sql.unsafe(statement);
-      const db = connectPostgres(
-        openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 1 }),
-        {
-          schema: app,
-        },
-      );
-      const admin = postgres(primaryUrl(), { max: 1 });
+      const db = connectPostgres(openPostgres({ url, searchPath: schemaName, max: 1 }), {
+        schema: app,
+      });
+      const admin = postgres(url, { max: 1 });
       try {
         await db.connected;
         const pending = raw(
@@ -124,7 +119,8 @@ postgresTest(
           const rows = await admin`
             select pid
             from pg_stat_activity
-            where state = 'active'
+            where datname = current_database()
+              and state = 'active'
               and query like '%pg_sleep(30)%'
               and pid <> pg_backend_pid()
           `;
@@ -160,12 +156,9 @@ postgresTest(
   async () => {
     await withPostgresSchema(async (sql, schemaName) => {
       for (const statement of renderCatalog(app.catalog, schemaName)) await sql.unsafe(statement);
-      const db = connectPostgres(
-        openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 1 }),
-        {
-          schema: app,
-        },
-      );
+      const db = connectPostgres(openPostgres({ url, searchPath: schemaName, max: 1 }), {
+        schema: app,
+      });
       try {
         await db.connected;
         const email = "ada@example.com";
@@ -185,10 +178,10 @@ postgresTest(
           expect(inspect(failed.cause, { depth: 10, showHidden: true })).not.toContain(email);
         }
 
-        const opted = connectPostgres(
-          openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 1 }),
-          { schema: app, errors: { includeValues: true } },
-        );
+        const opted = connectPostgres(openPostgres({ url, searchPath: schemaName, max: 1 }), {
+          schema: app,
+          errors: { includeValues: true },
+        });
         try {
           await opted.connected;
           const kept = await raw(

@@ -36,6 +36,7 @@ export const POSTGRES_SERIAL_LANE: readonly PostgresSerialFile[] = [
   { file: "tests/array-dims-pg.test.ts", reason: "failed beside other files, passes alone" },
   { file: "tests/connect-features-pg.test.ts", reason: REPLAY },
   { file: "tests/observe-query-pg.test.ts", reason: CATCH_UP },
+  { file: "tests/partition-move-pg.test.ts", reason: HORIZON },
   { file: "tests/replica-failover-pg.test.ts", reason: CONTAINER },
   { file: "tests/replica-proof-pg.test.ts", reason: CONTAINER },
   { file: "tests/replication.test.ts", reason: REPLAY },
@@ -44,9 +45,12 @@ export const POSTGRES_SERIAL_LANE: readonly PostgresSerialFile[] = [
   { file: "tests/topology-primary-routes-pg.test.ts", reason: CATCH_UP },
   { file: "tests/topology-wal-header-pg.test.ts", reason: CATCH_UP },
   { file: "tests/two-apps-pg.test.ts", reason: CATCH_UP },
+  { file: "tests/watch-feed-keys-pg.test.ts", reason: HORIZON },
   { file: "tests/watch-feed-pg.test.ts", reason: HORIZON },
   { file: "tests/watch-lease-pg.test.ts", reason: HORIZON },
-  { file: "tests/watch-named-pg.test.ts", reason: "failed beside other files, passes alone" },
+  { file: "tests/watch-moved-parent-pg.test.ts", reason: HORIZON },
+  { file: "tests/watch-named-pg.test.ts", reason: HORIZON },
+  { file: "tests/watch-tenant-pg.test.ts", reason: HORIZON },
   {
     file: "tests/watch-wake-pg.test.ts",
     reason:

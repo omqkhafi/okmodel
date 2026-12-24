@@ -167,7 +167,7 @@ async function refreshBehindPooler(
                 () => "ok" as unknown,
                 (error: unknown) => error,
               );
-            await untilRefreshRuns(admin);
+            await untilRefreshRuns(admin, role);
             // B queues behind the refresh, and the pooler serves it before A's next statement.
             const during = await read();
             const refresh = await refreshing;
@@ -198,12 +198,12 @@ async function refreshBehindPooler(
   });
 }
 
-/** Waits until a `refresh materialized view` statement is active on the server. */
-async function untilRefreshRuns(admin: postgres.Sql): Promise<void> {
+/** Waits until a `refresh materialized view` statement of `role` is active. */
+async function untilRefreshRuns(admin: postgres.Sql, role: string): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const rows = await admin`
       select 1 from pg_stat_activity
-      where state = 'active' and query ilike 'refresh materialized view%'
+      where usename = ${role} and state = 'active' and query ilike 'refresh materialized view%'
     `;
     if (rows.length > 0) return;
     await Bun.sleep(20);

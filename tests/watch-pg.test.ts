@@ -940,7 +940,8 @@ async function waitForSleep(url: string): Promise<void> {
     for (;;) {
       const rows = await sql.unsafe(
         `select query from pg_stat_activity
-         where state = 'active' and query ilike '%okm_nap%' and query not ilike '%pg_stat_activity%'`,
+         where datname = current_database() and state = 'active' and query ilike '%okm_nap%'
+           and query not ilike '%pg_stat_activity%'`,
       );
       if (rows.length > 0) return;
       if (Date.now() > deadline) {

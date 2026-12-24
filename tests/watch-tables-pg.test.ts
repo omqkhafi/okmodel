@@ -471,7 +471,7 @@ postgresTest(
         );
         await sub.run();
         const rows = (await db.unsafe!(
-          "select count(*)::int as n from pg_stat_activity where query ilike 'listen %'",
+          "select count(*)::int as n from pg_stat_activity where datname = current_database() and query ilike 'listen %'",
         )) as unknown as { n: number }[];
         expect(rows[0]?.n).toBe(0);
         expect(sub.state).toBe("poll");

@@ -1088,7 +1088,8 @@ async function expectLeaseFree(url: string): Promise<void> {
   const sql = openPostgres(url);
   try {
     const rows = await sql.unsafe(
-      `select count(*)::text as n from pg_locks where locktype = 'advisory' and granted`,
+      `select count(*)::text as n from pg_locks l join pg_database d on d.oid = l.database
+       where d.datname = current_database() and l.locktype = 'advisory' and l.granted`,
     );
     expect(rows[0]?.n).toBe("0");
   } finally {
