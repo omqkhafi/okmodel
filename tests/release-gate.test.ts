@@ -297,14 +297,12 @@ test("no workflow uses pull_request_target, and a title edit starts CI", () => {
   }
   const ci = readFileSync(join(folder, "ci.yml"), "utf8");
   expect(ci).toContain("types: [opened, synchronize, reopened, edited]");
-  for (const [job, next, script] of [
-    ["  paths:\n", "  pull:\n", "bun ./scripts/pr-labels.ts"],
-    ["  pull:\n", "  suite:\n", "bun ./scripts/pr-lint.ts"],
-  ] as const) {
-    const body = ci.slice(ci.indexOf(job), ci.indexOf(next));
-    expect(body).toContain("github.event.action != 'edited' || github.event.changes.title");
-    expect(body).toContain(script);
-  }
+  const pull = ci.slice(ci.indexOf("  pull:\n"), ci.indexOf("  suite:\n"));
+  expect(pull).toContain("github.event.action != 'edited' || github.event.changes.title");
+  expect(pull).toContain("bun ./scripts/pr-lint.ts");
+  expect(pull).toContain("bun ./scripts/pr-labels.ts");
+  // A fork's token cannot write labels: the lint runs, both label steps do not.
+  expect(pull.match(/head\.repo\.full_name == github\.repository/g)).toHaveLength(2);
 });
 
 test("workflows pin third-party actions and release waits for the matrix", () => {
@@ -369,43 +367,44 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   expect(ci).toContain("uses: ./.github/workflows/postgres-suite.yml");
   expect(ci).not.toContain("postgres-tarball.yml");
   expect(ci).toContain("versions: '[\"18\"]'");
-  expect(ci).toContain("name: label / paths");
   expect(ci).toContain("name: lint / pull request");
   expect(ci).not.toContain("tests/harness.test.ts");
   expect(ci).not.toMatch(/push:\n {4}branches:\n {6}- main\n/);
   expect(ci).toContain("pull_request:");
   expect(ci).toContain("types: [opened, synchronize, reopened, edited]");
-  expect(ci).toContain(
-    "cancel-in-progress: ${{ github.event.action != 'edited' || contains(toJSON(github.event.changes), '\"title\":{') }}",
-  );
+  expect(ci).toContain("cancel-in-progress: ${{ github.event.action != 'edited' }}");
   expect(ci).toContain("group: ci-${{ github.event.pull_request.number }}");
   expect(ci).toContain("github.event.action != 'edited' || github.event.changes.title");
   expect(ci).toContain("bun ./scripts/ci-gate-mirror.ts");
   expect(ci).toContain(
-    "hashFiles('src/**', 'package.json', 'bun.lock', '.bun-version', 'tsconfig.build.json', 'scripts/write-bin-wrappers.ts', 'packages/harness/src/driver-run.ts')",
+    "TITLE_RESULT: ${{ github.event.changes.title && needs.pull.result || '' }}",
   );
+  expect(ci).not.toContain("upload-artifact");
+  expect(ci).not.toContain("download-dist");
+  // Every `bun test` in a workflow names its timeout: bunfig's `[test]` timeout is not read.
+  for (const name of readdirSync(join(root, ".github/workflows"))) {
+    const yaml = readFileSync(join(root, ".github/workflows", name), "utf8");
+    for (const line of yaml.split("\n")) {
+      if (line.trimStart().startsWith("#") || !/\bbun (?:run )?test\b(?!:)/.test(line)) continue;
+      expect(line, name).toContain("--timeout 30000");
+    }
+  }
   expect(ci).toContain('git show "$base:.bun-version"');
   const pullJob = ci.slice(ci.indexOf("name: lint / pull request"));
   expect(pullJob).toContain('git show "$base:.bun-version"');
   expect(pullJob).toContain("base .bun-version is missing or empty");
   expect(ci).toMatch(/name: gate \/ check[\s\S]*?if: \$\{\{ always\(\) && !cancelled\(\) \}\}/);
   expect(ci).toContain("bun ./scripts/ci-gate.ts");
-  expect(ci).toContain("--site ${{ needs.changes.outputs.site == 'true' && '1' || '0' }}");
-  expect(ci).toContain("site=${{ needs.site.result }}");
-  expect(ci).toContain("--pack ${{ needs.changes.outputs.pack == 'true' && '1' || '0' }}");
-  expect(ci).toContain("pack=${{ needs.pack.result }}");
-  expect(ci).toContain("--docsloop ${{ needs.changes.outputs.docsloop == 'true' && '1' || '0' }}");
-  expect(ci).toContain("docsloop=${{ needs.docsloop.result }}");
   const docsLoopJob = ci.slice(ci.indexOf("  docsloop:\n"), ci.indexOf("  lifecycle:\n"));
   expect(docsLoopJob).toContain("name: docs loop / 18");
   expect(docsLoopJob).toContain("needs.changes.outputs.docsloop == 'true'");
   expect(docsLoopJob).toContain("timeout-minutes:");
-  expect(docsLoopJob).toContain("run: bun test tests/docs-examples-pg.test.ts");
+  expect(docsLoopJob).toContain("run: bun test --timeout 30000 tests/docs-examples-pg.test.ts");
   expect(docsLoopJob).toContain('POSTGRES_VERSION: "18"');
   expect(docsLoopJob).not.toContain("needs.suite");
-  expect(ci).toContain("name: package / contract");
+  expect(ci).toContain("name: package / tarball");
   expect(ci).toContain("bun run pack-contract");
-  expect(ci).toContain("bun test --changed=");
+  expect(ci).toContain("bun test --timeout 30000 --changed=");
   expect(ci).toContain("--shard=");
   expect(ci).toContain("bun ./scripts/size-report.ts");
   expect(after).toContain("bun run size");
@@ -426,17 +425,12 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   expect(prMeta).toContain(".bun-version is missing or empty");
   expect(prMeta).not.toContain("head.sha");
   expect(prMeta).not.toContain("steps.bun-pin.outputs.version");
-  const gateNeeds = ci.slice(ci.indexOf("name: gate / check"));
-  for (const slice of ["changes", "lint", "types", "build", "test", "size", "pull", "suite"]) {
-    expect(gateNeeds).toContain(slice);
-  }
-  expect(gateNeeds).not.toContain("tarball");
   expect(suite).toContain("fail-fast: false");
   // The docs loop runs in the suite workflow, on every major a caller passes.
   const docsJob = suite.slice(suite.indexOf("\n  docs:\n"), suite.indexOf("\n  floors:\n"));
   expect(docsJob).toContain("version: ${{ fromJSON(inputs.versions) }}");
   expect(docsJob).toContain('shard: ["1/3", "2/3", "3/3"]');
-  expect(docsJob).toContain("run: bun test tests/docs-examples-pg.test.ts");
+  expect(docsJob).toContain("run: bun test --timeout 30000 tests/docs-examples-pg.test.ts");
   expect(docsJob).toContain("OKM_DOCS_SHARD: ${{ matrix.shard }}");
   expect(suite).toContain("bun ./scripts/postgres-suite.ts --shard");
   expect(suite).toContain("bun ./scripts/pooler-proof.ts");
@@ -451,8 +445,11 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   expect(after).toContain("bun ./scripts/ci-test-groups.ts --matrix");
   expect(after).toContain("fromJSON(needs.changes.outputs.source)");
   expect(after).toContain("fromJSON(needs.changes.outputs.built)");
-  expect(ci).toContain("name: lint / static");
-  expect(ci).toContain("name: types / compiler");
+  const checks = ci.slice(ci.indexOf("  static:\n"), ci.indexOf("  test:\n"));
+  // Each check runs after an earlier one failed, so one push shows every problem.
+  const runs = checks.match(/^ {8}run: /gm)?.length ?? 0;
+  expect(runs).toBe(16);
+  expect(checks.match(/^ {8}if: \$\{\{ !cancelled\(\) && steps\./gm)).toHaveLength(runs + 1);
   expect(after).toContain("name: runtimes / portable");
   expect(after).toContain("name: temporal / node ${{ matrix.node }}");
   expect(after).toContain("name: package / checks");

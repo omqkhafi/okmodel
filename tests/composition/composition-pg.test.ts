@@ -6,8 +6,6 @@
  * argument, so a `db` + `serializable` write still asserts the row. Reads are
  * seeded through that batch, then run inside `tx` at the drawn isolation.
  * A versioned update on `db.batch` is the documented OKM1121 refusal.
- *
- * Set `OKM_COMPOSITION=1` to run. The ordinary suite skips this file.
  */
 
 import { Wait, Version } from "../../src/runtime/pg/lock.js";
@@ -27,7 +25,6 @@ import { archivable, versioned } from "../../src/runtime/traits/index.js";
 import { compositionCover, type CompositionCase } from "./cover.js";
 
 const gate = await loadPostgresGate();
-const ENABLED = process.env.OKM_COMPOSITION === "1";
 
 const CANARY_HIDDEN = "okmcanary-code-b41e2d18";
 const CANARY_TOKEN = "okmcanary-token-7f3a9c2e";
@@ -50,10 +47,6 @@ postgresTest(
   gate,
   "pairwise composition keeps the row, the tenant, and the canary",
   async () => {
-    if (!ENABLED) {
-      console.warn("[composition] skipped (set OKM_COMPOSITION=1 to run)");
-      return;
-    }
     const leaks: string[] = [];
     for (const item of compositionCover()) {
       await withPostgresSchema(async (sql, schemaName) => {

@@ -215,6 +215,9 @@ async function preflightPostgres(files: number): Promise<void> {
   }
 }
 
+/** Bun's 5 s default is too short under `--parallel`, and bunfig's `[test]` timeout is not read. */
+const TEST_TIMEOUT = "--timeout=30000";
+
 /** One `bun test` invocation of a run. */
 export type SuiteStep = {
   /** Flags before the files. */
@@ -262,7 +265,7 @@ async function runBunTest(
   const flags =
     timings === undefined || timings === "" ? [] : [`--timings=${timings}`, "--update-timings"];
   // `./` makes each argument a path. A bare one is a filter that could pull in a lane file.
-  const args = [...flags, ...extra, ...files.map((file) => `./${file}`)];
+  const args = [TEST_TIMEOUT, ...flags, ...extra, ...files.map((file) => `./${file}`)];
   const childEnv = { ...process.env, REQUIRE_DOCKER: "1", ...env };
   if (track) return runTracked(root, args, childEnv);
   const proc = Bun.spawn(["bun", "test", ...args], {

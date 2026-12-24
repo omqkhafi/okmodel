@@ -5,15 +5,18 @@ name: CI
 # including one concurrency replaced, does not record a failed gate. Before
 # release is manual (`workflow_dispatch` on after-merge.yml, D331).
 #
-# The gate is format, lint, typecheck, the build, tests for files changed
-# since the merge base, the cross-cutting tests, the size report, and the
-# title lint. The size report does not fail, and neither does the entry-cost
-# report beside it (`package / size`, job summary only). A comparison against a
-# stored baseline reports; a purity rule or an absolute fact blocks (PERF.md).
-# `perf / bench` runs the packages/bench suites whose hot path the diff touches,
-# base and pull request on one runner, and reports to the job summary. It is
-# not in the gate and never fails. The cross-cutting tests are the
-# `package` group of scripts/ci-test-groups.ts (API surface, export shake,
+# The gate is the `static` job, tests for files changed since the merge base,
+# the cross-cutting tests, and the title lint. `static` runs format, lint,
+# layers, core purity, import once, docs, JSDoc, readme, compiler API, bundle
+# purity, release flow, typecheck, the build, the size report, the entry-cost
+# report, and the pack contract, and every step runs after an earlier one
+# failed. No job builds `dist` for another: a job that needs it runs
+# `bun run build`. The size and entry-cost reports do not fail. A comparison
+# against a stored baseline reports; a purity rule or an absolute fact blocks
+# (PERF.md). `perf / bench` runs the packages/bench suites whose hot path the
+# diff touches, base and pull request on one runner, and reports to the job
+# summary. It is not in the gate and never fails. The cross-cutting tests are
+# the `package` group of scripts/ci-test-groups.ts (API surface, export shake,
 # package, quickstart, release gate, provenance, specifiers, testing). They
 # run on every pull request, because `--changed` skips them when a change
 # touches what they check without touching what they import.
@@ -28,30 +31,29 @@ name: CI
 # but can change what a handbook program prints, as `docs loop / 18`: a page
 # under site/content/docs/, the loop and what it imports, packages/harness/,
 # any other path under src/, package.json, or the lockfile. When only pages
-# can change the result, only those pages run. scripts/ci-paths.ts holds the
-# lists. A title edit starts this
-# workflow again, because the title lint is part of the gate. A body edit
-# does not replace that result: the gate repeats the last conclusion for
-# the commit. Site tests run when the diff touches src/tooling or
-# src/dialects. The Site workflow is not required. Framework examples run when
-# the diff touches examples/, src/runtime/, src/dialects/, or Frameworks pages. The pack contract runs
-# when the diff touches a path in package.json `files`, a root README,
-# LICENSE, LICENCE, CHANGELOG, CHANGES, or HISTORY name, src/, scripts/,
-# or package.json, or packages/harness/ (the packed `okm driver test` runner is built from it).
-# A drift fails with `bun ./scripts/pack-contract.ts --update`. The same job then installs the
-# tarball and runs `bun ./scripts/packed-check.ts` (`okm` from the packed build).
+# can change the result, only those pages run. The framework examples run when
+# the diff touches examples/, src/runtime/, src/dialects/, or Frameworks pages,
+# in the pooler job of the suite workflow. Site tests run when the diff touches
+# src/tooling or src/dialects. The Site workflow is not required. The packed
+# tarball is installed, and `bun ./scripts/packed-check.ts` run from it, when
+# the diff touches a path in package.json `files`, a root README, LICENSE,
+# LICENCE, CHANGELOG, CHANGES, or HISTORY name, src/, scripts/, package.json,
+# or packages/harness/ (the packed `okm driver test` runner is built from it).
+# scripts/ci-paths.ts holds the lists.
+#
+# An `edited` event runs no tests and waits for the run of the same commit
+# instead of cancelling it. A title edit runs `lint / pull request`, and the
+# gate takes the result of that lint and of every other job of the last full
+# run of the commit. A body edit repeats that commit's last `gate / check`
+# (scripts/ci-gate-mirror.ts).
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
 concurrency:
   group: ci-${{ github.event.pull_request.number }}
-  # A body edit waits, then mirrors. It must not cancel the run for this commit.
-  # The flag has to be a boolean. Reading `changes.title` when it is null fails
-  # the run before any job starts. A body edit still serializes `"title":null`,
-  # so a search for `"title":` looks like a title edit and cancels the real run.
-  # A real title edit is `"title":{"from":...}`.
-  cancel-in-progress: ${{ github.event.action != 'edited' || contains(toJSON(github.event.changes), '"title":{') }}
+  # An edit waits for the run of this commit, then reads its jobs.
+  cancel-in-progress: ${{ github.event.action != 'edited' }}
 
 permissions:
   contents: read
@@ -60,13 +62,12 @@ permissions:
 jobs:
   changes:
     name: changes / filter
-    if: github.event.action != 'edited' || github.event.changes.title
+    if: github.event.action != 'edited'
     runs-on: ubuntu-24.04
     outputs:
       postgres: ${{ steps.plan.outputs.postgres }}
       floors: ${{ steps.plan.outputs.floors }}
       lifecycle: ${{ steps.plan.outputs.lifecycle }}
-      composition: ${{ steps.plan.outputs.composition }}
       site: ${{ steps.plan.outputs.site }}
       examples: ${{ steps.plan.outputs.examples }}
       pack: ${{ steps.plan.outputs.pack }}
@@ -99,9 +100,11 @@ jobs:
           git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}"
           bun ./scripts/ci-paths.ts --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.sha }}"
 
-  lint:
-    name: lint / static
-    if: github.event.action != 'edited' || github.event.changes.title
+  # Every check that needs no database and no test run. Each step runs even if an earlier one
+  # failed, so one push shows every problem, and the job still fails.
+  static:
+    name: static
+    if: github.event.action != 'edited'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -110,53 +113,55 @@ jobs:
           fetch-depth: 0
 
       - name: Setup
+        id: setup
         uses: ./.github/actions/setup-bun
 
       - name: Format
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run format:check
 
       - name: Lint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run lint
 
       - name: Layers
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run layers-check
 
       - name: Core purity
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run core-purity
 
       - name: Import once
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run import-once
 
       - name: Docs
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run docs:check
 
       - name: JSDoc
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run jsdoc:check
 
       - name: Readme
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run readme:check
 
       - name: Compiler API
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run compiler-api
 
       - name: Bundle purity
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run bundle-purity
 
       - name: Release flow
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun ./scripts/release-check.ts --base ${{ github.event.pull_request.base.sha }}
 
-  types:
-    name: types / compiler
-    if: github.event.action != 'edited' || github.event.changes.title
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup
-        uses: ./.github/actions/setup-bun
-
       - name: Cache TypeScript
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .cache/tsc
@@ -164,40 +169,26 @@ jobs:
           restore-keys: tsc-${{ runner.os }}-
 
       - name: Typecheck
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run typecheck
 
-  build:
-    name: build / dist
-    if: github.event.action != 'edited' || github.event.changes.title
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup
-        uses: ./.github/actions/setup-bun
-
-      - name: Cache dist
-        id: dist
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: dist
-          key: dist-${{ runner.os }}-${{ hashFiles('src/**', 'package.json', 'bun.lock', '.bun-version', 'tsconfig.build.json', 'scripts/write-bin-wrappers.ts', 'packages/harness/src/driver-run.ts') }}
-
       - name: Build
-        if: steps.dist.outputs.cache-hit != 'true'
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run build
 
-      - name: Upload dist
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dist
-          path: dist
-          if-no-files-found: error
-          retention-days: 1
+      - name: Size report
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bun ./scripts/size-report.ts
+
+      # Appends to the job summary only and exits 0.
+      - name: Entry cost report
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bun ./scripts/entry-cost.ts summary
+
+      - name: Pack contract
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bun run pack-contract
 
   test:
     # Bun deals the changed files to the shards by the committed per-file times
@@ -206,8 +197,7 @@ jobs:
     # shard's files into a scratch copy, and the last step prints it for
     # `scripts/ci-shard-timings.ts` and lists any file with no time.
     name: test / changed (${{ matrix.shard }})
-    needs: build
-    if: github.event.action != 'edited' || github.event.changes.title
+    if: github.event.action != 'edited'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -222,8 +212,8 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup-bun
 
-      - name: Download dist
-        uses: ./.github/actions/download-dist
+      - name: Build
+        run: bun run build
 
       - name: Changed tests
         env:
@@ -232,48 +222,22 @@ jobs:
           git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}"
           merge="$(git merge-base HEAD "${{ github.event.pull_request.base.sha }}")"
           cp tests/fixtures/ci-timings/changed.json "$RUNNER_TEMP/changed-timings.json"
-          bun test --changed="$merge" --parallel --shard="${{ matrix.shard }}" --timings="$RUNNER_TEMP/changed-timings.json" --update-timings --pass-with-no-tests
+          bun test --timeout 30000 --changed="$merge" --parallel --shard="${{ matrix.shard }}" --timings="$RUNNER_TEMP/changed-timings.json" --update-timings --pass-with-no-tests
 
       # Once per run, on the first shard, so the other shards do not repeat it.
       - name: Cross-cutting tests
         if: matrix.shard == '1/3'
-        run: bun test $(bun ./scripts/ci-test-groups.ts package)
+        run: bun test --timeout 30000 $(bun ./scripts/ci-test-groups.ts package)
 
       - name: Files with no timing
         if: always()
         continue-on-error: true
         run: bun ./scripts/ci-timings.ts missing "$RUNNER_TEMP/changed-timings.json" tests/fixtures/ci-timings/changed.json "test / changed (${{ matrix.shard }})"
 
-  size:
-    name: package / size
-    needs: build
-    if: github.event.action != 'edited' || github.event.changes.title
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup
-        uses: ./.github/actions/setup-bun
-
-      - name: Download dist
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-
-      - name: Size report
-        run: bun ./scripts/size-report.ts
-
-      # Reads the dist artifact above. Appends to the job summary only and exits 0.
-      - name: Entry cost report
-        if: always()
-        run: bun ./scripts/entry-cost.ts summary
-
   bench:
     name: perf / bench
     needs: changes
-    if: needs.changes.outputs.bench != '' && (github.event.action != 'edited' || github.event.changes.title)
+    if: needs.changes.outputs.bench != ''
     runs-on: ubuntu-24.04
     # Report only: a bench problem never reds the run, and the gate does not wait for it.
     continue-on-error: true
@@ -297,9 +261,11 @@ jobs:
           SUITES: ${{ needs.changes.outputs.bench }}
         run: bun ./scripts/perf-bench-pr.ts --base "$BASE" --suites "$SUITES"
 
-  paths:
-    name: label / paths
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.title)
+  # The title lint, and both label steps. A fork's token cannot write labels, so those two steps
+  # are skipped there. A title edit runs this job and nothing else, without the path labels.
+  pull:
+    name: lint / pull request
+    if: github.event.action != 'edited' || github.event.changes.title
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -309,45 +275,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Label by path
+        if: github.event.action != 'edited' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
 
-      - name: Pin Bun from the base
-        run: |
-          set -euo pipefail
-          base="${{ github.event.pull_request.base.sha }}"
-          git fetch --no-tags --depth=1 origin "$base"
-          pin="$(git show "$base:.bun-version" | tr -d '[:space:]')"
-          if [ -z "$pin" ]; then
-            echo "base .bun-version is missing or empty" >&2
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/bun-pin"
-          printf '%s\n' "$pin" > "$RUNNER_TEMP/bun-pin/.bun-version"
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: ${{ runner.temp }}/bun-pin/.bun-version
-
-      - name: Label by title
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          OKM_PR_TITLE: ${{ github.event.pull_request.title }}
-          GH_TOKEN: ${{ github.token }}
-        run: bun ./scripts/pr-labels.ts --pr "$PR_NUMBER"
-
-  pull:
-    name: lint / pull request
-    if: github.event.action != 'edited' || github.event.changes.title
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # The lint script is the pull request's. The Bun that runs it is the
+      # The scripts are the pull request's. The Bun that runs them is the
       # base pin, so a fork cannot choose the runtime for this token.
       - name: Pin Bun from the base
         run: |
@@ -374,24 +305,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bun ./scripts/pr-lint.ts --pr "$PR_NUMBER"
 
+      - name: Label by title
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          OKM_PR_TITLE: ${{ github.event.pull_request.title }}
+          GH_TOKEN: ${{ github.token }}
+        run: bun ./scripts/pr-labels.ts --pr "$PR_NUMBER"
+
   suite:
     name: suite
-    needs: [build, changes]
-    if: (github.event.action != 'edited' || github.event.changes.title) && (needs.changes.outputs.postgres == 'true' || needs.changes.outputs.floors == 'true')
+    needs: [changes]
+    if: needs.changes.outputs.postgres == 'true' || needs.changes.outputs.floors == 'true' || needs.changes.outputs.examples == 'true'
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/postgres-suite.yml
     with:
       versions: '["18"]'
-      dist_artifact: dist
       shards: ${{ needs.changes.outputs.postgres == 'true' }}
       floors: ${{ needs.changes.outputs.floors == 'true' }}
+      examples: ${{ needs.changes.outputs.examples == 'true' }}
 
   docsloop:
     name: docs loop / 18 (${{ matrix.shard }})
     needs: [changes]
-    if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.docsloop == 'true'
+    if: needs.changes.outputs.docsloop == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -416,7 +355,7 @@ jobs:
           POSTGRES_VERSION: "18"
 
       - name: Docs loop
-        run: bun test tests/docs-examples-pg.test.ts
+        run: bun test --timeout 30000 tests/docs-examples-pg.test.ts
         env:
           REQUIRE_DOCKER: "1"
           POSTGRES_VERSION: "18"
@@ -432,7 +371,7 @@ jobs:
   lifecycle:
     name: lifecycle / 18
     needs: [changes]
-    if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.lifecycle == 'true'
+    if: needs.changes.outputs.lifecycle == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -453,7 +392,7 @@ jobs:
           POSTGRES_VERSION: "18"
 
       - name: Lifecycle property
-        run: bun test tests/lifecycle/lifecycle-pg.test.ts tests/lifecycle/creator-scratch-pg.test.ts
+        run: bun test --timeout 30000 tests/lifecycle/lifecycle-pg.test.ts tests/lifecycle/creator-scratch-pg.test.ts
         env:
           REQUIRE_DOCKER: "1"
           POSTGRES_VERSION: "18"
@@ -471,7 +410,7 @@ jobs:
   site:
     name: site / tests
     needs: [changes]
-    if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.site == 'true'
+    if: needs.changes.outputs.site == 'true'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -485,92 +424,12 @@ jobs:
 
       - name: Tests
         working-directory: site
-        run: bun run test
-
-  composition:
-    name: composition / 18
-    needs: [changes]
-    if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.composition == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup
-        uses: ./.github/actions/setup-bun
-
-      - name: Pull Postgres
-        run: docker pull "postgres:${POSTGRES_VERSION}"
-        env:
-          POSTGRES_VERSION: "18"
-
-      - name: Start Postgres
-        run: bun run db:up
-        env:
-          POSTGRES_VERSION: "18"
-
-      - name: Composition cases
-        run: bun test tests/composition/composition-pg.test.ts tests/composition/cover.test.ts
-        env:
-          REQUIRE_DOCKER: "1"
-          POSTGRES_VERSION: "18"
-          OKM_COMPOSITION: "1"
-
-      - name: Stop Postgres
-        if: always()
-        run: bun run db:down
-        env:
-          POSTGRES_VERSION: "18"
-
-  examples:
-    name: examples / frameworks
-    needs: [build, changes]
-    if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.examples == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup
-        uses: ./.github/actions/setup-bun
-
-      - name: Download dist
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-
-      - name: Dist is present
-        run: test -f dist/contracts/index.js
-
-      - name: Pull Postgres
-        run: docker pull "postgres:${POSTGRES_VERSION}"
-        env:
-          POSTGRES_VERSION: "17"
-
-      - name: Start Postgres
-        run: bun run db:up
-        env:
-          POSTGRES_VERSION: "17"
-
-      - name: Framework examples
-        run: bun ./scripts/examples-test.ts
-        env:
-          REQUIRE_DOCKER: "1"
-          POSTGRES_VERSION: "17"
-
-      - name: Stop Postgres
-        if: always()
-        run: bun run db:down
-        env:
-          POSTGRES_VERSION: "17"
+        run: bun run test --timeout 30000
 
   pack:
-    name: package / contract
-    needs: [build, changes]
-    if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.pack == 'true'
+    name: package / tarball
+    needs: [changes]
+    if: needs.changes.outputs.pack == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -580,17 +439,8 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup-bun
 
-      - name: Download dist
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-
-      - name: Dist is present
-        run: test -f dist/contracts/index.js
-
-      - name: Pack contract
-        run: bun run pack-contract
+      - name: Build
+        run: bun run build
 
       # The Windows audit installs the tarball and runs `okm` from it, but Before release is manual,
       # so a break in the packed build (#810: `okm driver test`) reached main unseen. This runs
@@ -606,24 +456,7 @@ jobs:
 
   check:
     name: gate / check
-    needs:
-      [
-        changes,
-        lint,
-        types,
-        build,
-        test,
-        size,
-        pull,
-        paths,
-        suite,
-        lifecycle,
-        composition,
-        site,
-        examples,
-        pack,
-        docsloop,
-      ]
+    needs: [changes, static, test, pull, suite, lifecycle, site, pack, docsloop]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -636,38 +469,19 @@ jobs:
       - name: Setup
         uses: ./.github/actions/setup-bun
 
-      - name: Require the slices
-        if: github.event.action != 'edited' || github.event.changes.title
-        run: >
-          bun ./scripts/ci-gate.ts
-          --postgres ${{ needs.changes.outputs.postgres == 'true' && '1' || '0' }}
-          --floors ${{ needs.changes.outputs.floors == 'true' && '1' || '0' }}
-          --lifecycle ${{ needs.changes.outputs.lifecycle == 'true' && '1' || '0' }}
-          --composition ${{ needs.changes.outputs.composition == 'true' && '1' || '0' }}
-          --site ${{ needs.changes.outputs.site == 'true' && '1' || '0' }}
-          --examples ${{ needs.changes.outputs.examples == 'true' && '1' || '0' }}
-          --pack ${{ needs.changes.outputs.pack == 'true' && '1' || '0' }}
-          --docsloop ${{ needs.changes.outputs.docsloop == 'true' && '1' || '0' }}
-          changes=${{ needs.changes.result }}
-          lint=${{ needs.lint.result }}
-          types=${{ needs.types.result }}
-          build=${{ needs.build.result }}
-          test=${{ needs.test.result }}
-          size=${{ needs.size.result }}
-          pull=${{ needs.pull.result }}
-          paths=${{ needs.paths.result }}
-          suite=${{ needs.suite.result }}
-          lifecycle=${{ needs.lifecycle.result }}
-          composition=${{ needs.composition.result }}
-          site=${{ needs.site.result }}
-          examples=${{ needs.examples.result }}
-          pack=${{ needs.pack.result }}
-          docsloop=${{ needs.docsloop.result }}
+      - name: Require the jobs
+        if: github.event.action != 'edited'
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PLAN: ${{ toJSON(needs.changes.outputs) }}
+        run: bun ./scripts/ci-gate.ts
 
-      - name: Mirror the last gate on a body edit
-        if: github.event.action == 'edited' && github.event.changes.title == null
+      # TITLE_RESULT is empty on a body edit, which repeats the last gate.
+      - name: Read the last run on an edit
+        if: github.event.action == 'edited'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_ID: ${{ github.run_id }}
+          TITLE_RESULT: ${{ github.event.changes.title && needs.pull.result || '' }}
         run: bun ./scripts/ci-gate-mirror.ts

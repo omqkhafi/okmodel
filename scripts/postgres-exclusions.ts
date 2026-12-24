@@ -26,9 +26,4 @@ export const POSTGRES_EXCLUSIONS: readonly PostgresExclusion[] = [
     reason:
       "Heavy generate/apply/push property; dedicated OKM_LIFECYCLE job on a pull request and on manual Before release",
   },
-  {
-    file: "tests/composition/composition-pg.test.ts",
-    reason:
-      "Pairwise composition; dedicated OKM_COMPOSITION job on a pull request (Postgres 18) and on manual Before release (15–19)",
-  },
 ];

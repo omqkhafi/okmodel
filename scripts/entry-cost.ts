@@ -442,7 +442,7 @@ export function driftTable(drift: readonly string[]): readonly string[] {
 }
 
 /**
- * The job-summary text of `package / size`: blocking findings, the drift table, and the report.
+ * The job-summary text the CI `static` job writes: blocking findings, the drift table, and the report.
  * It never throws: a failure to measure is a line in the summary, because the summary only reports.
  *
  * @param root - Repository root

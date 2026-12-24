@@ -6,7 +6,6 @@ import { expect, test } from "bun:test";
 
 import {
   ciPlan,
-  compositionRelevant,
   docsLoopRelevant,
   floorsRelevant,
   examplesRelevant,
@@ -68,15 +67,6 @@ test("packed paths, src, scripts, and package.json run the pack contract", () =>
   expect(packContractRelevant(["site/package.json"])).toBe(false);
   expect(packContractRelevant(["tests/fixtures/pack-contract.snap.json"])).toBe(false);
   expect(packContractRelevant([])).toBe(false);
-});
-
-test("dialects, runtime, and tests/composition run the composition cases", () => {
-  expect(compositionRelevant(["src/dialects/pg/ddl.ts"])).toBe(true);
-  expect(compositionRelevant(["src/runtime/client.ts"])).toBe(true);
-  expect(compositionRelevant(["tests/composition/composition-pg.test.ts"])).toBe(true);
-  expect(compositionRelevant(["src/tooling/migrate/apply.ts"])).toBe(false);
-  expect(compositionRelevant(["docs/github.md"])).toBe(false);
-  expect(compositionRelevant([])).toBe(false);
 });
 
 test("dialects, migrate, and tests/lifecycle run the lifecycle property", () => {
