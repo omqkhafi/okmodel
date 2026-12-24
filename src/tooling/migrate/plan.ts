@@ -28,7 +28,6 @@ import { identityKey, identityLabel } from "../../contracts/catalog/identity.js"
 import { compareText } from "../../contracts/catalog/object.js";
 import { isGeneratedPolicy } from "../../contracts/catalog/policy.js";
 import { ddlStep } from "../../dialects/ddl-step.js";
-import { routineSchema } from "../../dialects/pg/ddl.js";
 import {
   alterSequence,
   assertSeries,
@@ -1145,12 +1144,7 @@ export function planMigration(
         ...take(
           object.kind === "function"
             ? dialect.lower({ op: "create-function", object, schema })
-            : dialect.lower({
-                op: "create-trigger",
-                object,
-                schema,
-                functionSchema: calledSchema(object, schema),
-              }),
+            : dialect.lower({ op: "create-trigger", object, schema }),
         ),
       );
     }
@@ -1160,16 +1154,7 @@ export function planMigration(
     if (change.kind !== "trigger") continue;
     const key = identityKey(change.after.identity);
     if (dropKeys.has(key)) continue;
-    steps.push(
-      ...take(
-        dialect.lower({
-          op: "replace-trigger",
-          object: change.after,
-          schema,
-          functionSchema: calledSchema(change.after, schema),
-        }),
-      ),
-    );
+    steps.push(...take(dialect.lower({ op: "replace-trigger", object: change.after, schema })));
   }
   for (const object of viewsInCreationOrder(request.after, createKeys, emitted)) {
     steps.push(
@@ -1280,15 +1265,6 @@ export function planStatements(
   dialect: DdlDialect = postgresDialect,
 ): MigrationPlan {
   return planMigration(input, dialect);
-}
-
-/**
- * The schema of the function a trigger calls: its own namespace, else the plan's schema.
- *
- * The same rule places the function, and it does not follow the trigger's table.
- */
-function calledSchema(trigger: TriggerObject, schema: string): string {
-  return routineSchema(trigger.definition.calls.namespace, schema);
 }
 
 /**
