@@ -17,6 +17,9 @@
   "categories": {
     "correctness": "error"
   },
+  "rules": {
+    "typescript/return-await": ["error", "error-handling-correctness-only"]
+  },
   "options": {
     "typeAware": true
   }
