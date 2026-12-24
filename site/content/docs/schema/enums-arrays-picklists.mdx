@@ -252,7 +252,7 @@ create type "public"."note_status" as enum ('open', 'done');
 -- lock: ACCESS EXCLUSIVE on notes, new table
 create table "public"."notes" (
   "id" bigint generated always as identity not null,
-  "status" note_status not null,
+  "status" "public"."note_status" not null,
   constraint "notes_pkey" primary key ("id")
 );
 ```

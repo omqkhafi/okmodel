@@ -10,6 +10,7 @@ import type { DdlDialect, DdlSupport } from "../../dialects/ddl.js";
 import { caseName } from "../../dialects/pg/casing.js";
 import { sealGenerated } from "../../dialects/pg/generated-print.js";
 import { lowerPostgres } from "../../dialects/pg/lower.js";
+import { castsInHome, typeHome } from "../../dialects/pg/type-home.js";
 import { typeChangeKeepsStorage } from "../../dialects/pg/type-change.js";
 import {
   childName,
@@ -58,6 +59,8 @@ export const postgresDialect: DdlDialect = {
       caseName("camel", to) === from
     );
   },
+  typeHome,
+  qualifyCasts: castsInHome,
   keepsStorage: typeChangeKeepsStorage,
   partitionChange,
   partitionBlockers: conversionBlockers,

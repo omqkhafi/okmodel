@@ -469,7 +469,7 @@ export function requireLowered(lowered: unknown): readonly LoweredStep[] {
  * privilege, sequence, check, and row-rewrite changes lower here. `pending`
  * stays for a change a dialect has nothing to emit for.
  */
-export type LogicalChange =
+type LogicalOperation =
   | { readonly op: "pending" }
   | {
       readonly op: "rename-table";
@@ -944,6 +944,19 @@ export type LogicalChange =
     };
 
 /**
+ * Where the plan's managed types are. A type does not take its table's schema,
+ * so a change carries this beside `schema`.
+ */
+export type TypeHome = {
+  /** The plan's schema. */
+  readonly schema: string;
+  /** Names of the managed types, multiranges included. */
+  readonly names: ReadonlySet<string>;
+};
+
+/** One logical change, with the type home a planner gives it. */
+export type LogicalChange = LogicalOperation & { readonly types?: TypeHome };
+/**
  * Dialect DDL lowering and the feature questions the planner is allowed to ask.
  *
  * The planner does not import a feature registry. It calls {@link DdlDialect.support}
@@ -1002,6 +1015,24 @@ export type DdlDialect = {
    * @returns `true` when one casing of either name is the other
    */
   sameCasing?(from: string, to: string): boolean;
+  /**
+   * Where the types these catalogs manage are.
+   *
+   * Absent when the dialect has no types of its own.
+   *
+   * @param catalogs - Previous and next catalog
+   * @param schema - Schema the plan writes types in
+   * @returns The schema and the names of the managed types
+   */
+  typeHome?(catalogs: readonly Catalog[], schema: string): TypeHome;
+  /**
+   * Writes each cast to a managed type with the schema the type is in.
+   *
+   * @param sql - One statement of a finished plan
+   * @param types - What {@link DdlDialect.typeHome} returned
+   * @returns The statement, unchanged when it casts to no managed type
+   */
+  qualifyCasts?(sql: string, types: TypeHome): string;
   /**
    * Whether changing a column from one type to another leaves its storage as it is.
    *

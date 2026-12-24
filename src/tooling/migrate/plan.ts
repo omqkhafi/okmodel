@@ -114,6 +114,8 @@ import {
   type DdlDialect,
   type DdlEmulatedNote,
   type DdlStep,
+  type TypeHome,
+  type LogicalChange,
 } from "../../dialects/ddl.js";
 import { ddlStep as step } from "../../dialects/ddl-step.js";
 import { visibleExtensionType } from "../../dialects/extension-type.js";
@@ -397,6 +399,12 @@ export function planMigration(
     // Each table's statements name the table's own schema.
     dialect = placedDialect(dialect, [request.before, request.after]);
   }
+  // Types stay in the plan's schema whichever schema their table is in.
+  const types = dialect.typeHome?.([request.before, request.after], schema) ?? {
+    schema,
+    names: new Set<string>(),
+  };
+  dialect = typedDialect(dialect, types);
   const batchSize = resolveBatchSize(request.batchSize);
   const renames = request.renames ?? [];
   const replacements = request.replacements ?? [];
@@ -914,7 +922,7 @@ export function planMigration(
   steps.push(...deferrableSteps(deferrable, homeOf));
   steps.push(
     ...ungenerate.flatMap((change) =>
-      ungenerateSteps(change.before, change.after, homeOf, request.columnFills ?? []),
+      ungenerateSteps(change.before, change.after, homeOf, request.columnFills ?? [], types),
     ),
   );
   for (const change of alters) {
@@ -1005,7 +1013,7 @@ export function planMigration(
       const safe =
         temp !== undefined && object.kind === "constraint"
           ? [keyBuildStep(object, homeOf(parent), temp)]
-          : stepsForExistingTable(object, homeOf, schema, [renamed, request.after], batchSize);
+          : stepsForExistingTable(object, homeOf, types, [renamed, request.after], batchSize);
       if (safe !== undefined) {
         pushSafe(steps, safe);
         return;
@@ -1299,10 +1307,22 @@ export function planMigration(
   return {
     name: request.name ?? "migration",
     class: overall(steps),
-    steps,
+    // A default, a check, a view, or a fill may cast to a managed type by name.
+    steps: steps.map((step) => castStep(step, types, dialect)),
     ...(emulation.length > 0 ? { emulation } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
   };
+}
+
+/** The same dialect, with every change given the plan's type home. */
+function typedDialect(dialect: DdlDialect, types: TypeHome): DdlDialect {
+  const lower = (change: LogicalChange) => dialect.lower({ ...change, types });
+  return Object.create(dialect, { lower: { value: lower } }) as DdlDialect;
+}
+
+function castStep(step: PlanStep, types: TypeHome, dialect: DdlDialect): PlanStep {
+  const sql = dialect.qualifyCasts?.(step.sql, types) ?? step.sql;
+  return sql === step.sql ? step : { ...step, sql };
 }
 
 /** A column of an `auditDdl` table that now accepts null. */

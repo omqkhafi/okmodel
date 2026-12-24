@@ -23,6 +23,7 @@ import type {
   ViewObject,
 } from "../../contracts/catalog/types.js";
 import { createObjectSql, createTableSql, identitySequence } from "../../dialects/pg/ddl.js";
+import { typeHome } from "../../dialects/pg/type-home.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import type { CatalogQuery } from "../../dialects/pg/introspect.js";
 import { cellText } from "../../dialects/pg/view/depend.js";
@@ -70,8 +71,8 @@ export async function verifyPulled(
       if (!creates(object, source, plan)) continue;
       const statement =
         object.kind === "table"
-          ? createTableSql(object, source, SCRATCH)
-          : createObjectSql(object, SCRATCH);
+          ? createTableSql(object, source, SCRATCH, typeHome([source], SCRATCH))
+          : createObjectSql(object, SCRATCH, SCRATCH, typeHome([source], SCRATCH));
       if (statement === undefined) continue;
       const routine =
         object.kind === "function" ||
@@ -205,7 +206,7 @@ async function createTypes(runner: CatalogQuery, source: Catalog): Promise<void>
   const enums = types.filter((object) => object.kind === "type" && !isDomain(object.definition));
   const domains = types.filter((object) => object.kind === "type" && isDomain(object.definition));
   for (const object of [...enums, ...domains]) {
-    const statement = createObjectSql(object, SCRATCH);
+    const statement = createObjectSql(object, SCRATCH, SCRATCH, typeHome([source], SCRATCH));
     if (statement !== undefined) await runner.query(statement);
   }
 }

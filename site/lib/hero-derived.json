@@ -2054,7 +2054,7 @@
             "kind": "add-column",
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
-            "sql": "alter table \"public\".\"notes\" add column \"status\" note_status not null default 'draft';"
+            "sql": "alter table \"public\".\"notes\" add column \"status\" \"public\".\"note_status\" not null default 'draft';"
           }
         ]
       },

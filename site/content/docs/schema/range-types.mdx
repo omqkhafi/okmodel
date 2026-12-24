@@ -71,16 +71,16 @@ export default schema({ tables: [bookings] });
 -- kind: create-range
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create type "public"."seat_span" as range (subtype = integer, subtype_diff = int4range_subdiff, multirange_type_name = "seat_span_multirange");
+create type "public"."seat_span" as range (subtype = integer, subtype_diff = int4range_subdiff, multirange_type_name = "public"."seat_span_multirange");
 
 -- class: expand
 -- kind: create-table
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on bookings, new table
 create table "public"."bookings" (
-  "blocks" seat_span_multirange not null,
+  "blocks" "public"."seat_span_multirange" not null,
   "id" bigint generated always as identity not null,
-  "seats" seat_span not null,
+  "seats" "public"."seat_span" not null,
   constraint "bookings_pkey" primary key ("id")
 );
 ```
@@ -123,7 +123,7 @@ export default schema({ tables: [bookings] });
 -- kind: create-range
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create type "public"."seat_span" as range (subtype = integer, subtype_diff = int4range_subdiff, multirange_type_name = "seat_span_multirange");
+create type "public"."seat_span" as range (subtype = integer, subtype_diff = int4range_subdiff, multirange_type_name = "public"."seat_span_multirange");
 
 -- class: expand
 -- kind: comment
@@ -137,7 +137,7 @@ comment on type "public"."seat_span" is 'Seat numbers held together, with their 
 -- lock: ACCESS EXCLUSIVE on bookings, new table
 create table "public"."bookings" (
   "id" bigint generated always as identity not null,
-  "seats" seat_span not null,
+  "seats" "public"."seat_span" not null,
   constraint "bookings_pkey" primary key ("id")
 );
 ```
@@ -168,7 +168,7 @@ export default schema({ tables: [bookings] });
 -- kind: create-range
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create type "public"."seat_span" as range (subtype = integer, subtype_diff = int4range_subdiff, multirange_type_name = "seat_span_multirange");
+create type "public"."seat_span" as range (subtype = integer, subtype_diff = int4range_subdiff, multirange_type_name = "public"."seat_span_multirange");
 
 -- class: expand
 -- kind: create-table
@@ -176,7 +176,7 @@ create type "public"."seat_span" as range (subtype = integer, subtype_diff = int
 -- lock: ACCESS EXCLUSIVE on bookings, new table
 create table "public"."bookings" (
   "id" bigint generated always as identity not null,
-  "seats" seat_span not null,
+  "seats" "public"."seat_span" not null,
   constraint "bookings_pkey" primary key ("id")
 );
 

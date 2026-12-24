@@ -443,8 +443,8 @@ comment on type "public"."slug" is 'A non-empty URL segment.';
 -- lock: ACCESS EXCLUSIVE on bookings, new table
 create table "public"."bookings" (
   "id" bigint generated always as identity not null,
-  "slug" slug not null,
-  "status" booking_status not null,
+  "slug" "public"."slug" not null,
+  "status" "public"."booking_status" not null,
   constraint "bookings_pkey" primary key ("id")
 );
 ```

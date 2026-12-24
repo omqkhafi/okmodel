@@ -3,9 +3,9 @@
  *
  * Each column carries its codec and its catalog emitter, and the core reads them through the
  * column mark, so it imports neither module. These tests cover: each accepted form (the catalog
- * hash and the planned SQL are those of 0.11), the refusal of `t.composite` and `t.range`, the
- * refusals the two functions already made, and two apps in one process, one with the types and one
- * without.
+ * hash is that of 0.11, and the planned SQL is the one recorded when types got their schema), the
+ * refusal of `t.composite` and `t.range`, the refusals the two functions already made, and two apps
+ * in one process, one with the types and one without.
  */
 
 import { expect, test } from "bun:test";
@@ -32,7 +32,7 @@ const recorded = JSON.parse(readFileSync(join(root, "hashes.json"), "utf8")) as 
 const ctors = { composite: composite as never, rangeType: rangeType as never };
 
 for (const form of ALL_FORMS) {
-  test(`form: ${form.name} keeps the catalog hash and the planned SQL of 0.11`, () => {
+  test(`form: ${form.name} keeps its recorded catalog and plan hashes`, () => {
     expect(hashes(form.build(ctors))).toEqual(recorded[form.name] as never);
   });
 }

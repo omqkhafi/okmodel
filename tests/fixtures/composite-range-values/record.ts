@@ -1,8 +1,9 @@
 /**
  * Prints the catalog hash and the planned SQL hash of every form, as JSON.
  *
- * Run on 0.11 with `OKM_FORMS=old` it records `hashes.json`: the forms are built with `t.composite`
- * and `t.range`. The same file runs the value forms with `OKM_FORMS=new`.
+ * In `hashes.json` the catalog hashes are those of 0.11, recorded there with `OKM_FORMS=old`: the
+ * forms were built with `t.composite` and `t.range`. The plan hashes were recorded when types got
+ * their schema, with `OKM_FORMS=new`, which builds the value forms.
  */
 
 import { createHash } from "node:crypto";

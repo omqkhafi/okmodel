@@ -43,9 +43,9 @@ create type "public"."address" as ("street" text, "city" text, "zip" text);
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on authors, new table
 create table "public"."authors" (
-  "home" address not null,
+  "home" "public"."address" not null,
   "id" bigint generated always as identity not null,
-  "work" address,
+  "work" "public"."address",
   constraint "authors_pkey" primary key ("id")
 );
 
@@ -273,7 +273,7 @@ comment on type "public"."address" is 'A postal address.';
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on authors, new table
 create table "public"."authors" (
-  "home" address not null,
+  "home" "public"."address" not null,
   "id" bigint generated always as identity not null,
   constraint "authors_pkey" primary key ("id")
 );
@@ -319,7 +319,7 @@ create type "public"."address" as ("street" text, "city" text);
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on authors, new table
 create table "public"."authors" (
-  "home" address not null,
+  "home" "public"."address" not null,
   "id" bigint generated always as identity not null,
   constraint "authors_pkey" primary key ("id")
 );

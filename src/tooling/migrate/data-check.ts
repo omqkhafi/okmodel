@@ -9,6 +9,7 @@ import { OkmError } from "../../contracts/error.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { qualify } from "../../dialects/pg/ddl.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
+import { castsInHome, typeHome, typeInHome } from "../../dialects/pg/type-home.js";
 import { isTimeout, PROBE_STATEMENT_MS } from "./data-probe.js";
 import type { RequiredChange } from "./plan.js";
 
@@ -50,7 +51,11 @@ export async function checkExpression(
   });
   const table = qualify(schema, change.table);
   const column = quoteIdent(change.column);
-  const cast = typeSql(change.dataType);
+  const types = typeHome([after], schema);
+  // The expression as the server reads it, whatever its `search_path` holds.
+  const sent = castsInHome(expression, types);
+  const written = typeInHome(change.dataType, types);
+  const cast = written === change.dataType ? typeSql(change.dataType) : written;
   // A column this migration adds does not exist on the target yet: every row is empty.
   const empty = change.kind === "add" ? "true" : `${column} is null`;
   try {
@@ -73,7 +78,7 @@ export async function checkExpression(
       }
       try {
         await tx.unsafe(
-          `select (${expression})::${cast} from (select 1) as okm_one left join ${table} on true limit 1`,
+          `select (${sent})::${cast} from (select 1) as okm_one left join ${table} on true limit 1`,
         );
       } catch (error) {
         if (isTimeout(error)) throw error;
@@ -82,21 +87,21 @@ export async function checkExpression(
       const width = /^(?:varchar|character varying)\((\d+)\)$/i.exec(change.dataType);
       if (width !== null) {
         const long = await tx.unsafe<{ c: string }[]>(
-          `select count(*)::text as c from (select 1 from ${table} where ${empty} and length((${expression})::text) > ${width[1] ?? "0"} limit 10001) as okm_n`,
+          `select count(*)::text as c from (select 1 from ${table} where ${empty} and length((${sent})::text) > ${width[1] ?? "0"} limit 10001) as okm_n`,
         );
         if (Number(long[0]?.c ?? "0") > 0) {
           throw expressionError(change, `the value is longer than ${change.dataType}`);
         }
       }
       const run = (text: string): Promise<readonly Record<string, string | null>[]> =>
-        tx.unsafe(text);
+        tx.unsafe(castsInHome(text, types));
       if (isConstant(expression)) {
         refuseConstant(after, change);
         await assertForeignKey(run, schema, after, change, expression);
       }
       await assertChecks(run, table, empty, after, change, expression);
       const nulls = await tx.unsafe<{ c: string }[]>(
-        `select count(*)::text as c from (select 1 from ${table} where ${empty} and (${expression}) is null limit 10001) as okm_n`,
+        `select count(*)::text as c from (select 1 from ${table} where ${empty} and (${sent}) is null limit 10001) as okm_n`,
       );
       const nullCount = Number(nulls[0]?.c ?? "0");
       if (nullCount > 0) {
@@ -106,7 +111,7 @@ export async function checkExpression(
       const key = primaryKeyName(after, change.table);
       if (key !== undefined) {
         const sample = await tx.unsafe<{ id: string | null; v: string | null }[]>(
-          `select ${quoteIdent(key)}::text as id, (${expression})::text as v from ${table} where ${empty} limit 1`,
+          `select ${quoteIdent(key)}::text as id, (${sent})::text as v from ${table} where ${empty} limit 1`,
         );
         const row = sample[0];
         lines.push(

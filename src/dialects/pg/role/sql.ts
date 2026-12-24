@@ -16,6 +16,8 @@ import type {
 } from "../../../contracts/catalog/types.js";
 import { qualify, routineSchema } from "../ddl.js";
 import { quoteIdent } from "../quote.js";
+import type { TypeHome } from "../../ddl.js";
+import { typeInHome } from "../type-home.js";
 
 /** Statements the planner inserts around the rest of the catalog. */
 type PrivilegeSql = {
@@ -100,6 +102,7 @@ export function privilegeSql(
   after: readonly CatalogObject[],
   schema: string,
   recreated: ReadonlySet<string> = new Set(),
+  types: TypeHome = { schema, names: new Set() },
 ): PrivilegeSql {
   const beforeBy = index(before);
   const afterBy = index(after);
@@ -152,7 +155,7 @@ export function privilegeSql(
       const role = object.identity.role;
       if (role === "public") continue;
       if (!managedNames.has(role)) continue;
-      revoke.push({ sql: grantStatement(object, schema, true), kind: "revoke" });
+      revoke.push({ sql: grantStatement(object, schema, true, types), kind: "revoke" });
     }
     if (object.kind === "defaultPrivilege") {
       revoke.push({ sql: defaultStatement(object, schema, true), kind: "revoke-default" });
@@ -182,18 +185,18 @@ export function privilegeSql(
         if (missing.length > 0 && list !== undefined) {
           const only = columnPrivilege(list.base, missing);
           const part = { ...object, identity: { ...object.identity, privilege: only } };
-          grant.push({ sql: grantStatement(part, schema, false), kind: "grant" });
+          grant.push({ sql: grantStatement(part, schema, false, types), kind: "grant" });
         }
         continue;
       }
       const target = grantTargetKey(object.identity.object);
       if (previous !== undefined && (target === undefined || !recreated.has(target))) continue;
-      const tighten = tightenColumnSelect(object, after, schema);
+      const tighten = tightenColumnSelect(object, after, schema, types);
       if (tighten !== undefined) grant.push(tighten);
-      const fromPublic = revokePublicExecute(object, schema);
+      const fromPublic = revokePublicExecute(object, schema, types);
       if (fromPublic !== undefined) grant.push(fromPublic);
-      grant.push({ sql: grantStatement(object, schema, false), kind: "grant" });
-      const writes = revokeMatviewWrites(object, after, schema);
+      grant.push({ sql: grantStatement(object, schema, false, types), kind: "grant" });
+      const writes = revokeMatviewWrites(object, after, schema, types);
       if (writes !== undefined) grant.push(writes);
       continue;
     }
@@ -292,6 +295,7 @@ function tightenColumnSelect(
   object: GrantObject,
   after: readonly CatalogObject[],
   schema: string,
+  types: TypeHome,
 ): PrivilegeStatement | undefined {
   if (!/^select\([^)]*\)$/.test(object.identity.privilege.toLowerCase())) return undefined;
   const target = object.identity.object;
@@ -305,7 +309,7 @@ function tightenColumnSelect(
   );
   if (covered) return undefined;
   return {
-    sql: `revoke select on ${grantTarget(target, schema)} from ${quoteIdent(object.identity.role)}`,
+    sql: `revoke select on ${grantTarget(target, schema, types)} from ${quoteIdent(object.identity.role)}`,
     kind: "revoke",
   };
 }
@@ -317,13 +321,17 @@ function tightenColumnSelect(
  * `SECURITY DEFINER`, so `PUBLIC` must not keep it. Other functions keep the
  * default `EXECUTE` grant.
  */
-function revokePublicExecute(object: GrantObject, schema: string): PrivilegeStatement | undefined {
+function revokePublicExecute(
+  object: GrantObject,
+  schema: string,
+  types: TypeHome,
+): PrivilegeStatement | undefined {
   const target = object.identity.object;
   if (target.kind !== "function") return undefined;
   if (!target.name.startsWith("okm_refresh_")) return undefined;
   if (object.identity.privilege.toUpperCase() !== "EXECUTE") return undefined;
   return {
-    sql: `revoke all on ${grantTarget(target, schema)} from public`,
+    sql: `revoke all on ${grantTarget(target, schema, types)} from public`,
     kind: "revoke",
   };
 }
@@ -347,6 +355,7 @@ function revokeMatviewWrites(
   object: GrantObject,
   after: readonly CatalogObject[],
   schema: string,
+  types: TypeHome,
 ): PrivilegeStatement | undefined {
   if (object.identity.privilege.toUpperCase() !== "SELECT") return undefined;
   const target = object.identity.object;
@@ -362,17 +371,22 @@ function revokeMatviewWrites(
   );
   if (!inheritsWrites) return undefined;
   return {
-    sql: `revoke insert, update, delete on ${grantTarget(target, schema)} from ${quoteIdent(object.identity.role)}`,
+    sql: `revoke insert, update, delete on ${grantTarget(target, schema, types)} from ${quoteIdent(object.identity.role)}`,
     kind: "revoke",
   };
 }
 
-function grantStatement(object: GrantObject, schema: string, revoke: boolean): string {
+function grantStatement(
+  object: GrantObject,
+  schema: string,
+  revoke: boolean,
+  types: TypeHome,
+): string {
   const privilege = object.identity.privilege;
   const column = COLUMN_PRIVILEGE.exec(privilege);
   const verb = revoke ? "revoke" : "grant";
   const direction = revoke ? "from" : "to";
-  const target = grantTarget(object.identity.object, schema);
+  const target = grantTarget(object.identity.object, schema, types);
   const role = object.identity.role === "public" ? "public" : quoteIdent(object.identity.role);
   const listed = column?.[2];
   const base = column?.[1];
@@ -422,10 +436,10 @@ function grantTargetKey(object: GrantObjectRef): string | undefined {
   });
 }
 
-function grantTarget(object: GrantObjectRef, schema: string): string {
+function grantTarget(object: GrantObjectRef, schema: string, types: TypeHome): string {
   if (object.kind === "sequence") return `sequence ${qualify(schema, object.name)}`;
   if (object.kind === "function" || object.kind === "procedure") {
-    return routineTarget(object.kind, object.name, routineSchema(object.namespace, schema));
+    return routineTarget(object.kind, object.name, routineSchema(object.namespace, schema), types);
   }
   if (object.kind === "namespace") {
     return `schema ${quoteIdent(routineSchema(object.namespace, schema))}`;
@@ -434,11 +448,21 @@ function grantTarget(object: GrantObjectRef, schema: string): string {
   return `table ${qualify(schema, object.name)}`;
 }
 
-function routineTarget(kind: "function" | "procedure", name: string, schema: string): string {
+function routineTarget(
+  kind: "function" | "procedure",
+  name: string,
+  schema: string,
+  types: TypeHome,
+): string {
   const open = name.lastIndexOf("(");
   if (open < 0 || !name.endsWith(")")) return `${kind} ${qualify(schema, name)}()`;
   const fn = name.slice(0, open);
-  const args = name.slice(open + 1, -1);
+  // A part of `numeric(10,2)` names no type, so splitting on the comma changes nothing there.
+  const args = name
+    .slice(open + 1, -1)
+    .split(",")
+    .map((type) => typeInHome(type, types))
+    .join(",");
   return `${kind} ${qualify(schema, fn)}(${args})`;
 }
 

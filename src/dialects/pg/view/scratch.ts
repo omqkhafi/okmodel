@@ -30,7 +30,9 @@ import type {
 import { creationOrder } from "../../../contracts/catalog/document.js";
 import { columnType, createObjectSql } from "../ddl.js";
 import { quoteIdent, quoteLiteral } from "../quote.js";
-import { atomicBody, type CatalogQuery } from "../introspect.js";
+import { typeHome } from "../type-home.js";
+import { atomicBody, storedTypeName, type CatalogQuery } from "../introspect.js";
+import type { TypeHome } from "../../ddl.js";
 import { cellText, PUBLIC, VIEW_DEPENDENCIES, viewDependencyEdges } from "./depend.js";
 
 const SCRATCH = "okm_view_seal";
@@ -115,7 +117,7 @@ export async function sealViews(runner: CatalogQuery, source: Catalog): Promise<
           },
         );
       }
-      const columns = readColumns(object, cellText(row.columns));
+      const columns = readColumns(object, cellText(row.columns), typeHome([source], SCRATCH));
       const query = normaliseViewQuery(cellText(row.query));
       const dependencies = edges.get(object.identity.name) ?? [];
       if (object.kind === "view") {
@@ -203,9 +205,10 @@ async function createObjects(
   source: Catalog,
   kind: "type" | "function",
 ): Promise<void> {
-  for (const object of source.objects) {
+  // A composite's field may be another type, which has to exist first.
+  for (const object of creationOrder(source)) {
     if (object.kind !== kind) continue;
-    const statement = createObjectSql(object, SCRATCH);
+    const statement = createObjectSql(object, SCRATCH, SCRATCH, typeHome([source], SCRATCH));
     if (statement !== undefined) await runner.query(statement);
   }
 }
@@ -527,7 +530,8 @@ function stubTable(object: TableObject, source: Catalog): string {
       item.kind === "column" && item.identity.parent.name === object.identity.name,
   );
   const lines = columns.map(
-    (column) => `${quoteIdent(column.identity.name)} ${columnType(column, SCRATCH)}`,
+    (column) =>
+      `${quoteIdent(column.identity.name)} ${columnType(column, typeHome([source], SCRATCH))}`,
   );
   return `create table ${quoteIdent(object.identity.name)} (${lines.join(", ")})`;
 }
@@ -535,6 +539,7 @@ function stubTable(object: TableObject, source: Catalog): string {
 function readColumns(
   object: ViewObject | MaterializedViewObject,
   printed: string,
+  types: TypeHome,
 ): ViewObject["definition"]["columns"] {
   const live = printed.length === 0 ? [] : printed.split("\n");
   const declared = object.definition.columns;
@@ -545,7 +550,7 @@ function readColumns(
     const line = live[index] ?? "";
     const splitAt = line.indexOf("|");
     const name = splitAt < 0 ? line : line.slice(0, splitAt);
-    const type = splitAt < 0 ? "" : line.slice(splitAt + 1);
+    const type = splitAt < 0 ? "" : storedTypeName(line.slice(splitAt + 1), [types]);
     if (name !== column.name || type !== column.dataType) {
       throw mismatch(object.identity.name, `${column.name}:${column.dataType}`, live[index] ?? "");
     }
