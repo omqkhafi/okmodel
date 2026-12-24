@@ -112,8 +112,9 @@ export type SessionOptions = {
  * The `signed` option.
  *
  * `keys` are secrets of 32 bytes or more, newest first. The first signs. The database accepts
- * every listed key, so a rotation adds the new key at the front, deploys, and later drops the old
- * one. `maxAge` is how far the signed time may be from the database's clock, in either
+ * every key that the last `okm migrate apply` listed. To add a key, put it at the front, apply,
+ * then deploy. To drop one, once no running client signs with it, remove it, deploy, then apply.
+ * `maxAge` is how far the signed time may be from the database's clock, in either
  * direction. It defaults to `"30s"`.
  */
 export type SignedOptions = {

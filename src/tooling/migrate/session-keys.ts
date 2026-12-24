@@ -4,7 +4,9 @@
  * `sessionSettings({ signed: { keys } })` names the secrets. Apply stores one row per key:
  * the key id and the two pads the database needs to verify a signature. The secret itself
  * never reaches the database, the ledger, or the catalog hash. A kid the list no longer
- * names is deleted, so rotating is "put the new key first, apply, then drop the old one".
+ * names is deleted. To add a key: put it first, apply, then deploy. To drop one, once no running
+ * client signs with it: remove it, deploy, then apply. The database learns a key before any client
+ * signs with it, and forgets it after the last one stops.
  */
 
 import { OkmError } from "../../contracts/error.js";

@@ -132,6 +132,10 @@ postgresTest(
             .payments.count() as Promise<number>;
         try {
           expect(await as(dbA, TA)).toBe(2);
+          // A client deployed before apply signs with a key the database does not hold yet.
+          const early = await refusal(as(dbB, TB));
+          expect(early.kind).toBe("forbidden");
+          expect(early.fields()).toEqual({ reason: "key" });
           // Add the new key first. Apply keeps K1 so the running client still verifies.
           process.env.SIGN_KEYS = JSON.stringify([K2, K1]);
           const both = await project.run("migrate", "apply");
