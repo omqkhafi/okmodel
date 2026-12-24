@@ -60,8 +60,12 @@ export function printNode(
       return "(select current_user)";
     case "call":
       return `(select ${node.name}())`;
-    case "includes":
-      return `${printNode(node.value, column, cond)} = any (${printNode(node.list, column, cond)})`;
+    case "includes": {
+      const list = printNode(node.list, column, cond);
+      // `any ((select ...))` is a subquery of rows. The cast outside makes it an array value.
+      const array = node.list.k === "call" ? `${list}::${node.list.array}` : list;
+      return `${printNode(node.value, column, cond)} = any (${array})`;
+    }
     case "and":
     case "or":
       return node.parts

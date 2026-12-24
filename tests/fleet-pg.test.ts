@@ -266,14 +266,22 @@ function addPause(cwd: string, id: string, weight: "blocking" | undefined, secon
   else addStep(cwd, id, "expand", statement, { weight });
 }
 
-async function peakSleep(url: string, stop: { current: boolean }): Promise<number> {
+// pg_stat_activity is cluster-wide, so only the fleet's own databases are counted:
+// files that run beside this one sleep too.
+async function peakSleep(
+  url: string,
+  databases: readonly IsolatedDatabase[],
+  stop: { current: boolean },
+): Promise<number> {
+  const names = databases.map((database) => `'${new URL(database.url).pathname.slice(1)}'`);
   const sql = openPostgres(url);
   let peak = 0;
   try {
     while (!stop.current) {
       const rows = await sql.unsafe(
         `select count(*)::int as n from pg_stat_activity
-         where state = 'active' and query ilike '%pg_sleep%' and query not ilike '%pg_stat_activity%'`,
+         where datname in (${names.join(", ")}) and state = 'active'
+         and query ilike '%pg_sleep%' and query not ilike '%pg_stat_activity%'`,
       );
       peak = Math.max(peak, Number(rows[0]?.n ?? 0));
       await new Promise((resolve) => setTimeout(resolve, 40));
@@ -543,7 +551,7 @@ postgresTest(
       );
       expect(planned.text).toContain("blocking or rewrite steps cap per host at 1");
       expect(planned.plan.perHost).toBe(1);
-      const watch = peakSleep(primaryUrl(), stop);
+      const watch = peakSleep(primaryUrl(), databases, stop);
       const ran = await collect(
         { targets: asFleet(listed), canary: 0, parallel: 4 },
         { cwd, maxFailures: MaxFailures.all, allowBlocking: true },

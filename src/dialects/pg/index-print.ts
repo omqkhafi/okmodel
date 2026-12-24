@@ -249,18 +249,20 @@ function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
             `when ${printWhere(when, sqlName, columnName)} then ${printNode(then, sqlName, columnName)}`,
         )
         .join(" ")} else ${printNode(node.otherwise, sqlName, columnName)} end`;
+    case "includes":
+      // A signed list handle prints as a typed call, so the policy links to the getter and
+      // placement moves it. Every other list prints with the rest of the expression.
+      if (node.list.k === "call" && node.list.mark !== undefined) {
+        const getter = printCall(node.list.mark, sqlName, columnName);
+        return `${printNode(node.value, sqlName, columnName)} = any (${getter}::${node.list.array})`;
+      }
+      return printCarried(node, sqlName, columnName);
     case "concat":
     case "range":
     case "setting":
     case "user":
     case "call":
-    case "includes":
-      if (carried === undefined) definition("This expression was not made by okmodel/expr.");
-      return carried(
-        node,
-        (name) => quoteIdent(columnName(name)),
-        (part) => printWhere(part, sqlName, columnName),
-      );
+      return printCarried(node, sqlName, columnName);
     case "and":
     case "or": {
       const each = (part: Node | Readonly<Record<string, unknown>>): string => {
@@ -282,6 +284,16 @@ function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
     default:
       definition("This expression cannot be printed as an index.");
   }
+}
+
+/** Prints a node with the printer its expression carries. */
+function printCarried(node: Node, sqlName: NameOf, columnName: NameOf): string {
+  if (carried === undefined) definition("This expression was not made by okmodel/expr.");
+  return carried(
+    node,
+    (name) => quoteIdent(columnName(name)),
+    (part) => printWhere(part, sqlName, columnName),
+  );
 }
 
 function isNode(value: Node | Readonly<Record<string, unknown>>): value is Node {

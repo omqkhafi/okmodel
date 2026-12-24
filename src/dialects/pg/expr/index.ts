@@ -15,6 +15,7 @@
 
 import { OkmError } from "../../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../../contracts/option.js";
+import { callMark } from "../fn/call-mark.js";
 import { isColumnHandle } from "../handles.js";
 import { arrayElement } from "../quote.js";
 import { EXPR, EXPR_AS, EXPR_PRINT, isExpr, nodeOf } from "./brand.js";
@@ -817,7 +818,8 @@ export function currentUser(): Expr<string, false, "stable"> {
  * and volatility are for the checker. The SQL does not repeat them.
  *
  * @param name - Schema-qualified function, such as `auth.uid`
- * @param type - Result type. The printer does not emit a cast
+ * @param type - Result type. The printer does not emit a cast, except that
+ * {@link includes} casts a call whose builder is an array
  * @param options - Volatility. `stable` matches `auth.uid()`
  * @returns The expression
  */
@@ -856,14 +858,30 @@ export function call<T = unknown, const V extends Volatility = "volatile">(
       );
     }
   }
-  return make({ k: "call", name }) as Expr<T, boolean, V>;
+  const array = arrayType(type);
+  return make({ k: "call", name, ...(array === undefined ? {} : { array }) }) as Expr<
+    T,
+    boolean,
+    V
+  >;
+}
+
+/** The SQL type of an array column builder, or `undefined` for anything else. */
+function arrayType(builder: unknown): string | undefined {
+  const state = (builder as { readonly state?: { baseType?: unknown; dims?: unknown } } | null)
+    ?.state;
+  const base = state?.baseType;
+  const dims = state?.dims;
+  if (typeof base !== "string" || typeof dims !== "number" || dims < 1) return undefined;
+  return base + "[]".repeat(dims);
 }
 
 /**
  * `value = any (list)`.
  *
- * The list keeps its own cast. A `text[]` setting prints the cast outside
- * the subselect, which is the form PostgreSQL accepts.
+ * The list keeps its own cast. A `text[]` setting, a signed handle, and a
+ * {@link call} with an array result builder print the cast outside the
+ * subselect, which is the form PostgreSQL accepts.
  *
  * @param list - The array
  * @param value - The element
@@ -873,5 +891,17 @@ export function includes<
   const L extends Expr<readonly (string | null)[], boolean, Volatility>,
   const V extends Expr<string, boolean, Volatility> | string,
 >(list: L, value: V): Expr<boolean, Any<NullOf<L> | NullOf<V>>, Worst<VolOf<L> | VolOf<V>>> {
-  return make({ k: "includes", list: lift(list), value: lift(value) });
+  let node = lift(list);
+  if (node.k === "call") {
+    if (node.array === undefined) {
+      throw new OkmError("OKM1120", `includes() needs the array type of ${node.name}.`, {
+        fix: {
+          summary: `Give call() an array result builder, such as call("${node.name}", t.text().array()).`,
+        },
+      });
+    }
+    const mark = callMark(list);
+    if (mark !== undefined) node = { ...node, mark };
+  }
+  return make({ k: "includes", list: node, value: lift(value) });
 }
