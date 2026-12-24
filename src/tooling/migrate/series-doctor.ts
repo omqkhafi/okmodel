@@ -54,15 +54,29 @@ function denied(error: unknown): boolean {
  * so a role with select on a view only gets a report.
  *
  * @param runner - Connection inside a read-only transaction, which the savepoints need
- * @param schema - Schema to read
+ * @param schemas - Catalog schema, or it and each schema a table's `namespace` names
  * @returns Findings. Empty when every series matches its rows
  */
 export async function sequenceFindings(
   runner: StatementRunner,
-  schema: string,
+  schemas: string | readonly string[],
 ): Promise<readonly ProductionFinding[]> {
   const findings: ProductionFinding[] = [];
   const unread: string[] = [];
+  const read = typeof schemas === "string" ? [schemas] : schemas;
+  for (const schema of read) await nativeFindings(runner, schema, findings, unread);
+  await counterFindings(runner, read, findings, unread);
+  if (unread.length > 0) findings.push(unreadFinding([...new Set(unread)]));
+  return findings;
+}
+
+/** Sequences of one schema, against the column that owns each. */
+async function nativeFindings(
+  runner: StatementRunner,
+  schema: string,
+  findings: ProductionFinding[],
+  unread: string[],
+): Promise<void> {
   const sequences = await runner.execute(
     `select c.relname as seq_name, s.seqmin::text as seq_min, s.seqmax::text as seq_max,
             c.oid::text as seq_oid,
@@ -122,18 +136,40 @@ export async function sequenceFindings(
       }
     }
   }
-  const functions = await runner.execute(
-    `select p.prosrc from pg_proc p
-     join pg_namespace n on n.oid = p.pronamespace
-     where n.nspname = $1 and p.prosrc like '%okm-series%'
-     order by p.proname`,
-    [schema],
-  );
-  const seen = new Set<string>();
-  for (const row of functions.rows) {
-    const marker = seriesMarker(text(row[0]));
-    if (marker?.column === undefined || seen.has(marker.counter)) continue;
-    seen.add(marker.counter);
+}
+
+/** Counters of every schema, against the rows of the table that uses each. */
+async function counterFindings(
+  runner: StatementRunner,
+  schemas: readonly string[],
+  findings: ProductionFinding[],
+  unread: string[],
+): Promise<void> {
+  // Each generated function carries the marker. The counter function says where the counter
+  // is, and the trigger function where its table is.
+  const found = new Map<string, NonNullable<ReturnType<typeof seriesMarker>>>();
+  const counterSchemas = new Map<string, string>();
+  const tableSchemas = new Map<string, string>();
+  for (const schema of schemas) {
+    const functions = await runner.execute(
+      `select p.prosrc, p.proname from pg_proc p
+       join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = $1 and p.prosrc like '%okm-series%'
+       order by p.proname`,
+      [schema],
+    );
+    for (const row of functions.rows) {
+      const marker = seriesMarker(text(row[0]));
+      if (marker?.column === undefined) continue;
+      if (text(row[1]) === marker.next) counterSchemas.set(marker.counter, schema);
+      if (text(row[1]) === marker.assign) tableSchemas.set(marker.table, schema);
+      if (!found.has(marker.counter)) found.set(marker.counter, marker);
+    }
+  }
+  for (const marker of found.values()) {
+    if (marker.column === undefined) continue;
+    const tableSchema = tableSchemas.get(marker.table) ?? schemas[0] ?? "public";
+    const counterSchema = counterSchemas.get(marker.counter) ?? schemas[0] ?? "public";
     const counterColumn = marker.column;
     const scope = marker.series.scope ?? [];
     const names = scope.map((item) => quoteIdent(item.name));
@@ -147,7 +183,7 @@ export async function sequenceFindings(
     const grouped = groupKeys.length === 0 ? "" : ` group by ${groupKeys.join(", ")}`;
     const peak = await permitted(runner, () =>
       runner.execute(
-        `select ${selected.join(", ")} from ${qualify(schema, marker.table)} where ${quoteIdent(counterColumn)} is not null${grouped}`,
+        `select ${selected.join(", ")} from ${qualify(tableSchema, marker.table)} where ${quoteIdent(counterColumn)} is not null${grouped}`,
       ),
     );
     if (peak === undefined) {
@@ -164,7 +200,7 @@ export async function sequenceFindings(
       ].join(" and ");
       const current = await permitted(runner, () =>
         runner.execute(
-          `select ${quoteIdent("n")}::text from ${qualify(schema, marker.counter)} where ${where}`,
+          `select ${quoteIdent("n")}::text from ${qualify(counterSchema, marker.counter)} where ${where}`,
         ),
       );
       if (current === undefined) {
@@ -183,8 +219,6 @@ export async function sequenceFindings(
       }
     }
   }
-  if (unread.length > 0) findings.push(unreadFinding([...new Set(unread)]));
-  return findings;
 }
 
 /** The one finding for reads the login role may not run. */

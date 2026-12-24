@@ -553,7 +553,14 @@ function samePlan(before: Catalog, after: Catalog, file: MigrationPlan): boolean
 
 function sameSql(planned: MigrationPlan, file: MigrationPlan): boolean {
   if (planned.steps.length !== file.steps.length) return false;
-  return planned.steps.every((step, index) => step.sql === file.steps[index]?.sql);
+  return planned.steps.every(
+    (step, index) => comparable(step.sql) === comparable(file.steps[index]?.sql ?? ""),
+  );
+}
+
+/** A file written before `create extension` printed `if not exists` is the same plan. */
+function comparable(sql: string): string {
+  return sql.replace(/^create extension if not exists /, "create extension ");
 }
 
 function readHistory(directory: string): readonly HistoryEntry[] {

@@ -1,12 +1,13 @@
 /**
  * Keeps `okm_session_keys` equal to the keys the schema lists.
  *
- * `sessionSettings({ signed: { keys } })` names the secrets. Apply stores one row per key:
- * the key id and the two pads the database needs to verify a signature. The secret itself
- * never reaches the database, the ledger, or the catalog hash. A kid the list no longer
- * names is deleted. To add a key: put it first, apply, then deploy. To drop one, once no running
- * client signs with it: remove it, deploy, then apply. The database learns a key before any client
- * signs with it, and forgets it after the last one stops.
+ * `sessionSettings({ signed: { keys } })` names the secrets. `okm migrate apply`, `provision()`,
+ * and `okm push` store one row per key: the key id and the two pads the database needs to verify
+ * a signature. The secret itself never reaches the database, the ledger, or the catalog hash. A
+ * kid the list no longer names is deleted. To add a key: put it first, apply (or push, on a
+ * database you can recreate), then deploy. To drop one, once no running client signs with it:
+ * remove it, deploy, then apply or push. The database learns a key before any client signs with
+ * it, and forgets it after the last one stops.
  */
 
 import { OkmError } from "../../contracts/error.js";
@@ -38,7 +39,8 @@ export function sessionKeySql(schema: string, rows: readonly SessionKeyRow[]): r
   if (rows.length === 0) {
     throw new OkmError("OKM1709", "The signed session lists no keys.", {
       fix: {
-        summary: "Set the key list of sessionSettings({ signed }). Apply never deletes every key.",
+        summary:
+          "Set the key list of sessionSettings({ signed }). Apply and push never delete every key.",
       },
     });
   }
@@ -56,7 +58,7 @@ export function sessionKeySql(schema: string, rows: readonly SessionKeyRow[]): r
 /**
  * Writes the key rows in one transaction.
  *
- * @param connection - The apply connection, already running as the migration role
+ * @param connection - The apply or push connection, already running as the migration role
  * @param schema - The catalog's namespace
  * @param rows - From the schema's `session.keys()`. Undefined means the schema is not signed
  */

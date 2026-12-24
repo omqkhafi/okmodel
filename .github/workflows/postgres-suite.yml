@@ -3,8 +3,8 @@ name: Postgres
 # Reusable suite. The caller job is named `suite`, so a run reads
 # `Postgres / suite / 18 / s3`. A pull request runs Postgres 18 when
 # the diff touches dialects, adapters, migrate, or runtime, and the driver
-# floors when it touches what a driver depends on (scripts/ci-paths.ts), with
-# either input alone. Before release is manual and passes every supported major. A release does the same. Each shard has its own
+# floors it can change (scripts/ci-paths.ts), with any input alone. Before release is manual and
+# passes every supported major and every floor. A release does the same. Each shard has its own
 # topology. Which files a shard runs is decided by `scripts/ci-postgres-shards.ts`
 # from measured times, so the shard names carry no meaning. A shard runs its
 # files two at a time, then the serial lane (`scripts/postgres-serial-lane.ts`)
@@ -13,7 +13,7 @@ name: Postgres
 # A shard that has no files fails, and the matrix below lists every shard the
 # script can deal to (`scripts/ci-postgres-shards.test.ts` holds them equal).
 # The docs loop (tests/docs-examples-pg.test.ts) is not dealt to a shard: the
-# `docs` job runs it in three parts per major (OKM_DOCS_SHARD). A pull request
+# `docs` job runs it in two parts per major (OKM_DOCS_SHARD). A pull request
 # that does not start the suite runs the same parts as `docs loop / 18` in ci.yml.
 # The pooler proof is its own job, so apt-get is not on the suite path. That
 # job also starts a PgBouncer service container (transaction mode, pool size
@@ -38,9 +38,14 @@ on:
         default: true
         type: boolean
       floors:
-        description: Whether the driver floor jobs run
+        description: JSON list of the driver floor jobs to run. The default is every floor.
         required: false
-        default: true
+        default: '[{"driver":"postgres","version":"4.2.0"},{"driver":"postgres","version":"latest"},{"driver":"pg","version":"8.16.0"},{"driver":"pg","version":"latest"},{"driver":"neon","version":"1.2.1"},{"driver":"neon","version":"latest"},{"driver":"pglite","version":"0.6.1"}]'
+        type: string
+      pooler:
+        description: Whether the pooler job runs its Postgres steps without the suite
+        required: false
+        default: false
         type: boolean
       examples:
         description: Whether the pooler job also runs the framework examples, on Postgres 17
@@ -109,6 +114,14 @@ jobs:
           POSTGRES_VERSION: ${{ matrix.version }}
           OKM_TEST_TIMINGS: ${{ runner.temp }}/timings.json
 
+      # The time files read through the drivers, on the locked ones. One shard per major.
+      - name: Time zones
+        if: ${{ !cancelled() && matrix.shard == 's2' }}
+        run: bun ./scripts/postgres-suite.ts --zones
+        env:
+          REQUIRE_DOCKER: "1"
+          POSTGRES_VERSION: ${{ matrix.version }}
+
       - name: Slowest files
         if: always()
         continue-on-error: true
@@ -129,7 +142,7 @@ jobs:
       fail-fast: false
       matrix:
         version: ${{ fromJSON(inputs.versions) }}
-        shard: ["1/3", "2/3", "3/3"]
+        shard: ["1/2", "2/2"]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,30 +170,23 @@ jobs:
 
   floors:
     # Each driver at its declared floor and at the newest release, on Postgres
-    # 18 only. The version is installed in a scratch directory and linked over
+    # 18 only. The caller lists which (`floors`). The version is installed in a scratch directory and linked over
     # the locked one (`scripts/ci-driver-floor.ts`), then the conformance,
-    # error, time-zone, and driver-only suites run on it. The suites run under
+    # error, and driver-only suites run on it. The suites run under
     # Bun and need the topology: `REQUIRE_DOCKER=1` makes an unreachable
     # server a failure, and the script fails when the install is not the
     # version asked for. No Node runs in this job. Neon runs against the local
     # endpoint the tests start and needs no credentials.
     # A floor is `peerDependencies` in package.json; `tests/ci-driver-floor.test.ts`
-    # holds this list equal to it.
+    # holds the default list equal to it.
     name: floor / ${{ matrix.driver }} ${{ matrix.version }}
-    if: inputs.floors && contains(fromJSON(inputs.versions), '18')
+    if: inputs.floors != '[]' && contains(fromJSON(inputs.versions), '18')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { driver: postgres, version: "4.2.0" }
-          - { driver: postgres, version: latest }
-          - { driver: pg, version: "8.16.0" }
-          - { driver: pg, version: latest }
-          - { driver: neon, version: "1.2.1" }
-          - { driver: neon, version: latest }
-          - { driver: pglite, version: "0.6.1" }
+        include: ${{ fromJSON(inputs.floors) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -209,7 +215,7 @@ jobs:
 
   pooler:
     name: pooler / ${{ matrix.version }}
-    if: inputs.shards || inputs.examples
+    if: inputs.shards || inputs.pooler || inputs.examples
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -224,19 +230,19 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Pull Postgres
-        if: inputs.shards
+        if: inputs.shards || inputs.pooler
         run: docker pull "postgres:${POSTGRES_VERSION}"
         env:
           POSTGRES_VERSION: ${{ matrix.version }}
 
       - name: Start Postgres
-        if: inputs.shards
+        if: inputs.shards || inputs.pooler
         run: bun run db:up
         env:
           POSTGRES_VERSION: ${{ matrix.version }}
 
       - name: Install pgbouncer
-        if: inputs.shards
+        if: inputs.shards || inputs.pooler
         # The Ubuntu archive is pgbouncer 1.22, which reuses one server per
         # client (LIFO): sequential statements never alternate and the proof
         # below fails. PGDG ships 1.26, which rotates per statement. The proof
@@ -251,14 +257,14 @@ jobs:
           sudo apt-get update && sudo apt-get install -y pgbouncer
 
       - name: Pooler refusal proof
-        if: inputs.shards
+        if: inputs.shards || inputs.pooler
         run: bun ./scripts/pooler-proof.ts
         env:
           REQUIRE_DOCKER: "1"
           POSTGRES_VERSION: ${{ matrix.version }}
 
       - name: Start PgBouncer
-        if: inputs.shards
+        if: inputs.shards || inputs.pooler
         # Service container in front of the compose primary. A workflow
         # `services:` block starts before `db:up`, so this container joins
         # the compose network (`okmodel_default`, hostname `primary`) after
@@ -312,7 +318,7 @@ jobs:
           PGBOUNCER_IMAGE: edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624
 
       - name: Pooler smoke
-        if: inputs.shards
+        if: inputs.shards || inputs.pooler
         # OKM_POOLER_URL is set only here. Suite shards keep the direct URL.
         run: bun test --timeout 30000 tests/pooler-service-pg.test.ts
         env:
@@ -321,7 +327,7 @@ jobs:
           OKM_POOLER_URL: postgres://okm:okm@127.0.0.1:6434/okm
 
       - name: Pooler search_path proofs
-        if: inputs.shards
+        if: inputs.shards || inputs.pooler
         # pgbouncer is installed by the "Install pgbouncer" step. OKM_REQUIRE_POOLER makes a
         # missing binary a failure here instead of a printed skip.
         run: bun test --timeout 30000 tests/pooler-namespace-pg.test.ts tests/pooler-search-path-pg.test.ts tests/view-refresh-pooler-pg.test.ts tests/pull-pooler-pg.test.ts
@@ -331,7 +337,7 @@ jobs:
           POSTGRES_VERSION: ${{ matrix.version }}
 
       - name: Stop Postgres
-        if: always() && inputs.shards
+        if: always() && (inputs.shards || inputs.pooler)
         run: |
           docker rm -f okm-pgbouncer >/dev/null 2>&1 || true
           bun run db:down

@@ -115,7 +115,8 @@ export async function adhoc(
         fix: { summary: "Pass one SELECT, WITH, VALUES, or TABLE statement that only reads." },
       });
     }
-    return settleCall(session, error);
+    // Awaited: the `finally` awaits, and until then nothing would hold this rejection.
+    return await settleCall(session, error);
   } finally {
     await conn.execute("rollback").catch(() => undefined);
     // Release sends RESET ALL and pg_advisory_unlock_all().

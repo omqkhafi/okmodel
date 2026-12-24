@@ -17,10 +17,14 @@ export type GateNeeds = Readonly<Record<string, { readonly result?: unknown }>>;
 
 const always = (): boolean => true;
 
+/** A flag is asked when `true`. A list, JSON or comma-separated, is asked when it has an item. */
+const asked = (value: unknown): boolean =>
+  typeof value === "string" && value !== "" && value !== "false" && value !== "[]";
+
 const asks =
   (...keys: readonly string[]) =>
   (plan: GatePlan): boolean =>
-    keys.some((key) => plan[key] === "true");
+    keys.some((key) => asked(plan[key]));
 
 /**
  * Every job `gate / check` needs, and whether a plan asks for it. A new job in that `needs`
@@ -31,9 +35,11 @@ export const GATE_JOBS: Readonly<Record<string, (plan: GatePlan) => boolean>> = 
   static: always,
   test: always,
   pull: always,
-  suite: asks("postgres", "floors", "examples"),
+  suite: asks("postgres", "floors", "examples", "pooler"),
+  pgchanged: asks("pgfiles"),
   lifecycle: asks("lifecycle"),
   site: asks("site"),
+  docscode: asks("site"),
   pack: asks("pack"),
   docsloop: asks("docsloop"),
 };
@@ -49,10 +55,10 @@ export function gateFailures(needs: GateNeeds, plan: GatePlan): readonly string[
   const names = new Set([...Object.keys(GATE_JOBS), ...Object.keys(needs)]);
   const failed: string[] = [];
   for (const name of names) {
-    const asked = Object.hasOwn(GATE_JOBS, name) ? GATE_JOBS[name] : undefined;
+    const wanted = Object.hasOwn(GATE_JOBS, name) ? GATE_JOBS[name] : undefined;
     const result = Object.hasOwn(needs, name) ? needs[name]?.result : undefined;
-    if (asked === undefined) failed.push(`${name}: the gate does not know this job`);
-    else if (result === "success" || (result === "skipped" && !asked(plan))) continue;
+    if (wanted === undefined) failed.push(`${name}: the gate does not know this job`);
+    else if (result === "success" || (result === "skipped" && !wanted(plan))) continue;
     else failed.push(`${name}: ${typeof result === "string" ? result : "missing from needs"}`);
   }
   return failed;

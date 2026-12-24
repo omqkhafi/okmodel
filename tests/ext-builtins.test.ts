@@ -52,8 +52,8 @@ test("btree_gist and btree_gin plans use the column type's operator class", () =
   });
   const plan = planMigration({ before: catalog([]), after: app.catalog, name: "idx" });
   const text = plan.steps.map((step) => step.sql).join("\n");
-  expect(text).toContain('create extension "btree_gist"');
-  expect(text).toContain('create extension "btree_gin"');
+  expect(text).toContain('create extension if not exists "btree_gist"');
+  expect(text).toContain('create extension if not exists "btree_gin"');
   expect(text).toContain('using gist ("n")');
   expect(text).toContain('using gin ("m")');
   expect(text).not.toContain("int4_ops");
@@ -109,7 +109,9 @@ test("hstore hasKey is a fragment and the plan creates the extension", () => {
     extensions: [pack],
   });
   const plan = planMigration({ before: catalog([]), after: app.catalog, name: "hstore" });
-  expect(plan.steps.map((step) => step.sql).join("\n")).toContain('create extension "hstore"');
+  expect(plan.steps.map((step) => step.sql).join("\n")).toContain(
+    'create extension if not exists "hstore"',
+  );
   expect(pack.hasKey("a")).toHaveProperty("as");
 });
 

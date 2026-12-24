@@ -2946,7 +2946,7 @@
             "kind": "create-extension",
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
-            "sql": "create extension \"btree_gist\" schema \"public\";"
+            "sql": "create extension if not exists \"btree_gist\" schema \"public\";"
           },
           {
             "class": "expand",
@@ -3155,7 +3155,7 @@
             "kind": "create-extension",
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
-            "sql": "create extension \"citext\" schema \"public\";"
+            "sql": "create extension if not exists \"citext\" schema \"public\";"
           },
           {
             "class": "expand",

@@ -16,6 +16,7 @@ import {
   rerunPlan,
   sampleConnections,
   suiteSteps,
+  parseSuiteFiles,
 } from "./postgres-suite.js";
 
 describe("R2 postgresReachable", () => {
@@ -161,4 +162,15 @@ describe("suiteSteps", () => {
       { flags: [], files: ["tests/replication.test.ts"] },
     ]);
   });
+});
+
+test("--files takes a comma list and refuses an empty one", () => {
+  expect(parseSuiteFiles(["bun", "postgres-suite.ts"])).toBeUndefined();
+  expect(parseSuiteFiles(["bun", "x", "--files", "a.test.ts,b.test.ts"])).toEqual([
+    "a.test.ts",
+    "b.test.ts",
+  ]);
+  for (const argv of [["--files"], ["--files", ""]]) {
+    expect(() => parseSuiteFiles(argv)).toThrow("--files");
+  }
 });

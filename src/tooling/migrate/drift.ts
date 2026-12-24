@@ -19,6 +19,7 @@ import { OkmError } from "../../contracts/error.js";
 import type {
   Catalog,
   ExclusionElement,
+  IndexObject,
   PartitionChild,
   TablePartition,
 } from "../../contracts/catalog/types.js";
@@ -34,6 +35,7 @@ import {
   reprintCheck,
   reprintDomainCheck,
   reprintGenerated,
+  reprintDeclaredIndex,
   reprintIndex,
   reprintDefault,
   reprintPolicy,
@@ -47,7 +49,11 @@ import { extensionTypeSchemas, reprintTypes } from "./reprint-types.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
-import { extensionSchemaPath } from "./extensions.js";
+import {
+  assertInstalledExtensions,
+  declaredExtensionState,
+  extensionSchemaPath,
+} from "./extensions.js";
 import { planMigration } from "./plan.js";
 import { omitRetired, readRetired } from "./retired.js";
 import { withoutUnpulled } from "./unpulled.js";
@@ -116,6 +122,16 @@ export async function assertAuthorDrift(
       ...(skipped.size > 0 ? { omit: skipped } : {}),
       refuseReserved: true,
     };
+    // Before any plan: a move or an upgrade the migration role cannot run is not proposed.
+    await assertInstalledExtensions(
+      {
+        execute: async (text, params) => ({
+          rows: await sql.unsafe(text, [...(params ?? [])]).values(),
+        }),
+      },
+      declaredExtensionState(author),
+      roles === undefined ? undefined : roles.migration.name,
+    );
     const present = await sql<{ reg: string | null }[]>`
       select to_regclass(${metaReg(schema)})::text as reg
     `;
@@ -653,17 +669,16 @@ export async function sealExclusions(runner: CatalogQuery, source: Catalog): Pro
 }
 
 /**
- * Reprints each btree index expression the way this server stores it.
+ * Reprints each index expression and predicate the way this server stores them.
  *
- * `lower( email )` becomes `lower(email)`, and a pure expression keeps no key
- * column: introspection reads `indkey` above 0, which is empty. A `using`
- * tail is created on the server and read back the way introspection prints
- * it, so a comment or a different spelling is not a permanent change. The
- * catalog hash still uses the author text.
+ * `lower( email )` becomes `lower(email)`. An index with an expression is
+ * created on a scratch table and read back the way introspection reads it, so a
+ * spelling is not a permanent change. The catalog hash still uses the author
+ * text.
  *
  * @param runner - Database connection
- * @param source - Catalog whose index expressions may still be author SQL
- * @returns A catalog whose btree index expressions carry the server reprint
+ * @param source - Catalog whose index text may still be author SQL
+ * @returns A catalog whose index text carries the server reprint
  */
 export async function sealIndexExpressions(
   runner: CatalogQuery,
@@ -675,107 +690,60 @@ export async function sealIndexExpressions(
   const objects: CatalogObject[] = [];
   let changed = false;
   for (const object of source.objects) {
-    const predicateOnly =
-      object.kind === "index" &&
-      object.definition.expression === undefined &&
-      object.definition.predicate !== undefined;
-    if (object.kind !== "index" || (object.definition.expression === undefined && !predicateOnly)) {
+    if (
+      object.kind !== "index" ||
+      (object.definition.expression === undefined && object.definition.predicate === undefined)
+    ) {
       objects.push(object);
       continue;
     }
-    let reprinted;
+    const definition = object.definition;
+    const columns = columnsByParent.get(object.identity.parent.name) ?? [];
+    let next: typeof definition;
     try {
-      reprinted = await reprintIndex(
-        runner,
-        object.definition.expression ??
-          (object.definition.columns[0] !== undefined
-            ? quoteIdent(object.definition.columns[0])
-            : "true"),
-        columnsByParent.get(object.identity.parent.name) ?? [],
-        types,
-        {
-          unique: object.definition.unique,
-          ...(object.definition.predicate !== undefined
-            ? { predicate: object.definition.predicate }
-            : {}),
-        },
-        extensions,
-      );
+      if (definition.expression !== undefined) {
+        next = await reprintDeclaredIndex(runner, definition, columns, types, extensions);
+      } else {
+        const { predicate } = await reprintIndex(
+          runner,
+          definition.columns[0] !== undefined ? quoteIdent(definition.columns[0]) : "true",
+          columns,
+          types,
+          { unique: definition.unique, predicate: definition.predicate as string },
+          extensions,
+        );
+        next = predicate.length > 0 ? { ...definition, predicate } : definition;
+      }
     } catch (error) {
-      // A pending `using` tail names an operator class the migration has not
-      // installed yet. Keep the author text so check still reports the drift.
-      if (usingTailClosed(object.definition.expression ?? "", error)) {
+      // A pending index names an access method or operator class the migration
+      // has not installed yet. Keep the author text so check still reports the drift.
+      if (indexClosed(definition, error)) {
         objects.push(object);
         continue;
       }
       throw error;
     }
-    const predicate =
-      object.definition.predicate === undefined
-        ? undefined
-        : reprinted.predicate.length > 0
-          ? reprinted.predicate
-          : object.definition.predicate;
-    const expression = predicateOnly
-      ? undefined
-      : reprinted.expression.length > 0
-        ? reprinted.expression
-        : undefined;
-    if (predicateOnly) {
-      if (predicate === object.definition.predicate) {
-        objects.push(object);
-        continue;
-      }
-      changed = true;
-      objects.push({
-        ...object,
-        definition: {
-          ...object.definition,
-          ...(predicate !== undefined ? { predicate } : {}),
-        },
-      });
-      continue;
-    }
-    if (
-      expression === object.definition.expression &&
-      sameColumnNames(reprinted.columns, object.definition.columns) &&
-      predicate === object.definition.predicate
-    ) {
-      objects.push(object);
-      continue;
-    }
     changed = true;
-    const { expression: _author, ...rest } = object.definition;
-    objects.push({
-      ...object,
-      definition: {
-        ...rest,
-        columns: reprinted.columns,
-        ...(expression !== undefined ? { expression } : {}),
-        ...(expression === undefined && reprinted.method !== undefined
-          ? { method: reprinted.method }
-          : {}),
-        ...(reprinted.elements !== undefined ? { elements: reprinted.elements } : {}),
-        ...(predicate !== undefined ? { predicate } : {}),
-      },
-    });
+    objects.push({ ...object, definition: next });
   }
   return changed ? { version: source.version, objects } : source;
 }
 
 /**
- * A `using` tail whose access method or operator class is not installed yet.
+ * An index whose access method or operator class is not installed yet.
  *
  * Check compares the author catalog before the migration that creates the
  * extension has run. Creating the scratch index then fails with sqlstate
  * 42704. The author text stays, and the plan still reports that drift.
  *
- * @param expression - Index expression, or a `using` tail
+ * @param definition - Index that was being reprinted
  * @param error - Failure from the scratch index
- * @returns Whether the tail should be left as the author wrote it
+ * @returns Whether the index should be left as the author wrote it
  */
-function usingTailClosed(expression: string, error: unknown): boolean {
-  if (!/^using\s/i.test(expression)) return false;
+function indexClosed(definition: IndexObject["definition"], error: unknown): boolean {
+  if (definition.method === undefined && !/^using\s/i.test(definition.expression ?? "")) {
+    return false;
+  }
   const message = error instanceof Error ? error.message : "";
   if (/does not exist/i.test(message)) return true;
   return (
@@ -944,14 +912,6 @@ export async function sealTriggerWhens(runner: CatalogQuery, source: Catalog): P
     });
   }
   return changed ? { version: source.version, objects } : source;
-}
-
-function sameColumnNames(left: readonly string[], right: readonly string[]): boolean {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
-    if (left[index] !== right[index]) return false;
-  }
-  return true;
 }
 
 /**

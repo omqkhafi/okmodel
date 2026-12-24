@@ -64,19 +64,19 @@ The program declares `citext` for the column, `pg_trgm` for the index, and `ltre
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "citext" schema "public";
+create extension if not exists "citext" schema "public";
 
 -- class: expand
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "ltree" schema "public";
+create extension if not exists "ltree" schema "public";
 
 -- class: expand
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "pg_trgm" schema "public" version '1.6';
+create extension if not exists "pg_trgm" schema "public" version '1.6';
 
 -- class: expand
 -- kind: create-table
@@ -98,6 +98,25 @@ create index "people_title_idx" on "public"."people" using gin ("title" gin_trgm
 ```
 
 Every call takes the same options, which [Extension options](#extension-options) lists.
+
+### An extension an admin installs first
+
+An admin may run `create extension` before the first `okm migrate apply`. Some servers need that. A package that is not marked trusted, such as pgvector 0.6.0 from Ubuntu's packages, can only be created by a superuser, and the role that runs migrations usually is not one.
+
+```sql
+-- run once, as a superuser
+create extension vector;
+```
+
+The plan prints `create extension if not exists`, so `okm migrate apply`, `okm push`, and a provisioned database then use the installed extension. Before any statement runs, they compare it with the declaration:
+
+- The same schema is used as it is.
+- Another schema is refused with [OKM1814](/docs/reference/errors#okm1814). Declare where it is, `extension("citext", { namespace: "ext" })`, or have its owner move it.
+- A `version` pin other than the installed version is refused with OKM1814. Without a pin, any installed version is right.
+
+`okm check` reports the same two refusals. When the migration role can run the change itself, the plan has the `set schema` or `update to` step instead. A trusted extension such as `citext` cannot be moved by a role that is not a superuser, even one that created it: its types belong to a superuser.
+
+A migration file written by an earlier release says `create extension` without `if not exists`. It still verifies. To apply it to a database where the extension is already installed, add `if not exists` to the statement.
 
 ### `citext`
 
@@ -131,7 +150,7 @@ export async function find(url: string) {
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "citext" schema "public";
+create extension if not exists "citext" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -221,7 +240,7 @@ export default schema({
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "pg_trgm" schema "public";
+create extension if not exists "pg_trgm" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -273,7 +292,7 @@ The plan creates the extension in the `public` schema before the table. The prog
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "vector" schema "public";
+create extension if not exists "vector" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -315,7 +334,7 @@ The column is `vector(3) not null`.
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "vector" schema "public";
+create extension if not exists "vector" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -356,7 +375,7 @@ export const app = schema({ tables: [documents], extensions: [vector] });
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "vector" schema "public";
+create extension if not exists "vector" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -403,7 +422,7 @@ The index is named after the column, the method, and the metric. `efConstruction
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "vector" schema "public";
+create extension if not exists "vector" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -462,7 +481,7 @@ export const app = schema({ tables: [documents], extensions: [vector] });
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "vector" schema "public";
+create extension if not exists "vector" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -770,13 +789,13 @@ export default schema({
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "btree_gin" schema "public";
+create extension if not exists "btree_gin" schema "public";
 
 -- class: expand
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "btree_gist" schema "public";
+create extension if not exists "btree_gist" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -881,7 +900,7 @@ export async function hashed(url: string) {
 
 ### Extension by name
 
-`extension("name")` from `okmodel/ext` declares any extension that has no pack above. It has the same options as the packs and no typed operator. `uuid-ossp` is this form. A [ltree](/docs/schema/postgres-specific-columns#search) column can use `ltree()` from `okmodel/pg/ltree` instead. `okm generate` writes `create extension "uuid-ossp" schema "public"` before the table.
+`extension("name")` from `okmodel/ext` declares any extension that has no pack above. It has the same options as the packs and no typed operator. `uuid-ossp` is this form. A [ltree](/docs/schema/postgres-specific-columns#search) column can use `ltree()` from `okmodel/pg/ltree` instead. `okm generate` writes `create extension if not exists "uuid-ossp" schema "public"` before the table.
 
 ```ts title="name.ts"
 import { extension } from "okmodel/ext";
@@ -905,7 +924,7 @@ export default schema({
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "uuid-ossp" schema "public";
+create extension if not exists "uuid-ossp" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -966,7 +985,7 @@ export default schema({
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "citext" schema "public" version '1.6';
+create extension if not exists "citext" schema "public" version '1.6';
 
 -- class: expand
 -- kind: create-table
@@ -1004,7 +1023,7 @@ export default schema({
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "citext" schema "public";
+create extension if not exists "citext" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -1044,7 +1063,7 @@ export default schema({
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "ltree" schema "extensions";
+create extension if not exists "ltree" schema "extensions";
 
 -- class: expand
 -- kind: create-table
@@ -1084,7 +1103,7 @@ export default schema({
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "citext" schema "public";
+create extension if not exists "citext" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -1106,12 +1125,12 @@ An extension the server does not have is `Extension citext is not available on t
 </Callout>
 
 <Callout type="error" title="OKM1814">
-A move of a non-relocatable extension is `Extension citext is not relocatable, so it cannot move to extensions.` A lower pin is `Extension citext cannot move from 1.6 to 1.5. Postgres cannot lower an extension version.` No update path is `Extension citext has no update path from 1.4 to 1.6. Nothing was changed.` Dependents still using it are `Extension citext still has dependents. Nothing was dropped.`
+A move of a non-relocatable extension is `Extension citext is not relocatable, so it cannot move to extensions.` A lower pin is `Extension citext cannot move from 1.6 to 1.5. Postgres cannot lower an extension version.` No update path is `Extension citext has no update path from 1.4 to 1.6. Nothing was changed.` Dependents still using it are `Extension citext still has dependents. Nothing was dropped.` An installed extension in another schema is `Extension citext is in schema ext, and the schema declares it in public. Nothing was changed.`, and one at another version than the pin is `Extension citext is at version 1.5, and the schema declares 1.6. Nothing was changed.`
 </Callout>
 
 ### Extension with every option
 
-`version` is an exact pin and is written. `schema` is the install schema. The type then lives in that schema, not on the search path, so the column names `extensions.hstore`. `relocatable: false` refuses a later move. `t.custom({ extension })` records that the column needs this name, so the list has to declare it. `okm generate` writes `create extension "hstore" schema "extensions" version '1.8'` before the table.
+`version` is an exact pin and is written. `schema` is the install schema. The type then lives in that schema, not on the search path, so the column names `extensions.hstore`. `relocatable: false` refuses a later move. `t.custom({ extension })` records that the column needs this name, so the list has to declare it. `okm generate` writes `create extension if not exists "hstore" schema "extensions" version '1.8'` before the table.
 
 ```ts title="own-advanced.ts"
 import { extension } from "okmodel/ext";
@@ -1165,4 +1184,4 @@ Creating an extension is step kind `create-extension`, class expand, lock ACCESS
 - [OKM1810](/docs/reference/errors#okm1810): A column that uses an extension the schema list does not declare is OKM1810.
 - [OKM1813](/docs/reference/errors#okm1813): The same extension name twice is OKM1813.
 - [OKM1811](/docs/reference/errors#okm1811): An extension the server does not provide is OKM1811.
-- [OKM1814](/docs/reference/errors#okm1814): Moving a non-relocatable extension is OKM1814.
+- [OKM1814](/docs/reference/errors#okm1814): Moving a non-relocatable extension is OKM1814, and so is an installed extension in another schema, or at another pinned version, that the migration role cannot change.

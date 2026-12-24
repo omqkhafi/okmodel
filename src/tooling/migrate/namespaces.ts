@@ -7,9 +7,15 @@
  */
 
 import type { DeclaredRename } from "../../contracts/catalog/rename.js";
-import type { Catalog, CatalogObject, TableObject } from "../../contracts/catalog/types.js";
+import type {
+  Catalog,
+  CatalogObject,
+  ColumnObject,
+  TableObject,
+} from "../../contracts/catalog/types.js";
 import type { DdlDialect, DdlStep, LogicalChange } from "../../dialects/ddl.js";
 import { relocateTables, tableNamespaces } from "../../dialects/pg/place-catalog.js";
+import { nextvalName, sequenceUsers, withDefault } from "../../dialects/pg/sequence-home.js";
 
 /** One table that changes schema in a plan. */
 export type TableMove = {
@@ -19,22 +25,38 @@ export type TableMove = {
   readonly to: string;
 };
 
-/** The catalog with its moved tables put in their new schema, and the moves. */
+/** One sequence a plan has to change, apart from what moving its table does. */
+export type SequenceMove = {
+  readonly name: string;
+  readonly from: string;
+  readonly to: string;
+};
+
+/** The catalog with its moved tables and sequences put in their new schema, and the moves. */
 export type Moved = {
   readonly before: Catalog;
   readonly moves: readonly TableMove[];
+  /**
+   * Sequences to take off their column before any table moves. PostgreSQL moves an owned
+   * sequence with its table, and these must not follow it.
+   */
+  readonly releases: readonly SequenceMove[];
+  /** Sequences that change schema and no table move carries. */
+  readonly sequences: readonly SequenceMove[];
 };
 
 /**
  * Finds the tables whose schema differs between the stored and the declared catalog.
  *
  * A table that is renamed in the same plan is matched through the rename, so one step moves it
- * and another renames it.
+ * and another renames it. A sequence one column owns follows its table with no step of its own.
+ * A sequence that changes schema for another reason, such as a second column starting to use it,
+ * is moved by itself and keeps its value.
  *
  * @param before - Catalog the last apply stored
  * @param after - Catalog the schema declares now
  * @param renames - Declared renames
- * @returns The stored catalog with those tables in their new schema, and the moves in name order
+ * @returns The stored catalog with those objects in their new schema, and the moves in name order
  */
 export function planMoves(
   before: Catalog,
@@ -57,7 +79,76 @@ export function planMoves(
     targets.set(name, to);
   }
   moves.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
-  return { before: relocateTables(before, targets), moves };
+  const tableMoves = new Map(moves.map((move) => [move.name, move]));
+  const releases: SequenceMove[] = [];
+  const sequences: SequenceMove[] = [];
+  const users = sequenceUsers(before.objects);
+  for (const object of before.objects) {
+    if (object.kind !== "sequence" || object.identity.namespace.form !== "static") continue;
+    const name = object.identity.name;
+    const from = object.identity.namespace.name;
+    const columns = (users.get(name) ?? []).map((column) => column.identity.parent.name);
+    const edge = object.dependencies.find((item) => item.target.kind === "table");
+    const owner =
+      edge?.target.kind === "table"
+        ? edge.target.name
+        : columns.length === 1
+          ? columns[0]
+          : undefined;
+    const move = owner === undefined ? undefined : tableMoves.get(owner);
+    const carried = move !== undefined && move.from === from;
+    // A renamed identity sequence has another name after the plan. It still goes with its table.
+    const to = now.get(name) ?? (carried ? move.to : undefined);
+    if (to === undefined) continue;
+    if (carried && to === move.to) {
+      targets.set(name, to);
+      continue;
+    }
+    if (to !== from) {
+      targets.set(name, to);
+      sequences.push({ name, from, to });
+    }
+    if (to !== from || columns.some((column) => tableMoves.has(column))) {
+      releases.push({ name, from, to });
+    }
+  }
+  const relocated = relocateTables(before, targets);
+  return {
+    before: targets.size === 0 ? relocated : alignDefaults(relocated, after, targets, renamedTo),
+    moves,
+    releases,
+    sequences,
+  };
+}
+
+/**
+ * The stored defaults of what moved, written the way the schema writes them now.
+ *
+ * PostgreSQL holds a default by the sequence's identity, not its name, so a move needs no
+ * `set default` step.
+ */
+function alignDefaults(
+  source: Catalog,
+  after: Catalog,
+  targets: ReadonlyMap<string, string>,
+  renamedTo: ReadonlyMap<string, string>,
+): Catalog {
+  const declared = new Map<string, ColumnObject>();
+  for (const object of after.objects) {
+    if (object.kind !== "column") continue;
+    declared.set(`${object.identity.parent.name}.${object.identity.name}`, object);
+  }
+  const objects = source.objects.map((object) => {
+    if (object.kind !== "column") return object;
+    const table = object.identity.parent.name;
+    const name = nextvalName(object.definition.defaultExpression);
+    if (name === undefined || !(targets.has(name) || targets.has(table))) return object;
+    const next = declared.get(`${renamedTo.get(table) ?? table}.${object.identity.name}`);
+    const expression = next?.definition.defaultExpression;
+    if (expression === undefined || nextvalName(expression) !== name) return object;
+    return withDefault(object, expression);
+  });
+  return { version: source.version, objects };
 }
 
 /**
@@ -123,8 +214,22 @@ export function catalogNamespaces(source: Catalog, base: string): readonly [stri
 export function tableSchema(source: Catalog, table: TableObject, schema: string): string {
   const own = table.identity.namespace;
   if (own.form !== "static") return schema;
-  const base = [...tableNamespaces(source).values()].includes(schema) ? schema : "public";
-  return own.name === base ? schema : own.name;
+  return own.name === catalogName([source], schema) ? schema : own.name;
+}
+
+/** The name a catalog stores for the run's catalog schema: `public` when nothing is in `schema`. */
+function catalogName(sources: readonly Catalog[], schema: string): string {
+  const named = sources.some((source) => [...tableNamespaces(source).values()].includes(schema));
+  return named ? schema : "public";
+}
+
+/** Each table and sequence that is outside the run's catalog schema, by name. */
+export function schemaHomes(
+  before: Catalog,
+  after: Catalog,
+  schema: string,
+): ReadonlyMap<string, string> {
+  return outsideHomes(before, after, catalogName([before, after], schema));
 }
 
 /** Schemas the plan has to create: where a table is made or moved to, other than `schema`. */

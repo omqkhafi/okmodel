@@ -17,13 +17,23 @@ function needs(results: Readonly<Record<string, string>> = {}): GateNeeds {
   );
 }
 
-const OPTIONAL = ["suite", "lifecycle", "site", "pack", "docsloop"] as const;
+const OPTIONAL = [
+  "suite",
+  "pgchanged",
+  "lifecycle",
+  "site",
+  "docscode",
+  "pack",
+  "docsloop",
+] as const;
 
 /** The plan key that asks for each optional job. */
 const ASKED_BY: Readonly<Record<(typeof OPTIONAL)[number], readonly string[]>> = {
-  suite: ["postgres", "floors", "examples"],
+  suite: ["postgres", "floors", "examples", "pooler"],
+  pgchanged: ["pgfiles"],
   lifecycle: ["lifecycle"],
   site: ["site"],
+  docscode: ["site"],
   pack: ["pack"],
   docsloop: ["docsloop"],
 };
@@ -37,6 +47,17 @@ test("a job the plan asked for and that was skipped fails", () => {
       expect(gateFailures(needs(), { [key]: "true" })).toEqual([]);
     }
   }
+});
+
+test("a list asks for its job when it has an item", () => {
+  const floors = JSON.stringify([{ driver: "pg", version: "latest" }]);
+  expect(gateFailures(needs({ suite: "skipped" }), { floors })).toEqual(["suite: skipped"]);
+  expect(gateFailures(needs({ suite: "skipped" }), { floors: "[]" })).toEqual([]);
+  const pgfiles = "tests/pull-pg.test.ts";
+  expect(gateFailures(needs({ pgchanged: "skipped" }), { pgfiles })).toEqual([
+    "pgchanged: skipped",
+  ]);
+  expect(gateFailures(needs({ pgchanged: "skipped" }), { pgfiles: "" })).toEqual([]);
 });
 
 test("a job the plan did not ask for may be skipped", () => {

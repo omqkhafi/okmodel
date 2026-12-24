@@ -10,6 +10,7 @@ import type { Catalog } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
 import { qualify } from "../../dialects/pg/ddl.js";
 import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
+import { nextvalName, sequenceUsers } from "../../dialects/pg/sequence-home.js";
 import { type Casing, type Names, namesFor } from "../../dialects/pg/casing.js";
 import type { AnyTable, ReferenceOption } from "../../dialects/pg/table.js";
 
@@ -23,10 +24,14 @@ type ReferenceSequence = {
   readonly sequence: string;
   /** `true` when the column is `GENERATED ALWAYS`. */
   readonly always: boolean;
+  /** Several columns use it, so it is in the catalog schema and not in the table's. */
+  readonly shared?: boolean;
 };
 
 export type ReferenceTable = {
   readonly table: string;
+  /** The schema the table's `namespace` option names, when it is not the catalog schema. */
+  readonly namespace?: string;
   readonly key: readonly string[];
   readonly rows: readonly (readonly (readonly [string, ReferenceValue])[])[];
   /** Identity and `nextval` columns on this table. Absent when there are none. */
@@ -77,8 +82,10 @@ export function readReference(
       );
     }
     const sequences = sequenceWrites(head, table);
+    const namespace = (item.options as { readonly namespace?: string } | undefined)?.namespace;
     declared.push({
       table,
+      ...(namespace === undefined ? {} : { namespace }),
       key,
       rows: rowsOf(item, reference, key, names),
       ...(sequences.length === 0 ? {} : { sequences }),
@@ -103,6 +110,7 @@ export function referenceInserts(
 ): readonly string[] {
   const statements: string[] = [];
   for (const item of tables) {
+    const home = item.namespace ?? schema;
     const conflict = item.key.map((name) => quoteIdent(name)).join(", ");
     const touched = new Set<string>();
     for (const row of item.rows) {
@@ -114,7 +122,7 @@ export function referenceInserts(
       );
       const override = always ? " overriding system value" : "";
       statements.push(
-        `insert into ${qualify(schema, item.table)} (${columns})${override} values (${values}) on conflict (${conflict}) do nothing`,
+        `insert into ${qualify(home, item.table)} (${columns})${override} values (${values}) on conflict (${conflict}) do nothing`,
       );
       for (const entry of item.sequences ?? []) {
         if (row.some(([name, value]) => name === entry.column && typeof value === "number")) {
@@ -124,10 +132,10 @@ export function referenceInserts(
     }
     for (const entry of item.sequences ?? []) {
       if (!touched.has(entry.column)) continue;
-      const qualified = quoteLiteral(`${schema}.${entry.sequence}`);
+      const qualified = quoteLiteral(`${entry.shared === true ? schema : home}.${entry.sequence}`);
       const column = quoteIdent(entry.column);
       statements.push(
-        `select setval(${qualified}, s.v, true) from (select greatest(coalesce((select max(${column}) from ${qualify(schema, item.table)}), 0), coalesce(pg_sequence_last_value(${qualified}::regclass), 0)) as v) s where s.v > 0`,
+        `select setval(${qualified}, s.v, true) from (select greatest(coalesce((select max(${column}) from ${qualify(home, item.table)}), 0), coalesce(pg_sequence_last_value(${qualified}::regclass), 0)) as v) s where s.v > 0`,
       );
     }
   }
@@ -136,6 +144,7 @@ export function referenceInserts(
 
 function sequenceWrites(head: Catalog, table: string): readonly ReferenceSequence[] {
   const writes: ReferenceSequence[] = [];
+  const users = sequenceUsers(head.objects);
   for (const object of head.objects) {
     if (object.kind !== "column" || object.identity.parent.name !== table) continue;
     const identity = object.definition.identity;
@@ -147,11 +156,15 @@ function sequenceWrites(head: Catalog, table: string): readonly ReferenceSequenc
       });
       continue;
     }
-    const expression = object.definition.defaultExpression;
-    if (expression === undefined || !expression.startsWith("nextval('")) continue;
-    const name = /nextval\('(?:[\w]+\.)?([^']+)'/.exec(expression)?.[1];
+    const name = nextvalName(object.definition.defaultExpression);
     if (name === undefined) continue;
-    writes.push({ column: object.identity.name, sequence: name, always: false });
+    const shared = (users.get(name)?.length ?? 0) > 1;
+    writes.push({
+      column: object.identity.name,
+      sequence: name,
+      always: false,
+      ...(shared ? { shared: true } : {}),
+    });
   }
   return writes;
 }

@@ -19,7 +19,7 @@ export const POSTGRES_EXCLUSIONS: readonly PostgresExclusion[] = [
   {
     file: "tests/docs-examples-pg.test.ts",
     reason:
-      "The docs loop is the slowest file; it runs in three parts (OKM_DOCS_SHARD), in the suite workflow or as `docs loop / 18`",
+      "The docs loop is the slowest file; it runs in two parts (OKM_DOCS_SHARD), in the suite workflow or as `docs loop / 18`",
   },
   {
     file: "tests/lifecycle/lifecycle-pg.test.ts",

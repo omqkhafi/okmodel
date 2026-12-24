@@ -82,7 +82,7 @@ export function openHttp(config: NeonConfig): DriverPool {
           : { ...HTTP_QUERY, fetchOptions: { signal: controller.signal } },
       );
       const odd = oddCell(result);
-      return odd === undefined ? resultFrom(result, EMPTY_NOTICES) : rejectOdd(odd);
+      return odd === undefined ? resultFrom(result, EMPTY_NOTICES) : await rejectOdd(odd);
     } catch (error) {
       if (closed && controller?.signal.aborted === true) {
         throw new DriverError(CUT_MESSAGE, { cause: error, sqlstate: "08006" });
