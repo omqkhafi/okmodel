@@ -223,11 +223,12 @@ export default schema({ tables: [notes] });
         { script: INSERT_SCRIPT, capture: [["migrate", "plan"]] },
       );
       const plan = outcome.outputs["evolve capture migrate plan"] ?? "";
-      expect(plan).toContain('drop constraint "notes_pkey"');
       expect(plan).toContain(
-        'create unique index concurrently "notes_pkey" on "public"."notes" ("orgId", "seq");',
+        'create unique index concurrently "notes_pkey_okmnew" on "public"."notes" ("orgId", "seq");',
       );
-      expect(plan).toContain('add constraint "notes_pkey" primary key using index "notes_pkey";');
+      expect(plan).toContain(
+        'drop constraint "notes_pkey", add constraint "notes_pkey" primary key using index "notes_pkey_okmnew";',
+      );
       const stored = await storedKey(database.url, "notes");
       expect(stored.key).toBe('PRIMARY KEY ("orgId", seq)');
       expect(stored.identity).toEqual(["seq"]);
@@ -269,11 +270,12 @@ export default schema({ tables: [notes] });
         { script: INSERT_SCRIPT, allow: ["OKM1528"], capture: [["migrate", "plan"]] },
       );
       const plan = outcome.outputs["evolve capture migrate plan"] ?? "";
-      expect(plan).toContain('drop constraint "notes_pkey"');
       expect(plan).toContain(
-        'create unique index concurrently "notes_pkey" on "public"."notes" ("seq");',
+        'create unique index concurrently "notes_pkey_okmnew" on "public"."notes" ("seq");',
       );
-      expect(plan).toContain('add constraint "notes_pkey" primary key using index "notes_pkey";');
+      expect(plan).toContain(
+        'drop constraint "notes_pkey", add constraint "notes_pkey" primary key using index "notes_pkey_okmnew";',
+      );
       const stored = await storedKey(database.url, "notes");
       expect(stored.key).toBe("PRIMARY KEY (seq)");
       expect(stored.identity).toEqual(["seq"]);
