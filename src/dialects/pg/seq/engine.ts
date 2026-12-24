@@ -556,9 +556,14 @@ type Names = {
   readonly index: string;
 };
 
+/** The counter table of an emulated series. It is created before the rest of the series. */
+export function counterName(series: string): string {
+  return fit(`okm_ctr_${series}`);
+}
+
 function namesOf(series: SeriesDefinition, column = series.name): Names {
   return {
-    counter: fit(`okm_ctr_${series.name}`),
+    counter: counterName(series.name),
     next: fit(`okm_next_${series.name}`),
     assign: fit(`okm_assign_${series.name}_${column}`),
     index: fit(`okm_uq_${series.name}_${column}`),

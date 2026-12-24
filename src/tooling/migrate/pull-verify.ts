@@ -140,6 +140,7 @@ function copyFunction(
     ...(object.definition.searchPath !== undefined
       ? { searchPath: object.definition.searchPath }
       : {}),
+    ...(object.definition.parallel !== undefined ? { parallel: object.definition.parallel } : {}),
     ...(object.definition.atomic === true ? { atomic: true } : {}),
     ...(object.definition.routine === "procedure" ? { routine: "procedure" as const } : {}),
     ...(object.definition.commits === true ? { commits: true } : {}),

@@ -14,6 +14,7 @@ import type {
   FunctionDefinition,
   FunctionLanguage,
   FunctionObject,
+  FunctionParallel,
   FunctionSecurity,
   FunctionVolatility,
   Namespace,
@@ -39,6 +40,7 @@ type FunctionInput = {
   readonly volatility?: FunctionVolatility;
   readonly security?: FunctionSecurity;
   readonly searchPath?: string;
+  readonly parallel?: FunctionParallel;
   readonly ownedBy?: string;
   readonly body: string;
   readonly atomic?: boolean;
@@ -72,6 +74,7 @@ type TriggerInput = {
 
 const VOLATILITY = new Set<FunctionVolatility>(["volatile", "stable", "immutable"]);
 const SECURITY = new Set<FunctionSecurity>(["invoker", "definer"]);
+const PARALLEL = new Set<FunctionParallel>(["safe", "restricted"]);
 const TIMING = new Set<TriggerTiming>(["before", "after", "instead"]);
 const LEVEL = new Set<TriggerLevel>(["row", "statement"]);
 const EVENT_ORDER: readonly TriggerEvent[] = ["insert", "update", "delete", "truncate"];
@@ -103,6 +106,14 @@ export function functionObject(input: FunctionInput): FunctionObject {
   }
   const procedure = input.routine === "procedure";
   if (!procedure) assertTypeName(input.returns, `function ${input.name} return type`);
+  if (input.parallel !== undefined && (procedure || !PARALLEL.has(input.parallel))) {
+    catalogError(
+      "OKM1020",
+      procedure
+        ? `Procedure ${input.name} has no parallel marking.`
+        : `Function ${input.name} parallel ${input.parallel} is not supported.`,
+    );
+  }
   const args = (input.arguments ?? []).map((argument) => readArgument(input.name, argument));
   if (input.body.length === 0) {
     catalogError("OKM1020", `Function ${input.name} needs a body.`);
@@ -123,6 +134,7 @@ export function functionObject(input: FunctionInput): FunctionObject {
     security,
     body: input.body,
     ...(input.searchPath !== undefined ? { searchPath: input.searchPath } : {}),
+    ...(input.parallel !== undefined ? { parallel: input.parallel } : {}),
     ...(input.ownedBy !== undefined ? { ownedBy: input.ownedBy } : {}),
     ...(atomic ? { atomic: true } : {}),
     ...(procedure ? { routine: "procedure" } : {}),
@@ -316,6 +328,7 @@ export function retargetFunction(
     ...(object.definition.searchPath !== undefined
       ? { searchPath: object.definition.searchPath }
       : {}),
+    ...(object.definition.parallel !== undefined ? { parallel: object.definition.parallel } : {}),
     ...(object.definition.atomic === true ? { atomic: true } : {}),
     ...(object.definition.routine === "procedure" ? { routine: "procedure" } : {}),
     ...(object.definition.commits === true ? { commits: true } : {}),

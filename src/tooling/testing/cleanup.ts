@@ -24,8 +24,12 @@ import {
   policyDropPlan,
   routineSchema,
 } from "../../dialects/pg/ddl.js";
+import { tableNamespaces } from "../../dialects/pg/place-catalog.js";
+import { counterName, counterSteps } from "../../dialects/pg/seq/engine.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
+import { homeOfObject } from "../migrate/namespaces.js";
 
-/** Schema `testing()` applies into. A function may declare its own. */
+/** The catalog schema. A table or a function may declare its own. */
 const SCHEMA = "public";
 
 /**
@@ -51,12 +55,14 @@ type DropStep = {
  *
  * @param pool - Pool the catalog was applied on
  * @param source - Catalog `testing()` applied
+ * @param schemas - Schemas the apply created. One that still holds something stays
  * @param made - After an apply that failed: whether it created this object. Others are left alone
  * @returns The first drop that failed, or `undefined` when every drop ran
  */
 export async function dropAppliedCatalog(
   pool: DriverPool,
   source: Catalog,
+  schemas: readonly string[],
   made: (object: CatalogObject) => boolean = () => true,
 ): Promise<OkmError | undefined> {
   let first: OkmError | undefined;
@@ -65,6 +71,14 @@ export async function dropAppliedCatalog(
       await pool.execute(step.sql);
     } catch (error) {
       first ??= dropFailure(step.label, error);
+    }
+  }
+  for (const name of schemas) {
+    try {
+      // No `cascade`: a schema that holds something else stays.
+      await pool.execute(`drop schema if exists ${quoteIdent(name)}`);
+    } catch (error) {
+      if (sqlstateOf(error) !== "2BP01") first ??= dropFailure(`schema ${name}`, error);
     }
   }
   return first;
@@ -80,23 +94,27 @@ export async function dropAppliedCatalog(
 function dropSteps(source: Catalog, made: (object: CatalogObject) => boolean): readonly DropStep[] {
   const reverse = [...creationOrder(source)].reverse();
   const emitted = new Set<CatalogObject>();
-  const steps: DropStep[] = [];
+  // A series with a counter table is not catalog objects: the planner writes it, and drops it.
+  const steps: DropStep[] = [...seriesDrops(source, made)];
   const emit = (object: CatalogObject): void => {
     if (emitted.has(object)) return;
     emitted.add(object);
     if (object.owner === "ignored" || !made(object)) return;
     if (object.kind === "sequence" && identitySequence(object, source)) return;
     const label = objectLabel(object);
+    const home = homeOfObject(object) ?? SCHEMA;
     if (object.kind === "policy") {
-      for (const step of policyDropPlan(object, SCHEMA)) steps.push({ label, sql: step.sql });
+      for (const step of policyDropPlan(object, home)) steps.push({ label, sql: step.sql });
       return;
     }
     const sql = dropObjectSql(
       object,
-      object.kind === "function" ? routineSchema(object.identity.namespace, SCHEMA) : SCHEMA,
+      object.kind === "function" ? routineSchema(object.identity.namespace, SCHEMA) : home,
     );
     if (sql === undefined) return;
-    steps.push({ label, sql: CASCADE.has(object.kind) ? `${sql} cascade` : sql });
+    // A sequence a column owns has already left with its table.
+    const lenient = sql.replace(/^drop sequence /, "drop sequence if exists ");
+    steps.push({ label, sql: CASCADE.has(object.kind) ? `${lenient} cascade` : lenient });
   };
   for (const object of reverse) if (leads(object)) emit(object);
   for (const object of reverse) if (object.kind === "policy") emit(object);
@@ -119,6 +137,35 @@ function dropSteps(source: Catalog, made: (object: CatalogObject) => boolean): r
     if (object.kind === "type" || object.kind === "extension") emit(object);
   }
   return steps;
+}
+
+/**
+ * The statements a plan writes when every series goes away: its triggers, functions, and
+ * counter table.
+ *
+ * @param source - Catalog `testing()` applied
+ * @param made - Which objects to drop. A series counts as made when its counter table was
+ * @returns Statements, each `if exists`
+ */
+function seriesDrops(
+  source: Catalog,
+  made: (object: CatalogObject) => boolean,
+): readonly DropStep[] {
+  const columns = source.objects.filter((object) => {
+    if (object.kind !== "column" || object.definition.series === undefined) return false;
+    const name = counterName(object.definition.series.name);
+    return made({ kind: "table", identity: { kind: "table", name } } as CatalogObject);
+  });
+  const homes = tableNamespaces(source);
+  const home = (table: string): string => homes.get(table) ?? SCHEMA;
+  const { steps } = counterSteps(
+    { version: source.version, objects: columns },
+    { version: source.version, objects: [] },
+    SCHEMA,
+    new Set(),
+    { before: home, after: home },
+  );
+  return steps.map((step) => ({ label: "a series", sql: step.sql }));
 }
 
 /**

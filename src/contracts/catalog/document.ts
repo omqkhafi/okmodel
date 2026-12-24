@@ -1298,6 +1298,7 @@ function definitionToJson(object: CatalogObject): Json {
         ...(procedure ? {} : { volatility: definition.volatility }),
         ...(definition.atomic === true ? { atomic: true } : {}),
         ...(definition.searchPath !== undefined ? { searchPath: definition.searchPath } : {}),
+        ...(definition.parallel !== undefined ? { parallel: definition.parallel } : {}),
         ...(definition.commits === true ? { commits: true } : {}),
         ...(definition.raises !== undefined
           ? {
@@ -1957,6 +1958,7 @@ function parseFunction(
       "returns",
       "routine",
       "ownedBy",
+      "parallel",
       "searchPath",
       "security",
       "volatility",
@@ -1973,6 +1975,7 @@ function parseFunction(
   }
   const volatility = parseVolatility(definition.volatility);
   const security = parseSecurity(definition.security);
+  const parallel = parseParallel(definition.parallel);
   return functionObject({
     namespace: identity.namespace,
     name: identity.name,
@@ -1986,6 +1989,7 @@ function parseFunction(
     ...(procedure ? { routine: "procedure" as const } : {}),
     ...(volatility !== undefined ? { volatility } : {}),
     ...(security !== undefined ? { security } : {}),
+    ...(parallel !== undefined ? { parallel } : {}),
     ...(definition.atomic === true ? { atomic: true } : {}),
     ...(definition.commits === true ? { commits: true } : {}),
     ...(definition.raises !== undefined ? { raises: parseRaises(definition.raises) } : {}),
@@ -2041,6 +2045,15 @@ function parseVolatility(value: unknown): "volatile" | "stable" | "immutable" | 
   const text = requireString(value, "volatility");
   if (text !== "volatile" && text !== "stable" && text !== "immutable") {
     catalogError("OKM1020", `Volatility ${text} is not supported.`);
+  }
+  return text;
+}
+
+function parseParallel(value: unknown): "safe" | "restricted" | undefined {
+  if (value === undefined) return undefined;
+  const text = requireString(value, "parallel");
+  if (text !== "safe" && text !== "restricted") {
+    catalogError("OKM1020", `Parallel ${text} is not supported.`);
   }
   return text;
 }

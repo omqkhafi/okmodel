@@ -359,7 +359,12 @@ function homeOfChange(
   return undefined;
 }
 
-function homeOfObject(object: CatalogObject): string | undefined {
+/**
+ * The schema of a table or sequence, or of the table an object hangs on.
+ *
+ * `undefined` for an object that no table owns, which the caller writes in its own schema.
+ */
+export function homeOfObject(object: CatalogObject): string | undefined {
   const identity = object.identity;
   switch (identity.kind) {
     case "table":

@@ -699,6 +699,24 @@ export function planMigration(
       ),
     );
   }
+  const alterColumn = (change: (typeof alters)[number]): void => {
+    const aligned = alignedColumnType(change.before, change.after);
+    steps.push(
+      ...take(
+        dialect.lower({
+          op: "alter-column",
+          before: aligned,
+          after: change.after,
+          schema,
+          catalogs: [renamed, request.after],
+        }),
+      ),
+    );
+  };
+  // The auditDdl trigger writes a row for every GRANT and REVOKE, and Postgres gives that row no
+  // object identity. An audit table that still refuses the null loosens before the first of them.
+  const loosened = alters.filter(loosensAudit);
+  for (const change of loosened) alterColumn(change);
   steps.push(
     ...takeOptional(
       dialect.lower({
@@ -872,21 +890,9 @@ export function planMigration(
       ungenerateSteps(change.before, change.after, schema, request.columnFills ?? []),
     ),
   );
-  const alterColumn = (change: (typeof alters)[number]): void => {
-    const aligned = alignedColumnType(change.before, change.after);
-    steps.push(
-      ...take(
-        dialect.lower({
-          op: "alter-column",
-          before: aligned,
-          after: change.after,
-          schema,
-          catalogs: [renamed, request.after],
-        }),
-      ),
-    );
-  };
-  for (const change of alters) if (!rewrites.includes(change)) alterColumn(change);
+  for (const change of alters) {
+    if (!rewrites.includes(change) && !loosened.includes(change)) alterColumn(change);
+  }
 
   for (const change of converts) {
     steps.push(
@@ -1252,6 +1258,20 @@ export function planMigration(
     ...(emulation.length > 0 ? { emulation } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
   };
+}
+
+/** A column of an `auditDdl` table that now accepts null. */
+function loosensAudit(change: {
+  readonly before: ColumnObject;
+  readonly after: ColumnObject;
+}): boolean {
+  const { before, after } = change;
+  return (
+    after.provenance.origin === "trait" &&
+    after.provenance.name === "auditDdl" &&
+    !before.definition.nullable &&
+    after.definition.nullable
+  );
 }
 
 /**

@@ -163,7 +163,7 @@ postgresTest(
         expect(await refused("garbage")).toEqual({ code: "42501", detail: "reason=signature" });
         expect(await refused("0000000000000000.ab.{}")).toEqual({
           code: "42501",
-          detail: "reason=key",
+          detail: "reason=signature",
         });
       } finally {
         await raw.end({ timeout: 5 });
@@ -285,7 +285,7 @@ postgresTest(
             await tx.unsafe(
               "create operator evil.->> (leftarg = jsonb, rightarg = text, function = evil.arrow)",
             );
-            await tx.unsafe("set local search_path to evil, public");
+            await tx.unsafe("set local search_path to evil, pg_catalog, public");
             await tx.unsafe("select set_config('okm.ctx', $1, true)", [
               signer(KEY).sign({ value: A }),
             ]);

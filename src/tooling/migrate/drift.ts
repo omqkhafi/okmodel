@@ -28,7 +28,7 @@ import { routineSchema } from "../../dialects/pg/ddl.js";
 import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
 import { ledgerTables } from "./ledger.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
-import type { CatalogObject } from "../../contracts/catalog/types.js";
+import type { CatalogObject, FunctionObject } from "../../contracts/catalog/types.js";
 import {
   introspectNamespaces,
   invalidIndexNames,
@@ -212,10 +212,11 @@ function noInheritRoles(live: Catalog): ReadonlySet<string> {
 }
 
 /**
- * Drops a live comment the schema does not declare and no earlier snapshot recorded.
+ * Drops a live comment, or a function's parallel marking, that the schema does not declare and no
+ * earlier snapshot recorded.
  *
- * The plan then has nothing to remove. A comment the snapshot recorded stays,
- * so a later plan can write `IS NULL`. The returned lines are OKM2107.
+ * The plan then has nothing to remove. A value the snapshot recorded stays,
+ * so a later plan can remove it. The returned lines are OKM2107.
  *
  * @param live - Introspected catalog
  * @param author - Schema catalog
@@ -263,6 +264,7 @@ function stripUnmanaged(
     const { comment: _comment, ...rest } = object;
     next = rest;
   }
+  if (next.kind === "function") return stripParallel(next, wanted, known, information);
   if (next.kind !== "view" && next.kind !== "materializedView") return next;
   const columns = next.definition.columns.map((column) => {
     if (column.comment === undefined) return column;
@@ -282,6 +284,23 @@ function stripUnmanaged(
     return rest;
   });
   return { ...next, definition: { ...next.definition, columns } };
+}
+
+function stripParallel(
+  object: FunctionObject,
+  wanted: CatalogObject | undefined,
+  known: CatalogObject | undefined,
+  information: string[],
+): FunctionObject {
+  const { parallel, ...definition } = object.definition;
+  if (parallel === undefined) return object;
+  const stated = (other: CatalogObject | undefined): boolean =>
+    other?.kind === "function" && other.definition.parallel !== undefined;
+  if (stated(wanted) || stated(known)) return object;
+  information.push(
+    `OKM2107 function ${object.identity.name} is parallel ${parallel}, which the schema does not state. okm pull writes it.`,
+  );
+  return { ...object, definition };
 }
 
 /**

@@ -18,6 +18,8 @@ import { catalogHash } from "../../contracts/catalog/document.js";
 import type { SchemaSession } from "../../dialects/pg/session-slot.js";
 import { createClient } from "../../runtime/client.js";
 import type { SessionContext, SessionValues } from "../../runtime/session/index.js";
+import { declaredPlacement, placeCatalog } from "../../dialects/pg/place-catalog.js";
+import { catalogNamespaces } from "../migrate/namespaces.js";
 import { dropAppliedCatalog } from "./cleanup.js";
 import { testingObjectConflict } from "./conflict.js";
 import type { Connected, SchemaSessionOf } from "../../runtime/types.js";
@@ -181,14 +183,28 @@ export async function testing<const S extends TestingSchema>(
     });
   }
   const applied = options.migrate !== false;
+  // Each table in the schema its `namespace` names, as `okm migrate apply` places it.
+  const declared = declaredPlacement(schema);
+  const catalog = placeCatalog(
+    schema.catalog,
+    "public",
+    new Map(),
+    declared.functions,
+    declared.tables,
+  );
+  // The schemas the harness creates, and so the ones it drops when they are empty.
+  let made: readonly string[] = [];
   if (applied) {
-    const names = declaredExtensions(schema.catalog);
+    const names = declaredExtensions(catalog);
     await prepareExtensions(pool, names);
     await refuseInstalledExtensions(pool, names);
-    const ticket = await claimTemplate(pool, schema.catalog, names);
+    const ticket = await claimTemplate(pool, catalog, names);
+    // A template starts from an empty database, so it made every one of them.
+    made = catalogNamespaces(catalog, "public").slice(1);
     if (ticket?.dump === undefined) {
       try {
-        await applyCatalog(pool, schema.catalog);
+        made = await missingSchemas(pool, made);
+        await applyCatalog(pool, catalog, made);
         await ticket?.publish();
       } catch (error) {
         ticket?.abandon();
@@ -203,7 +219,7 @@ export async function testing<const S extends TestingSchema>(
   try {
     if (applied) {
       await writeSessionKeys(pool, session);
-      role = await plainRole(pool, schema.catalog);
+      role = await plainRole(pool, catalog);
     }
     recording = record(role?.pool ?? pool);
     root = createClient(schema, recording.pool, {
@@ -220,7 +236,7 @@ export async function testing<const S extends TestingSchema>(
       ? root
       : root.with(options.with as never)) as unknown as Testing<S>["db"];
   } catch (error) {
-    if (applied) await dropAppliedCatalog(pool, schema.catalog);
+    if (applied) await dropAppliedCatalog(pool, catalog, made);
     await role?.drop().catch(() => undefined);
     throw error;
   }
@@ -279,7 +295,8 @@ export async function testing<const S extends TestingSchema>(
           // As the login: the harness role may not drop. Without a role, the log sees it.
           dropError = await dropAppliedCatalog(
             role === undefined ? recording.pool : pool,
-            schema.catalog,
+            catalog,
+            made,
           );
         } catch (error) {
           dropError = error instanceof OkmError ? error : OkmError.from(error);
@@ -540,19 +557,46 @@ async function claimTemplate(
 }
 
 /**
+ * The schemas of `names` that the database does not have.
+ *
+ * @param pool - Driver from `open()`
+ * @param names - Schemas the catalog declares objects in, besides `public`
+ * @returns The ones the apply creates
+ */
+async function missingSchemas(
+  pool: DriverPool,
+  names: readonly string[],
+): Promise<readonly string[]> {
+  if (names.length === 0) return names;
+  const placeholders = names.map((_, index) => `$${String(index + 1)}`).join(", ");
+  const found = await pool.execute(
+    `select nspname from pg_namespace where nspname in (${placeholders})`,
+    names,
+  );
+  const present = new Set(found.rows.map((row) => row[0]));
+  return names.filter((name) => !present.has(name));
+}
+
+/**
  * Applies the statements a fresh migration of the catalog applies.
  *
  * A failure drops what the earlier statements created, and nothing else.
  *
  * @param pool - Driver pool that receives the statements
- * @param catalog - Schema catalog
+ * @param catalog - Placed catalog
+ * @param schemas - Schemas the apply creates
  */
-async function applyCatalog(pool: DriverPool, catalog: Catalog): Promise<void> {
+async function applyCatalog(
+  pool: DriverPool,
+  catalog: Catalog,
+  schemas: readonly string[],
+): Promise<void> {
   const { planMigration } = await (planModule ??= import("../migrate/plan.js"));
   const plan = planMigration({
     before: { version: CATALOG_VERSION, objects: [] },
     after: catalog,
     name: "testing",
+    placed: true,
   });
   const made = new Set<string>();
   for (const step of plan.steps) {
@@ -562,7 +606,7 @@ async function applyCatalog(pool: DriverPool, catalog: Catalog): Promise<void> {
     try {
       await pool.execute(statement);
     } catch (error) {
-      await dropAppliedCatalog(pool, catalog, (object) => wasMade(made, object));
+      await dropAppliedCatalog(pool, catalog, schemas, (object) => wasMade(made, object));
       const conflict = harnessConflict(error, statement);
       if (conflict !== undefined) throw conflict;
       throw error;

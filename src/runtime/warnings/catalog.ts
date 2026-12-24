@@ -275,8 +275,8 @@ export const WARNING_RULES: readonly WarningRule[] = [
     rule: "unmanaged-comment",
     title: "Unmanaged comment",
     summary:
-      "The database has a comment the schema does not declare. OKM leaves it in place. okm pull writes it into the schema.",
-    fix: "okm pull writes the comment into the schema, or the schema declares it.",
+      "The database has a comment, or a function's parallel marking, that the schema does not declare. OKM leaves it in place. okm pull writes it into the schema.",
+    fix: "okm pull writes it into the schema, or the schema declares it.",
     defaultLevel: "hint",
     severity: "low",
     phase: "check",

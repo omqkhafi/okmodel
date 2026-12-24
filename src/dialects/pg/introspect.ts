@@ -126,6 +126,13 @@ export type IntrospectOptions = {
    */
   readonly calledSchemas?: ReadonlyMap<string, string>;
   /**
+   * Leave the database's event triggers out.
+   *
+   * A replay skips them, and the ones the database holds call functions in the real schemas,
+   * which a read of the scratch ones does not have.
+   */
+  readonly omitEventTriggers?: boolean;
+  /**
    * Leave a series as its counter, functions, trigger, and index.
    *
    * A series of a table in another schema has parts in two, so a reader of several schemas
@@ -252,7 +259,7 @@ export async function introspectSchema(
     policies,
     comments,
     ranges,
-    eventTriggers,
+    databaseEventTriggers,
   ] = await Promise.all([
     runner.query(TABLES, params),
     runner.query(COLUMNS, params),
@@ -655,6 +662,7 @@ export async function introspectSchema(
           language,
           ...(procedure ? {} : { volatility: volatilityOf(text(row, "volatility")) }),
           security: flag(row, "security") ? "definer" : "invoker",
+          ...(procedure ? {} : parallelOf(text(row, "parallel"))),
           body,
           ...(searchPath !== undefined ? { searchPath } : {}),
           ...(atomic ? { atomic: true } : {}),
@@ -693,6 +701,7 @@ export async function introspectSchema(
     ]);
     readRoutines(rows, deps, staticNamespace(named));
   }
+  const eventTriggers = options?.omitEventTriggers === true ? [] : databaseEventTriggers;
   // A trigger's function outside what was read above. It is plpgsql, so it has no atomic edges.
   const known = new Set(objects.map((object) => identityKey(object.identity)));
   const elsewhere = new Map<string, Set<string>>();
@@ -1689,6 +1698,13 @@ function volatilityOf(value: string): FunctionVolatility {
   if (value === "s") return "stable";
   if (value === "i") return "immutable";
   return "volatile";
+}
+
+/** `proparallel`. `u`, the server's default, is not stored. */
+function parallelOf(value: string): { readonly parallel?: "safe" | "restricted" } {
+  if (value === "s") return { parallel: "safe" };
+  if (value === "r") return { parallel: "restricted" };
+  return {};
 }
 
 function searchPathOf(config: string): string | undefined {
@@ -3581,6 +3597,7 @@ const EXTENSIONS = `
 
 const FUNCTIONS = `
   select p.proname as name, l.lanname as language, p.provolatile as volatility,
+    p.proparallel as parallel,
     p.prosecdef as security, coalesce(p.proconfig::text, '') as config, p.prosrc as body,
     case when p.prokind = 'p' then '' else pg_get_function_result(p.oid) end as returns,
     p.prokind as kind, p.proargnames as arg_names,
