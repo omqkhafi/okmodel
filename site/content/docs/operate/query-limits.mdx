@@ -54,15 +54,19 @@ const every = await db.notes.find({ orderBy: { id: "asc" } }).all("nightly expor
 
 A call that states a `limit` or `.all(reason)` never takes a default.
 
-`.all(reason)` returns one array, and a full typed read holds the driver's rows and the decoded rows together until it returns. Memory is the cost of that, not a leak: it is released after the read. Against the same read made with the driver alone, the typed read peaks at this multiple of the driver's own peak:
+`.all(reason)` returns one array, and a typed read holds what the driver answered beside the decoded rows until it returns. Memory is the cost of that, not a leak: it is released after the read. For rows of about 1 KB, the typed read grows the process at its peak by this multiple of what the same read grows it with the driver alone:
 
-| Driver | Typed read, as a multiple of the driver's own read |
-| --- | --- |
-| postgres.js | 1.84 to 2.2 times |
-| node-postgres | 1.28 to 1.35 times |
-| Bun.sql | 1.77 to 2.6 times |
+| Driver | Typed read, as a multiple of the driver's own read | What it holds beside the decoded rows |
+| --- | --- | --- |
+| postgres.js | 1.0 to 1.3 times | The server's text of the rows |
+| node-postgres | 1.1 to 1.3 times | The server's text of the rows |
+| Bun.sql | 2.4 to 2.8 times | A byte array for every cell, then its text |
 
-The range is the spread of two independent runs, each reporting the median of its repeats. One read 200,000 rows of about 1 KB; the other read 228 MB of rows on Postgres 17. The figure depends on the row width and on the driver, so read it as a range, not a promise. To walk a large table, read it with `.all(reason).stream({ size })`: the same read peaked at 67 to 88 MB on all three drivers, and that figure does not grow with the table. See [stream rows in batches](/docs/queries/read-rows#stream-rows-in-batches).
+Bun.sql has no way to return the server's text, so the client asks it for bytes and decodes them.
+
+Each figure is 200,000 rows on Postgres 18, with 3 columns and with 10, on Bun 1.5.0 and Node 22 (Bun.sql on Bun only), the median of five processes that each made one read. The multiple grows as rows get narrower, because the decoded objects then weigh more than the text in them: with two short columns it was 1.3 to 2.4 times on postgres.js and node-postgres and 3.9 times on Bun.sql, where every read grew the process by less than 100 MB. Read it as a range, not a promise.
+
+To walk a large table, read it with `.all(reason).stream({ size })`: with a `size` of 1,000, the same 1 KB rows grew the process by 29 to 43 MB on all three drivers, and that figure does not grow with the table. See [stream rows in batches](/docs/queries/read-rows#stream-rows-in-batches).
 
 ## Set defaults once
 
