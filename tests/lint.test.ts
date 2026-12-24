@@ -1636,6 +1636,56 @@ function validateCodes(statements: readonly string[]): string[] {
   return lintPlan(stepsOf(statements), empty, empty).map((item) => item.code);
 }
 
+test("a new key that holds every column of an old one is not OKM1528 or OKM1529", () => {
+  const shape = (columns: readonly string[]) =>
+    keptCatalog(
+      table(
+        "tasks",
+        { id: t.integer(), title: t.text() },
+        { unique: { tasks_key: [...(columns as ["id"])] } },
+      ),
+    );
+  const [narrow, wide] = [shape(["id"]), shape(["id", "title"])];
+  const found = (sql: string): readonly string[] =>
+    lintSql(sql, narrow, wide).map((item) => item.code);
+  const add = 'alter table "tasks" add constraint "k" unique ("title", "id")';
+  const build = 'create unique index concurrently "i" on "public"."tasks" ("id", "title")';
+  const use = 'alter table "tasks" add constraint "k" unique using index "i"';
+
+  expect(found(`${add};`)).not.toContain("OKM1528");
+  expect(found(`-- transactional: false\n${build};\n\n-- class: expand\n\n${use};`)).not.toContain(
+    "OKM1528",
+  );
+  // Dropped just before, in the same transaction: nothing can write in between.
+  const drop = 'alter table "tasks" drop constraint "tasks_key"';
+  expect(found(`${drop};\n\n-- class: expand\n\n${add};`)).not.toContain("OKM1528");
+  // Dropped in a step that commits, or written after the drop: rows can collide.
+  const next = "\n\n-- class: expand\n\n";
+  expect(found(`-- transactional: false\n${drop};${next}${add};`)).toContain("OKM1528");
+  expect(found(`${drop};${next}update "tasks" set "id" = 1;${next}${add};`)).toContain("OKM1528");
+  expect(found('alter table "tasks" add constraint "k" unique ("title");')).toContain("OKM1528");
+  expect(
+    found('alter table "tasks" add constraint "k" unique nulls not distinct ("id", "title");'),
+  ).toContain("OKM1528");
+});
+
+test("the two renames that end a conversion are not OKM1523, and a written rename is", () => {
+  const empty = schema({ tables: [] }).catalog;
+  const found = (statements: readonly string[]): readonly string[] =>
+    lintPlan(stepsOf(statements), empty, empty).map((item) => item.code);
+  const attach =
+    'alter table "public"."events__okm_p" attach partition "public"."events" for values in (1)';
+  const away = 'alter table "public"."events" rename to "events_one"';
+  const back = 'alter table "public"."events__okm_p" rename to "events"';
+
+  expect(found([attach, away, back])).not.toContain("OKM1523");
+  expect(found([away, back])).toContain("OKM1523");
+  expect(found([attach, away])).toContain("OKM1523");
+  expect(found([attach, away, 'alter table "public"."events__okm_p" rename to "other"'])).toContain(
+    "OKM1523",
+  );
+});
+
 const NEW_CHILD = [
   'create table "public"."audit_logs_2027_03" (like "public"."audit_logs" including defaults)',
   'alter table "public"."audit_logs_2027_03" add constraint "okm_partition_bound" check ("at" >= \'2027-03-01\' and "at" < \'2027-04-01\') not valid',

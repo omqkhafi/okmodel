@@ -26,6 +26,7 @@ import {
   type Query,
 } from "./data-probe.js";
 import { splitTable, unquote } from "./generated-probe.js";
+import { conversionRowsFix } from "./partition-probe.js";
 import type { PlanStep } from "./plan.js";
 
 /** Sample keys read for one constraint. */
@@ -56,6 +57,8 @@ export type RowViolation = {
   readonly keys: readonly FailingKey[];
   /** More failing keys exist than are listed. */
   readonly more: boolean;
+  /** Set for the bound check of a partition conversion, whose rows are not repaired. */
+  readonly fix?: string;
 };
 
 type Body =
@@ -346,6 +349,7 @@ async function probeOne(
       : await keyRows(query, table, key, failing);
   return counted({
     ...base,
+    ...(item.name === "okm_partition_bound" ? { fix: conversionRowsFix(body.expression) } : {}),
     code: "OKM1531",
     kind: "check",
     count,
@@ -497,18 +501,24 @@ export function rowViolationError(
   const lines = found.map(
     (item) => `${item.kind} ${quoteIdent(item.name)} on ${item.table}: ${item.text}`,
   );
-  const codes = [...new Set(found.map((item) => item.code))];
+  const moving = found.find((item) => item.fix !== undefined)?.fix;
+  const repairs = found.filter((item) => item.fix === undefined);
+  const codes = [...new Set(repairs.map((item) => item.code))];
   const ack = codes.map((code) => `--ack ${code}="<reason>"`).join(" ");
   const tail = when === "apply" ? "Nothing was changed." : "Nothing was written.";
+  const repair =
+    when === "apply"
+      ? "Repair or delete the rows named above, then run okm migrate apply again."
+      : `Repair or delete the rows named above, then run okm generate again. If you will clean them before apply, pass ${ack}, with the reason in place of <reason>.`;
   return new OkmError(
     "OKM1560",
     `Stored rows would fail ${found.length === 1 ? "this constraint" : "these constraints"}.\n${lines.join("\n")}\n${tail}`,
     {
       fix: {
         summary:
-          when === "apply"
-            ? "Repair or delete the rows named above, then run okm migrate apply again."
-            : `Repair or delete the rows named above, then run okm generate again. If you will clean them before apply, pass ${ack}, with the reason in place of <reason>.`,
+          moving === undefined
+            ? repair
+            : [moving, ...(repairs.length === 0 ? [] : [repair])].join(" "),
       },
     },
   );

@@ -120,7 +120,7 @@ postgresTest(
             `insert into events (id, "occurredAt", body) select g, '2026-01-10T00:00:00Z'::timestamptz + (g || ' minutes')::interval, 'row ' || g from generate_series(1, 50) g`,
           ],
           next: PARTITION_V2,
-          generate: ["--ack", "OKM1531=convert", "--ack", "OKM1523=convert"],
+          generate: ["--ack", "OKM1531=convert"],
         },
       });
       if (outcome.kind !== "passed") throw new Error(JSON.stringify(outcome, null, 2));

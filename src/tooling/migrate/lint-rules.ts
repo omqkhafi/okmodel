@@ -163,7 +163,8 @@ export const STEP_RULES: readonly StepRule[] = [
     "backward-incompatible",
     "error",
     "Renaming a table breaks queries that still use the old name.",
-    (input) => hit(renamesTable(input.step), "renames a table"),
+    (input) => hit(renamesTable(input.step) && !conversionRename(input), "renames a table"),
+    conversionRename,
   ),
   rule(
     "OKM1524",
@@ -784,6 +785,43 @@ function renamesTable(step: PlanStep): boolean {
   return step.kind === "rename-table" && !alterMatches(text, /^rename (column|constraint)\b/);
 }
 
+/**
+ * One of the two renames that end a partition conversion.
+ *
+ * The plain table becomes the first child and the new parent takes its name, in
+ * adjacent steps of one transaction, after an attach. Every reader keeps the name.
+ */
+function conversionRename(input: StepInput): boolean {
+  const before = input.earlier.at(-1);
+  const after = input.later[0];
+  const pairs = [
+    [input.step, after],
+    [before, input.step],
+  ] as const;
+  return pairs.some(([first, second]) => {
+    if (first?.transactional !== true || second?.transactional !== true) return false;
+    const away = tableRename(first);
+    const back = tableRename(second);
+    if (away === undefined || back === undefined) return false;
+    if (lastName(back.to) !== lastName(away.from)) return false;
+    return input.earlier.some((step) => {
+      const head = alterHead(normalizedSql(step.sql));
+      if (head === undefined || !sameTable(head.name, back.from)) return false;
+      const attach = /^attach partition\s+/.exec(head.rest);
+      if (attach === null) return false;
+      return sameTable(qualifiedNameAt(head.rest, attach[0].length)?.text, away.from);
+    });
+  });
+}
+
+function tableRename(step: PlanStep): { readonly from: string; readonly to: string } | undefined {
+  const head = alterHead(normalizedSql(step.sql));
+  const at = head === undefined ? null : /^rename to\s+/.exec(head.rest);
+  if (head === undefined || at === null) return undefined;
+  const to = qualifiedNameAt(head.rest, at[0].length);
+  return to === undefined ? undefined : { from: head.name, to: to.text };
+}
+
 function droppedType(input: StepInput): "enum" | "domain" | undefined {
   const text = normalizedSql(input.step.sql);
   const dropping = /^drop type\b/.test(text);
@@ -819,12 +857,97 @@ function uniqueConstraint(input: StepInput): boolean {
   const words = keywordSql(input.step.sql);
   if (/\busing index\b/.test(words)) return false;
   if (alterMatches(text, /^add constraint\b/) && /\b(unique|primary key)\b/.test(words)) {
-    return true;
+    return !coveredByExistingKey(input);
   }
   if (!/^create unique index\b/.test(words)) return false;
   const name = createdIndexName(text);
   if (name === undefined) return false;
-  return input.later.some((step) => usesIndex(normalizedSql(step.sql), name));
+  if (!input.later.some((step) => usesIndex(normalizedSql(step.sql), name))) return false;
+  return !coveredByExistingKey(input);
+}
+
+/**
+ * Whether the new key holds every column of a primary key or `unique` the table has.
+ *
+ * Rows that collide on the new key would collide on that one, so none do. A new
+ * key that is `nulls not distinct` is not covered: two NULLs collide in it and
+ * not in the old one.
+ */
+function coveredByExistingKey(input: StepInput): boolean {
+  const table = statementTable(input.step);
+  const columns = newKeyColumns(input.step.sql);
+  if (table === undefined || columns === undefined) return false;
+  return input.before.objects.some(
+    (object) =>
+      object.kind === "constraint" &&
+      object.identity.parent.name === table &&
+      (object.definition.constraintKind === "unique" ||
+        object.definition.constraintKind === "primaryKey") &&
+      object.definition.columns.length > 0 &&
+      object.definition.columns.every((column) => columns.includes(column)) &&
+      stillHolds(input, table, object),
+  );
+}
+
+/**
+ * The plain columns of the one key a statement builds.
+ *
+ * `undefined` when it is `nulls not distinct`, builds two keys, or lists
+ * anything but column names, such as an expression or a collation.
+ */
+function newKeyColumns(sql: string): readonly string[] | undefined {
+  const words = keywordSql(sql);
+  if (/\bnulls not distinct\b/.test(words)) return undefined;
+  if ((words.match(/\b(?:unique|primary key)\b/g)?.length ?? 0) !== 1) return undefined;
+  const text = normalizedSql(sql);
+  const opening = /^create unique index\b/.test(words)
+    ? /\son\s+(?:only\s+)?(?:"(?:[^"]|"")*"|[\w$]+)(?:\.(?:"(?:[^"]|"")*"|[\w$]+))?\s*(?=\()/
+    : /\b(?:unique|primary key)\s*(?=\()/;
+  const found = opening.exec(text);
+  const list =
+    found === null ? undefined : parenthesized(text, found.index + found[0].length)?.slice(1, -1);
+  if (list === undefined) return undefined;
+  const columns: string[] = [];
+  for (const part of list.split(",")) {
+    const item = part.trim();
+    if (!/^(?:"(?:[^"]|"")*"|[a-z_][\w$]*)$/.test(item)) return undefined;
+    columns.push(lastName(item) ?? "");
+  }
+  return columns;
+}
+
+/**
+ * Whether an old key still forbids duplicates when this step runs.
+ *
+ * Its columns are the ones it was built on, with their type. When an earlier
+ * step dropped it, nothing wrote the table since, and no other session could:
+ * every step from the drop runs in a transaction.
+ */
+function stillHolds(input: StepInput, table: string, key: ConstraintObject): boolean {
+  const touched = (column: string): boolean => key.definition.columns.includes(column);
+  const changed = input.earlier.some((step) => {
+    const text = normalizedSql(step.sql);
+    const head = alterHead(text);
+    if (head === undefined || lastName(head.name) !== table) return false;
+    const renamed = /^rename column\s+.+?\s+to\s+/.exec(head.rest);
+    const column =
+      typeChangeNames(text)?.column ??
+      addColumn(text)?.column ??
+      (renamed === null ? undefined : qualifiedNameAt(head.rest, renamed[0].length)?.text);
+    return column !== undefined && touched(lastName(column) ?? "");
+  });
+  if (changed) return false;
+  const name = key.identity.name;
+  const dropped = input.earlier.findIndex((step) => droppedEarlier([step], name));
+  if (dropped < 0) return true;
+  return input.earlier
+    .slice(dropped)
+    .every(
+      (step) =>
+        step.transactional &&
+        step.backfill === undefined &&
+        !writesTable(normalizedSql(step.sql), statementTableToken(input.step)),
+    );
 }
 
 function uniqueIndex(input: StepInput): boolean {
@@ -1830,6 +1953,11 @@ function statementTable(step: PlanStep): string | undefined {
     alterHead(text)?.name ?? relationAfter(text, /^drop\s+table\s+(?:if\s+exists\s+)?/)?.name;
   if (altered !== undefined) return lastName(altered);
   return lastName(indexTable(text));
+}
+
+function statementTableToken(step: PlanStep): string {
+  const text = normalizedSql(step.sql);
+  return alterHead(text)?.name ?? indexTable(text) ?? "";
 }
 
 function alterHead(text: string): { readonly name: string; readonly rest: string } | undefined {

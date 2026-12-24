@@ -8,6 +8,21 @@
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 
+/**
+ * The fix when a stored row is outside the partition a conversion attaches.
+ *
+ * The rows are good, so the fix does not ask to repair them.
+ *
+ * @param where - The bound check, or its negation
+ * @returns A date or time range gets the two-migration path, any other bound a wider first partition
+ */
+export function conversionRowsFix(where: string): string {
+  if (!/(?:>=|<) '\d{4}-\d{2}-\d{2}/.test(where)) {
+    return "Widen the first partition so it holds those rows, then convert.";
+  }
+  return 'The rows are good: the first partition is too narrow for them. Put the old rows in one partition with partitions: { history: { from: MINVALUE, to: "<next month>" } }, apply, then switch to the width rule with origin at that month.';
+}
+
 const MARKER = /\/\* okm-partition-rows (\S+) \| ([\s\S]*?) \*\//;
 
 /**
@@ -34,9 +49,7 @@ export async function guardPartitionRows(
         "OKM1932",
         `Table ${table} has ${String(count)} rows outside the partition it would become. Nothing was locked.`,
         {
-          fix: {
-            summary: "Delete or move those rows, or widen the declared range, before converting.",
-          },
+          fix: { summary: conversionRowsFix(where) },
         },
       );
     }
