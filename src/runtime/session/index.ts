@@ -181,7 +181,7 @@ export type SessionContext<M extends AnySettingMap = AnySettingMap> = SchemaSess
   readonly signed?: SignedConfig;
   /** Signs each unit's context. Present when `signed` was set. */
   readonly signer?: () => Signer;
-  /** The key table rows `okm migrate apply` writes. Present when `signed` was set. */
+  /** The key table rows `okm migrate apply` and `okm push` write. Present when `signed` was set. */
   readonly keys?: () => readonly KeyRow[];
 };
 

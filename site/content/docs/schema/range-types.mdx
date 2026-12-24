@@ -341,7 +341,7 @@ export async function doubleBook(url: string) {
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "btree_gist" schema "public";
+create extension if not exists "btree_gist" schema "public";
 
 -- class: expand
 -- kind: create-table
@@ -427,7 +427,7 @@ export default schema({ minPostgres: 18, extensions: [extension("btree_gist")], 
 -- kind: create-extension
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create extension "btree_gist" schema "public";
+create extension if not exists "btree_gist" schema "public";
 
 -- class: expand
 -- kind: create-table

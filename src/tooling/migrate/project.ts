@@ -135,6 +135,7 @@ import {
   type SchemaAdvice,
 } from "./schema-rules.js";
 import { readReference, type ReferenceTable } from "./reference.js";
+import type { SessionKeyRow } from "./session-keys.js";
 import { unverifiedReason, type Unverified } from "./scratch-unverified.js";
 import { parseReplace } from "./values.js";
 
@@ -1126,7 +1127,8 @@ export function unlistedTableFiles(
  * The catalogs `okm push` diffs, after stale renames are refused.
  *
  * @param project - Project directory or {@link ProjectContext}
- * @returns The previous snapshot, the current catalog, the reference rows it declares, and declared renames
+ * @returns The previous snapshot, the current catalog, the reference rows it declares, declared renames,
+ * and the key rows of a signed session
  */
 export async function projectHead(project: string | ProjectContext): Promise<{
   readonly previous: Catalog;
@@ -1134,6 +1136,7 @@ export async function projectHead(project: string | ProjectContext): Promise<{
   readonly reference: readonly ReferenceTable[];
   readonly renames: readonly DeclaredRename[];
   readonly tenancy: TenancyRecord;
+  readonly sessionKeys?: readonly SessionKeyRow[];
 }> {
   const opened = await openProject(project);
   const { built } = opened;
@@ -1143,6 +1146,7 @@ export async function projectHead(project: string | ProjectContext): Promise<{
     reference: readReference(built.tables, built.casing, built.catalog),
     renames: opened.renames,
     tenancy: tenancyRecordOf(built),
+    ...(built.session?.keys !== undefined ? { sessionKeys: built.session.keys() } : {}),
   };
 }
 
