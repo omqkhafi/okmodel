@@ -294,7 +294,8 @@ export const STEP_RULES: readonly StepRule[] = [
     "destructive",
     "error",
     "Disabling row-level security, dropping a policy, creating or altering one that is not the emitted tenant predicate, granting BYPASSRLS, or changing the owner of a tenant table removes the rlsTenancy backstop.",
-    (input) => weakensRls(input),
+    (input) => (leavesWithTable(input) ? [] : weakensRls(input)),
+    leavesWithTable,
   ),
   rule(
     "OKM1551",
@@ -578,6 +579,24 @@ function cachedSql(sql: string, mask: boolean): string {
 const NORMALIZED_LIMIT = 8192;
 const normalized = new Map<string, string>();
 const keywords = new Map<string, string>();
+
+/**
+ * A `drop policy` on a table a later step drops. No row is left for the policy to guard, and
+ * OKM1511 already asks about the table.
+ */
+function leavesWithTable(input: StepInput): boolean {
+  const text = normalizedSql(input.step.sql);
+  const header = /^drop policy\s+(?:if exists\s+)?/.exec(text);
+  const policy = header === null ? undefined : qualifiedNameAt(text, header[0].length);
+  const on = policy === undefined ? null : /^\s*on\s+/.exec(text.slice(policy.end));
+  if (policy === undefined || on === null) return false;
+  const table = relationAt(text, policy.end + on[0].length)?.text;
+  return input.later.some((later) => {
+    const next = normalizedSql(later.sql);
+    const drop = /^drop table\s+(?:if exists\s+)?/.exec(next);
+    return drop !== null && relationAt(next, drop[0].length)?.text === table;
+  });
+}
 
 function weakensRls(input: StepInput): readonly string[] {
   const text = normalizedSql(input.step.sql);

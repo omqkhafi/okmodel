@@ -131,3 +131,15 @@ test("OKM1550 sees LF, CRLF, and CR, and an allow needs a reason", () => {
     ),
   ).toBe(true);
 });
+
+test("OKM1550 passes a drop policy only when a later step drops that table", () => {
+  const drop = 'drop policy "open" on "public"."notes";';
+  const codes = (text: string): readonly string[] => hand(text).map((item) => item.code);
+  const then = (table: string): string =>
+    `${drop}\n\n-- class: contract\n-- okm-allow OKM1511: the table is retired\ndrop table "public"."${table}";`;
+  expect(codes(then("notes"))).not.toContain("OKM1550");
+  expect(codes(then("other"))).toContain("OKM1550");
+  expect(codes(drop)).toContain("OKM1550");
+  // A file generated before this carries the allow, and it still matches its step.
+  expect(codes(`-- okm-allow OKM1550: reviewed\n${then("notes")}`)).toEqual([]);
+});
