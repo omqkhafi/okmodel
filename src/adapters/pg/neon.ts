@@ -388,7 +388,7 @@ async function openWebSocket(
         const connection = await checkout();
         try {
           const next = releasedSignal(options);
-          if (next === null) return rejectCancelled();
+          if (next === null) return await rejectCancelled();
           return await connection.batch(statements, next);
         } finally {
           await connection.release();
