@@ -78,7 +78,7 @@ test("search compiles to matches plus relevance", async () => {
   expect(found).toEqual(manual);
   expect(found.text).toContain(`t."body" @@ websearch_to_tsquery($1)`);
   expect(found.text).toContain(
-    `order by ts_rank(t."body", websearch_to_tsquery($2)) desc, t."id" asc nulls last`,
+    `order by ts_rank(t."body", (select websearch_to_tsquery($2))) desc, t."id" asc nulls last`,
   );
   expect(found.params).toEqual(["deploy rollback", "deploy rollback", "5"]);
 
@@ -132,14 +132,14 @@ test("search compiles to matches plus relevance", async () => {
   );
   expect(phrase).toEqual(phraseManual);
   expect(phrase.text).toContain(`phraseto_tsquery($1::regconfig, $2)`);
-  expect(phrase.text).toContain(`ts_rank(t."body", phraseto_tsquery($3::regconfig, $4))`);
+  expect(phrase.text).toContain(`ts_rank(t."body", (select phraseto_tsquery($3::regconfig, $4)))`);
   expect(phrase.text.includes("english")).toBe(false);
 
   const advanced = await sql(
     db.pages.find({ search: { for: "deploy & rollback", match: "advanced" }, limit: 1 }),
   );
   expect(advanced.text).toContain("to_tsquery($1)");
-  expect(advanced.text).toContain('ts_rank(t."body", to_tsquery($2))');
+  expect(advanced.text).toContain('ts_rank(t."body", (select to_tsquery($2)))');
 
   const natural = await sql(db.pages.find({ search: "deploy", limit: 2 }));
   const later = await sql(
@@ -310,5 +310,71 @@ test("search of a plain hidden column names hidden({ filterable: true })", async
   expect(found.text).toContain(`t."body" @@ websearch_to_tsquery($1)`);
   expect(found.text).toContain("ts_rank");
 
+  await db.close();
+});
+
+test("any-word is one query in find, count, and relevance", async () => {
+  const db = await connectPglite(stub(), { schema: app });
+  const forms = [
+    { language: undefined, query: (n: number) => `plainto_tsquery($${n})` },
+    {
+      language: "arabic",
+      query: (n: number) => `plainto_tsquery($${n}::regconfig, $${n + 1})`,
+    },
+  ] as const;
+
+  for (const { language, query } of forms) {
+    const options = {
+      match: "any-word" as const,
+      ...(language === undefined ? {} : { language }),
+    };
+    const anyWord = (n: number) => `replace(${query(n)}::text, ' & ', ' | ')::tsquery`;
+    const bound = language === undefined ? ["رخصة pilot"] : [language, "رخصة pilot"];
+
+    const found = await sql(
+      db.pages.find({ search: { for: "رخصة pilot", ...options }, limit: 20 }),
+    );
+    expect(found.text).toContain(`t."body" @@ ${anyWord(1)}`);
+    expect(found.text).toContain(
+      `order by ts_rank(t."body", (select ${anyWord(bound.length + 1)})) desc, t."id" asc`,
+    );
+    expect(found.params).toEqual([...bound, ...bound, "20"]);
+
+    const manual = await sql(
+      db.pages.find({
+        where: { body: matches("رخصة pilot", options) },
+        orderBy: { body: relevance("رخصة pilot", options), id: "asc" },
+        limit: 20,
+      }),
+    );
+    expect(found).toEqual(manual);
+
+    const counted = await sql(db.pages.count({ search: { for: "رخصة pilot", ...options } }));
+    expect(counted.text).toContain(`t."body" @@ ${anyWord(1)}`);
+    expect(counted.text.includes("select replace")).toBe(false);
+    expect(counted.params).toEqual(bound);
+  }
+
+  await db.close();
+});
+
+test("every mode ranks with the query in a subquery, and filters with it inline", async () => {
+  const db = await connectPglite(stub(), { schema: app });
+  const modes = [
+    ["natural", "websearch_to_tsquery($1)", "websearch_to_tsquery($2)"],
+    [
+      "any-word",
+      "replace(plainto_tsquery($1)::text, ' & ', ' | ')::tsquery",
+      "replace(plainto_tsquery($2)::text, ' & ', ' | ')::tsquery",
+    ],
+    ["all-words", "plainto_tsquery($1)", "plainto_tsquery($2)"],
+    ["phrase", "phraseto_tsquery($1)", "phraseto_tsquery($2)"],
+    ["advanced", "to_tsquery($1)", "to_tsquery($2)"],
+  ] as const;
+  for (const [match, filter, rank] of modes) {
+    const found = await sql(db.pages.find({ search: { for: "deploy", match }, limit: 1 }));
+    expect(found.text).toContain(`t."body" @@ ${filter}`);
+    expect(found.text).toContain(`ts_rank(t."body", (select ${rank})) desc`);
+  }
   await db.close();
 });

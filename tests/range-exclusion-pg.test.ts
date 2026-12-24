@@ -271,14 +271,7 @@ postgresTest(
       const exclusion = steps.find((statement) => /exclude using gist/i.test(statement));
       expect(exclusion).toContain('"room_id" with =');
       expect(exclusion).toContain('"during" with &&');
-      await apply(
-        sql,
-        steps.map((statement) =>
-          statement.startsWith("create extension ")
-            ? statement.replace("create extension ", "create extension if not exists ")
-            : statement,
-        ),
-      );
+      await apply(sql, steps);
       const db = connect(primaryUrl(), { schema: app, searchPath: schemaName, max: 1 });
       const holder = postgres(primaryUrl(), { max: 1, onnotice: () => {} });
       const waiter = postgres(primaryUrl(), { max: 1, onnotice: () => {} });
@@ -667,10 +660,7 @@ postgresTest(
       if (exclusion === undefined) throw new Error("no exclusion step");
       for (const step of plan.steps) {
         if (step === exclusion) break;
-        const statement = step.sql.startsWith("create extension ")
-          ? step.sql.replace("create extension ", "create extension if not exists ")
-          : step.sql;
-        await sql.unsafe(statement);
+        await sql.unsafe(step.sql);
       }
       await sql.unsafe("begin");
       await sql.unsafe(exclusion.sql);

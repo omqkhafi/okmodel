@@ -405,7 +405,7 @@ export type BuiltSchema<TTables extends readonly AnyTable[]> = {
    * Omitted otherwise, so a schema with no tenancy does not carry the key.
    */
   readonly tenancy?: ColumnTenancy;
-  /** The session context, when the call passed one. `okm migrate apply` reads its keys. */
+  /** The session context, when the call passed one. `okm migrate apply` and `okm push` read its keys. */
   readonly session?: SchemaSession;
   /** Query model. Built once, beside the catalog document. */
   readonly model: { readonly [T in TTables[number] as T["~name"]]: TableModel };
@@ -2167,6 +2167,9 @@ function tableModel(
           : labelDecode(state.decode as (wire: string) => unknown, item.tsName, column.field),
       hidden,
       sensitive: state.sensitive,
+      ...(state.hiddenByDefault === true && state.generated?.build !== undefined
+        ? { vectorBuild: state.generated.build as NonNullable<ColumnModel["vectorBuild"]> }
+        : {}),
       guarded: state.guarded,
       writable,
       guardUpdate: writable && primary.includes(column.field),

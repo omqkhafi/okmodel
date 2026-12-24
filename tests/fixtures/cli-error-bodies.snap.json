@@ -1551,8 +1551,8 @@
     "code": "OKM1814",
     "kind": "invalid",
     "category": "input",
-    "summary": "The plan would downgrade an extension, move a non-relocatable one, or drop one that still has dependents. A NOSUPERUSER migration role that does not own the extension hits the same code when a step would alter that extension or one of its types.",
-    "fix": "Drop or move the dependents first. Postgres cannot lower an extension version. When the message says the role must be the owner, make the migration role the owner of the extension, or check as that owner.",
+    "summary": "The plan would downgrade an extension, move a non-relocatable one, or drop one that still has dependents. An installed extension in another schema, or at another version than the pin, that the migration role cannot change is the same code. A NOSUPERUSER migration role that does not own the extension hits the same code when a step would alter that extension or one of its types.",
+    "fix": "Drop or move the dependents first. Postgres cannot lower an extension version. When the message says the role must be the owner, make the migration role the owner of the extension, or check as that owner. When it names an installed extension, apply the fix in the message.",
     "retryable": false,
     "docs": "docs/errors/OKM1814.md"
   },
@@ -2731,6 +2731,32 @@
         "name": "ignore",
         "requiresHumanReason": true,
         "docs": "docs/errors/OKM2133.md#escape"
+      }
+    ]
+  },
+  {
+    "code": "OKM2134",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A generated tsvector is kept from the reporting role, so search on the read-only client is refused. The words of a column can be read from its vector, and the vector reads a column the role does not hold, or columns that cannot be known.",
+    "fix": "Interpolate every column the expression reads, ${c.title}, and keep hidden and sensitive columns out of it. To give the role the vector anyway, name it in the table's grants for reporting.",
+    "retryable": false,
+    "safeAlternatives": [
+      {
+        "text": "Search a second tsvector that reads only columns the reporting role holds.",
+        "docs": "docs/errors/OKM2134.md#page"
+      },
+      {
+        "text": "Search with the application client.",
+        "docs": "docs/errors/OKM2134.md#page"
+      }
+    ],
+    "docs": "docs/errors/OKM2134.md",
+    "escapeHatches": [
+      {
+        "name": "ignore",
+        "requiresHumanReason": true,
+        "docs": "docs/errors/OKM2134.md#escape"
       }
     ]
   },

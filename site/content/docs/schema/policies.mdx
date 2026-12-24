@@ -866,7 +866,7 @@ grant update on table "public"."notes" to "app";
 
 `session.handles` comes from `sessionSettings()`. The compiler prints a handle as a subselect so Postgres evaluates it once per statement: `(select nullif(current_setting('app.user_id', true), '')::uuid)`.
 
-`currentUser()` prints `(select current_user)`, and `call("auth.uid", t.uuid(), { volatility: "stable" })` prints `(select auth.uid())`. Both go where a `where` object takes a value.
+`currentUser()` prints `(select current_user)`, and `call("auth.uid", t.uuid(), { volatility: "stable" })` prints `(select auth.uid())`. Both go where a `where` object takes a value. To pass a `call()` to `includes()`, give it an array result builder and its array type, such as `call<readonly string[]>("app.scopes", t.text().array())`. It prints `(select app.scopes())::text[]`. Without the array builder `includes()` is [OKM1120](/docs/reference/errors#okm1120).
 
 ```ts title="current-user.ts" roles
 import { index, schema, table, t } from "okmodel/pg";
@@ -1079,6 +1079,8 @@ const invoices = table(
 
 export const app = schema({ tables: [invoices] });
 ```
+
+Under a [signed session](/docs/operate/session-settings#signed-context) the same policy is written the same way. `includes(h.scopes, "invoices:read")` then prints as `'invoices:read' = any ((select "public".okm_ctx_scopes())::text[])`, with the cast outside the subselect.
 
 `okmodel/pg` also exports an operator called `or`. It joins where objects inside a `where`, takes no expression, and is a different function. Import `or` from `okmodel/expr` for a policy or an index predicate.
 

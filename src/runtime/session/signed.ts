@@ -83,7 +83,7 @@ export function keyBytes(keys: readonly unknown[]): readonly Uint8Array[] {
 }
 
 /**
- * The rows `okm migrate apply` writes to `okm_session_keys`.
+ * The rows `okm migrate apply` and `okm push` write to `okm_session_keys`.
  *
  * @param keys - `signed.keys`
  * @returns A row per distinct key

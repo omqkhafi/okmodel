@@ -32,7 +32,14 @@ import { parseArgs } from "node:util";
 import { dockerDaemonRunning } from "../packages/harness/src/docker-gate.js";
 import { postgresReachable } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
-import { changedHandbookPages, ciPlan, docsLoopPages, type CiPlan } from "./ci-paths.js";
+import {
+  changedHandbookPages,
+  ciPlan,
+  cliTextRelevant,
+  docsLoopPages,
+  manifestTexts,
+  type CiPlan,
+} from "./ci-paths.js";
 import { postgresTestFiles } from "./ci-postgres-shards.js";
 import { ciTestGroups } from "./ci-test-groups.js";
 import { POSTGRES_EXCLUSIONS } from "./postgres-exclusions.js";
@@ -209,8 +216,8 @@ export function changedTestFiles(
 }
 
 /**
- * Whether the diff changes what the tarball holds or how `okm` starts from it: `files` or `bin`
- * in `package.json`, or the bin wrapper writer.
+ * Whether the diff changes what the tarball holds or how `okm` starts from it: `files`, `bin`, or
+ * `exports` in `package.json`, or the bin wrapper writer.
  *
  * @param root - Repository root
  * @param base - The merge-base
@@ -221,8 +228,8 @@ export function packagingChanged(root: string, base: string, paths: readonly str
   if (paths.includes("scripts/write-bin-wrappers.ts")) return true;
   if (!paths.includes("package.json")) return false;
   const shape = (text: string): string => {
-    const manifest = JSON.parse(text) as { files?: unknown; bin?: unknown };
-    return JSON.stringify([manifest.files, manifest.bin]);
+    const manifest = JSON.parse(text) as { files?: unknown; bin?: unknown; exports?: unknown };
+    return JSON.stringify([manifest.files, manifest.bin, manifest.exports]);
   };
   const before = spawnSync("git", ["show", `${base}:package.json`], {
     cwd: root,
@@ -245,9 +252,11 @@ const EXAMPLES_JOB = "suite / pooler / 18 (framework examples)";
  */
 export function postgresJobs(plan: CiPlan): readonly string[] {
   return [
-    ...(plan.postgres ? [SUITE_JOB, "suite / 18 / docs (1/3 to 3/3)"] : []),
-    ...(plan.floors ? ["floor / *"] : []),
-    ...(plan.docsloop ? ["docs loop / 18 (1/3 to 3/3)"] : []),
+    ...(plan.postgres ? [SUITE_JOB, "suite / 18 / docs (1/2, 2/2)"] : []),
+    ...(plan.floors === "[]" ? [] : ["floor / *"]),
+    ...(plan.pooler ? ["pooler / 18"] : []),
+    ...(plan.pgfiles === "" ? [] : ["changed postgres / 18"]),
+    ...(plan.docsloop ? ["docs loop / 18 (1/2, 2/2)"] : []),
     ...(plan.lifecycle ? ["lifecycle / 18"] : []),
     ...(plan.examples ? [EXAMPLES_JOB] : []),
   ];
@@ -276,7 +285,9 @@ export function jobsNotRun(plan: CiPlan, run: PrCheckRun): readonly string[] {
     ...(plan.pack && !run.packed ? ["package / tarball (packed tarball)"] : []),
     ...(plan.bench === "" ? [] : ["perf / bench"]),
     ...postgresJobs(plan).flatMap((job) => {
-      if (job === "floor / *" || !run.docker) return [job];
+      if (job === "floor / *" || job === "pooler / 18" || !run.docker) return [job];
+      // The default run takes every changed test file, these among them.
+      if (job === "changed postgres / 18") return [];
       if (job === SUITE_JOB) return run.suite ? ["pooler / 18"] : [job];
       return run.full ? [] : [job];
     }),
@@ -371,7 +382,7 @@ export function prCheckSteps(root: string, input: PrCheckInput): readonly PrChec
       env: required,
     });
   } else {
-    const cli = plan.site ? SNAPSHOT_TESTS.filter(needsDatabase) : [];
+    const cli = cliTextRelevant(paths) ? SNAPSHOT_TESTS.filter(needsDatabase) : [];
     on18.push(...testFiles("changed Postgres tests", [...changed.postgres, ...cli], required));
   }
   const loop = full && (plan.postgres || plan.docsloop);
@@ -529,7 +540,8 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   const base = verifyFastBase(root);
   const paths = localDiffPaths(root, base);
-  const plan = ciPlan(paths);
+  // The registry is not asked: a `latest` floor is listed as not run either way.
+  const plan = ciPlan(paths, { manifests: manifestTexts(root, base, paths) });
   const flags = { full: values.full || values.suite, suite: values.suite };
   const input: PrCheckInput = {
     plan,

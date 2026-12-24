@@ -316,7 +316,8 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
   "grant-default": /^alter default privileges\b/,
   "revoke-default": /^alter default privileges\b.*\brevoke\b/,
   "rename-table": /^alter table\b.*\brename to\b/,
-  "set-table-schema": /^alter table\b.*\bset schema\b/,
+  // A counter's functions move with its table.
+  "set-table-schema": /^alter (?:table|function)\b.*\bset schema\b/,
   "rename-column": /^alter table\b.*\brename column\b/,
   "rename-sequence": /^alter sequence\b.*\brename to\b/,
   "backfill-expand": /^update\b/,

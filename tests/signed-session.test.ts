@@ -9,6 +9,8 @@ import { t, schema, table } from "../src/dialects/pg/index.js";
 import "../src/dialects/pg/policy.js";
 import { hex, hmacWithPads, pads, sha256 } from "../src/runtime/session/sha256.js";
 import { createSigner, keyRows } from "../src/runtime/session/signed.js";
+import { call, includes } from "../src/dialects/pg/expr/index.js";
+import { printIndexText } from "../src/dialects/pg/index-print.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
 import { columnTenancy, rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
@@ -123,4 +125,26 @@ test("an existing unwrapped policy plans as an alter, not a drop", () => {
   expect(sql).not.toMatch(/drop policy/);
   expect(tenantPolicyExpression("tenantId", "uuid")).toContain("( SELECT ");
   void columnTenancy;
+});
+
+test("includes() casts a list call outside the subselect, and needs its array type", () => {
+  const { handles } = sessionSettings(
+    { scopes: { type: "text[]" }, principal: { type: "text" } },
+    { signed: { keys: ["k".repeat(40)], maxAge: "30s" } },
+  );
+  const print = (value: unknown): string => printIndexText(value, (name) => name);
+  expect(print(includes(handles.scopes, "a"))).toBe(
+    `'a' = any ((select "public"."okm_ctx_scopes"())::text[])`,
+  );
+  expect(print(includes(call<readonly string[]>("app.scopes", t.text().array()), "a"))).toBe(
+    "'a' = any ((select app.scopes())::text[])",
+  );
+  let refused: unknown;
+  try {
+    includes(call<readonly string[]>("app.scopes", t.text()), "a");
+  } catch (error) {
+    refused = error;
+  }
+  expect((refused as OkmError).code).toBe("OKM1120");
+  expect((refused as OkmError).fix?.summary).toContain('call("app.scopes", t.text().array())');
 });

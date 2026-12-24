@@ -9,6 +9,13 @@ import { refuseValue } from "../../contracts/option.js";
 import { definition } from "./misuse.js";
 
 const SQL = Symbol.for("okmodel.sql");
+const PARTS = Symbol.for("okmodel.sql.parts");
+
+/** The template of a `sql` tag call: its literal parts, and what was interpolated between them. */
+export type SqlParts = {
+  readonly strings: readonly string[];
+  readonly values: readonly unknown[];
+};
 
 /** SQL text `sql` captured. The mark is what makes it SQL. */
 export type SqlText = {
@@ -20,10 +27,23 @@ export type SqlText = {
  * Marks a string as SQL text.
  *
  * @param text - SQL already rendered
+ * @param parts - The template `text` was rendered from, when the `sql` tag made it
  * @returns The marked text
  */
-export function sqlText(text: string): SqlText {
-  return { text, [SQL]: true };
+export function sqlText(text: string, parts?: SqlParts): SqlText {
+  if (parts === undefined) return { text, [SQL]: true };
+  // Not enumerable: it describes the text and is not part of its value.
+  return Object.defineProperty({ text, [SQL]: true } as SqlText, PARTS, { value: parts });
+}
+
+/**
+ * The template behind `sql` text.
+ *
+ * @param value - Text a `sql` tag may have made
+ * @returns The parts, or `undefined` when the text was not made from a template
+ */
+export function sqlParts(value: SqlText): SqlParts | undefined {
+  return (value as { readonly [PARTS]?: SqlParts })[PARTS];
 }
 
 /**

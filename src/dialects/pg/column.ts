@@ -505,6 +505,8 @@ export type ColumnState<TValue> = {
    * Absent otherwise. Not part of the catalog or its hash.
    */
   readonly filterable?: true;
+  /** `.generated()` hid this vector. Cleared when the author calls `.hidden()`. */
+  readonly hiddenByDefault?: boolean;
   /** Redacted in logs, errors, `inspect()`, and `explain()`. Not part of the catalog hash. */
   readonly sensitive: boolean;
   readonly omitWrite: boolean;
@@ -921,7 +923,9 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
     return rebuild<TValue, GeneratedFlags<TFlags>>(this.state, {
       ...DEFAULTED,
       generated: { stored: options?.stored !== false, build },
-      ...(vector && !this.state.hidden ? { hidden: true, filterable: true as const } : {}),
+      ...(vector && !this.state.hidden
+        ? { hidden: true, filterable: true as const, hiddenByDefault: true }
+        : {}),
     });
   }
 
@@ -967,6 +971,8 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
     return rebuild(this.state, {
       hidden: true,
       ...(options?.filterable === true ? { filterable: true as const } : {}),
+      // The author's own mark, not the one `.generated()` put on a vector.
+      hiddenByDefault: false,
     });
   }
 

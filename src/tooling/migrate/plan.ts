@@ -34,11 +34,20 @@ import {
   assertSeries,
   counterSteps,
   foldSeries,
+  moveSequenceStep,
   ownSequenceStep,
+  releaseSequenceStep,
+  sequenceUsers,
   type SeriesWarning,
 } from "./series-plan.js";
 import { rlsToggleSteps } from "./policy-plan.js";
-import { outsideHomes, placedDialect, planMoves, schemasToCreate } from "./namespaces.js";
+import {
+  outsideHomes,
+  placedDialect,
+  planMoves,
+  schemaHomes,
+  schemasToCreate,
+} from "./namespaces.js";
 import { assertForeignKeyTargets } from "./foreign-target.js";
 import { assertIndexRules } from "./index-rules.js";
 import {
@@ -640,6 +649,16 @@ export function planMigration(
     createKeys.add(key);
   }
 
+  const homes =
+    input.placed === true ? schemaHomes(renamed, request.after, schema) : new Map<string, string>();
+  const homeOf = (name: string): string => homes.get(name) ?? schema;
+  // A moved table's stored series are still where the table was, under its name after renames.
+  const movedFrom = new Map(
+    (moved?.moves ?? []).map((move) => [
+      renames.find((item) => item.kind === "table" && item.from === move.name)?.to ?? move.name,
+      move.from,
+    ]),
+  );
   const recreated = new Set<string>();
   for (const key of createKeys) {
     if (dropKeys.has(key)) recreated.add(key);
@@ -652,6 +671,9 @@ export function planMigration(
     for (const name of schemasToCreate(created, moved.moves, request.catalogNamespace ?? schema)) {
       steps.push(...take(dialect.lower({ op: "create-schema", name, schema })));
     }
+    steps.push(
+      ...takeOptional(moved.releases.map((item) => releaseSequenceStep(item.name, item.from))),
+    );
     for (const move of moved.moves) {
       steps.push(
         ...take(
@@ -664,6 +686,11 @@ export function planMigration(
         ),
       );
     }
+    steps.push(
+      ...takeOptional(
+        moved.sequences.map((item) => moveSequenceStep(item.name, item.from, item.to)),
+      ),
+    );
   }
   steps.push(...renameSteps(request.before, renames, schema, dialect));
   for (const rename of eventRenames) {
@@ -1041,23 +1068,19 @@ export function planMigration(
     const altered = alterSequence(
       { name: change.before.identity.name, definition: change.before.definition },
       { name: change.after.identity.name, definition: change.after.definition },
-      schema,
+      homeOf(change.after.identity.name),
     );
     steps.push(...takeOptional(altered.steps));
     if (altered.warning !== undefined) warnings.push(altered.warning);
   }
-  const counters = counterSteps(
-    renamed,
-    request.after,
-    schema,
-    createdTables,
-    input.placed === true
-      ? outsideHomes(renamed, request.after, request.catalogNamespace ?? schema)
-      : undefined,
-  );
+  const counters = counterSteps(renamed, request.after, schema, createdTables, {
+    before: (table) => movedFrom.get(table) ?? homeOf(table),
+    after: homeOf,
+  });
   steps.push(...takeOptional(counters.steps));
   warnings.push(...counters.warnings);
-  steps.push(...takeOptional(ownedSequenceSteps(request.after, createKeys, schema)));
+  const moveOwned = new Set(moved?.sequences.map((item) => item.name));
+  steps.push(...takeOptional(ownedSequenceSteps(request.after, createKeys, moveOwned, homeOf)));
   steps.push(...replacementDrops);
   steps.push(
     ...rlsToggleSteps(
@@ -3656,27 +3679,29 @@ function covered(object: CatalogObject, tables: ReadonlySet<string>): boolean {
   return false;
 }
 
+/**
+ * `owned by` for each sequence this plan creates or moves and a column of its schema uses.
+ *
+ * A sequence whose columns are in other schemas has no owner: PostgreSQL refuses one.
+ */
 function ownedSequenceSteps(
   after: Catalog,
   createKeys: ReadonlySet<string>,
-  schema: string,
+  moved: ReadonlySet<string>,
+  homeOf: (name: string) => string,
 ): ReturnType<typeof ownSequenceStep>[] {
-  const created = new Set<string>();
+  const wanted = new Set(moved);
   for (const object of after.objects) {
     if (object.kind !== "sequence") continue;
-    if (createKeys.has(identityKey(object.identity))) created.add(object.identity.name);
+    if (createKeys.has(identityKey(object.identity))) wanted.add(object.identity.name);
   }
   const steps: ReturnType<typeof ownSequenceStep>[] = [];
-  const owned = new Set<string>();
-  for (const object of after.objects) {
-    if (object.kind !== "column" || object.definition.identity !== undefined) continue;
-    const expression = object.definition.defaultExpression;
-    if (expression === undefined || !expression.startsWith("nextval('")) continue;
-    const match = /nextval\('(?:[\w]+\.)?([^']+)'/.exec(expression);
-    const name = match?.[1];
-    if (name === undefined || !created.has(name) || owned.has(name)) continue;
-    owned.add(name);
-    steps.push(ownSequenceStep(name, object.identity.parent.name, object.identity.name, schema));
+  for (const [name, columns] of sequenceUsers(after.objects)) {
+    const first = columns[0];
+    if (first === undefined || !wanted.has(name)) continue;
+    const schema = homeOf(name);
+    if (columns.some((column) => homeOf(column.identity.parent.name) !== schema)) continue;
+    steps.push(ownSequenceStep(name, first.identity.parent.name, first.identity.name, schema));
   }
   return steps;
 }

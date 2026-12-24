@@ -6,78 +6,8 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import {
-  exitCodeForConclusion,
-  gateConclusion,
-  mirrorOnly,
-  selectMirrorSource,
-  editVerdict,
-  failedJobs,
-} from "./ci-gate-mirror.js";
+import { editVerdict, failedJobs } from "./ci-gate-mirror.js";
 import { repoRoot } from "./root.js";
-
-test("exitCodeForConclusion is 0 only for success", () => {
-  expect(exitCodeForConclusion("success")).toBe(0);
-  expect(exitCodeForConclusion("failure")).toBe(1);
-  expect(exitCodeForConclusion("cancelled")).toBe(1);
-  expect(exitCodeForConclusion(undefined)).toBe(1);
-});
-
-test("gateConclusion reads gate / check only", () => {
-  expect(
-    gateConclusion([
-      { name: "lint / static", conclusion: "success" },
-      { name: "gate / check", conclusion: "failure" },
-    ]),
-  ).toBe("failure");
-  expect(gateConclusion([{ name: "lint / static", conclusion: "success" }])).toBeUndefined();
-});
-
-test("selectMirrorSource skips a body-edit mirror and waits for a running CI", () => {
-  const runs = [
-    { id: 8, name: "CI", status: "completed", conclusion: "failure" },
-    { id: 2, name: "CI", status: "completed", conclusion: "success" },
-  ];
-  const jobs = (id: number) =>
-    id === 8
-      ? [
-          { name: "gate / check", conclusion: "failure" },
-          { name: "lint / static", conclusion: "skipped" },
-        ]
-      : [
-          { name: "gate / check", conclusion: "success" },
-          { name: "lint / static", conclusion: "success" },
-        ];
-  expect(mirrorOnly(jobs(8))).toBe(true);
-  expect(mirrorOnly(jobs(2))).toBe(false);
-  expect(selectMirrorSource(runs, 9, jobs)).toEqual({ runId: 2, conclusion: "success" });
-  expect(
-    selectMirrorSource(
-      [{ id: 3, name: "CI", status: "in_progress", conclusion: null }],
-      9,
-      () => [],
-    ),
-  ).toBe("pending");
-  expect(
-    selectMirrorSource(
-      [
-        { id: 4, name: "CI", status: "completed", conclusion: "failure" },
-        { id: 2, name: "CI", status: "completed", conclusion: "failure" },
-      ],
-      9,
-      (id) =>
-        id === 4
-          ? [
-              { name: "gate / check", conclusion: "failure" },
-              { name: "suite", conclusion: "skipped" },
-            ]
-          : [
-              { name: "gate / check", conclusion: "failure" },
-              { name: "suite", conclusion: "failure" },
-            ],
-    ),
-  ).toEqual({ runId: 2, conclusion: "failure" });
-});
 
 const job = (name: string, conclusion: string | null) => ({ name, conclusion });
 const run = (id: number, status = "completed", conclusion: string | null = "failure") => ({
@@ -156,12 +86,25 @@ test("a cancelled full run is not passed over for an older green one", () => {
   expect(failedJobs(cancelled)).toEqual(["static"]);
 });
 
-test("a body edit repeats the last gate, a title edit's included", () => {
-  const jobsOf = (id: number) =>
-    id === 1 ? titleOnly : [...editRun, job("gate / check", "success")];
-  expect(editVerdict("", [run(2, "completed", "success"), run(1)], 3, jobsOf)).toEqual({
-    code: 0,
-    line: "run 2 gate / check was success",
+test("a title edit followed by a body edit still lints the title", () => {
+  // The body edit replaced the waiting title run. Its own lint reads the new title, which fails.
+  const green = [job("static", "success"), job("lint / pull request", "success")];
+  expect(editVerdict("failure", [run(1, "completed", "success")], 2, () => green)).toEqual({
+    code: 1,
+    line: "lint / pull request was failure",
   });
-  expect(editVerdict("", [run(1)], 3, jobsOf)).toMatchObject({ code: 1 });
+  const workflow = readFileSync(join(repoRoot(), ".github/workflows/ci.yml"), "utf8");
+  const jobs = (Bun.YAML.parse(workflow) as { jobs: Record<string, { if?: string }> }).jobs;
+  expect(jobs.pull?.if).toBeUndefined();
+  expect(workflow).toContain("TITLE_RESULT: ${{ needs.pull.result }}");
+  expect(editVerdict("", [run(1)], 2, () => green)).toMatchObject({ code: 1 });
+});
+
+test("a body edit after a red test stays red", () => {
+  const jobsOf = (id: number) =>
+    id === 1 ? redTest : [...editRun, job("gate / check", "success")];
+  expect(editVerdict("success", [run(2, "completed", "success"), run(1)], 3, jobsOf)).toEqual({
+    code: 1,
+    line: "run 1 failed: test / changed (1/3)",
+  });
 });

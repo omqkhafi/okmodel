@@ -595,6 +595,23 @@ export const WARNING_RULES: readonly WarningRule[] = [
     escapeHatches: [hatch("OKM2133")],
   },
   {
+    code: "OKM2134",
+    rule: "search-not-granted",
+    title: "Reporting role cannot search",
+    summary:
+      "A generated tsvector is kept from the reporting role, so search on the read-only client is refused. The words of a column can be read from its vector, and the vector reads a column the role does not hold, or columns that cannot be known.",
+    fix: "Interpolate every column the expression reads, ${c.title}, and keep hidden and sensitive columns out of it. To give the role the vector anyway, name it in the table's grants for reporting.",
+    defaultLevel: "warn",
+    severity: "medium",
+    phase: "check",
+    evidence: "static",
+    safeAlternatives: [
+      alt("OKM2134", "Search a second tsvector that reads only columns the reporting role holds."),
+      alt("OKM2134", "Search with the application client."),
+    ],
+    escapeHatches: [hatch("OKM2134")],
+  },
+  {
     code: "OKM2213",
     rule: "scratch-unverified",
     title: "Expression not checked here",

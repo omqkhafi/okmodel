@@ -17,6 +17,7 @@ import { ddlStep } from "../../ddl-step.js";
 import type { LoweredStep } from "../../ddl.js";
 import { qualify } from "../ddl.js";
 import { quoteLiteral, quoteIdent } from "../quote.js";
+import { nextvalName } from "../sequence-home.js";
 
 const MARK = "-- okm-series ";
 
@@ -35,6 +36,22 @@ type Marker = {
   readonly assign: string;
   readonly index: string;
 };
+
+/**
+ * Whether `object` is a function okm wrote for a series, in `namespace`.
+ *
+ * @param object - A catalog object
+ * @param namespace - Namespace the function must be in
+ */
+export function isSeriesFunction(object: CatalogObject, namespace: string): boolean {
+  if (object.kind !== "function") return false;
+  const home = object.identity.namespace;
+  return (
+    home.form === "static" &&
+    home.name === namespace &&
+    readMarker(object.definition.body) !== undefined
+  );
+}
 
 /**
  * Removes generated counter objects and stores the series on the column.
@@ -197,14 +214,24 @@ export function alterSequence(
   return { steps: [step], ...(warning === undefined ? {} : { warning }) };
 }
 
+/** The schema a table is in now, and the one it was in when the stored catalog was written. */
+export type CounterHomes = {
+  readonly before: (table: string) => string;
+  readonly after: (table: string) => string;
+};
+
 /**
- * Counter objects for series that appeared, changed, or disappeared.
+ * Counter objects for series that appeared, changed, moved, or disappeared.
+ *
+ * The counter table and its function are the series. They live with the table of the one column
+ * that uses the series, and in the catalog schema when several do. A trigger function lives with
+ * its own table.
  *
  * @param before - Previous catalog, already folded
  * @param after - Next catalog, already folded
- * @param schema - Concrete schema name
+ * @param schema - Concrete catalog schema name
  * @param createdTables - Tables this plan creates
- * @param homes - SQL table name to its schema, for each table outside `schema`
+ * @param homes - Where each table is, when tables declare their own schema
  * @returns Statements and start warnings
  * @throws OkmError OKM2122 when the counter key would change
  */
@@ -213,7 +240,7 @@ export function counterSteps(
   after: Catalog,
   schema: string,
   createdTables: ReadonlySet<string>,
-  homes: ReadonlyMap<string, string> = new Map(),
+  homes: CounterHomes = { before: () => schema, after: () => schema },
 ): {
   readonly steps: readonly LoweredStep[];
   readonly warnings: readonly SeriesWarning[];
@@ -228,17 +255,9 @@ export function counterSteps(
     seen.add(item.series.name);
     const prior = previous.find((entry) => entry.series.name === item.series.name);
     const users = next.filter((entry) => entry.series.name === item.series.name);
+    const at = placeOf(users, schema, homes.after);
     if (prior === undefined) {
-      steps.push(
-        ...createCounter(
-          item,
-          users,
-          schema,
-          after,
-          !createdTables.has(item.column.identity.parent.name),
-          homes,
-        ),
-      );
+      steps.push(...createCounter(item, users, at, after, !createdTables.has(tableOf(item))));
       continue;
     }
     if (shapeKey(prior.series) !== shapeKey(item.series)) {
@@ -253,8 +272,13 @@ export function counterSteps(
         summary: `Series ${item.series.name} start changed from ${prior.series.start} to ${item.series.start}. Numbers already issued stay.`,
       });
     }
-    if (softKey(prior.series) !== softKey(item.series)) {
-      steps.push(...replaceCounter(item, users, schema, after, homes));
+    const priors = previous.filter((entry) => entry.series.name === item.series.name);
+    const from = placeOf(priors, schema, homes.before);
+    const stays = priors.every((entry) => from.table(tableOf(entry)) === at.table(tableOf(entry)));
+    if (from.counter !== at.counter || !stays) {
+      steps.push(...moveCounter(item, users, priors, from, at, after));
+    } else if (softKey(prior.series) !== softKey(item.series)) {
+      steps.push(...replaceCounter(item, users, at, after));
     }
   }
   const kept = new Set(next.map((item) => item.series.name));
@@ -263,7 +287,7 @@ export function counterSteps(
     if (kept.has(item.series.name) || dropped.has(item.series.name)) continue;
     dropped.add(item.series.name);
     const users = previous.filter((entry) => entry.series.name === item.series.name);
-    steps.push(...dropCounter(item, users, schema, homes));
+    steps.push(...dropCounter(item, users, placeOf(users, schema, homes.before)));
   }
   return { steps, warnings };
 }
@@ -274,7 +298,7 @@ export function counterSteps(
  * @param sequenceName - Sequence name
  * @param table - Owning table
  * @param columnName - Owning column
- * @param schema - Concrete schema name
+ * @param schema - Concrete schema of the table and the sequence. PostgreSQL requires one
  * @returns The statement
  */
 export function ownSequenceStep(
@@ -284,6 +308,22 @@ export function ownSequenceStep(
   schema: string,
 ): LoweredStep {
   const sql = `alter sequence ${qualify(schema, sequenceName)} owned by ${qualify(schema, table)}.${quoteIdent(columnName)}`;
+  return ddlStep(sql, "alter-sequence", "ddl", "ACCESS EXCLUSIVE");
+}
+
+/**
+ * Takes a sequence off its column, so it stays when that table changes schema.
+ *
+ * `if exists` covers a sequence PostgreSQL already moved with its table.
+ */
+export function releaseSequenceStep(sequenceName: string, schema: string): LoweredStep {
+  const sql = `alter sequence if exists ${qualify(schema, sequenceName)} owned by none`;
+  return ddlStep(sql, "alter-sequence", "ddl", "ACCESS EXCLUSIVE");
+}
+
+/** Changes a sequence's schema. It keeps its value, and the defaults that read it. */
+export function moveSequenceStep(sequenceName: string, from: string, to: string): LoweredStep {
+  const sql = `alter sequence if exists ${qualify(from, sequenceName)} set schema ${quoteIdent(to)}`;
   return ddlStep(sql, "alter-sequence", "ddl", "ACCESS EXCLUSIVE");
 }
 
@@ -298,166 +338,209 @@ type SequenceShape = {
   readonly cache?: string;
 };
 
+/** Where one series is: its counter table and function, and each table that uses it. */
+type Place = {
+  readonly counter: string;
+  readonly table: (name: string) => string;
+};
+
+function placeOf(
+  users: readonly SeriesColumn[],
+  schema: string,
+  table: (name: string) => string,
+): Place {
+  const only = users.length === 1 ? users[0] : undefined;
+  return { counter: only === undefined ? schema : table(tableOf(only)), table };
+}
+
+function tableOf(item: SeriesColumn): string {
+  return item.column.identity.parent.name;
+}
+
 function createCounter(
   item: SeriesColumn,
   users: readonly SeriesColumn[],
-  schema: string,
+  at: Place,
   source: Catalog,
   seed: boolean,
-  homes: ReadonlyMap<string, string>,
 ): LoweredStep[] {
   const names = namesOf(item.series, item.column.identity.name);
-  const marker = markerOf(item, names);
   const steps: LoweredStep[] = [
     ddlStep(
-      counterTableSql(item.series, names, schema, source, item.column.identity.parent.name),
+      counterTableSql(item.series, names, at, source, tableOf(item)),
       "create-table",
       "ddl",
       "ACCESS EXCLUSIVE",
     ),
     ddlStep(
-      `revoke all on table ${qualify(schema, names.counter)} from public`,
+      `revoke all on table ${qualify(at.counter, names.counter)} from public`,
       "revoke",
       "ddl",
       "ACCESS EXCLUSIVE",
     ),
-    ddlStep(
-      nextFunctionSql(item.series, names, schema, marker),
-      "replace-function",
-      "ddl",
-      "ACCESS EXCLUSIVE",
-    ),
+    nextStep(item, names, at),
   ];
   for (const user of users) {
     const own = namesOf(user.series, user.column.identity.name);
-    const mark = markerOf(user, own);
-    const at = homes.get(user.column.identity.parent.name) ?? schema;
-    steps.push(
-      ddlStep(
-        assignFunctionSql(
-          user,
-          own,
-          schema,
-          mark,
-          tableColumns(source, user.column.identity.parent.name),
-        ),
-        "replace-function",
-        "ddl",
-        "ACCESS EXCLUSIVE",
-      ),
-    );
-    const trigger = ddlStep(
-      triggerSql(user, own, schema, at),
-      "create-trigger",
+    steps.push(assignStep(user, own, at, source), triggerStep(user, own, at));
+    const index = ddlStep(
+      indexSql(user, own, at.table(tableOf(user))),
+      "create-index",
       "ddl",
-      "SHARE ROW EXCLUSIVE",
+      "SHARE",
     );
-    steps.push(trigger);
-    const index = ddlStep(indexSql(user, own, at), "create-index", "ddl", "SHARE");
     steps.push(index);
   }
-  if (seed) {
-    const at = homes.get((users[0] ?? item).column.identity.parent.name) ?? schema;
-    steps.push(
-      ddlStep(seedSql(item, users, names, schema, at), "seed-counter", "ddl", "ROW SHARE"),
-    );
-  }
-  if (item.series.comment !== undefined) {
-    steps.push(
-      ddlStep(
-        `comment on function ${qualify(schema, names.next)} is ${quoteLiteral(item.series.comment)}`,
-        "comment",
-        "ddl",
-        "SHARE UPDATE EXCLUSIVE",
-      ),
-    );
-  }
+  if (seed)
+    steps.push(ddlStep(seedSql(item, users, names, at), "seed-counter", "ddl", "ROW SHARE"));
+  steps.push(...commentSteps(item, names, at));
   return steps;
+}
+
+function nextStep(item: SeriesColumn, names: Names, at: Place): LoweredStep {
+  return ddlStep(
+    nextFunctionSql(item.series, names, at.counter, markerOf(item, names)),
+    "replace-function",
+    "ddl",
+    "ACCESS EXCLUSIVE",
+  );
+}
+
+function assignStep(user: SeriesColumn, own: Names, at: Place, source: Catalog): LoweredStep {
+  return ddlStep(
+    assignFunctionSql(
+      user,
+      own,
+      at.table(tableOf(user)),
+      at.counter,
+      markerOf(user, own),
+      tableColumns(source, tableOf(user)),
+    ),
+    "replace-function",
+    "ddl",
+    "ACCESS EXCLUSIVE",
+  );
+}
+
+function triggerStep(user: SeriesColumn, own: Names, at: Place): LoweredStep {
+  return ddlStep(
+    triggerSql(user, own, at.table(tableOf(user))),
+    "create-trigger",
+    "ddl",
+    "SHARE ROW EXCLUSIVE",
+  );
+}
+
+function dropTriggerStep(user: SeriesColumn, own: Names, schema: string): LoweredStep {
+  return ddlStep(
+    `drop trigger if exists ${quoteIdent(own.assign)} on ${qualify(schema, tableOf(user))}`,
+    "drop-trigger",
+    "ddl",
+    "ACCESS EXCLUSIVE",
+  );
+}
+
+function dropFunctionStep(schema: string, name: string, args: string): LoweredStep {
+  return ddlStep(
+    `drop function if exists ${qualify(schema, name)}(${args})`,
+    "drop-function",
+    "ddl",
+    "ACCESS EXCLUSIVE",
+  );
+}
+
+function commentSteps(item: SeriesColumn, names: Names, at: Place): LoweredStep[] {
+  if (item.series.comment === undefined) return [];
+  return [
+    ddlStep(
+      `comment on function ${qualify(at.counter, names.next)} is ${quoteLiteral(item.series.comment)}`,
+      "comment",
+      "ddl",
+      "SHARE UPDATE EXCLUSIVE",
+    ),
+  ];
 }
 
 function replaceCounter(
   item: SeriesColumn,
   users: readonly SeriesColumn[],
-  schema: string,
+  at: Place,
   source: Catalog,
-  homes: ReadonlyMap<string, string>,
 ): LoweredStep[] {
   const names = namesOf(item.series, item.column.identity.name);
-  const steps: LoweredStep[] = [
-    ddlStep(
-      nextFunctionSql(item.series, names, schema, markerOf(item, names)),
-      "replace-function",
-      "ddl",
-      "ACCESS EXCLUSIVE",
-    ),
-  ];
+  const steps: LoweredStep[] = [nextStep(item, names, at)];
   for (const user of users) {
     const own = namesOf(user.series, user.column.identity.name);
-    const at = homes.get(user.column.identity.parent.name) ?? schema;
     steps.push(
-      ddlStep(
-        `drop trigger if exists ${quoteIdent(own.assign)} on ${qualify(at, user.column.identity.parent.name)}`,
-        "drop-trigger",
-        "ddl",
-        "ACCESS EXCLUSIVE",
-      ),
-    );
-    steps.push(
-      ddlStep(
-        assignFunctionSql(
-          user,
-          own,
-          schema,
-          markerOf(user, own),
-          tableColumns(source, user.column.identity.parent.name),
-        ),
-        "replace-function",
-        "ddl",
-        "ACCESS EXCLUSIVE",
-      ),
-    );
-    steps.push(
-      ddlStep(triggerSql(user, own, schema, at), "create-trigger", "ddl", "SHARE ROW EXCLUSIVE"),
+      dropTriggerStep(user, own, at.table(tableOf(user))),
+      assignStep(user, own, at, source),
+      triggerStep(user, own, at),
     );
   }
   return steps;
 }
 
-function dropCounter(
+/**
+ * Takes a counter to the schemas its tables are in now.
+ *
+ * The counter table and both functions move, so the numbers and the triggers stay. The function
+ * bodies name each other and the tables with their schema, so they are written again.
+ */
+function moveCounter(
   item: SeriesColumn,
   users: readonly SeriesColumn[],
-  schema: string,
-  homes: ReadonlyMap<string, string>,
+  priors: readonly SeriesColumn[],
+  from: Place,
+  to: Place,
+  source: Catalog,
 ): LoweredStep[] {
+  const names = namesOf(item.series, item.column.identity.name);
   const steps: LoweredStep[] = [];
-  for (const user of users) {
-    const own = namesOf(user.series, user.column.identity.name);
-    const at = homes.get(user.column.identity.parent.name) ?? schema;
+  if (from.counter !== to.counter) {
     steps.push(
-      ddlStep(
-        `drop trigger if exists ${quoteIdent(own.assign)} on ${qualify(at, user.column.identity.parent.name)}`,
-        "drop-trigger",
-        "ddl",
-        "ACCESS EXCLUSIVE",
-      ),
-      ddlStep(
-        `drop function if exists ${qualify(schema, own.assign)}()`,
-        "drop-function",
-        "ddl",
-        "ACCESS EXCLUSIVE",
+      moveStep("table", qualify(from.counter, names.counter), to.counter),
+      moveStep(
+        "function",
+        `${qualify(from.counter, names.next)}(${nextArgs(item.series)})`,
+        to.counter,
       ),
     );
   }
+  steps.push(nextStep(item, names, to), ...commentSteps(item, names, to));
+  for (const user of users) {
+    const own = namesOf(user.series, user.column.identity.name);
+    const prior = priors.find((entry) => tableOf(entry) === tableOf(user));
+    const was = prior === undefined ? undefined : from.table(tableOf(prior));
+    const home = to.table(tableOf(user));
+    if (was !== undefined && was !== home) {
+      steps.push(moveStep("function", `${qualify(was, own.assign)}()`, home));
+    }
+    steps.push(assignStep(user, own, to, source));
+  }
+  return steps;
+}
+
+function moveStep(kind: "table" | "function", object: string, schema: string): LoweredStep {
+  return ddlStep(
+    `alter ${kind} ${object} set schema ${quoteIdent(schema)}`,
+    "set-table-schema",
+    "ddl",
+    "ACCESS EXCLUSIVE",
+  );
+}
+
+function dropCounter(item: SeriesColumn, users: readonly SeriesColumn[], at: Place): LoweredStep[] {
+  const steps: LoweredStep[] = [];
+  for (const user of users) {
+    const own = namesOf(user.series, user.column.identity.name);
+    const home = at.table(tableOf(user));
+    steps.push(dropTriggerStep(user, own, home), dropFunctionStep(home, own.assign, ""));
+  }
   const names = namesOf(item.series);
   steps.push(
+    dropFunctionStep(at.counter, names.next, nextArgs(item.series)),
     ddlStep(
-      `drop function if exists ${qualify(schema, names.next)}(${nextArgs(item.series)})`,
-      "drop-function",
-      "ddl",
-      "ACCESS EXCLUSIVE",
-    ),
-    ddlStep(
-      `drop table if exists ${qualify(schema, names.counter)}`,
+      `drop table if exists ${qualify(at.counter, names.counter)}`,
       "drop-table",
       "ddl",
       "ACCESS EXCLUSIVE",
@@ -497,7 +580,7 @@ function markerOf(item: SeriesColumn, names: Names): Marker {
 function counterTableSql(
   series: SeriesDefinition,
   names: Names,
-  schema: string,
+  at: Place,
   source: Catalog,
   table: string,
 ): string {
@@ -508,9 +591,9 @@ function counterTableSql(
     `${quoteIdent("n")} ${series.as} not null`,
   ];
   const key = [...scope.map((item) => quoteIdent(item.name)), quoteIdent("period")].join(", ");
-  const fks = foreignKeys(series, source, schema, table);
+  const fks = foreignKeys(series, source, at, table);
   const body = [...columns, `primary key (${key})`, ...fks];
-  return `create table ${qualify(schema, names.counter)} (\n  ${body.join(",\n  ")}\n)`;
+  return `create table ${qualify(at.counter, names.counter)} (\n  ${body.join(",\n  ")}\n)`;
 }
 
 function nextArgs(series: SeriesDefinition): string {
@@ -520,7 +603,7 @@ function nextArgs(series: SeriesDefinition): string {
 function foreignKeys(
   series: SeriesDefinition,
   source: Catalog,
-  schema: string,
+  at: Place,
   table: string,
 ): string[] {
   const scope = new Set((series.scope ?? []).map((item) => item.name));
@@ -536,7 +619,7 @@ function foreignKeys(
     const cols = object.definition.columns.map((name) => quoteIdent(name)).join(", ");
     const target = references.columns.map((name) => quoteIdent(name)).join(", ");
     lines.push(
-      `foreign key (${cols}) references ${qualify(schema, targetTable)} (${target}) on delete cascade`,
+      `foreign key (${cols}) references ${qualify(at.table(targetTable), targetTable)} (${target}) on delete cascade`,
     );
   }
   return lines;
@@ -595,6 +678,7 @@ function assignFunctionSql(
   item: SeriesColumn,
   names: Names,
   schema: string,
+  counterSchema: string,
   marker: Marker,
   columns: readonly string[],
 ): string {
@@ -610,7 +694,7 @@ function assignFunctionSql(
   ${guard}
   if NEW.${column} is null then
     ${ready}
-    NEW.${column} := ${qualify(schema, names.next)}(${args});
+    NEW.${column} := ${qualify(counterSchema, names.next)}(${args});
     ${readyEnd(series)}
   end if;
   return NEW;
@@ -620,9 +704,8 @@ language plpgsql security invoker set search_path = pg_catalog, public
 as ${dollarQuote(body)}`;
 }
 
-/** The trigger on the table in `at`, calling the assign function in `schema`. */
-function triggerSql(item: SeriesColumn, names: Names, schema: string, at: string): string {
-  return `create trigger ${quoteIdent(names.assign)} before insert or update on ${qualify(at, item.column.identity.parent.name)} for each row execute function ${qualify(schema, names.assign)}()`;
+function triggerSql(item: SeriesColumn, names: Names, schema: string): string {
+  return `create trigger ${quoteIdent(names.assign)} before insert or update on ${qualify(schema, item.column.identity.parent.name)} for each row execute function ${qualify(schema, names.assign)}()`;
 }
 
 function indexSql(item: SeriesColumn, names: Names, schema: string): string {
@@ -639,12 +722,11 @@ function seedSql(
   item: SeriesColumn,
   users: readonly SeriesColumn[],
   names: Names,
-  schema: string,
-  at: string,
+  at: Place,
 ): string {
   const series = item.series;
   const user = users[0] ?? item;
-  const table = qualify(at, user.column.identity.parent.name);
+  const table = qualify(at.table(tableOf(user)), tableOf(user));
   const number = quoteIdent(user.column.identity.name);
   const scope = series.scope ?? [];
   const cols = [
@@ -658,7 +740,7 @@ function seedSql(
   const conflict = [...scope.map((entry) => quoteIdent(entry.name)), quoteIdent("period")].join(
     ", ",
   );
-  return `insert into ${qualify(schema, names.counter)} (${cols.join(", ")}) select ${selected.join(", ")} from ${table} where ${number} is not null group by ${group} on conflict (${conflict}) do update set ${quoteIdent("n")} = greatest(${quoteIdent(names.counter)}.${quoteIdent("n")}, excluded.${quoteIdent("n")})`;
+  return `insert into ${qualify(at.counter, names.counter)} (${cols.join(", ")}) select ${selected.join(", ")} from ${table} where ${number} is not null group by ${group} on conflict (${conflict}) do update set ${quoteIdent("n")} = greatest(${quoteIdent(names.counter)}.${quoteIdent("n")}, excluded.${quoteIdent("n")})`;
 }
 
 function moveGuard(series: SeriesDefinition, column: string): string {
@@ -856,14 +938,6 @@ function rank(dataType: string): number {
   if (dataType === "smallint") return 0;
   if (dataType === "integer") return 1;
   return 2;
-}
-
-function nextvalName(expression: string): string | undefined {
-  const match = /nextval\('([^']+)'::regclass\)/.exec(expression);
-  const name = match?.[1];
-  if (name === undefined) return undefined;
-  const dot = name.lastIndexOf(".");
-  return dot < 0 ? name : name.slice(dot + 1);
 }
 
 /**

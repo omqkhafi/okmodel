@@ -44,11 +44,14 @@ How to deploy and rollback a release
 | `match` | Query |
 | --- | --- |
 | `natural` | `websearch_to_tsquery`. The default. Unquoted words are combined with AND. |
-| `all-words` | `plainto_tsquery`. |
+| `any-word` | `plainto_tsquery` with `&` replaced by `\|`. At least one of the words. Quotes and minus are ignored. |
+| `all-words` | `plainto_tsquery`. Every word. |
 | `phrase` | `phraseto_tsquery`. |
 | `advanced` | `to_tsquery`. Raw syntax. A syntax error in that query is OKM1120. Other syntax errors stay a driver error. |
 
-`language` is a text search language such as `english`. Leave it out for the database default. Pass the language the vector was built with: a query in another language stems the words differently from the stored vector, so a word can miss. A well-formed name that Postgres does not know as a language reaches the server and comes back as a driver error. When the table has more than one search column, name it with `in`. The error lists the names. `{ mode, config }` is not accepted. Ranking is `ts_rank`. `relevance(query, { rank: "cover" })` is `ts_rank_cd` of the same query. `matches` and `relevance` take the same `{ match, language }`. The clauses are [Where operators](/docs/queries/where-operators#search-and-similarity).
+`language` is a text search language such as `english`. Leave it out for the database default. Pass the language the vector was built with: a query in another language stems the words differently from the stored vector, so a word can miss. A well-formed name that Postgres does not know as a language reaches the server and comes back as a driver error. When the table has more than one search column, name it with `in`. The error lists the names. `{ mode, config }` is not accepted. Ranking is `ts_rank`. `relevance(query, { rank: "cover" })` is `ts_rank_cd` of the same query. Every matching row is ranked, and `any-word` can match many more rows than the other modes. With `any-word`, the default rank puts a row with more of the words first, while `cover` may not. `matches` and `relevance` take the same `{ match, language }`. The clauses are [Where operators](/docs/queries/where-operators#search-and-similarity).
+
+On the [read-only client](/docs/operate/read-only-client#search), `search` needs the reporting role to hold the vector. A generated `tsvector` is granted to it when it holds every column the expression reads, so write those columns as handles (`${c.title}`), not as text. See [visibility](/docs/schema/visibility#the-reporting-role-and-a-generated-tsvector).
 
 `headline(column, matches(query), options?)` is `ts_headline` of that same configuration and the same tsquery. Leave `language` off and the configuration is `current_setting('default_text_search_config')`, which is what the query function reads. Options are `startSel`, `stopSel`, `maxWords`, `minWords`, and `maxFragments`. The options string is one bound parameter. `ts_headline` does not escape the document text, so the snippet is not safe HTML. Escape it before you insert it into a page.
 
@@ -156,7 +159,7 @@ export async function ranked(url: string): Promise<void> {
     { title: "Deploy rollback guide" },
     { title: "Deploy only" },
   ]);
-  for (const match of ["natural", "all-words", "phrase", "advanced"] as const) {
+  for (const match of ["natural", "any-word", "all-words", "phrase", "advanced"] as const) {
     const text = match === "advanced" ? "deploy & rollback" : "deploy rollback";
     const rows = await db.pages.find({ search: { for: text, match, language: "english" }, limit: 20 }); // [!code focus]
     console.log(match, rows.length);
@@ -180,6 +183,7 @@ export async function ranked(url: string): Promise<void> {
 
 ```text title="search.out"
 natural 2
+any-word 3
 all-words 2
 phrase 1
 advanced 2

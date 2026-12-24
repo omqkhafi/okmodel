@@ -660,7 +660,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"body\"\nfrom \"public\".\"pages\" t\nwhere t.\"body\" @@ websearch_to_tsquery($1)\norder by ts_rank(t.\"body\", websearch_to_tsquery($2)) desc, t.\"id\" asc nulls last\nlimit $3",
+        "text": "select t.\"id\", t.\"title\", t.\"body\"\nfrom \"public\".\"pages\" t\nwhere t.\"body\" @@ websearch_to_tsquery($1)\norder by ts_rank(t.\"body\", (select websearch_to_tsquery($2))) desc, t.\"id\" asc nulls last\nlimit $3",
         "params": [
           "deploy rollback",
           "deploy rollback",
@@ -2946,7 +2946,7 @@
             "kind": "create-extension",
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
-            "sql": "create extension \"btree_gist\" schema \"public\";"
+            "sql": "create extension if not exists \"btree_gist\" schema \"public\";"
           },
           {
             "class": "expand",
@@ -3155,7 +3155,7 @@
             "kind": "create-extension",
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
-            "sql": "create extension \"citext\" schema \"public\";"
+            "sql": "create extension if not exists \"citext\" schema \"public\";"
           },
           {
             "class": "expand",

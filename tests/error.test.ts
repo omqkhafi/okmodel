@@ -237,6 +237,7 @@ const SPEC_CODES = [
   "OKM2130",
   "OKM2132",
   "OKM2133",
+  "OKM2134",
   "OKM2213",
   "OKM2121",
   "OKM2122",

@@ -120,6 +120,180 @@ export async function rememberExtensionSchema(
   await connection.execute(text);
 }
 
+/** What a run expects of one extension that may already be installed. */
+export type ExpectedExtension = {
+  readonly name: string;
+  /** Schema it ends in. Absent when no statement names one. */
+  readonly schema?: string;
+  /** Version it ends at. Only an exact pin is compared. */
+  readonly version?: string;
+  /** The run has a `SET SCHEMA` step, which the owner can execute. */
+  readonly moves?: boolean;
+  /** The run has an `UPDATE TO` step, which the owner can execute. */
+  readonly updates?: boolean;
+};
+
+/**
+ * The extensions a catalog declares, for a run that plans from the live database.
+ * The planner writes the move and the upgrade, so the owner can run both.
+ *
+ * @param catalog - Declared catalog
+ * @returns One entry for each extension record
+ */
+export function declaredExtensionState(catalog: Catalog): readonly ExpectedExtension[] {
+  return installedState(catalog).map((item) => ({
+    ...item,
+    moves: true,
+    updates: true,
+  }));
+}
+
+/**
+ * The extensions a snapshot installs. A snapshot has no move or upgrade step.
+ *
+ * @param catalog - Snapshot catalog
+ * @returns One entry for each extension record
+ */
+export function installedState(catalog: Catalog): readonly ExpectedExtension[] {
+  return catalog.objects.flatMap((object) => {
+    if (object.kind !== "extension") return [];
+    const { schema, version } = object.definition;
+    return [
+      {
+        name: object.identity.name,
+        schema,
+        ...(version === undefined ? {} : { version }),
+      },
+    ];
+  });
+}
+
+/**
+ * Where the pending statements leave each extension they name.
+ *
+ * A dropped extension is left out, as is a later create of it: the drop
+ * removes the installed one first.
+ *
+ * @param statements - Pending statement text, in order
+ * @returns One entry for each extension the statements create or alter
+ */
+export function pendingExtensionState(statements: readonly string[]): readonly ExpectedExtension[] {
+  const found = new Map<string, ExpectedExtension>();
+  const dropped = new Set<string>();
+  for (const sql of statements) {
+    const statement = extensionStatement(sql);
+    if (statement === undefined || statement.kind === "other") continue;
+    if (statement.kind === "drop") {
+      for (const name of statement.names) {
+        dropped.add(name);
+        found.delete(name);
+      }
+      continue;
+    }
+    const name = statement.name;
+    if (dropped.has(name)) continue;
+    const before = found.get(name) ?? { name };
+    if (statement.kind === "create") {
+      const version = /\sversion\s+'([^']*)'/i.exec(sql)?.[1];
+      found.set(name, {
+        ...before,
+        ...(statement.schema === undefined ? {} : { schema: statement.schema }),
+        ...(version === undefined ? {} : { version }),
+      });
+    } else if (statement.kind === "set-schema") {
+      found.set(name, { ...before, schema: statement.schema, moves: true });
+    } else {
+      found.set(name, { ...before, version: statement.version, updates: true });
+    }
+  }
+  return [...found.values()];
+}
+
+/**
+ * Refuses an installed extension that differs from what the run expects, and
+ * that the run cannot change.
+ *
+ * `CREATE EXTENSION IF NOT EXISTS` leaves an installed extension where it is,
+ * so this runs before any statement. An extension that is not installed is
+ * skipped. A difference passes when the run has the step for it and the
+ * migration role can execute that step. An upgrade needs the extension's owner.
+ * A move also needs the owner of each type and function in it: a trusted
+ * extension a NOSUPERUSER created has members the bootstrap superuser owns.
+ *
+ * @param runner - Pool or connection
+ * @param expected - Extensions the run creates, alters, or declares
+ * @param migrationRole - Role that runs the statements. The connected role when
+ *   it is unset or does not exist yet
+ * @throws OkmError OKM1814
+ */
+export async function assertInstalledExtensions(
+  runner: SqlRunner,
+  expected: readonly ExpectedExtension[],
+  migrationRole?: string,
+): Promise<void> {
+  if (expected.length === 0) return;
+  const placeholders = expected.map((_, index) => `$${String(index + 2)}`).join(", ");
+  const listed = await runner.execute(
+    `with run_as as (
+       select coalesce((select rolname from pg_roles where rolname = $1), current_user) as name
+     )
+     select e.extname, n.nspname, e.extversion, pg_get_userbyid(e.extowner),
+            pg_has_role(run_as.name, e.extowner, 'USAGE')::text,
+            (not exists (
+              select 1
+                from pg_depend d
+                left join pg_type t on d.classid = 'pg_type'::regclass and t.oid = d.objid
+                left join pg_proc p on d.classid = 'pg_proc'::regclass and p.oid = d.objid
+               where d.refclassid = 'pg_extension'::regclass and d.refobjid = e.oid
+                 and d.deptype = 'e'
+                 and not pg_has_role(run_as.name, coalesce(t.typowner, p.proowner), 'USAGE')
+            ))::text
+       from pg_extension e
+       join pg_namespace n on n.oid = e.extnamespace
+      cross join run_as
+      where e.extname in (${placeholders})
+      order by e.extname`,
+    [migrationRole ?? null, ...expected.map((item) => item.name)],
+  );
+  for (const row of listed.rows) {
+    const name = text(row[0]);
+    const schema = text(row[1]);
+    const version = text(row[2]);
+    const owner = text(row[3]);
+    const owns = flag(row[4]);
+    const wanted = expected.find((item) => item.name === name);
+    if (wanted === undefined) continue;
+    if (
+      wanted.schema !== undefined &&
+      wanted.schema !== schema &&
+      !(owns && flag(row[5]) && wanted.moves)
+    ) {
+      const mover = owns ? "a superuser" : `its owner ${owner}`;
+      throw new OkmError(
+        "OKM1814",
+        `Extension ${name} is in schema ${schema}, and the schema declares it in ${wanted.schema}. Nothing was changed.`,
+        {
+          fix: {
+            summary: `Declare extension(${JSON.stringify(name)}, { namespace: ${JSON.stringify(schema)} }), or have ${mover} move it: alter extension ${quoteIdent(name)} set schema ${quoteIdent(wanted.schema)}.`,
+          },
+        },
+      );
+    }
+    const pin = wanted.version;
+    if (isExactVersion(pin) && pin !== version && !(owns && wanted.updates)) {
+      throw new OkmError(
+        "OKM1814",
+        `Extension ${name} is at version ${version}, and the schema declares ${pin}. Nothing was changed.`,
+        {
+          fix: {
+            summary: `Declare version ${JSON.stringify(version)} or no version, or have its owner ${owner} change it: alter extension ${quoteIdent(name)} update to ${quoteLiteral(pin)}.`,
+          },
+        },
+      );
+    }
+  }
+}
+
 /** One statement that creates, drops, or alters an extension. */
 export type ExtensionStatement =
   | { readonly kind: "create"; readonly name: string; readonly schema?: string }
@@ -129,7 +303,11 @@ export type ExtensionStatement =
       readonly ifExists: boolean;
       readonly cascade: boolean;
     }
-  | { readonly kind: "set-schema"; readonly name: string; readonly schema: string }
+  | {
+      readonly kind: "set-schema";
+      readonly name: string;
+      readonly schema: string;
+    }
   | { readonly kind: "update"; readonly name: string; readonly version: string }
   | { readonly kind: "other"; readonly name: string };
 
@@ -254,7 +432,9 @@ export async function assertExtensionsAvailable(
       throw new OkmError(
         "OKM1811",
         `Extension ${name} is not available on the server. Nothing was changed.`,
-        { fix: { summary: "Install the extension, or remove the declaration." } },
+        {
+          fix: { summary: "Install the extension, or remove the declaration." },
+        },
       );
     }
   }
@@ -264,7 +444,9 @@ export async function assertExtensionsAvailable(
       throw new OkmError(
         "OKM1811",
         `Extension ${update.name} is not available on the server. Nothing was changed.`,
-        { fix: { summary: "Install the extension, or remove the declaration." } },
+        {
+          fix: { summary: "Install the extension, or remove the declaration." },
+        },
       );
     }
     const installed = await installedVersion(connection, update.name);
@@ -363,7 +545,11 @@ function alterExtension(
   }
   steps.push(
     ...requireLowered(
-      dialect.lower({ op: "update-extension", name: after.identity.name, version: next }),
+      dialect.lower({
+        op: "update-extension",
+        name: after.identity.name,
+        version: next,
+      }),
     ),
   );
   return steps;
@@ -531,5 +717,8 @@ export function hnswSharedMemory(sqlstate: string | undefined, sql: string): str
 export function refuseHnswMemory(sqlstate: string | undefined, sql: string): void {
   const hint = hnswSharedMemory(sqlstate, sql);
   if (hint === undefined) return;
-  throw new OkmError("OKM2208", hint, { kind: "unavailable", fix: { summary: hint } });
+  throw new OkmError("OKM2208", hint, {
+    kind: "unavailable",
+    fix: { summary: hint },
+  });
 }

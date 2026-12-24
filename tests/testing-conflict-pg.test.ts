@@ -30,6 +30,8 @@ postgresTest(
       if (available.length > 0) {
         await admin.unsafe("create extension citext");
         await admin.unsafe("create table keep (id int primary key)");
+        await admin.unsafe("create table uses_citext (email citext)");
+        await admin.unsafe("insert into uses_citext (email) values ('a@b.c')");
         const app = schema({
           tables: [table("notes", { id: t.integer().primaryKey(), email: t.citext() })],
           extensions: [extension("citext")],
@@ -52,6 +54,14 @@ postgresTest(
         }
         const kept = await admin<{ n: string }[]>`select id::text as n from keep`;
         expect(kept).toHaveLength(0);
+        const installed = await admin<{ n: string }[]>`
+          select extname as n from pg_extension where extname = 'citext'
+        `;
+        expect(installed).toHaveLength(1);
+        const used = await admin<{ email: string }[]>`select email from uses_citext`;
+        expect(used.map((row) => row.email)).toEqual(["a@b.c"]);
+        const created = await admin<{ n: string | null }[]>`select to_regclass('notes')::text as n`;
+        expect(created[0]?.n).toBeNull();
       }
 
       const notes = schema({

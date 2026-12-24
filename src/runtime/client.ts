@@ -1478,6 +1478,8 @@ export function readHandle(
         (await (paramLimitModule ??= import("./param-limit.js"))).refuseParamLimit(params.length);
       }
       if (session.q !== undefined) {
+        // Not awaited here: it maps and logs its own failure, and this `catch` would log it twice.
+        // oxlint-disable-next-line typescript/return-await
         return (await (session.q as QueryCarrier)["~query"]()).runObservedRead(
           session,
           table,

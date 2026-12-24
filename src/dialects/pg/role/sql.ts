@@ -59,6 +59,23 @@ export function columnPrivilege(name: string, columns: readonly string[]): strin
 }
 
 /**
+ * Reads a column privilege such as `SELECT(email,name)`.
+ *
+ * @param privilege - Privilege string of a grant
+ * @returns The keyword and the SQL names, or `undefined` for a whole-object privilege
+ */
+export function columnList(
+  privilege: string,
+): { readonly base: string; readonly columns: readonly string[] } | undefined {
+  const match = COLUMN_PRIVILEGE.exec(privilege);
+  if (match === null) return undefined;
+  return {
+    base: (match[1] ?? "").toUpperCase(),
+    columns: (match[2] ?? "").split(",").filter((name) => name.length > 0),
+  };
+}
+
+/**
  * Diffs role, grant, and default-privilege objects into SQL.
  *
  * A role is created only when it is managed and absent. It is altered only
@@ -66,11 +83,16 @@ export function columnPrivilege(name: string, columns: readonly string[]): strin
  * privileges are revoked and granted. None of the statements use
  * `IF NOT EXISTS`.
  *
+ * A column list is granted in part, with no revoke, in two cases: a listed
+ * column is dropped and added by this plan, which takes its privilege with
+ * it, and the list only gains generated `tsvector` columns.
+ *
  * @param before - Previous catalog objects
  * @param after - Next catalog objects
  * @param schema - Concrete schema name
  * @param recreated - Identity keys this plan drops and creates. Postgres drops
- * grants with the object, so those grants are issued again after it exists
+ * grants with the object, columns included, so those grants are issued again
+ * after it exists
  * @returns Statements in three groups
  */
 export function privilegeSql(
@@ -88,9 +110,45 @@ export function privilegeSql(
   const roles: PrivilegeStatement[] = [];
   const defaults: PrivilegeStatement[] = [];
   const grant: PrivilegeStatement[] = [];
+  const lists = columnGrantsBy(before);
+  const vectors = new Set(
+    after.flatMap((object) =>
+      object.kind === "column" &&
+      object.definition.generated !== undefined &&
+      object.definition.dataType === "tsvector"
+        ? [identityKey(object.identity)]
+        : [],
+    ),
+  );
+  /** For a column grant that can be issued in part: the columns the role lacks. */
+  const partial = (object: GrantObject): readonly string[] | undefined => {
+    const list = columnList(object.identity.privilege);
+    const target = object.identity.object;
+    const table = grantTargetKey(target);
+    if (list === undefined || table === undefined || recreated.has(table)) return undefined;
+    const held = lists.get(listKey(object, list.base));
+    if (held === undefined || !held.every((name) => list.columns.includes(name))) return undefined;
+    const keyOf = (name: string): string =>
+      identityKey({
+        kind: "column",
+        parent: { namespace: target.namespace, name: target.name },
+        name,
+      });
+    const added = list.columns.filter((name) => !held.includes(name));
+    if (!added.every((name) => vectors.has(keyOf(name)))) return undefined;
+    return list.columns.filter((name) => added.includes(name) || recreated.has(keyOf(name)));
+  };
+  const widened = new Set<string>();
+  for (const object of afterBy.values()) {
+    if (object.kind !== "grant" || partial(object) === undefined) continue;
+    const list = columnList(object.identity.privilege);
+    if (list !== undefined) widened.add(listKey(object, list.base));
+  }
   for (const [key, object] of beforeBy) {
     if (afterBy.has(key)) continue;
     if (object.kind === "grant") {
+      const list = columnList(object.identity.privilege);
+      if (list !== undefined && widened.has(listKey(object, list.base))) continue;
       const role = object.identity.role;
       if (role === "public") continue;
       if (!managedNames.has(role)) continue;
@@ -118,6 +176,16 @@ export function privilegeSql(
       continue;
     }
     if (object.kind === "grant") {
+      const missing = partial(object);
+      if (missing !== undefined) {
+        const list = columnList(object.identity.privilege);
+        if (missing.length > 0 && list !== undefined) {
+          const only = columnPrivilege(list.base, missing);
+          const part = { ...object, identity: { ...object.identity, privilege: only } };
+          grant.push({ sql: grantStatement(part, schema, false), kind: "grant" });
+        }
+        continue;
+      }
       const target = grantTargetKey(object.identity.object);
       if (previous !== undefined && (target === undefined || !recreated.has(target))) continue;
       const tighten = tightenColumnSelect(object, after, schema);
@@ -182,6 +250,24 @@ function index(objects: readonly CatalogObject[]): Map<string, CatalogObject> {
       continue;
     }
     by.set(identityKey(object.identity), object);
+  }
+  return by;
+}
+
+/** One role, object, and keyword: the lists that replace one another. */
+function listKey(object: GrantObject, base: string): string {
+  const { role, object: target } = object.identity;
+  const namespace =
+    target.namespace.form === "static" ? target.namespace.name : target.namespace.pattern;
+  return [role, target.kind, namespace, target.name, base].join("\0");
+}
+
+function columnGrantsBy(objects: readonly CatalogObject[]): ReadonlyMap<string, readonly string[]> {
+  const by = new Map<string, readonly string[]>();
+  for (const object of objects) {
+    if (object.kind !== "grant") continue;
+    const list = columnList(object.identity.privilege);
+    if (list !== undefined) by.set(listKey(object, list.base), list.columns);
   }
   return by;
 }

@@ -59,6 +59,20 @@ async function withDatabase<T>(fn: (url: string) => Promise<T>): Promise<T> {
   }
 }
 
+/** The schemas that hold a function called `name`. */
+async function functionsNamed(url: string, name: string): Promise<readonly string[]> {
+  const sql = openPostgres(url);
+  try {
+    const rows = await sql.unsafe<{ schema: string }[]>(
+      `select n.nspname as schema from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where p.proname = '${name}' order by 1`,
+    );
+    return rows.map((row) => row.schema);
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
 /** Inserts into each table, updates, and reads what the trigger wrote. */
 async function fires(url: string, tables: readonly string[]): Promise<void> {
   const sql = openPostgres(url);
@@ -200,6 +214,76 @@ postgresTest(
           expect((await project.run("push")).out).toContain("no changes");
           await fires(url, ["public.notes_public"]);
         }
+      });
+    });
+  },
+  300_000,
+);
+
+postgresTest(
+  gate,
+  "a function moved from oke to public takes one migration, and push settles",
+  async () => {
+    await withDatabase(async (url) => {
+      await withLoopProject(url, program("oke", ["public"]), async (project) => {
+        const must = async (...argv: string[]): Promise<string> => {
+          const ran = await project.run(...argv);
+          if (ran.status !== 0) throw new Error(`${argv.join(" ")}\n${ran.out}`);
+          return ran.out;
+        };
+        await must("generate", "init");
+        await must("migrate", "apply");
+        project.write(program("public", ["public"]));
+        await must("generate", "move", "--ack", "OKM1515=the function moves");
+        await must("migrate", "apply");
+        await must("check");
+        await must("push");
+        expect(await must("push")).toContain("no changes");
+      });
+      await fires(url, ["public.notes_public"]);
+      expect(await functionsNamed(url, "touch")).toEqual(["public"]);
+    });
+  },
+  300_000,
+);
+
+postgresTest(
+  gate,
+  "a function written by hand in another schema is reported and never dropped",
+  async () => {
+    await withDatabase(async (url) => {
+      await withLoopProject(url, program("public", ["public"]), async (project) => {
+        const must = async (...argv: string[]): Promise<string> => {
+          const ran = await project.run(...argv);
+          if (ran.status !== 0) throw new Error(`${argv.join(" ")}\n${ran.out}`);
+          return ran.out;
+        };
+        await must("generate", "init");
+        await must("migrate", "apply");
+        const db = openPostgres(url);
+        try {
+          await db.unsafe("create schema other");
+          await db.unsafe(
+            "create function other.stamp() returns trigger language plpgsql as 'begin return new; end'",
+          );
+          await db.unsafe(
+            "create trigger by_hand before insert on notes_public for each row execute function other.stamp()",
+          );
+        } finally {
+          await db.end({ timeout: 5 });
+        }
+        const checked = await project.run("check");
+        expect(checked.status).not.toBe(0);
+        expect(checked.out).toContain("Trigger by_hand on notes_public calls other.stamp()");
+        expect(checked.out).not.toContain("drop function");
+        expect((await project.run("generate", "again")).out).not.toContain("stamp");
+        expect(await functionsNamed(url, "stamp")).toEqual(["other"]);
+        const preview = await must("push", "--dry-run");
+        expect(preview).not.toContain("drop function");
+        await must("push");
+        expect(await functionsNamed(url, "stamp")).toEqual(["other"]);
+        await must("check");
+        expect(await must("push")).toContain("no changes");
       });
     });
   },

@@ -37,7 +37,14 @@ import {
 import { assertSupported } from "../capabilities/check.js";
 import { POSTGRES_FEATURES } from "../capabilities/postgres.js";
 import { featuresUsed } from "../capabilities/used.js";
-import { assertExtensionsAvailable, extensionSchemaPath } from "./extensions.js";
+import {
+  assertExtensionsAvailable,
+  assertInstalledExtensions,
+  declaredExtensionState,
+  extensionSchemaPath,
+  installedState,
+  pendingExtensionState,
+} from "./extensions.js";
 import {
   assertTemporalKeysAvailable,
   assertUuidV7Available,
@@ -83,6 +90,7 @@ import {
   catalogQuery,
   invalidIndexReport,
   liveIntrospectOptions,
+  omitUndeclaredFunctions,
   sealAuthored,
   sealStoredChecks,
   unmanagedComments,
@@ -157,7 +165,7 @@ export type ApplyRequest = {
   readonly lockWaitMs?: number;
   readonly migrations: readonly StoredMigration[];
   /**
-   * Keys of a signed session. Apply makes `okm_session_keys` hold exactly these rows.
+   * Keys of a signed session. Apply and push make `okm_session_keys` hold exactly these rows.
    * Unset for a schema that is not signed.
    */
   readonly sessionKeys?: readonly SessionKeyRow[];
@@ -460,13 +468,14 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     await assertUuidV7Available(connection, request.migrations);
     await assertVirtualAvailable(connection, request.migrations);
     await assertTemporalKeysAvailable(connection, request.migrations);
-    await enterCatalogSchema(connection, request.schema ?? "public");
     await assertLedgerTables(connection, concreteSchema(request));
     await assertNoForeignLedger(connection, request);
     const state =
       request.snapshot === undefined
         ? undefined
         : await targetState(connection, concreteSchema(request));
+    await assertPendingExtensions(connection, request, state?.kind);
+    await enterCatalogSchema(connection, request.schema ?? "public");
     if (request.snapshot !== undefined && state !== undefined) {
       if (state.kind === "empty") {
         return await provisionEmpty(connection, request, session);
@@ -774,7 +783,9 @@ async function runResolved(
  * snapshot recorded it (D345). A comment OKM did not write stays.
  *
  * Declared `reference` rows are inserted when their key is missing, by the
- * function apply uses, with or without a plan to run.
+ * function apply uses, with or without a plan to run. The keys of a signed
+ * session are written the same way, so changing only the key list and pushing
+ * works.
  *
  * `--dry-run` plans the same way, runs the same refusals that need no write,
  * and stops. It creates no schema or ledger table and re-stamps nothing.
@@ -822,6 +833,7 @@ export async function pushProjectResult(
     commentAuthority: head.previous,
     renames: head.renames,
     tenancy: head.tenancy,
+    ...(head.sessionKeys !== undefined ? { sessionKeys: head.sessionKeys } : {}),
     catalogHash,
     ...(config.roles !== undefined
       ? {
@@ -884,6 +896,8 @@ type PushRequest = {
   readonly dryRun?: boolean;
   /** The tenancy to record in `okm_meta` when the push succeeds, for `okm pull`. */
   readonly tenancy?: TenancyRecord;
+  /** Keys of a signed session, as on {@link ApplyRequest}. Unset for a schema that is not signed. */
+  readonly sessionKeys?: readonly SessionKeyRow[];
 };
 
 /**
@@ -930,6 +944,11 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     const session: { setRole?: string } = {};
     const schema = request.schema ?? "public";
     const dryRun = request.dryRun === true;
+    await assertInstalledExtensions(
+      connection,
+      declaredExtensionState(request.after),
+      request.migrationRole,
+    );
     if (dryRun) {
       if (schema !== "public") await connection.execute(`set search_path to ${quoteIdent(schema)}`);
     } else {
@@ -964,7 +983,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       if (searchPath !== undefined) await sql.unsafe(`set search_path to ${searchPath}`);
       const sealed = await sealAuthored(runner, request.after);
       const unpulled = unpulledKeys(request.unpulled);
-      const { live, author } = omitRetired(
+      const { live: read, author } = omitRetired(
         await sealStoredChecks(
           runner,
           await introspectNamespaces(
@@ -982,6 +1001,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         sealed,
         await readRetired((text) => sql.unsafe(text), catalogNamespaces(sealed, schema)),
       );
+      const { live } = omitUndeclaredFunctions(read, author, request.commentAuthority, schema);
       const invalid = await invalidIndexReport(runner, catalogNamespaces(sealed, schema));
       if (invalid.length > 0) {
         throw new OkmError("OKM1520", invalid.join("\n"), {
@@ -1027,6 +1047,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         request.catalogHash,
         concreteSchema(request),
       );
+      await syncPushKeys(connection, request, session);
       await grantMetaReaders(
         connection,
         request.appRole,
@@ -1119,6 +1140,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       session,
     );
     await insertReference(connection, request.reference, request);
+    await syncPushKeys(connection, request, session);
     await recordTenancy(connection, schema, request.tenancy);
     await grantMetaReaders(
       connection,
@@ -1139,6 +1161,26 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     if (clean) await finishQuiet(() => connection.release());
     await finishQuiet(() => pool.close());
   }
+}
+
+/**
+ * Writes the signing keys as the migration role, which owns the key table.
+ *
+ * A push with no steps has not assumed that role yet. An unsigned schema sends nothing.
+ *
+ * @param connection - Locked push connection
+ * @param request - The push
+ * @param session - Role already assumed
+ */
+async function syncPushKeys(
+  connection: DriverConnection,
+  request: PushRequest,
+  session: { setRole?: string },
+): Promise<void> {
+  if (request.sessionKeys === undefined) return;
+  // No migrations: the role DDL of this run, if any, is already done.
+  await prepareMigrationRole(connection, { ...request, migrations: [] }, session);
+  await syncSessionKeys(connection, concreteSchema(request), request.sessionKeys);
 }
 
 function tenancyField(
@@ -1923,6 +1965,41 @@ async function provisionEmpty(
     await dropEmptyBootstrapTables(connection, schema).catch(() => undefined);
     throw error;
   }
+}
+
+/**
+ * Compares the installed extensions with what this run leaves behind: the
+ * snapshot on an empty target, the pending statements otherwise. A target that
+ * is refused for its shape is left to that refusal.
+ *
+ * @param connection - Locked connection
+ * @param request - The run
+ * @param shape - Target shape, read when the run has a snapshot
+ */
+async function assertPendingExtensions(
+  connection: DriverConnection,
+  request: ApplyRequest,
+  shape: TargetShape["kind"] | undefined,
+): Promise<void> {
+  if (shape === "occupied" || shape === "interrupted") return;
+  if (shape === "empty" && request.snapshot !== undefined) {
+    const expected = installedState(request.snapshot.catalog);
+    await assertInstalledExtensions(connection, expected, request.migrationRole);
+    return;
+  }
+  if (request.snapshot?.only === true) return;
+  const history = await readHistory(connection, concreteSchema(request), true);
+  const done = expandProvisioned(request.migrations, history.done, history.ids);
+  const pending = request.migrations.flatMap((migration) =>
+    migration.steps.flatMap((step, index) =>
+      done.has(`${migration.id}:${String(index)}`) ? [] : [step.sql],
+    ),
+  );
+  await assertInstalledExtensions(
+    connection,
+    pendingExtensionState(pending),
+    request.migrationRole,
+  );
 }
 
 /**
