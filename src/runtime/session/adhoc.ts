@@ -5,6 +5,9 @@
  * parameter forces the extended protocol, so the server parses one command and refuses a second
  * one: with the simple protocol `select 1; commit; insert ...` would run all three. The unit is
  * `READ ONLY`, runs as the session role with its settings, and ends in `ROLLBACK`.
+ *
+ * A column or composite tenancy filters in the client, which cannot filter a text. There the
+ * statement runs only on `unscoped(reason)`, which asked for every tenant.
  * See decision:a-read-only-client-runs-every-unit-read-only.
  *
  * This module is a lazy chunk. A client that never calls `adhoc` does not load it.
@@ -23,7 +26,9 @@ import { closedKeys, refuseValue } from "../../contracts/option.js";
 import type { AdhocResult } from "../types.js";
 import { bare, settleCall, type Session } from "../client.js";
 import { unitRunner } from "../commit-clear.js";
-import { mapScopeError, preludeOf } from "../tenancy/scope-pool.js";
+import { runSafety, safetyInstalled } from "../safety-hook.js";
+import { refuseHatch } from "../tenancy/refuse.js";
+import { mapScopeError, preludeOf, type Tenant } from "../tenancy/scope-pool.js";
 import { ReadOnlyRoleError } from "./read-only-check.js";
 
 const DEFAULT_LIMIT = 1000;
@@ -40,6 +45,8 @@ const REFUSED = new Set(["42601", "0A000", "25006"]);
  * @param options - `{ limit }`, 1000 rows when absent
  * @param required - Throws OKM1709 when the client skipped a required `with()`
  * @returns Column names, rows, and whether the limit cut them
+ * @throws OKM1702 on a column or composite tenancy when the client is not `unscoped(reason)`
+ * @throws OKM1703 there, when a table is declared `unscoped: false`
  */
 export async function adhoc(
   held: object,
@@ -60,23 +67,36 @@ export async function adhoc(
     });
   }
   const tenancy = session.schema.tenancy;
-  if (tenancy !== undefined && tenancy.strategy !== "rls") {
-    throw new OkmError("OKM1702", "adhoc() on a column tenancy would read every tenant.", {
-      fix: { summary: 'Use tenancy strategy "rls", so the database filters the statement.' },
-    });
+  const rls = tenancy?.strategy === "rls";
+  const scope = session.scope as Tenant | undefined;
+  const unscoped = scope !== undefined && "unscoped" in scope ? scope.unscoped : undefined;
+  if (tenancy !== undefined && !rls) {
+    if (unscoped === undefined) {
+      throw new OkmError("OKM1702", "adhoc() on a column tenancy cannot be held to one tenant.", {
+        fix: {
+          summary:
+            "Call adhoc() on unscoped(reason) to read every tenant, or use rlsTenancy, so the database filters the statement.",
+        },
+      });
+    }
+    refuseClosed(tenancy);
   }
   const body = readText(text);
   const limit = readLimit(options);
   required?.();
+  // Where a typed read records the reason. A guard already saw it on the call's scope.
+  if (unscoped !== undefined && safetyInstalled()) {
+    runSafety([], [{ name: "unscoped", reason: unscoped }]);
+  }
   await session.connected;
   const inner = bare(session.pool) as DriverPool & { okmEnsure?: () => Promise<void> };
   await inner.okmEnsure?.();
   if ((await readOnly.load()).remote()) throw new ReadOnlyRoleError("remote", "", "primary");
   const timeout = session.timeouts?.statement;
   const run = timeout === undefined ? undefined : { timeout };
-  const rls = tenancy !== undefined;
   const prelude = preludeOf(
-    rls ? (session.scope as Parameters<typeof preludeOf>[0]) : undefined,
+    // Only rlsTenancy reads the tenant in the database.
+    rls ? scope : undefined,
     session.settings,
     session.role,
     session.signer,
@@ -122,6 +142,21 @@ export async function adhoc(
     // Release sends RESET ALL and pg_advisory_unlock_all().
     await conn.release();
   }
+}
+
+/**
+ * A text names its own tables, so one table declared `unscoped: false` closes `adhoc()` for the
+ * schema. Under `rlsTenancy` the database holds that rule, and this is not called.
+ */
+function refuseClosed(tenancy: object): void {
+  const [table] = (tenancy as { readonly closed?: ReadonlySet<string> }).closed ?? [];
+  if (table === undefined) return;
+  refuseHatch(
+    `Table ${table} is declared unscoped: false, and adhoc() on a column tenancy could read it.`,
+    "Read other tables with the table API, or use rlsTenancy, so the database holds the rule.",
+    { hatch: "unscoped" },
+    table,
+  );
 }
 
 /**

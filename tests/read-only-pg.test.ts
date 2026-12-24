@@ -3,6 +3,7 @@
  *
  * Row-level security applies through the view role, every refused call sends nothing, a typed
  * `adhoc()` text cannot leave its READ ONLY unit, and the startup check refuses each way to write.
+ * On a column or composite tenancy, `adhoc()` runs on `unscoped(reason)` alone.
  * The session-role cases (a root client is wrapped, and the login cannot read the signing keys) are
  * here too.
  */
@@ -14,14 +15,17 @@ import { OkmError } from "../src/contracts/error.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import "../src/dialects/pg/policy.js";
 import { raw as rawSql, trusted } from "../src/dialects/pg/ops/lane.js";
+import { guarded } from "../src/contracts/guard.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { connect as connectBun, open as openBun } from "../src/runtime/pg/bun.js";
 import { listen } from "../src/runtime/pg/listen.js";
 import { connect, open } from "../src/runtime/pg/postgresjs.js";
+import { installSafetyHook } from "../src/runtime/safety-hook.js";
+import { compositeTenancy } from "../src/runtime/tenancy/composite.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
 import { keyRows } from "../src/runtime/session/signed.js";
 import { watch } from "../src/runtime/pg/watch.js";
-import { global, rlsTenancy } from "../src/runtime/tenancy/index.js";
+import { columnTenancy, global, rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { sessionKeySql } from "../src/tooling/migrate/session-keys.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -294,6 +298,133 @@ for (const driver of ["postgresjs", "bun"] as const) {
           await spy.pool.close();
         }
       });
+    },
+    120_000,
+  );
+}
+
+const notes = table("notes", { id: t.integer().primaryKey(), title: t.text() });
+const plain = sessionSettings({ principal: { name: "app.principal", type: "text" } });
+
+/** One `notes` schema per client-side tenancy, a row for each of two tenants, and `for()` input. */
+const filtered = [
+  {
+    name: "column",
+    built: schema({
+      tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+      session: plain,
+      tables: [notes],
+    }),
+    closed: schema({
+      tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+      session: plain,
+      tables: [table("payments", { id: t.integer().primaryKey() }, { unscoped: false })],
+    }),
+    one: { tenantId: A },
+    seed: `insert into notes (id, "tenantId", title) values (1, '${A}', 'a'), (2, '${B}', 'b')`,
+  },
+  {
+    name: "composite",
+    built: schema({
+      tenancy: compositeTenancy({ key: ["organizationId", "workspaceId"], type: "uuid" }),
+      session: plain,
+      tables: [notes],
+    }),
+    closed: undefined,
+    one: { organizationId: A, workspaceId: A },
+    seed: `insert into notes (id, "organizationId", "workspaceId", title) values (1, '${A}', '${A}', 'a'), (2, '${B}', '${B}', 'b')`,
+  },
+];
+
+for (const tenancy of filtered) {
+  postgresTest(
+    gate,
+    `read-only client on a ${tenancy.name} tenancy: adhoc runs on unscoped() alone`,
+    async () => {
+      const database = await createIsolatedDatabase();
+      const n = names();
+      const admin = openPostgres(database.url);
+      const count = "select count(*) from notes";
+      try {
+        await admin.unsafe(`create role ${n.report} nologin`);
+        await admin.unsafe(`create role ${n.console} login password '${PASSWORD}' bypassrls`);
+        const plan = planMigration({
+          before: schema({ tables: [] }).catalog,
+          after: tenancy.built.catalog,
+          name: "init",
+        });
+        for (const step of plan.steps) await admin.unsafe(step.sql);
+        await admin.unsafe(`grant select on notes to ${n.report}`);
+        await admin.unsafe(`grant ${n.report} to ${n.console}`);
+        await admin.unsafe(tenancy.seed);
+
+        const spy = counted(open({ url: urlAs(database.url, n.console), max: 1 }));
+        const options = { session: plain, readOnly: { role: n.report } };
+        const attach = connect as unknown as (pool: DriverPool, options: object) => any;
+        const db = attach(spy.pool, { ...options, schema: tenancy.built });
+        const recorded: unknown[] = [];
+        try {
+          await db.connected;
+          const before = spy.sent();
+          for (const client of [db, db.for(tenancy.one), db.with({ principal: "u" })]) {
+            const error = await refusal(() => client.adhoc(count));
+            expect(error.code).toBe("OKM1702");
+            expect(error.message).toContain("cannot be held to one tenant");
+          }
+          expect(spy.sent()).toBe(before);
+
+          installSafetyHook((_, hatches) => recorded.push(...(hatches ?? [])));
+          const all = db.unscoped(" console: sql ");
+          for (const client of [
+            all,
+            all.with({ principal: "u" }),
+            db.with({ principal: "u" }).unscoped("console: sql"),
+          ]) {
+            expect((await client.adhoc(count)).rows).toEqual([["2"]]);
+          }
+          expect(recorded).toEqual(Array(3).fill({ name: "unscoped", reason: "console: sql" }));
+          installSafetyHook(undefined);
+
+          const scopes: unknown[] = [];
+          const watched = db.use(guarded((call) => scopes.push(call.scope)));
+          await watched.unscoped("console: sql").adhoc(count);
+          expect(scopes).toEqual([{ unscoped: "console: sql" }]);
+
+          const write = `with x as (delete from notes returning *) select * from x`;
+          expect((await refusal(() => all.adhoc(write))).code).toBe("OKM1713");
+          expect((await all.adhoc(count)).rows).toEqual([["2"]]);
+        } finally {
+          installSafetyHook(undefined);
+          await db.close();
+          await spy.pool.close();
+        }
+
+        if (tenancy.closed !== undefined) {
+          const shut = counted(open({ url: urlAs(database.url, n.console), max: 1 }));
+          const closed = attach(shut.pool, { ...options, schema: tenancy.closed });
+          try {
+            await closed.connected;
+            const before = shut.sent();
+            const error = await refusal(() => closed.unscoped("console: sql").adhoc(count));
+            expect([error.code, error.fields().hatch]).toEqual(["OKM1703", "unscoped"]);
+            expect(shut.sent()).toBe(before);
+          } finally {
+            await closed.close();
+            await shut.pool.close();
+          }
+        }
+      } finally {
+        await admin.end({ timeout: 5 });
+        await database.close();
+        const root = openPostgres();
+        try {
+          for (const role of [n.console, n.report]) {
+            await root.unsafe(`drop role if exists ${role}`);
+          }
+        } finally {
+          await root.end({ timeout: 5 });
+        }
+      }
     },
     120_000,
   );
