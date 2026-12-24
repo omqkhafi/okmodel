@@ -10,7 +10,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
 import { sql as sqlText, t, schema, table } from "../src/dialects/pg/index.js";
 import "../src/dialects/pg/policy.js";
-import { hex, hmacWithPads, pads, sha256 } from "../src/runtime/session/sha256.js";
+import { hex, hmac, pads, sha256 } from "../src/runtime/session/sha256.js";
 import { createSigner, keyRows } from "../src/runtime/session/signed.js";
 import { call, includes } from "../src/dialects/pg/expr/index.js";
 import { printIndexText } from "../src/dialects/pg/index-print.js";
@@ -27,9 +27,7 @@ test("sha256 and the HMAC pads match node:crypto for every length around a block
   }
   const key = new TextEncoder().encode(KEY);
   const body = new TextEncoder().encode('{"ts":1}');
-  expect(hex(hmacWithPads(pads(key), body))).toBe(
-    createHmac("sha256", KEY).update(body).digest("hex"),
-  );
+  expect(hex(hmac(pads(key))(body))).toBe(createHmac("sha256", KEY).update(body).digest("hex"));
 });
 
 test("a signed context is kid.hex.json, ascii-escaped, empty with nothing to say", () => {

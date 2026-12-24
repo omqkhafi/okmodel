@@ -8,7 +8,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
-import { hex, hmacWithPads, keyId, pads, sha256 } from "./sha256.js";
+import { hex, hmac, keyId, pads, sha256 } from "./sha256.js";
 import type { Setting, Tenant } from "../tenancy/scope-pool.js";
 
 /** Smallest key, in bytes. A shorter secret is guessable offline from one signed context. */
@@ -115,7 +115,7 @@ function ascii(value: unknown): string {
 export function createSigner(config: SignedConfig, lists: ReadonlySet<string>): Signer {
   const [first] = keyBytes(config.keys);
   const kid = keyId(first as Uint8Array);
-  const padded = pads(first as Uint8Array);
+  const tag = hmac(pads(first as Uint8Array));
   return {
     kid,
     sign(tenant, settings, now = Date.now()) {
@@ -135,7 +135,7 @@ export function createSigner(config: SignedConfig, lists: ReadonlySet<string>): 
         context.s = values;
       }
       const body = ascii(context);
-      const signature = hex(hmacWithPads(padded, encoder.encode(body)));
+      const signature = hex(tag(encoder.encode(body)));
       return `${kid}.${signature}.${body}`;
     },
   };
