@@ -4,6 +4,8 @@
  * An older catalog stored `using gin ("title" gin_trgm_ops)` as `expression`.
  * The builder stores `method` and `elements`. Planning treats those as the
  * same index. A real expression, and an hnsw or ivfflat tail, stay as written.
+ * Introspection returns the builder's form itself, so this reads only catalogs
+ * stored or written with the tail.
  *
  * decision:schema-and-ddl-one-spelling
  */
