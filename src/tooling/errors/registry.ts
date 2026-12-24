@@ -712,15 +712,15 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1702",
     title: "Unverifiable tenant SQL",
     summary:
-      "Raw SQL on a tenant table cannot prove the tenant predicate. A raw write is this. A raw read that does not select the primary key with ident is this. Every raw form on a client of a schema with tenancy is this when it did not go through trusted() or an explicit escape hatch: a typed raw call, raw(db, sql, params), class raw, and countOnly.",
-    fix: 'Use update or delete, or select the primary key with ident(name). For a raw call on a tenant schema, use the table API, or pass trusted(client, "reason") to send the SQL without a tenant predicate on purpose.',
+      "Raw SQL on a tenant table cannot prove the tenant predicate. A raw write is this. A raw read that does not select the primary key with ident is this. Every raw form on a client of a schema with tenancy is this when it did not go through trusted() or an explicit escape hatch: a typed raw call, raw(db, sql, params), class raw, and countOnly. adhoc() on a column or composite tenancy is this too, unless the client went through the cross-tenant escape hatch.",
+    fix: 'Use update or delete, or select the primary key with ident(name). For a raw call on a tenant schema, use the table API, or pass trusted(client, "reason") to send the SQL without a tenant predicate on purpose. For adhoc(), use rlsTenancy, or see the escape hatches.',
     escapeHatches: [hatch("OKM1702", "unscoped()"), hatch("OKM1702", "trusted()")],
   },
   {
     code: "OKM1703",
     title: "Escape hatch refused",
     summary:
-      "A cross-tenant read was refused. Either the session's hatch list does not include the caller's kind, or the table is declared with the cross-tenant read turned off. The error is kind forbidden with reason hatch, and fields() has the hatch and the kind. Nothing reached the database.",
+      "A cross-tenant read was refused. Either the session's hatch list does not include the caller's kind, or the table is declared with the cross-tenant read turned off. On a column tenancy, adhoc() is refused too while any table is declared so. The error is kind forbidden with reason hatch, and fields() has the hatch and the kind. Nothing reached the database.",
     fix: "Call the hatch only from a caller whose kind the session lists, with db.with({ kind }) first. A table declared with the read turned off has none: use for({ tenantId }).",
   },
   {

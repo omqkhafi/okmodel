@@ -76,6 +76,35 @@ The first query checks the roles. A superuser, a table owner, or `BYPASSRLS` wit
 
 `adhoc(text, { limit })` runs one `SELECT`, `WITH`, `VALUES`, or `TABLE` statement, returns at most `limit` rows (1000 when absent), and rolls back. A second statement, a data-modifying `WITH`, `SET`, `DO`, `COPY`, and any write are OKM1713. Cells are text. A login that can execute `dblink` or `postgres_fdw` functions gets OKM1712, because those write through a second connection.
 
+### On a column tenancy
+
+Under `rlsTenancy` the database filters the statement, on every client. A column or composite tenancy filters in the client, which cannot filter a text. There `adhoc` runs only on `unscoped(reason)`, and it reads every tenant, as a typed read on that client does:
+
+```ts title="console-sql.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { sessionSettings } from "okmodel/session";
+import { columnTenancy } from "okmodel/tenancy";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({
+  casing: "snake",
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+  tables: [notes],
+});
+
+const session = sessionSettings({ principal: { name: "app.principal", type: "text" } });
+
+export async function count(url: string, tenantId: string) {
+  await using inspect = connect(url, { schema: app, session, readOnly: { role: "oke_viewer" } });
+  await inspect.unscoped("console: sql").adhoc("select count(*) from notes"); // every tenant // [!code focus]
+  await inspect.for({ tenantId }).adhoc("select count(*) from notes"); // OKM1702 // [!code focus]
+}
+```
+
+On a column tenancy, a schema with a table declared `unscoped: false` has no `adhoc` (OKM1703), because OKModel does not read the text to see which tables it names.
+
 Know what it does not do.
 
 - It is read-only. It is not a tenant boundary against the operator: inside one `SELECT`, `set_config` can drop the role, and the rest of that statement may read as the login. Give `adhoc` only to an operator who may read what the login reads.

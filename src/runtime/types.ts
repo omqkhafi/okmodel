@@ -3468,6 +3468,9 @@ type SessionMethods<C, S extends QuerySchema, Root extends boolean> = {
    * back. A second statement, and anything that writes, is OKM1713. Cells are the driver's text.
    * `.sensitive()` is not applied to them. A client without `readOnly` is OKM1120.
    *
+   * A column or composite tenancy cannot filter the text, so there it runs only on
+   * `unscoped(reason)` and reads every tenant. The root client and `for()` are OKM1702.
+   *
    * @param text - One `SELECT`, `WITH`, `VALUES`, or `TABLE` statement
    * @param options - `limit` is the most rows returned, 1000 when absent
    */
