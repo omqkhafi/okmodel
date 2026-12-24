@@ -4,7 +4,10 @@
  * A verifier, one getter per setting plus the tenant and the unscoped flag, and the table of keys.
  * The verifier and the table live in the catalog's own namespace. Every name in their bodies is
  * schema-qualified: an unqualified operator in a getter is replaced by a custom operator earlier on
- * the caller's `search_path`, and the getter would answer what the attacker chose.
+ * the caller's `search_path`, and the getter would answer what the attacker chose. `nullif` and
+ * `is distinct from` look their operator up the same way, so a body uses neither.
+ *
+ * The getters are PL/pgSQL, which caches its plan. A SQL-language getter costs more per statement.
  */
 
 import { column, constraint, table } from "../../contracts/catalog/object.js";
@@ -57,96 +60,89 @@ const GET = "OPERATOR(pg_catalog.->)";
 const TEXT = "OPERATOR(pg_catalog.->>)";
 const EQ = "OPERATOR(pg_catalog.=)";
 const CONCAT = "OPERATOR(pg_catalog.||)";
+const NE = "OPERATOR(pg_catalog.<>)";
 
 function literal(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
 /**
+ * The text a signed context holds when it is unscoped.
+ *
+ * `createSigner` in `signed.ts` writes the flag as `JSON.stringify` prints `unscoped: true`, and
+ * the unscoped getter looks for exactly this text. Change both together.
+ */
+const UNSCOPED_FLAG = '"unscoped":true';
+
+/**
  * The body of `okm_ctx()`.
  *
- * Reads `okm.ctx`. Empty reads as no context. The signature is checked before the JSON is parsed,
- * so a forged context never reaches the parser and the hot path has no exception block.
+ * Reads `okm.ctx`. Empty reads as no context. The text is `kid.signature.body`: 16 characters, 64,
+ * then the rest. The signature is checked before the JSON is parsed, so a forged context never
+ * reaches the parser and the hot path has no exception block.
  *
  * @param maxAge - How far the signed time may be from `now()`, in milliseconds
  * @returns The plpgsql body
  */
 function verifierBody(maxAge: number): string {
-  const deny = (reason: string): string =>
-    `raise exception 'okm: the session context was refused' using errcode = '42501', detail = 'reason=${reason}';`;
+  const refuse = `raise exception 'okm: the session context was refused' using errcode = '42501', detail =`;
+  const misplacedDot = `pg_catalog.substr(raw, 17, 1) ${NE} '.' or pg_catalog.substr(raw, 82, 1) ${NE} '.'`;
   return `declare
-  raw pg_catalog.text;
-  v_kid pg_catalog.text;
-  v_sig pg_catalog.text;
-  v_body pg_catalog.text;
-  first_dot pg_catalog.int4;
-  second_dot pg_catalog.int4;
-  v_ikey pg_catalog.bytea;
-  v_okey pg_catalog.bytea;
-  v_ctx pg_catalog.jsonb;
-  v_ts pg_catalog.float8;
+  raw pg_catalog.text := pg_catalog.current_setting('okm.ctx', true);
+  good pg_catalog.bool;
+  ctx pg_catalog.jsonb;
 begin
-  raw := pg_catalog.current_setting('okm.ctx', true);
   if raw is null or raw ${EQ} '' then
     return null;
   end if;
-  first_dot := pg_catalog.strpos(raw, '.');
-  if first_dot ${EQ} 0 then ${deny("signature")} end if;
-  second_dot := pg_catalog.strpos(pg_catalog.substr(raw, first_dot + 1), '.');
-  if second_dot ${EQ} 0 then ${deny("signature")} end if;
-  second_dot := second_dot + first_dot;
-  v_kid := pg_catalog.substr(raw, 1, first_dot - 1);
-  v_sig := pg_catalog.substr(raw, first_dot + 1, second_dot - first_dot - 1);
-  v_body := pg_catalog.substr(raw, second_dot + 1);
-  select k.ikey, k.okey into v_ikey, v_okey from "public".${KEY_TABLE} k where k.kid ${EQ} v_kid;
-  if not found then ${deny("key")} end if;
-  if pg_catalog.encode(
-       pg_catalog.sha256(v_okey ${CONCAT} pg_catalog.sha256(v_ikey ${CONCAT} pg_catalog.convert_to(v_body, 'UTF8'))),
-       'hex') OPERATOR(pg_catalog.<>) v_sig then
-    ${deny("signature")}
+  select pg_catalog.encode(
+           pg_catalog.sha256(k.okey ${CONCAT} pg_catalog.sha256(k.ikey ${CONCAT} pg_catalog.convert_to(pg_catalog.substr(raw, 83), 'UTF8'))),
+           'hex') ${EQ} pg_catalog.substr(raw, 18, 64)
+    into good
+    from "public".${KEY_TABLE} k
+    where k.kid ${EQ} pg_catalog.substr(raw, 1, 16);
+  if good is not true or ${misplacedDot} then
+    ${refuse} case when good is not null or ${misplacedDot} then 'reason=signature' else 'reason=key' end;
   end if;
-  v_ctx := v_body::pg_catalog.jsonb;
-  v_ts := (v_ctx ${TEXT} 'ts')::pg_catalog.float8;
-  if v_ts is null
-     or pg_catalog.abs(pg_catalog.date_part('epoch', pg_catalog.now()) * 1000 - v_ts) OPERATOR(pg_catalog.>) ${maxAge} then
-    ${deny("stale")}
+  ctx := pg_catalog.substr(raw, 83)::pg_catalog.jsonb;
+  if (pg_catalog.abs(pg_catalog.date_part('epoch', pg_catalog.now()) OPERATOR(pg_catalog.*) 1000
+        OPERATOR(pg_catalog.-) (ctx ${TEXT} 'ts')::pg_catalog.float8) OPERATOR(pg_catalog.<=) ${maxAge}) is not true then
+    ${refuse} 'reason=stale';
   end if;
-  return v_ctx;
+  return ctx;
 end;`;
 }
 
-/** The body of a getter whose answer is `value`, and which answers `absent` when there is no context. */
-function getterBody(value: string, absent: string): string {
+/**
+ * A getter of one scalar: `source` as text, then cast to `cast`. An empty value is null. It has
+ * no `nullif`, which finds `=` through the caller's `search_path`.
+ */
+function scalarBody(source: string, cast: string | undefined): string {
   return `declare
-  c pg_catalog.jsonb;
+  v pg_catalog.text := ${source};
 begin
-  c := ${CTX};
-  if c is null then
-    return ${absent};
+  if v ${EQ} '' then
+    return null;
   end if;
-  return ${value};
+  return ${cast === undefined ? "v" : `v::${cast}`};
 end;`;
 }
 
 function scalarGetter(key: string, type: keyof typeof SQL_TYPE): string {
-  const read = `nullif((c ${GET} 's') ${TEXT} ${literal(key)}, '')`;
-  return getterBody(type === "text" ? read : `${read}::${SQL_TYPE[type]}`, "null");
+  return scalarBody(
+    `(${CTX} ${GET} 's') ${TEXT} ${literal(key)}`,
+    type === "text" ? undefined : SQL_TYPE[type],
+  );
 }
 
 function listGetter(key: string): string {
   return `declare
-  c pg_catalog.jsonb;
-  items pg_catalog.jsonb;
+  items pg_catalog.jsonb := (${CTX} ${GET} 's') ${GET} ${literal(key)};
 begin
-  c := ${CTX};
-  if c is null then
-    return array[]::pg_catalog.text[];
+  if pg_catalog.jsonb_typeof(items) ${EQ} 'array' then
+    return array(select pg_catalog.jsonb_array_elements_text(items));
   end if;
-  items := (c ${GET} 's') ${GET} ${literal(key)};
-  if items is null or pg_catalog.jsonb_typeof(items) OPERATOR(pg_catalog.<>) 'array' then
-    return array[]::pg_catalog.text[];
-  end if;
-  return array(select pg_catalog.jsonb_array_elements_text(items));
+  return array[]::pg_catalog.text[];
 end;`;
 }
 
@@ -156,13 +152,23 @@ end;`;
  * @param type - The tenant key's type
  */
 function tenantGetter(type: "uuid" | "text" | "integer" | "bigint"): string {
-  const sql = { uuid: "uuid", text: "text", integer: "int4", bigint: "int8" }[type];
-  const read = `nullif(c ${TEXT} 'tenant', '')`;
-  return getterBody(type === "text" ? read : `${read}::pg_catalog.${sql}`, "null");
+  const sql = { uuid: "uuid", text: undefined, integer: "int4", bigint: "int8" }[type];
+  return scalarBody(`${CTX} ${TEXT} 'tenant'`, sql === undefined ? undefined : `pg_catalog.${sql}`);
 }
 
+/**
+ * The unscoped getter. It answers no without the HMAC when the text does not hold the flag.
+ *
+ * An unverified `false` is what any login gets by setting `okm.ctx` to `''`. A `true` is always
+ * verified. The JSON escapes a quote inside a value, so a value never reads as the flag.
+ */
 function unscopedGetter(): string {
-  return getterBody(`coalesce((c ${TEXT} 'unscoped') ${EQ} 'true', false)`, "false");
+  return `begin
+  if pg_catalog.strpos(pg_catalog.current_setting('okm.ctx', true), ${literal(UNSCOPED_FLAG)}) OPERATOR(pg_catalog.>) 0 then
+    return coalesce((${CTX} ${TEXT} 'unscoped') ${EQ} 'true', false);
+  end if;
+  return false;
+end;`;
 }
 
 /**
@@ -202,6 +208,7 @@ export function contributeSigned(
       language: "plpgsql",
       volatility: "stable",
       security: "definer",
+      parallel: "safe",
       searchPath: "pg_catalog, pg_temp",
       body: verifierBody(input.maxAge),
       provenance,
@@ -217,6 +224,7 @@ export function contributeSigned(
         language: "plpgsql",
         volatility: "stable",
         security: "invoker",
+        parallel: "safe",
         body,
         provenance,
         dependencies: [verifier],

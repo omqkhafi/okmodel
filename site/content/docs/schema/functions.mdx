@@ -63,6 +63,7 @@ create function "public"."answer"() returns integer language sql volatile securi
 | `body` | string or `sql` text | required | The routine text, stored as written. |
 | `arguments` | list of `{ name, type }` | none | The parameters, below. |
 | `volatility` | `"volatile"`, `"stable"`, `"immutable"` | `"volatile"` | What the planner may assume about the result. |
+| `parallel` | `"safe"` or `"restricted"` | none, which is unsafe | Whether a parallel worker may run it. |
 | `security` | `"invoker"` or `"definer"` | `"invoker"` | Whose privileges the body runs with. |
 | `searchPath` | string | none | The pinned `search_path`. Required for a definer. |
 | `dependsOn` | tables or `{ table, column }` | none | Objects a plpgsql body reads. |
@@ -383,6 +384,12 @@ create table "public"."notes" (
 -- lock: ACCESS EXCLUSIVE
 create function "public"."answer"() returns integer language sql immutable security invoker as $okm$select 1$okm$;
 ```
+
+### Parallel marking
+
+`parallel: "safe"` prints `PARALLEL SAFE`, and `parallel: "restricted"` prints `PARALLEL RESTRICTED`. With no value the function keeps the server's default, `PARALLEL UNSAFE`, and a query that calls it, directly or through a policy, does not use parallel workers. Say `safe` only for a function that writes nothing, starts no subtransaction, and reads no state that a worker does not have, such as a temporary table or a cursor. `restricted` is for one that may only run in the leader. A procedure has no parallel marking.
+
+`okm pull` writes the marking the database holds. A marking the database has and the schema does not state is information ([OKM2107](/docs/reference/errors#okm2107)), not drift, and a later change to the function replaces it without the marking. A marking the schema states and the database does not have is drift.
 
 ### Function security
 

@@ -269,9 +269,10 @@ export function functionSql(object: FunctionObject, schema: string, replace: boo
   const security = ` security ${definition.security}`;
   const path =
     definition.searchPath === undefined ? "" : ` set search_path to ${definition.searchPath}`;
+  const parallel = definition.parallel === undefined ? "" : ` parallel ${definition.parallel}`;
   const tail = procedure
     ? `language ${definition.language}${security}${path}`
-    : `returns ${definition.returns} language ${definition.language} ${definition.volatility}${security}${path}`;
+    : `returns ${definition.returns} language ${definition.language} ${definition.volatility}${parallel}${security}${path}`;
   if (definition.atomic) return `${head} ${tail} ${definition.body}`;
   // A watch function names its tables in its own schema, whichever schema the plan creates it in.
   const body = isWatchFunctionName(object.identity.name)

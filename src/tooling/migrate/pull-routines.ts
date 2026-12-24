@@ -622,6 +622,7 @@ function functionSource(item: PlannedFunction, ranges: ReadonlyMap<string, Range
     !procedure && definition.volatility !== "volatile"
       ? `volatility: ${JSON.stringify(definition.volatility)}`
       : "",
+    definition.parallel !== undefined ? `parallel: ${JSON.stringify(definition.parallel)}` : "",
     definition.security === "definer" ? `security: "definer"` : "",
     definition.searchPath !== undefined
       ? `searchPath: ${JSON.stringify(definition.searchPath)}`
