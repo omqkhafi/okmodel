@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import {
   ciPlan,
+  docsCodeRelevant,
   docsLoopRelevant,
   floorDrivers,
   examplesRelevant,
@@ -15,6 +16,7 @@ import {
   postgres18Relevant,
   packContractRelevant,
   siteTestsRelevant,
+  DOCS_CODE_INPUTS,
   DOGFOOD_PATHS,
   EVERYTHING,
   LIFECYCLE_FILES,
@@ -26,10 +28,12 @@ import {
   type CiPlan,
 } from "./ci-paths.js";
 import { lockedVersion } from "./ci-manifest.js";
+import { importClosure } from "./docs-loop-cache.js";
 import { postgresSuiteFiles, suiteIgnoreFlags } from "./ci-postgres-shards.js";
 import { discoverTestFiles } from "./postgres-suite.js";
 import { repoRoot } from "./root.js";
 import { suitesFor } from "./perf-suites.js";
+import { SITE_READS, siteReadProblems } from "./site-reads.js";
 
 test("dialects, adapters, migrate, and runtime paths run Postgres 18", () => {
   expect(postgres18Relevant(["src/dialects/pg/ddl.ts"])).toBe(true);
@@ -40,15 +44,54 @@ test("dialects, adapters, migrate, and runtime paths run Postgres 18", () => {
   expect(postgres18Relevant([])).toBe(false);
 });
 
-test("the site, tooling, and dialects run the site tests", () => {
-  expect(siteTestsRelevant(["src/tooling/migrate/commands.ts"])).toBe(true);
-  expect(siteTestsRelevant(["src/dialects/pg/ddl.ts"])).toBe(true);
-  expect(siteTestsRelevant(["src/tooling/cli.ts", "docs/github.md"])).toBe(true);
-  expect(siteTestsRelevant(["src/runtime/client.ts"])).toBe(false);
-  expect(siteTestsRelevant(["src/adapters/pg/postgresjs.ts"])).toBe(false);
-  expect(siteTestsRelevant(["site/lib/hero-derived.json"])).toBe(true);
-  expect(siteTestsRelevant(["docs/errors/OKM1510.md"])).toBe(false);
+test("the site and every root file the site tests read run the site tests", () => {
+  for (const path of [
+    "site/lib/hero-derived.json",
+    "README.md",
+    "changelog.md",
+    "docs/errors/OKM1510.md",
+    "docs/decisions/notes.md",
+    "schemas/cli-1/error.json",
+    "skills/okmodel/SKILL.md",
+    "src/runtime/client.ts",
+    "src/adapters/pg/postgresjs.ts",
+    "scripts/docs-reference.ts",
+  ]) {
+    expect(siteTestsRelevant([path]), path).toBe(true);
+  }
+  expect(siteTestsRelevant(["scripts/ci-paths.ts", "tests/checks.test.ts", "LICENSE"])).toBe(false);
   expect(siteTestsRelevant([])).toBe(false);
+});
+
+test("docs code runs for what its type check reads", () => {
+  expect(docsCodeRelevant(["src/runtime/client.ts"])).toBe(true);
+  expect(docsCodeRelevant(["site/content/docs/schema/views.mdx"])).toBe(true);
+  for (const path of ["changelog.md", "README.md", "docs/github.md", "site/lib/hero.ts"]) {
+    expect(docsCodeRelevant([path]), path).toBe(false);
+  }
+  const root = repoRoot();
+  for (const file of importClosure(root, ["site/scripts/docs-code.site-test.ts"])) {
+    const path = file.slice(root.length + 1);
+    expect(listed(DOCS_CODE_INPUTS, path), path).toBe(true);
+  }
+});
+
+test("the site read list fails on a read it does not have, and on one nothing makes", () => {
+  const all = SITE_READS.map((entry) => entry.replace(/\/$/, ""));
+  expect(siteReadProblems(all, true)).toEqual([]);
+  expect(siteReadProblems([...all, "tests/fixtures/new.json"], true)).toEqual([
+    "tests/fixtures/new.json: read by the site tests and not in SITE_READS (scripts/site-reads.ts)",
+  ]);
+  expect(siteReadProblems(all.slice(1), true)).toEqual([
+    "README.md: in SITE_READS (scripts/site-reads.ts) and no site test reads it",
+  ]);
+  expect(siteReadProblems(all.slice(1), false)).toEqual([]);
+  // The run checks the list only when `bun run test` preloads the recorder, and first.
+  expect(read("site/package.json")).toContain(
+    "bun test --preload ./lib/site-reads-preload.ts --preload",
+  );
+  // Every entry is a path the plan reads, so none of them starts nothing.
+  for (const entry of SITE_READS) expect(listed(STARTS_NOTHING, entry), entry).toBe(false);
 });
 
 test("examples, runtime, dialects, and Frameworks pages run the examples job", () => {
@@ -77,7 +120,8 @@ test("packed paths, src, and scripts run the pack contract", () => {
   expect(packContractRelevant(["LICENSE"])).toBe(true);
   expect(packContractRelevant(["LICENSE.md"])).toBe(true);
   expect(packContractRelevant(["readme.md"])).toBe(true);
-  expect(packContractRelevant(["CHANGELOG.md"])).toBe(true);
+  expect(packContractRelevant(["changelog.md"])).toBe(false);
+  expect(packContractRelevant(["docs/decisions/notes.md"])).toBe(false);
   expect(packContractRelevant(["site/README.md"])).toBe(false);
   expect(packContractRelevant(["site/package.json"])).toBe(false);
   expect(packContractRelevant(["tests/fixtures/pack-contract.snap.json"])).toBe(false);
@@ -205,7 +249,8 @@ function jobs(plan: CiPlan): string[] {
     ...(plan.postgres ? ["suite"] : []),
     ...floors.map((item) => `floor ${item.driver} ${item.version}`),
     ...(plan.lifecycle ? ["lifecycle"] : []),
-    ...(plan.site ? ["site", "docs code"] : []),
+    ...(plan.site ? ["site"] : []),
+    ...(plan.docscode ? ["docs code"] : []),
     ...(plan.examples ? ["examples"] : []),
     ...(plan.pooler ? ["pooler"] : []),
     ...(plan.pack ? ["pack"] : []),
@@ -224,7 +269,7 @@ const EVERY_FLOOR = ["floor postgres latest", "floor pg 8.16.0", "floor neon 1.2
 
 /** Real diffs, as path lists, and the jobs each one starts. */
 const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] = [
-  ["#953 release", RELEASE, ["site", "docs code", "pack"]],
+  ["#953 release", RELEASE, ["site", "pack"]],
   [
     "#954 one fixed Postgres test",
     [
@@ -234,7 +279,11 @@ const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] =
     ],
     ["changed tests/bunsql-named-oids-pg.test.ts", "changed tests/read-only-pg.test.ts"],
   ],
-  ["#960 changelog", ["changelog.md"], []],
+  ["#960 changelog", ["changelog.md"], ["site"]],
+  ["the README alone", ["README.md"], ["site", "pack"]],
+  ["a docs page alone", ["docs/github.md"], ["site", "pack"]],
+  ["a decision alone", ["docs/decisions/notes.md"], ["site"]],
+  ["a CLI schema alone", ["schemas/cli-1/error.json"], ["site", "pack"]],
   [
     "#961 one Postgres test",
     ["tests/bun-stream-evict-pg.test.ts"],
@@ -255,7 +304,7 @@ const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] =
       "tests/release-gate.test.ts",
     ],
     // It reads the Postgres gate, so it is a file the suite deals.
-    ["pack", "changed tests/release-gate.test.ts"],
+    ["site", "pack", "changed tests/release-gate.test.ts"],
   ],
   [
     "#931 dialects and migrate",
@@ -283,7 +332,7 @@ const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] =
       "tests/fixtures/wire-counts.json",
       "tests/read-unit-pg.test.ts",
     ],
-    ["suite", ...EVERY_FLOOR, "examples", "pack"],
+    ["suite", ...EVERY_FLOOR, "site", "docs code", "examples", "pack"],
   ],
   [
     "#959 adapters, harness, and pages",
@@ -315,7 +364,13 @@ test("package.json and bun.lock start what their content changes", () => {
   type Manifest = Record<string, Record<string, string>>;
   const plan = (change: (value: Manifest) => object) =>
     jobs(ciPlan(["package.json"], { manifests: manifest(change), latest: LATEST }));
-  expect(plan((value) => ({ ...value, version: "99.0.0" }))).toEqual([]);
+  for (const key of ["version", "description", "license"]) {
+    expect(
+      plan((value) => ({ ...value, [key]: "99.0.0" })),
+      key,
+    ).toEqual(["site"]);
+  }
+  expect(plan((value) => ({ ...value, keywords: [] }))).toEqual([]);
   expect(plan((value) => ({ ...value, files: ["dist"] }))).toEqual(["pack"]);
   expect(plan((value) => ({ ...value, bin: {} }))).toEqual(["pack"]);
   expect(plan((value) => ({ ...value, exports: {} }))).toEqual(["site", "docs code", "pack"]);
@@ -430,7 +485,7 @@ test("the site tests and docs code run in the gate and not in the Site workflow"
 });
 
 test("every skipped job has one line that says why", () => {
-  const { skipped } = planReport(["changelog.md"]);
+  const { skipped } = planReport(["AGENTS.md"]);
   expect(skipped.map((line) => line.slice(0, line.indexOf(":")))).toEqual([
     "suite / 18",
     "floor / *",

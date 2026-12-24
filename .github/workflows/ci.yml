@@ -56,6 +56,7 @@ jobs:
       floors: ${{ steps.plan.outputs.floors }}
       lifecycle: ${{ steps.plan.outputs.lifecycle }}
       site: ${{ steps.plan.outputs.site }}
+      docscode: ${{ steps.plan.outputs.docscode }}
       examples: ${{ steps.plan.outputs.examples }}
       pooler: ${{ steps.plan.outputs.pooler }}
       pack: ${{ steps.plan.outputs.pack }}
@@ -465,7 +466,7 @@ jobs:
   docscode:
     name: docs code
     needs: [changes]
-    if: needs.changes.outputs.site == 'true'
+    if: needs.changes.outputs.docscode == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
