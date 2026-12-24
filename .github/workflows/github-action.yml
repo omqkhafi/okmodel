@@ -4,9 +4,16 @@ name: GitHub Action
 # not list this job. Fork pull requests receive no secrets, so this job
 # runs on a pull request in this repository and uses the workflow token
 # only. The Postgres service is created by the workflow. The action does
-# not create or drop it.
+# not create or drop it. It starts only for what `migrate verify` and
+# `migrate plan` run through (`DOGFOOD_PATHS` in scripts/ci-paths.ts).
 on:
   pull_request:
+    paths:
+      - ".github/actions/migrate/**"
+      - "fixtures/github-action/**"
+      - "src/contracts/**"
+      - "src/dialects/**"
+      - "src/tooling/**"
 
 permissions:
   contents: read

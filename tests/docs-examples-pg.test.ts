@@ -16,7 +16,7 @@
  * `okm check`, both run on the empty database before the first apply. Each is compared with the
  * real output. `OKM_DOCS_PAGE=schema/indexes.mdx,schema/views.mdx` runs only those pages.
  * The programs run in `OKM_DOCS_WORKERS` processes (default: the CPU count, up to 4).
- * `OKM_DOCS_SHARD=1/3` runs every third program (`scripts/docs-shard.ts`), and the other tests of
+ * `OKM_DOCS_SHARD=1/2` runs every second program (`scripts/docs-shard.ts`), and the other tests of
  * this file run on shard 1 only. Unset runs everything.
  *
  * A program that passed is not run again while nothing that can change its result has changed:

@@ -1,6 +1,6 @@
 # docs-loop-runs-in-three-jobs-outside-the-postgres-suite — Docs loop runs in three jobs outside the Postgres suite shards
 
-- **Status:** accepted
+- **Status:** superseded by an-optional-job-starts-only-for-what-can-change-its-result
 - **Area:** ci
 - **Supersedes:** docs-loop-runs-on-postgres-18-when-its-inputs-change
 

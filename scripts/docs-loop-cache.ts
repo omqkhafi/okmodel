@@ -55,7 +55,7 @@ const SCANNED = /\.[cm]?[jt]sx?$/;
  * @param entries - Paths from the root to start at
  * @returns Absolute paths
  */
-function importClosure(root: string, entries: readonly string[]): string[] {
+export function importClosure(root: string, entries: readonly string[]): string[] {
   const seen = new Set<string>();
   const transpiler = new Bun.Transpiler({ loader: "ts" });
   const visit = (path: string): void => {

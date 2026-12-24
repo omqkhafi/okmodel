@@ -11,9 +11,9 @@ import { repoRoot } from "./root.js";
 
 const root = repoRoot();
 const docs = join(root, "site/content/docs");
-const COUNT = 3;
+const COUNT = 2;
 
-test("every handbook program runs on exactly one of the three shards", () => {
+test("every handbook program runs on exactly one of the two shards", () => {
   const all = docsPrograms(docs);
   const ids = all.map((program) => `${program.rel}#${program.title}`);
   const shards = Array.from({ length: COUNT }, (_, at) =>
@@ -40,10 +40,10 @@ test("an empty OKM_DOCS_PAGE is every page, not no page", () => {
   expect(parseDocsPages("a.mdx,b.mdx")).toEqual(["a.mdx", "b.mdx"]);
 });
 
-test("every workflow that runs the loop lists the same three shards", () => {
+test("every workflow that runs the loop lists the same two shards", () => {
   for (const name of ["ci.yml", "postgres-suite.yml"]) {
     const workflow = readFileSync(join(root, ".github/workflows", name), "utf8");
-    expect(workflow, name).toContain('shard: ["1/3", "2/3", "3/3"]\n');
+    expect(workflow, name).toContain('shard: ["1/2", "2/2"]\n');
     expect(workflow, name).toContain("OKM_DOCS_SHARD: ${{ matrix.shard }}");
   }
 });

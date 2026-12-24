@@ -1,8 +1,8 @@
 /**
  * Which handbook programs one docs loop job runs.
  *
- * `tests/docs-examples-pg.test.ts` runs them, in CI as `docs loop / 18 (i/3)`.
- * `OKM_DOCS_PAGE=schema/views.mdx,…` limits the pages, and `OKM_DOCS_SHARD=i/3` takes every third
+ * `tests/docs-examples-pg.test.ts` runs them, in CI as `docs loop / 18 (i/2)`.
+ * `OKM_DOCS_PAGE=schema/views.mdx,…` limits the pages, and `OKM_DOCS_SHARD=i/2` takes every second
  * program of those, by its place in the list. The list is in path order, so every job deals the
  * same programs. `scripts/docs-shard.test.ts` holds that each program is on exactly one shard.
  */

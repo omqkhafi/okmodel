@@ -4,10 +4,10 @@
  * A skipped `gate / check` job would report Success and clear a real failure; this job runs
  * instead. An unfinished run is waited out rather than recorded as a failure.
  *
- * A title edit has `TITLE_RESULT`, the result of this run's title lint. The gate passes when that
- * is `success` and every job of the last full run passed or was skipped, leaving out that run's
- * own title lint and gate. So a fixed title turns a red gate green with no rerun, and a red test
- * stays red. A body edit has no `TITLE_RESULT` and repeats the last `gate / check`.
+ * Every edit, of the title or of the body, lints the title and passes its result as
+ * `TITLE_RESULT`. The gate passes when that is `success` and every job of the last full run passed
+ * or was skipped, leaving out that run's own title lint and gate. So a fixed title turns a red gate
+ * green with no rerun, a red test stays red, and an edit that replaces a waiting one still lints.
  *
  *   bun ./scripts/ci-gate-mirror.ts
  *
@@ -30,102 +30,11 @@ export type WorkflowRun = {
 
 const GATE_JOB = "gate / check";
 
-/** The job that lints the title. A title edit runs it, so a full run's copy is not read. */
+/** The job that lints the title. Every edit runs it, so a full run's copy is not read. */
 export const TITLE_JOB = "lint / pull request";
 
 /** Jobs the gate does not read: itself, the title lint, and the report-only bench. */
 const NOT_JUDGED: ReadonlySet<string> = new Set([GATE_JOB, TITLE_JOB, "perf / bench"]);
-
-/**
- * Exit code that matches a check conclusion.
- *
- * @param conclusion - GitHub conclusion string
- * @returns 0 for success, 1 otherwise
- */
-export function exitCodeForConclusion(conclusion: string | null | undefined): number {
-  return conclusion === "success" ? 0 : 1;
-}
-
-/**
- * Picks the gate job conclusion from a jobs list.
- *
- * @param jobs - Jobs on one workflow run
- * @returns The `gate / check` conclusion, or undefined when missing
- */
-export function gateConclusion(jobs: readonly RunJob[]): string | undefined {
-  for (const job of jobs) {
-    if (job.name === GATE_JOB && job.conclusion != null && job.conclusion.length > 0) {
-      return job.conclusion;
-    }
-  }
-  return undefined;
-}
-
-/**
- * A body-edit mirror: `gate / check` ran and every other job was skipped.
- *
- * That run is not a source. Copying it repeats a race where the mirror
- * finished before the real CI run for the same commit.
- *
- * @param jobs - Jobs on one workflow run
- * @returns Whether the run only executed the gate
- */
-export function mirrorOnly(jobs: readonly RunJob[]): boolean {
-  let gate = false;
-  for (const job of jobs) {
-    if (job.conclusion === "skipped" || job.conclusion == null || job.conclusion === "") continue;
-    if (job.name === GATE_JOB) {
-      gate = true;
-      continue;
-    }
-    return false;
-  }
-  return gate;
-}
-
-/** A CI run the mirror should copy, or a signal that one is still going. */
-export type MirrorSource = { readonly runId: number; readonly conclusion: string } | "pending";
-
-/**
- * The CI run whose `gate / check` this mirror repeats.
- *
- * Newest first. A mirror-only run is skipped. An unfinished CI run is
- * `pending`, so the caller can wait instead of recording a failure.
- *
- * @param runs - Runs for this commit, newest first
- * @param currentRunId - This workflow run
- * @param jobsOf - Jobs for one run id
- * @returns The source, `pending`, or undefined when nothing qualifies
- */
-export function selectMirrorSource(
-  runs: readonly WorkflowRun[],
-  currentRunId: number,
-  jobsOf: (runId: number) => readonly RunJob[],
-): MirrorSource | undefined {
-  let pending = false;
-  for (const run of runs) {
-    if (run.id === currentRunId || run.name !== "CI") continue;
-    if (run.status !== "completed") {
-      if (
-        run.status === "in_progress" ||
-        run.status === "queued" ||
-        run.status === "waiting" ||
-        run.status === "pending" ||
-        run.status === "requested"
-      ) {
-        pending = true;
-      }
-      continue;
-    }
-    if (run.conclusion === "cancelled") continue;
-    const jobs = jobsOf(run.id);
-    if (mirrorOnly(jobs)) continue;
-    const conclusion = gateConclusion(jobs);
-    if (conclusion === undefined) continue;
-    return { runId: run.id, conclusion };
-  }
-  return pending ? "pending" : undefined;
-}
 
 const UNFINISHED: ReadonlySet<string> = new Set([
   "in_progress",
@@ -164,7 +73,7 @@ export function failedJobs(jobs: readonly RunJob[]): readonly string[] {
     .map((job) => job.name ?? "(unnamed)");
 }
 
-/** The full run a title edit reads, or a signal that one is still going. */
+/** The full run an edit reads, or a signal that one is still going. */
 export type FullRun = { readonly runId: number; readonly jobs: readonly RunJob[] } | "pending";
 
 /**
@@ -204,7 +113,7 @@ export type EditVerdict = { readonly code: number; readonly line: string } | "pe
 /**
  * The gate of one `edited` run.
  *
- * @param titleResult - This run's title lint, or empty on a body edit
+ * @param titleResult - This run's title lint
  * @param runs - Runs for this commit, newest first
  * @param currentRunId - This workflow run
  * @param jobsOf - Jobs for one run id
@@ -216,16 +125,9 @@ export function editVerdict(
   currentRunId: number,
   jobsOf: (runId: number) => readonly RunJob[],
 ): EditVerdict {
-  if (titleResult === "") {
-    const source = selectMirrorSource(runs, currentRunId, jobsOf);
-    if (source === "pending") return "pending";
-    if (source === undefined) return { code: 1, line: "no prior completed CI run for this commit" };
-    return {
-      code: exitCodeForConclusion(source.conclusion),
-      line: `run ${String(source.runId)} gate / check was ${source.conclusion}`,
-    };
+  if (titleResult !== "success") {
+    return { code: 1, line: `${TITLE_JOB} was ${titleResult || "not run"}` };
   }
-  if (titleResult !== "success") return { code: 1, line: `${TITLE_JOB} was ${titleResult}` };
   const source = selectFullRun(runs, currentRunId, jobsOf);
   if (source === "pending") return "pending";
   if (source === undefined) return { code: 1, line: "no full CI run for this commit" };

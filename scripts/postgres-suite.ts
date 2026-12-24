@@ -12,6 +12,8 @@
  *   REQUIRE_DOCKER=1 bun ./scripts/postgres-suite.ts
  *   REQUIRE_DOCKER=1 bun ./scripts/postgres-suite.ts --shard isolation
  *   REQUIRE_DOCKER=1 bun ./scripts/postgres-suite.ts --failed
+ *   REQUIRE_DOCKER=1 bun ./scripts/postgres-suite.ts --files tests/a-pg.test.ts,tests/b-pg.test.ts
+ *   REQUIRE_DOCKER=1 bun ./scripts/postgres-suite.ts --zones
  *
  * A local run records the files that failed, per major and shard, in `.cache/test-resume/`.
  * `--failed` reruns only those, with `--bail`. It caches no pass: a source change can break a
@@ -22,6 +24,10 @@
  * in the serial lane (`scripts/postgres-serial-lane.ts`), then the lane one file at a time. Both
  * steps always run, so one failure does not hide the other step's. Without `--shard` the whole
  * suite runs one file at a time.
+ *
+ * `--files` runs only those files, with the lane rules of a shard: CI uses it for the Postgres
+ * test files a pull request changes when it does not start the suite. `--zones` runs
+ * {@link TZ_FILES} once in each of {@link TZ_ZONES}: one suite shard does.
  *
  * While the files run, the primary's connection count is sampled every 2 s. The peak and
  * `max_connections` go to the job summary, and a peak at 70% of the limit or more prints a
@@ -72,6 +78,20 @@ export type PostgresKnownFailure = {
  * join the passing set.
  */
 export const POSTGRES_KNOWN_FAILURES: readonly PostgresKnownFailure[] = [];
+
+/** Files whose results depend on the session time zone and read through the drivers. */
+export const TZ_FILES = [
+  "tests/time-modes-pg.test.ts",
+  "tests/interval-timetz-pg.test.ts",
+  "tests/pg-codecs.test.ts",
+  "tests/buckets-pg.test.ts",
+  "tests/partition-temporal.test.ts",
+  "tests/column-type-storage-pg.test.ts",
+  "tests/page-keyset-bound-pg.test.ts",
+] as const;
+
+/** Zones the time files run in: a fixed offset, and one that has a DST gap. */
+export const TZ_ZONES = ["Asia/Riyadh", "America/Los_Angeles"] as const;
 
 /** Which files the suite runs, skips, and expects to fail. */
 export type PostgresSuitePlan = {
@@ -545,8 +565,35 @@ function shardFiles(
   return new Set(group?.files ?? []);
 }
 
+/**
+ * The files `--files` names.
+ *
+ * @param argv - `process.argv`
+ * @returns The paths, or undefined when the flag is absent
+ */
+export function parseSuiteFiles(argv: readonly string[]): readonly string[] | undefined {
+  const index = argv.indexOf("--files");
+  if (index === -1) return undefined;
+  const files = (argv[index + 1] ?? "").split(",").filter((file) => file !== "");
+  if (files.length === 0) throw new Error("usage: --files <path>[,<path>]");
+  return files;
+}
+
+/** Runs the time files once per zone, and fails after the last zone when any failed. */
+async function runZones(root: string): Promise<number> {
+  let code = 0;
+  for (const zone of TZ_ZONES) {
+    console.error(`[postgres-suite] time zone ${zone}`);
+    const run = await runBunTest(root, TZ_FILES, { TZ: zone }, [], false);
+    if (code === 0) code = run.code;
+  }
+  return code;
+}
+
 if (import.meta.main) {
   const root = repoRoot();
+  if (process.argv.includes("--zones")) process.exit(await runZones(root));
+  const named = parseSuiteFiles(process.argv);
   let shard: PostgresShard | undefined;
   try {
     shard = parsePostgresShard(process.argv);
@@ -555,12 +602,13 @@ if (import.meta.main) {
     process.exit(1);
   }
   const plan = postgresSuitePlan(root, postgresVersionFromEnv());
-  const allowed = shardFiles(root, shard);
+  const allowed = named === undefined ? shardFiles(root, shard) : new Set(named);
   const onShard = (file: string): boolean => allowed === undefined || allowed.has(file);
   const run = plan.run.filter(onShard);
   const known = plan.known.filter((item) => onShard(item.file));
   const excluded = plan.excluded.filter((item) => onShard(item.file));
-  const shardLabel = shard === undefined ? "" : ` shard ${shard}`;
+  const shardLabel =
+    named !== undefined ? " changed files" : shard === undefined ? "" : ` shard ${shard}`;
   console.error(
     `[postgres-suite] Postgres ${plan.version}${shardLabel}: ${String(run.length)} files, ${String(excluded.length)} excluded, ${String(known.length)} known failures`,
   );
@@ -572,9 +620,9 @@ if (import.meta.main) {
     console.error("[postgres-suite] no files to run");
     process.exit(1);
   }
-  const track = !cachesOff();
+  const track = !cachesOff() && named === undefined;
   const wantFailed = process.argv.includes("--failed");
-  const path = failedStatePath(root, plan.version, shard);
+  const path = failedStatePath(root, plan.version, named === undefined ? shard : "files");
   const before = track ? readState(path, isFailedState) : undefined;
   const selected = rerunPlan({ wantFailed, track, recorded: before, run });
   if (selected.note !== undefined) console.error(`[postgres-suite] ${selected.note}`);
@@ -590,7 +638,7 @@ if (import.meta.main) {
       ? { code: 0, ran: [], failed: [] }
       : await runSteps(
           root,
-          suiteSteps(toRun, shard !== undefined),
+          suiteSteps(toRun, shard !== undefined || named !== undefined),
           childEnv,
           rerun ? ["--bail"] : [],
           track,
