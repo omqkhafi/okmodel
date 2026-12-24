@@ -98,10 +98,7 @@ postgresTest(
           name: "apply",
         });
         for (const step of plan.steps) {
-          const text = step.sql.startsWith("create extension ")
-            ? step.sql.replace("create extension ", "create extension if not exists ")
-            : step.sql;
-          await sql.unsafe(text);
+          await sql.unsafe(step.sql);
         }
         const query = queryOf(sql);
         const live = await introspectSchema(query, schemaName, "public");
