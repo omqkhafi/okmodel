@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "bun:test";
 
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const root = repoRoot();
 const dirs: string[] = [];
@@ -44,34 +44,34 @@ function project(config: string): string {
   return cwd;
 }
 
-test("okm check with no target is OKM1853, and --lint-only does not connect", () => {
+test("okm check with no target is OKM1853, and --lint-only does not connect", async () => {
   const cwd = project("");
-  const plain = okm(cwd, ["check"]);
+  const plain = await okm(cwd, ["check"]);
   expect(plain.code).not.toBe(0);
   expect(plain.stderr).toContain("OKM1853");
   expect(plain.stdout).not.toContain("comparison skipped");
-  const lint = okm(cwd, ["check", "--lint-only"]);
+  const lint = await okm(cwd, ["check", "--lint-only"]);
   expect(lint.code).toBe(0);
   expect(lint.stdout).toContain("ok (lint only)");
 });
 
-test("a mysql URL is OKM1944 and names the scheme, never connecting to 3306", () => {
+test("a mysql URL is OKM1944 and names the scheme, never connecting to 3306", async () => {
   const cwd = project('database: "mysql://app:secret@127.0.0.1:3306/app"');
   for (const args of [["migrate", "status"], ["check"], ["doctor"]]) {
-    const ran = okm(cwd, args);
+    const ran = await okm(cwd, args);
     expect(ran.code, args.join(" ")).not.toBe(0);
     expect(ran.stderr).toContain("OKM1944");
     expect(ran.stderr).toContain("mysql://");
     expect(ran.stderr).not.toContain("secret");
     expect(ran.stderr).not.toContain("ECONNREFUSED");
   }
-  const json = JSON.parse(okm(cwd, ["migrate", "status", "--json"]).stdout) as {
+  const json = JSON.parse((await okm(cwd, ["migrate", "status", "--json"])).stdout) as {
     readonly errors: readonly { readonly code: string }[];
   };
   expect(json.errors[0]?.code).toBe("OKM1944");
 });
 
-test("roles with no migration key is OKM1910 on every command", () => {
+test("roles with no migration key is OKM1910 on every command", async () => {
   const cwd = project(
     [
       'database: "postgres://okm:okm@127.0.0.1:1/okm",',
@@ -85,7 +85,7 @@ test("roles with no migration key is OKM1910 on every command", () => {
     ["roles", "apply", "--admin-env", "ADMIN"],
     ["roles", "set-password", "app", "--admin-env", "ADMIN"],
   ]) {
-    const ran = okm(cwd, args);
+    const ran = await okm(cwd, args);
     expect(ran.code, args.join(" ")).not.toBe(0);
     expect(ran.stderr, args.join(" ")).toContain("OKM1910");
     expect(ran.stderr).not.toContain("I did not expect this");

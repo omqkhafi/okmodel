@@ -22,11 +22,11 @@ import { applyTarget } from "../src/tooling/migrate/apply.js";
 import { aboutRows, annotateLock, readRowEstimates } from "../src/tooling/migrate/estimate.js";
 import type { PlanStep } from "../src/tooling/migrate/plan.js";
 import { resolvePooler } from "../src/tooling/migrate/pooler-probe.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const stringsOff = await loadStringsOff(gate);
 const root = repoRoot();
-const cli = join(root, "src/tooling/cli.ts");
 
 const lists = table("lists", { id: t.id({ supplied: true }), name: t.text() });
 const tenantApp = schema({
@@ -52,10 +52,10 @@ postgresTest(
     const database = await createIsolatedDatabase();
     const cwd = writeCitextProject(database.url);
     try {
-      const pushed = await spawn(["push"], cwd);
+      const pushed = await cli(["push"], cwd);
       expect(pushed.stderr).toMatch(/^config: .+\n$/);
       expect(pushed.code).toBe(0);
-      const checked = await spawn(["check"], cwd);
+      const checked = await cli(["check"], cwd);
       expect(checked.stderr).toMatch(/^config: .+\n$/);
       expect(checked.code).toBe(0);
       expect(checked.stdout).toContain("ok");
@@ -199,17 +199,17 @@ postgresTest(
       await sql.unsafe(`revoke connect on database ${name} from public`);
       await sql.unsafe(`revoke connect on database ${name} from ${role}`);
       await sql.unsafe(`grant connect on database ${name} to current_user`);
-      const quiet = await spawn(["check"], cwd);
+      const quiet = await cli(["check"], cwd);
       expect(quiet.code).toBe(1);
       expect(quiet.stdout).toBe("");
       const lines = quiet.stderr.split("\n").filter((line) => line.length > 0);
       expect(lines[0]?.startsWith("error ")).toBe(true);
       expect(quiet.stderr).not.toContain("\n    at ");
-      const loud = await spawn(["check", "--verbose"], cwd);
+      const loud = await cli(["check", "--verbose"], cwd);
       expect(loud.code).toBe(1);
       expect(loud.stderr.startsWith("error ")).toBe(true);
       expect(loud.stderr).toContain("\n    at ");
-      const debug = await spawn(["check"], cwd, { OKM_DEBUG: "1" });
+      const debug = await cli(["check"], cwd, { OKM_DEBUG: "1" });
       expect(debug.code).toBe(1);
       expect(debug.stderr).toContain("\n    at ");
     } finally {
@@ -304,21 +304,10 @@ function writeConfig(cwd: string, url: string): void {
   mkdirSync(join(cwd, "migrations"));
 }
 
-async function spawn(
+async function cli(
   args: readonly string[],
   cwd: string,
   env?: Readonly<Record<string, string>>,
 ): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
-  const proc = Bun.spawn(["bun", cli, ...args], {
-    cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...process.env, ...env },
-  });
-  const code = await proc.exited;
-  return {
-    code,
-    stdout: await new Response(proc.stdout).text(),
-    stderr: await new Response(proc.stderr).text(),
-  };
+  return runOkmStreams(cwd, args, { ...process.env, ...env });
 }

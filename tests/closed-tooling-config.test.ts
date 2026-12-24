@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "bun:test";
 
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const root = repoRoot();
 const dirs: string[] = [];
@@ -134,8 +134,8 @@ const REFUSED: readonly (readonly [
 ];
 
 for (const [label, config, message, fix] of REFUSED) {
-  test(`okm check: ${label}`, () => {
-    const ran = okm(project(config), ["check"]);
+  test(`okm check: ${label}`, async () => {
+    const ran = await okm(project(config), ["check"]);
     expect(ran.code).not.toBe(0);
     expect(ran.stderr).toContain("OKM1120");
     expect(ran.stderr).toContain(message);
@@ -143,7 +143,7 @@ for (const [label, config, message, fix] of REFUSED) {
   });
 }
 
-test("okm check: a config that uses every key it takes passes", () => {
+test("okm check: a config that uses every key it takes passes", async () => {
   const cwd = project(
     [
       'namespace: "billing",',
@@ -164,7 +164,7 @@ test("okm check: a config that uses every key it takes passes", () => {
       "},",
     ].join("\n"),
   );
-  const ran = okm(cwd, ["check", "--lint-only"]);
+  const ran = await okm(cwd, ["check", "--lint-only"]);
   expect(ran.stderr).not.toContain("error");
   expect(ran.code).toBe(0);
   expect(ran.stdout).toContain("ok (lint only)");

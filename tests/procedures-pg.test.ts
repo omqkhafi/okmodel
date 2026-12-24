@@ -8,7 +8,6 @@ import { expect } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
 import type { Sql } from "postgres";
 
 for (const key of Object.keys(process.env)) {
@@ -31,10 +30,10 @@ import { accessReport } from "../src/tooling/migrate/access-cmd.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { poolerConfig, POOLER_PORT } from "../scripts/pooler-proof.js";
 import { repoRoot } from "../scripts/root.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
-const cli = join(root, "src/tooling/cli.ts");
 
 const accounts = table("accounts", {
   id: t.text().primaryKey(),
@@ -511,21 +510,22 @@ postgresTest(
             "",
           ].join("\n"),
         );
-        const rolled = spawnSync(
-          "bun",
-          [cli, "call", "mark_row", "--arg", "account=z", "--rollback"],
-          { cwd: dir, encoding: "utf8" },
-        );
+        const rolled = await runOkmStreams(dir, [
+          "call",
+          "mark_row",
+          "--arg",
+          "account=z",
+          "--rollback",
+        ]);
         expect(rolled.status, rolled.stderr).toBe(0);
         expect(rolled.stdout).not.toContain("postgres://");
         const parsed = JSON.parse(rolled.stdout) as { rolledBack: boolean };
         expect(parsed.rolledBack).toBe(true);
         const rows = await sql<{ id: string }[]>`select id from accounts`;
         expect(rows).toHaveLength(0);
-        const committing = spawnSync("bun", [cli, "call", "take_batch", "--rollback"], {
-          cwd: dir,
-          encoding: "utf8",
-          env: { ...process.env, OKM_CALL_SCHEMA: "missing" },
+        const committing = await runOkmStreams(dir, ["call", "take_batch", "--rollback"], {
+          ...process.env,
+          OKM_CALL_SCHEMA: "missing",
         });
         expect(committing.status).not.toBe(0);
       } finally {
@@ -574,10 +574,7 @@ postgresTest(
         );
         mkdirSync(join(dir, ".okm"));
         writeFileSync(join(dir, ".okm", "namespace"), "billing\n");
-        const called = spawnSync("bun", [cli, "call", "mark_row", "--arg", "account=z"], {
-          cwd: dir,
-          encoding: "utf8",
-        });
+        const called = await runOkmStreams(dir, ["call", "mark_row", "--arg", "account=z"]);
         expect(called.status, called.stderr).toBe(0);
         expect(await sql`select id from billing.accounts`).toHaveLength(1);
         expect(await sql`select id from public.accounts`).toHaveLength(0);
@@ -624,10 +621,7 @@ postgresTest(
         );
         mkdirSync(join(dir, ".okm"));
         writeFileSync(join(dir, ".okm", "namespace"), "billing\n");
-        const called = spawnSync("bun", [cli, "call", "mark_row", "--arg", "account=z"], {
-          cwd: dir,
-          encoding: "utf8",
-        });
+        const called = await runOkmStreams(dir, ["call", "mark_row", "--arg", "account=z"]);
         expect(called.status, called.stderr).toBe(0);
         expect(await sql`select id from billing.accounts`).toHaveLength(1);
       } finally {

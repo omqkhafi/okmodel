@@ -12,6 +12,8 @@ import { join } from "node:path";
 
 import postgres from "postgres";
 
+import { runEntry } from "../packages/harness/src/in-process.js";
+
 import type { DriverPool } from "../src/contracts/driver.js";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
@@ -612,19 +614,7 @@ function migrationSql(cwd: string): string {
 }
 
 async function cli(cwd: string, argv: readonly string[]): Promise<void> {
-  const proc = Bun.spawn(
-    [
-      "bun",
-      "-e",
-      [
-        `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-        `await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: () => {} });`,
-      ].join("\n"),
-    ],
-    { stdout: "pipe", stderr: "pipe" },
-  );
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
+  const { code, stderr } = await runEntry(cwd, argv);
   if (code !== 0) throw new Error(stderr);
 }
 

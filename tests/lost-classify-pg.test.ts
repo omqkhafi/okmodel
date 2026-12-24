@@ -318,6 +318,7 @@ function spawn(cwd: string, argv: readonly string[]): ReturnType<typeof Bun.spaw
     `try { await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => process.stdout.write(text) }); }`,
     "catch (error) { process.stderr.write(formatFailure(error)); process.exitCode = 1; }",
   ].join("\n");
+  // A real process: a lost session has to let the process exit instead of hanging.
   return Bun.spawnSync(["bun", "-e", script], { cwd, timeout: 8_000 });
 }
 

@@ -41,6 +41,14 @@ export function rememberRoutine(entry: RegisteredRoutine): void {
 }
 
 /**
+ * Empties the list. A command starts with it, so `okm call` sees only what its
+ * own schema load declared when one process runs several commands.
+ */
+export function forgetRoutines(): void {
+  registered.length = 0;
+}
+
+/**
  * Routines declared by `fn()` in this process.
  *
  * @returns The declarations, in source order

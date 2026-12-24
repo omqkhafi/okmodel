@@ -12,6 +12,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
+import { invokeLifecycleCli } from "../packages/harness/src/lifecycle-project.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -483,7 +484,7 @@ async function connectOk(cwd: string, url: string): Promise<void> {
 }
 
 async function cli(cwd: string, argv: readonly string[]): Promise<string> {
-  const result = await invoke(cwd, argv);
+  const result = await invokeLifecycleCli(cwd, argv);
   if (result.code !== undefined) {
     throw new OkmError(
       result.code,
@@ -495,40 +496,11 @@ async function cli(cwd: string, argv: readonly string[]): Promise<string> {
 }
 
 async function rejected(cwd: string, argv: readonly string[]): Promise<OkmError> {
-  const result = await invoke(cwd, argv);
+  const result = await invokeLifecycleCli(cwd, argv);
   if (result.code === undefined) throw new Error(`${argv.join(" ")} should have failed`);
   return new OkmError(
     result.code,
     result.message ?? "",
     result.kind === undefined ? undefined : { kind: result.kind },
   );
-}
-
-type InvokeResult = {
-  readonly stdout: string;
-  readonly code?: string;
-  readonly message?: string;
-  readonly kind?: OkmError["kind"];
-};
-
-async function invoke(cwd: string, argv: readonly string[]): Promise<InvokeResult> {
-  const script = [
-    `import { OkmError } from ${JSON.stringify(join(root, "src/contracts/error.ts"))};`,
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    "try {",
-    `  await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) });`,
-    "  process.stdout.write(JSON.stringify({ stdout: lines.join('') }));",
-    "} catch (error) {",
-    "  const mapped = OkmError.from(error);",
-    "  process.stdout.write(JSON.stringify({ stdout: lines.join(''), code: mapped.code, message: mapped.message, kind: mapped.kind }));",
-    "  process.exit(1);",
-    "}",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
-  if (stdout.startsWith("{")) return JSON.parse(stdout) as InvokeResult;
-  throw new Error(stderr.length > 0 ? stderr : `okm exited ${String(code)} with ${stdout}`);
 }

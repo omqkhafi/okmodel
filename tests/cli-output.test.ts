@@ -13,6 +13,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { failureText } from "../src/tooling/cli/failure.js";
 import { outputMode, styleText, wrap, type OutputMode } from "../src/tooling/cli/output.js";
 import { formatFailure, run } from "../src/tooling/migrate/commands.js";
+// Real processes: the output mode follows the pipe or terminal a process has.
 import { hasPty, okm, okmPty, stripAnsi } from "./cli-output-harness.js";
 
 const ESC = "\u001b[";

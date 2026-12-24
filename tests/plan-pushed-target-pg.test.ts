@@ -15,7 +15,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -37,7 +37,7 @@ postgresTest(
         join(dir, "okmodel.config.ts"),
         `import { defineConfig } from ${JSON.stringify(join(root, "src/tooling/migrate/index.ts"))};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", targets: { pushed: ${JSON.stringify(pushed.url)}, fresh: ${JSON.stringify(fresh.url)} } });\n`,
       );
-      expect(okm(dir, ["push", "--target", "pushed"], ENV).code).toBe(0);
+      expect((await okm(dir, ["push", "--target", "pushed"], ENV)).code).toBe(0);
       const sql = openPostgres(pushed.url);
       try {
         const rows = (await sql.unsafe(
@@ -47,14 +47,14 @@ postgresTest(
       } finally {
         await sql.end({ timeout: 5 });
       }
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
 
-      const onPushed = okm(dir, ["migrate", "plan", "--target", "pushed"], ENV);
+      const onPushed = await okm(dir, ["migrate", "plan", "--target", "pushed"], ENV);
       expect(onPushed.code).toBe(0);
       expect(onPushed.stdout).toContain("-- no steps");
       expect(onPushed.stdout).not.toContain("create table");
 
-      const onFresh = okm(dir, ["migrate", "plan", "--target", "fresh"], ENV);
+      const onFresh = await okm(dir, ["migrate", "plan", "--target", "fresh"], ENV);
       expect(onFresh.code).toBe(0);
       expect(onFresh.stdout).toContain("create table");
       expect(onFresh.stdout).not.toContain("-- no steps");

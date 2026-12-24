@@ -3,7 +3,6 @@
  */
 
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +18,7 @@ import {
 import { schemaFor, schemaProblems } from "../src/tooling/cli/schema.js";
 import { errorDoc } from "../src/tooling/errors/registry.js";
 import { bypassTokensIn } from "../src/tooling/errors/shape.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
 
@@ -58,12 +58,8 @@ function project(): string {
   return cwd;
 }
 
-function okm(args: readonly string[], cwd: string) {
-  const proc = spawnSync("bun", [join(root, "src/tooling/cli.ts"), ...args], {
-    cwd,
-    encoding: "utf8",
-  });
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+async function okm(args: readonly string[], cwd: string) {
+  return runOkmStreams(cwd, args);
 }
 
 test("a reason is weak when short, stop-list only, or the code repeated", () => {
@@ -169,10 +165,10 @@ test("a missing directory and an unreadable file list nothing and throw nothing"
   }
 });
 
-test("okm check lists the overrides, warns on a weak reason, and still exits 0", () => {
+test("okm check lists the overrides, warns on a weak reason, and still exits 0", async () => {
   const cwd = project();
   try {
-    expect(okm(["generate", "init"], cwd).code).toBe(0);
+    expect((await okm(["generate", "init"], cwd)).code).toBe(0);
     const migrations = join(cwd, "migrations");
     copyFileSync(
       join(migrations, "0001_init.catalog.json"),
@@ -188,7 +184,7 @@ test("okm check lists the overrides, warns on a weak reason, and still exits 0",
       join(migrations, "0003_drop.catalog.json"),
     );
 
-    const human = okm(["check", "--lint-only"], cwd);
+    const human = await okm(["check", "--lint-only"], cwd);
     expect(human.code).toBe(0);
     expect(human.stdout).toContain(
       "warning OKM2300 0002_drop step 1: override OKM1511 (destructive) reason is only stop-list words",
@@ -198,7 +194,7 @@ test("okm check lists the overrides, warns on a weak reason, and still exits 0",
     expect(human.stdout).toContain("allow 0003_drop step 1 OKM1511 destructive DESTRUCTIVE: ");
     expect(human.stdout).toContain("ok (lint only)");
 
-    const json = okm(["check", "--lint-only", "--json"], cwd);
+    const json = await okm(["check", "--lint-only", "--json"], cwd);
     expect(json.code).toBe(0);
     const envelope = JSON.parse(json.stdout) as {
       data: {
@@ -218,17 +214,17 @@ test("okm check lists the overrides, warns on a weak reason, and still exits 0",
   }
 });
 
-test("okm check without overrides prints an empty allows array", () => {
+test("okm check without overrides prints an empty allows array", async () => {
   const cwd = project();
   try {
-    expect(okm(["generate", "init"], cwd).code).toBe(0);
-    const json = okm(["check", "--lint-only", "--json"], cwd);
+    expect((await okm(["generate", "init"], cwd)).code).toBe(0);
+    const json = await okm(["check", "--lint-only", "--json"], cwd);
     const envelope = JSON.parse(json.stdout) as { data: unknown };
     expect(envelope.data).toEqual({
       status: "ok",
       allows: [],
     });
-    const skipped = okm(["check"], cwd);
+    const skipped = await okm(["check"], cwd);
     expect(skipped.code).not.toBe(0);
     expect(skipped.stderr).toContain("OKM1853");
     expect(readFileSync(join(cwd, "migrations", "0001_init.sql"), "utf8")).not.toContain("allow");

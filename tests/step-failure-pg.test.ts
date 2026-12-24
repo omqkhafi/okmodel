@@ -14,7 +14,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -47,18 +47,18 @@ postgresTest(
         `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", database: ${JSON.stringify(database.url)} });\n`,
       );
       writeFileSync(join(dir, "schema.ts"), notes("t.text()"));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       await query(database.url, "insert into notes (id, title) values (1, 'a'), (2, 'a')");
       writeFileSync(join(dir, "schema.ts"), notes("t.text().unique()"));
-      const generated = okm(
+      const generated = await okm(
         dir,
         ["generate", "unique_title", "--ack", "OKM1528=checked by hand"],
         ENV,
       );
       expect(generated.code).toBe(0);
 
-      const applied = okm(dir, ["migrate", "apply"], ENV);
+      const applied = await okm(dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(1);
       expect(applied.stderr).toContain("failed at step");
       expect(applied.stderr).toContain("Repair the rows, then run apply again.");
@@ -70,7 +70,7 @@ postgresTest(
       expect(steps).toEqual([{ state: "failed", error_code: "unique" }]);
 
       await query(database.url, "update notes set title = 'b' where id = 2");
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       await database.close();
@@ -128,12 +128,13 @@ postgresTest(
         `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", database: ${JSON.stringify(database.url)} });\n`,
       );
       writeFileSync(join(dir, "schema.ts"), notes("t.text()"));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       await query(database.url, "insert into notes (id, title) values (1, 'a'), (2, 'b')");
       writeFileSync(join(dir, "schema.ts"), notes("t.text().unique()"));
       expect(
-        okm(dir, ["generate", "unique_title", "--ack", "OKM1528=checked by hand"], ENV).code,
+        (await okm(dir, ["generate", "unique_title", "--ack", "OKM1528=checked by hand"], ENV))
+          .code,
       ).toBe(0);
 
       // The session timeout covers every statement the engine sends, its own journal reads and
@@ -141,9 +142,9 @@ postgresTest(
       // step row was written. The limit stays far above one bookkeeping statement, and the index
       // build waits on a lock the test holds, so only the step can reach it.
       const holder = await holdTableLock(database.url, "notes");
-      let applied: ReturnType<typeof okm>;
+      let applied: Awaited<ReturnType<typeof okm>>;
       try {
-        applied = okm(dir, ["migrate", "apply", "--statement-timeout", "500ms"], ENV);
+        applied = await okm(dir, ["migrate", "apply", "--statement-timeout", "500ms"], ENV);
       } finally {
         await holder.release();
       }

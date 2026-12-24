@@ -14,7 +14,9 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { hasPty, okm, okmPty, stripAnsi } from "./cli-output-harness.js";
+// `okmPty` starts real processes: a question is asked only on a terminal.
+import { hasPty, okmPty, stripAnsi } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 import { probeTarget } from "../src/tooling/migrate/data-probe.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 import { loadMigrations } from "../src/tooling/migrate/files.js";
@@ -59,18 +61,18 @@ postgresTest(gate, "a rename is written into the migration and the schema file s
   const database = await createIsolatedDatabase();
   const dir = project(tasks("  title: t.text(),"), database.url);
   try {
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     const seeded = openPostgres(database.url);
     await seeded.unsafe("insert into tasks (id, title) values (1, 'kept')");
     await seeded.end({ timeout: 5 });
     const before = readFileSync(join(dir, "schema.ts"), "utf8");
     writeFileSync(dir + "/schema.ts", tasks("  name: t.text(),"));
-    const refused = run(dir, ["generate", "rename_title"]);
+    const refused = await run(dir, ["generate", "rename_title"]);
     expect(refused.code).toBe(3);
     expect(refused.stderr).toContain("--rename tasks.title=name");
     expect(refused.stderr).toContain("--drop-and-add");
-    const renamed = run(dir, [
+    const renamed = await run(dir, [
       "generate",
       "rename_title",
       "--rename",
@@ -84,16 +86,18 @@ postgresTest(gate, "a rename is written into the migration and the schema file s
     expect(renamed.stderr + renamed.stdout).not.toContain("renamedFrom");
     rmSync(join(dir, "migrations"), { recursive: true });
     writeFileSync(dir + "/schema.ts", tasks("  title: t.text(),"));
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
     writeFileSync(dir + "/schema.ts", tasks("  name: t.text().nullable(),"));
     expect(
-      run(dir, [
-        "generate",
-        "drop_add",
-        "--drop-and-add",
-        "--ack",
-        "OKM1512=title is replaced by name",
-      ]).code,
+      (
+        await run(dir, [
+          "generate",
+          "drop_add",
+          "--drop-and-add",
+          "--ack",
+          "OKM1512=title is replaced by name",
+        ])
+      ).code,
     ).toBe(0);
     const dropped = sqlOf(dir, "drop_add");
     expect(dropped).toContain('drop column "title"');
@@ -113,8 +117,8 @@ postgresTest(
     const database = await createIsolatedDatabase();
     const dir = project(tasks("  title: t.text(),"), database.url);
     try {
-      expect(run(dir, ["generate", "init"]).code).toBe(0);
-      expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+      expect((await run(dir, ["generate", "init"])).code).toBe(0);
+      expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
       const sql = openPostgres(database.url);
       await sql.unsafe("insert into tasks (id, title) select g, 't' from generate_series(1, 3) g");
       await sql.end({ timeout: 5 });
@@ -149,8 +153,8 @@ postgresTest(gate, "a drop question names how many values are lost", async () =>
   const database = await createIsolatedDatabase();
   const dir = project(tasks("  title: t.text().nullable(),"), database.url);
   try {
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     const sql = openPostgres(database.url);
     await sql.unsafe("insert into tasks (id, title) values (1, 'a'), (2, 'b'), (3, null)");
     await sql.end({ timeout: 5 });
@@ -170,15 +174,20 @@ postgresTest(gate, "the fill is idempotent and leaves values and empty strings",
   const database = await createIsolatedDatabase();
   const dir = project(tasks("  label: t.text().nullable(),"), database.url);
   try {
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     const sql = openPostgres(database.url);
     await sql.unsafe(
       "insert into tasks (id, label) values (1, 'kept'), (2, ''), (3, null), (4, null)",
     );
     await sql.end({ timeout: 5 });
     writeFileSync(dir + "/schema.ts", tasks("  label: t.text(),"));
-    const generated = run(dir, ["generate", "require_label", "--fill", "tasks.label='filled'"]);
+    const generated = await run(dir, [
+      "generate",
+      "require_label",
+      "--fill",
+      "tasks.label='filled'",
+    ]);
     expect(generated.code).toBe(0);
     const text = sqlOf(dir, "require_label");
     const backfill = text.indexOf("update ");
@@ -191,11 +200,11 @@ postgresTest(gate, "the fill is idempotent and leaves values and empty strings",
     expect(check).toBeLessThan(second);
     expect(second).toBeLessThan(validate);
     expect(validate).toBeLessThan(set);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     const after = openPostgres(database.url);
     const rows = await after.unsafe<{ label: string }[]>("select label from tasks order by id");
     expect(rows.map((row) => row.label)).toEqual(["kept", "", "filled", "filled"]);
-    const again = run(dir, ["migrate", "apply"]);
+    const again = await run(dir, ["migrate", "apply"]);
     expect(again.code).toBe(0);
     const twice = await after.unsafe<{ label: string }[]>("select label from tasks order by id");
     expect(twice.map((row) => row.label)).toEqual(["kept", "", "filled", "filled"]);
@@ -210,14 +219,14 @@ postgresTest(gate, "apply stops before any step when empty rows have no fill", a
   const database = await createIsolatedDatabase();
   const dir = project(tasks("  label: t.text().nullable(),"), database.url);
   try {
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     writeFileSync(dir + "/schema.ts", tasks("  label: t.text(),"));
-    expect(run(dir, ["generate", "require_label"]).code).toBe(0);
+    expect((await run(dir, ["generate", "require_label"])).code).toBe(0);
     const sql = openPostgres(database.url);
     await sql.unsafe("insert into tasks (id, label) values (1, null)");
     await sql.end({ timeout: 5 });
-    const stopped = run(dir, ["migrate", "apply"]);
+    const stopped = await run(dir, ["migrate", "apply"]);
     expect(stopped.code).toBe(1);
     expect(stopped.stderr).toContain("Nothing was changed.");
     expect(stopped.stderr).toContain("--fill tasks.label=");
@@ -228,7 +237,7 @@ postgresTest(gate, "apply stops before any step when empty rows have no fill", a
     expect(nullable[0]?.n).toBe("false");
     await check.unsafe("update tasks set label = 'ready'");
     await check.end({ timeout: 5 });
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     await database.close();
@@ -239,13 +248,13 @@ postgresTest(gate, "a missing fill on a populated column refuses with needs JSON
   const database = await createIsolatedDatabase();
   const dir = project(tasks("  label: t.text().nullable(),"), database.url);
   try {
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     const sql = openPostgres(database.url);
     await sql.unsafe("insert into tasks (id, label) values (1, null), (2, 'kept')");
     await sql.end({ timeout: 5 });
     writeFileSync(dir + "/schema.ts", tasks("  label: t.text(),"));
-    const refused = run(dir, ["generate", "require_label", "--json"]);
+    const refused = await run(dir, ["generate", "require_label", "--json"]);
     expect(refused.code).toBe(1);
     const body = JSON.parse(refused.stdout) as {
       data: { needs: { flag: string; target: string; emptyRows: number; suggest: string[] } };
@@ -271,13 +280,13 @@ postgresTest(gate, "plan --target prints the probe and the JSON field", async ()
   const database = await createIsolatedDatabase();
   const dir = project(tasks("  label: t.text().nullable(),"), database.url);
   try {
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     const sql = openPostgres(database.url);
     await sql.unsafe("insert into tasks (id, label) values (1, null), (2, null), (3, 'kept')");
     await sql.end({ timeout: 5 });
     writeFileSync(dir + "/schema.ts", tasks("  label: t.text(),"));
-    const planned = run(dir, ["migrate", "plan", "require_label", "--json"]);
+    const planned = await run(dir, ["migrate", "plan", "require_label", "--json"]);
     expect(planned.stdout).toContain("2 rows have no value");
     const body = JSON.parse(planned.stdout) as {
       data?: { steps: { data?: { emptyRows: number } }[] };
@@ -299,8 +308,8 @@ postgresTest(gate, "expression checks refuse a bad fill before writing", async (
   );
   const dir = project(nullable, database.url);
   try {
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     const sql = openPostgres(database.url);
     await sql.unsafe("insert into tasks (id, label, code, n) values (1, null, null, null)");
     await sql.end({ timeout: 5 });
@@ -341,7 +350,7 @@ postgresTest(gate, "expression checks refuse a bad fill before writing", async (
         dir + "/schema.ts",
         tasks(columns, ", { checks: { positive: (c) => sql`${c.n} > 0` } }"),
       );
-      const ran = run(dir, ["generate", "bad", "--fill", flag]);
+      const ran = await run(dir, ["generate", "bad", "--fill", flag]);
       expect(ran.code, flag).not.toBe(0);
       expect(ran.stderr, flag).toContain(needle);
       expect(readdirSync(join(dir, "migrations")).some((file) => file.includes("_bad"))).toBe(
@@ -359,8 +368,8 @@ postgresTest(gate, "a constant missing from the parent is refused", async () => 
   const database = await createIsolatedDatabase();
   const dir = project(parents(), database.url);
   try {
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     const sql = openPostgres(database.url);
     await sql.unsafe('insert into tasks (id, "parentId") values (1, null)');
     await sql.end({ timeout: 5 });
@@ -368,7 +377,7 @@ postgresTest(gate, "a constant missing from the parent is refused", async () => 
       dir + "/schema.ts",
       `import { schema, table, t } from ${pg};\nconst parents = table("parents", { id: t.integer().primaryKey() });\nconst tasks = table("tasks", { id: t.integer().primaryKey(), parentId: t.integer().references("parents") });\nexport const app = schema({ tables: [parents, tasks] });\n`,
     );
-    const ran = run(dir, ["generate", "require_parent", "--fill", "tasks.parentId=99"]);
+    const ran = await run(dir, ["generate", "require_parent", "--fill", "tasks.parentId=99"]);
     expect(ran.code).not.toBe(0);
     expect(ran.stderr).toContain("is not in parents.id");
   } finally {
@@ -462,8 +471,8 @@ postgresTest(gate, "a concurrent writer is swept or rejected by the fill order",
   const database = await createIsolatedDatabase();
   const dir = project(tasks("  label: t.text().nullable(),\n  note: t.text(),"), database.url);
   try {
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     const sql = openPostgres(database.url);
     await sql.unsafe(
       "insert into tasks (id, label, note) values (1, null, 'old'), (2, 'kept', 'stay')",
@@ -476,7 +485,9 @@ postgresTest(gate, "a concurrent writer is swept or rejected by the fill order",
         "label: t.text()",
       ),
     );
-    expect(run(dir, ["generate", "require_label", "--fill", "tasks.label='filled'"]).code).toBe(0);
+    expect(
+      (await run(dir, ["generate", "require_label", "--fill", "tasks.label='filled'"])).code,
+    ).toBe(0);
     const file = readdirSync(join(dir, "migrations")).find(
       (item) => item.includes("require_label") && item.endsWith(".sql"),
     );
@@ -538,13 +549,15 @@ postgresTest(gate, "apply interrupted after the first fill resumes", async () =>
   const database = await createIsolatedDatabase();
   const dir = project(tasks("  label: t.text().nullable(),"), database.url);
   try {
-    expect(run(dir, ["generate", "init"]).code).toBe(0);
-    expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+    expect((await run(dir, ["generate", "init"])).code).toBe(0);
+    expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
     const sql = openPostgres(database.url);
     await sql.unsafe("insert into tasks (id, label) values (1, null)");
     await sql.end({ timeout: 5 });
     writeFileSync(dir + "/schema.ts", tasks("  label: t.text(),"));
-    expect(run(dir, ["generate", "require_label", "--fill", "tasks.label='filled'"]).code).toBe(0);
+    expect(
+      (await run(dir, ["generate", "require_label", "--fill", "tasks.label='filled'"])).code,
+    ).toBe(0);
     const migrations = loadMigrations(join(dir, "migrations")).filter((item) =>
       item.id.includes("require_label"),
     );
@@ -586,8 +599,8 @@ postgresTest(
       database.url,
     );
     try {
-      expect(run(dir, ["generate", "init"]).code).toBe(0);
-      expect(run(dir, ["migrate", "apply"]).code).toBe(0);
+      expect((await run(dir, ["generate", "init"])).code).toBe(0);
+      expect((await run(dir, ["migrate", "apply"])).code).toBe(0);
       const sql = openPostgres(database.url);
       await sql.unsafe(
         'insert into tasks (id, "dueAt", "createdAt") values (1, null, now()), (2, now(), now())',
@@ -610,7 +623,12 @@ postgresTest(
       for (const file of readdirSync(join(dir, "migrations"))) {
         if (file.startsWith("0002_")) rmSync(join(dir, "migrations", file));
       }
-      const plain = run(dir, ["generate", "require_due_plain", "--fill", "tasks.dueAt=now()"]);
+      const plain = await run(dir, [
+        "generate",
+        "require_due_plain",
+        "--fill",
+        "tasks.dueAt=now()",
+      ]);
       expect(plain.stdout).toContain("I wrote");
       expect(plain.stdout).not.toContain("\u001b");
     } finally {

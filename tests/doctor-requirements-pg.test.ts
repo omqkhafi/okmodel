@@ -15,6 +15,7 @@ import { run } from "../src/tooling/migrate/commands.js";
 import { doctorProject } from "../src/tooling/migrate/doctor.js";
 import { checkProject } from "../src/tooling/migrate/project.js";
 import { noMetaComparisonNotice } from "../src/tooling/migrate/server-requirements.js";
+import { runEntry } from "../packages/harness/src/in-process.js";
 
 /** What `okm doctor` prints for a database with no `okm_meta` and a plain schema. Schema comparison stays on `okm check`. */
 const FRESH_DATABASE =
@@ -24,16 +25,7 @@ const gate = await loadPostgresGate();
 const root = repoRoot();
 
 async function cli(cwd: string, argv: readonly string[]): Promise<string> {
-  const script = [
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    `await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) });`,
-    "process.stdout.write(lines.join(''));",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
+  const { code, stdout, stderr } = await runEntry(cwd, argv);
   if (code !== 0) throw new Error(stderr.length > 0 ? stderr : stdout);
   return stdout;
 }

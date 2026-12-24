@@ -15,7 +15,7 @@ import { baseline, plan } from "../src/tooling/migrate/api.js";
 import { checkConfig } from "../src/tooling/migrate/config-check.js";
 import { ensureHead, provision } from "../src/tooling/migrate/index.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const never = (value: unknown): never => value as never;
 
@@ -126,7 +126,7 @@ test("a fleet target list and maxFailures all are OKM1120", () => {
   expect(all.fix.summary).toContain("MaxFailures.all");
 });
 
-test("okm check with no target or several targets is OKM1853, and --lint-only does not connect", () => {
+test("okm check with no target or several targets is OKM1853, and --lint-only does not connect", async () => {
   const root = repoRoot();
   const cwd = mkdtempSync(join(tmpdir(), "okm-check-vocab-"));
   try {
@@ -149,17 +149,17 @@ test("okm check with no target or several targets is OKM1853, and --lint-only do
       );
     };
     config("");
-    const none = okm(cwd, ["check"]);
+    const none = await okm(cwd, ["check"]);
     expect(none.code).not.toBe(0);
     expect(none.stderr).toContain("OKM1853");
     expect(none.stderr).toContain("DATABASE_URL");
-    const lint = okm(cwd, ["check", "--lint-only"]);
+    const lint = await okm(cwd, ["check", "--lint-only"]);
     expect(lint.code).toBe(0);
     expect(lint.stdout).toContain("ok (lint only)");
     config(
       'targets: { a: { url: "postgres://127.0.0.1:1/a" }, b: { url: "postgres://127.0.0.1:1/b" } }',
     );
-    const many = okm(cwd, ["check"]);
+    const many = await okm(cwd, ["check"]);
     expect(many.code).not.toBe(0);
     expect(many.stderr).toContain("OKM1853");
     expect(many.stderr).toContain("--target");
@@ -168,10 +168,10 @@ test("okm check with no target or several targets is OKM1853, and --lint-only do
   }
 });
 
-test("an init enum value is OKM1120 and lists the accepted set", () => {
+test("an init enum value is OKM1120 and lists the accepted set", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-init-enum-"));
   try {
-    const ran = okm(cwd, ["init", "--dialect", "mysql", "--yes"]);
+    const ran = await okm(cwd, ["init", "--dialect", "mysql", "--yes"]);
     expect(ran.code).not.toBe(0);
     expect(ran.stderr).toContain("OKM1120");
     expect(ran.stderr).toContain("postgres");

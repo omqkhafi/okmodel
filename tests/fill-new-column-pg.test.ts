@@ -16,7 +16,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -58,26 +58,26 @@ postgresTest(
     const database = await createIsolatedDatabase();
     const dir = project(database.url);
     try {
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       await query(
         database.url,
         "insert into events (id, kind) select g, 'k' || g from generate_series(1, 499) g",
       );
       const digest = await query(database.url, DIGEST);
       writeFileSync(join(dir, "schema.ts"), events("  digest: t.text(),\n"));
-      const refused = okm(dir, ["generate", "add_digest"], ENV);
+      const refused = await okm(dir, ["generate", "add_digest"], ENV);
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("OKM1525");
       expect(refused.stderr).toContain("events.digest has 499 rows with no value.");
       expect(refused.stderr).not.toContain("I did not expect this");
-      const made = okm(dir, ["generate", "add_digest", "--fill", "events.digest='x'"], ENV);
+      const made = await okm(dir, ["generate", "add_digest", "--fill", "events.digest='x'"], ENV);
       expect(made.stderr + made.stdout).not.toContain("I did not expect this");
       expect(made.code).toBe(0);
       const file = readFileSync(join(dir, "migrations", "0002_add_digest.sql"), "utf8");
       expect(file).toContain('add column "digest" text');
       expect(file).toContain("check");
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       expect(await query(database.url, "select count(*) from events where digest = 'x'")).toBe(
         "499",
       );
@@ -94,7 +94,7 @@ postgresTest(
         ),
       ).toBe("0");
       expect(await query(database.url, DIGEST)).toBe(digest);
-      expect(okm(dir, ["check"], ENV).code).toBe(0);
+      expect((await okm(dir, ["check"], ENV)).code).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       await database.close();
@@ -110,16 +110,21 @@ postgresTest(
     const database = await createIsolatedDatabase();
     const dir = project(database.url, ", backfill: { batchSize: 500, pause: 150 }");
     try {
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       await query(
         database.url,
         "insert into events (id, kind) select g, 'k' || g from generate_series(1, 20000) g",
       );
       const digest = await query(database.url, DIGEST);
       writeFileSync(join(dir, "schema.ts"), events("  digest: t.text(),\n"));
-      const made = okm(dir, ["generate", "add_digest", "--fill", "events.digest='x' || id"], ENV);
+      const made = await okm(
+        dir,
+        ["generate", "add_digest", "--fill", "events.digest='x' || id"],
+        ENV,
+      );
       expect(made.code).toBe(0);
+      // A real process: it is killed with SIGKILL in the middle of the backfill.
       const proc = Bun.spawn(["bun", bin, "migrate", "apply"], {
         cwd: dir,
         env: { ...process.env, ...ENV },
@@ -145,14 +150,14 @@ postgresTest(
       );
       expect(partial).toBeGreaterThan(0);
       expect(partial).toBeLessThan(20000);
-      const resumed = okm(dir, ["migrate", "apply"], ENV);
+      const resumed = await okm(dir, ["migrate", "apply"], ENV);
       expect(resumed.stderr).not.toContain("error");
       expect(resumed.code).toBe(0);
       expect(
         await query(database.url, "select count(*) from events where digest = 'x' || id"),
       ).toBe("20000");
       expect(await query(database.url, DIGEST)).toBe(digest);
-      expect(okm(dir, ["check"], ENV).code).toBe(0);
+      expect((await okm(dir, ["check"], ENV)).code).toBe(0);
     } finally {
       rmSync(dir, { recursive: true, force: true });
       await database.close();
@@ -168,15 +173,19 @@ postgresTest(
     const database = await createIsolatedDatabase();
     const dir = project(database.url);
     try {
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       await query(
         database.url,
         "insert into events (id, kind) select g, 'k' || g from generate_series(1, 10) g",
       );
       writeFileSync(join(dir, "schema.ts"), events("  digest: t.text(),\n"));
       const slow = "(select pg_sleep(5))::text";
-      const refused = okm(dir, ["generate", "add_digest", "--fill", `events.digest=${slow}`], ENV);
+      const refused = await okm(
+        dir,
+        ["generate", "add_digest", "--fill", `events.digest=${slow}`],
+        ENV,
+      );
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("OKM1937");
       expect(refused.stderr).toContain(slow);

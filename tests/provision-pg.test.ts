@@ -24,6 +24,7 @@ import { catalogQuery } from "../src/tooling/migrate/drift.js";
 import { loadMigrations } from "../src/tooling/migrate/files.js";
 import { provision } from "../src/tooling/migrate/provision.js";
 import { snapshotDifference } from "../src/tooling/migrate/snapshot.js";
+import { runEntry } from "../packages/harness/src/in-process.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -472,16 +473,7 @@ function migrationPath(cwd: string, suffix: string): string {
 }
 
 async function cli(cwd: string, argv: readonly string[]): Promise<string> {
-  const script = [
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    `await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) });`,
-    "process.stdout.write(lines.join(''));",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
+  const { code, stdout, stderr } = await runEntry(cwd, argv);
   if (code !== 0) throw new Error(stderr.length > 0 ? stderr : stdout);
   return stdout;
 }
@@ -493,39 +485,10 @@ async function capture(argv: readonly string[], cwd: string): Promise<string> {
 }
 
 async function cliRejected(cwd: string, argv: readonly string[]): Promise<OkmError> {
-  const script = [
-    `import { OkmError } from ${JSON.stringify(join(root, "src/contracts/error.ts"))};`,
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "try {",
-    `  await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: () => {} });`,
-    "} catch (error) {",
-    "  if (error instanceof OkmError) {",
-    "    process.stderr.write(JSON.stringify({ code: error.code, message: error.message, fix: error.fix }));",
-    "  } else {",
-    "    process.stderr.write(error instanceof Error ? error.message : String(error));",
-    "  }",
-    "  process.exit(1);",
-    "}",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
-  if (code === 0) throw new Error(`${argv.join(" ")} should have failed`);
-  const parsed: unknown = JSON.parse(stderr);
-  if (
-    typeof parsed !== "object" ||
-    parsed === null ||
-    !("code" in parsed) ||
-    !("message" in parsed)
-  ) {
-    throw new Error(stderr);
-  }
-  const record = parsed as { code: string; message: string; fix?: { summary: string } };
-  return new OkmError(
-    record.code,
-    record.message,
-    record.fix === undefined ? {} : { fix: record.fix },
-  );
+  const { error } = await runEntry(cwd, argv);
+  if (error === undefined) throw new Error(`${argv.join(" ")} should have failed`);
+  if (error instanceof OkmError) return error;
+  throw error;
 }
 
 async function rejected(argv: readonly string[], cwd: string): Promise<OkmError> {

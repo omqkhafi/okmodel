@@ -1,10 +1,10 @@
 import { OkmError } from "../contracts/error.js";
 import { envelope, errorBody, serializeEnvelope, terseStderr } from "./cli/envelope.js";
 import { argvHasJson } from "./cli/parse.js";
-import { CommandFinished, exitCodeFor, tagOutcome } from "./cli/outcome.js";
-import { outputMode, writeErr } from "./cli/output.js";
+import { invoke } from "./cli/invoke.js";
+import { tagOutcome } from "./cli/outcome.js";
+import { writeErr } from "./cli/output.js";
 import { readPackageVersion } from "./cli/version.js";
-import { formatFailure, run } from "./migrate/commands.js";
 import { nodeStartupMessage } from "./node-version.js";
 
 const nodeProblem = nodeStartupMessage(process.version, process.versions.bun !== undefined);
@@ -43,30 +43,12 @@ if (nodeProblem !== undefined) {
   }
   process.exitCode = 2;
 } else {
-  try {
-    await run(process.argv.slice(2));
-  } catch (error) {
-    if (error instanceof CommandFinished) {
-      if (error.stderr.length > 0) writeErr(error.stderr);
-      process.exitCode = error.exitCode;
-    } else {
-      const verbose = wantsVerbose(process.argv) || process.env.OKM_DEBUG === "1";
-      const mode = outputMode();
-      writeErr(formatFailure(error, verbose, mode.columns, mode.pretty));
-      process.exitCode = exitCodeFor(error);
-    }
-  }
+  await invoke(process.argv.slice(2));
 }
 
 function closedPipe(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("code" in error)) return false;
   return error.code === "EPIPE" || error.code === "ERR_STREAM_DESTROYED";
-}
-
-function wantsVerbose(argv: readonly string[]): boolean {
-  return argv.some(
-    (arg) => arg === "--verbose" || arg === "-v" || (/^-[hVvn]+$/.test(arg) && arg.includes("v")),
-  );
 }
 
 function safeVersion(): string {

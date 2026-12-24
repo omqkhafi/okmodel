@@ -16,7 +16,7 @@ import { afterAll, expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -83,14 +83,14 @@ postgresTest(
       url.password = "totally-wrong-password";
       write(cwd, url.href, []);
       for (const args of [["migrate", "status"], ["check"], ["doctor"]]) {
-        const ran = okm(cwd, args);
+        const ran = await okm(cwd, args);
         expect(ran.code, args.join(" ")).not.toBe(0);
         expect(ran.stderr).toContain("OKM1945");
         expect(ran.stderr).toContain(`Authentication failed for user "${authRole}"`);
         expect(ran.stderr).not.toContain("totally-wrong-password");
         expect(ran.stderr).not.toContain("I did not expect this");
       }
-      const json = okm(cwd, ["migrate", "status", "--json"]);
+      const json = await okm(cwd, ["migrate", "status", "--json"]);
       expect(json.stdout).not.toContain("totally-wrong-password");
       expect((JSON.parse(json.stdout) as { errors: { code: string }[] }).errors[0]?.code).toBe(
         "OKM1945",
@@ -113,23 +113,23 @@ postgresTest(
     const cwd = mkdtempSync(join(tmpdir(), "okm-doctor-drift-"));
     try {
       write(cwd, database.url, []);
-      expect(okm(cwd, ["generate", "init"]).code).toBe(0);
-      expect(okm(cwd, ["migrate", "apply"]).code).toBe(0);
+      expect((await okm(cwd, ["generate", "init"])).code).toBe(0);
+      expect((await okm(cwd, ["migrate", "apply"])).code).toBe(0);
 
-      const clean = okm(cwd, ["doctor"]);
+      const clean = await okm(cwd, ["doctor"]);
       expect(clean.code, clean.stderr).toBe(0);
       expect(clean.stdout).not.toContain("drift:");
 
       await admin.unsafe("alter table tasks add column sneaky text");
-      const status = okm(cwd, ["migrate", "status"]);
+      const status = await okm(cwd, ["migrate", "status"]);
       expect(status.code).toBe(0);
       expect(status.stdout).toContain("current");
       expect(status.stdout).toContain("drift not compared: run okm check");
-      const checked = okm(cwd, ["check"]);
+      const checked = await okm(cwd, ["check"]);
       expect(checked.code).not.toBe(0);
       expect(checked.stdout + checked.stderr).toContain("sneaky");
 
-      const doctor = okm(cwd, ["doctor"]);
+      const doctor = await okm(cwd, ["doctor"]);
       expect(doctor.code, doctor.stderr).toBe(0);
       expect(doctor.stdout).not.toContain("drift:");
     } finally {
@@ -149,24 +149,24 @@ postgresTest(
     const cwd = mkdtempSync(join(tmpdir(), "okm-doctor-stale-"));
     try {
       write(cwd, database.url, []);
-      expect(okm(cwd, ["generate", "init"]).code).toBe(0);
-      expect(okm(cwd, ["migrate", "apply"]).code).toBe(0);
-      expect(okm(cwd, ["doctor"]).stdout).not.toContain("catalog:");
+      expect((await okm(cwd, ["generate", "init"])).code).toBe(0);
+      expect((await okm(cwd, ["migrate", "apply"])).code).toBe(0);
+      expect((await okm(cwd, ["doctor"])).stdout).not.toContain("catalog:");
 
       write(cwd, database.url, ["avatar"]);
-      expect(okm(cwd, ["generate", "add_avatar"]).code).toBe(0);
+      expect((await okm(cwd, ["generate", "add_avatar"])).code).toBe(0);
       for (const file of readdirSync(join(cwd, "migrations"))) {
         if (file.includes("add_avatar")) rmSync(join(cwd, "migrations", file));
       }
       write(cwd, database.url, []);
       // .okm still holds the catalog `generate` wrote for the deleted migration.
-      const doctor = okm(cwd, ["doctor"]);
+      const doctor = await okm(cwd, ["doctor"]);
       expect(doctor.code, doctor.stderr).toBe(0);
       expect(doctor.stdout).toContain("catalog: .okm/catalog.hash belongs to a migration");
       expect(doctor.stdout).toContain("run okm build");
 
-      expect(okm(cwd, ["build"]).code).toBe(0);
-      expect(okm(cwd, ["doctor"]).stdout).not.toContain("catalog:");
+      expect((await okm(cwd, ["build"])).code).toBe(0);
+      expect((await okm(cwd, ["doctor"])).stdout).not.toContain("catalog:");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
       await database.close();
@@ -196,7 +196,7 @@ postgresTest(
         `create table tasks (id int primary key, balance text); create role ${migration}; create role ${app}; create role ${reporting}`,
       );
       await admin.unsafe(`grant select (id, balance) on tasks to ${reporting}`);
-      const ran = okm(cwd, ["access", "reporting", "--json"]);
+      const ran = await okm(cwd, ["access", "reporting", "--json"]);
       expect(ran.code, ran.stderr).toBe(0);
       const body = JSON.parse(ran.stdout) as {
         data: { grants: { role: string; privilege: string; object: string }[] };

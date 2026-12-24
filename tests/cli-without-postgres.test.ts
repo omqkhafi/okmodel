@@ -24,6 +24,7 @@ beforeAll(() => {
   project = mkdtempSync(join(tmpdir(), "okm-no-postgres-"));
   const pkg = join(project, "node_modules", "okmodel");
   const src = join(repoRoot(), "src");
+  // Real processes: the bin is built without postgres and run by Node from another root.
   const built = spawnSync(
     "bun",
     [

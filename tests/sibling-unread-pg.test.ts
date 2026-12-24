@@ -19,7 +19,9 @@ import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/po
 import { repoRoot } from "../scripts/root.js";
 import { readSiblingRuns } from "../src/tooling/migrate/sibling-runs.js";
 import { exitCodeForCode } from "../src/tooling/cli/outcome.js";
-import { okm, okmWithin } from "./cli-output-harness.js";
+// `okmWithin` starts real processes: a hung run has to be killed.
+import { okmWithin } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -71,25 +73,26 @@ async function merged(
   const branchA = mkdtempSync(join(tmpdir(), "okm-unread-a-"));
   const branchB = mkdtempSync(join(tmpdir(), "okm-unread-b-"));
   const targets = { staging: staging.url, production: production.url };
-  const apply = (target: string) => okm(dir, ["migrate", "apply", "--target", target], ENV);
+  const apply = async (target: string) =>
+    await okm(dir, ["migrate", "apply", "--target", target], ENV);
   writeFileSync(join(dir, "okmodel.config.ts"), config(targets));
   writeFileSync(join(dir, "schema.ts"), users(""));
-  expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-  expect(apply("staging").code).toBe(0);
-  expect(apply("production").code).toBe(0);
+  expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+  expect((await apply("staging")).code).toBe(0);
+  expect((await apply("production")).code).toBe(0);
   writeFileSync(join(dir, "schema.ts"), users(", avatar: t.text().nullable()"));
-  expect(okm(dir, ["generate", "a_avatar"], ENV).code).toBe(0);
+  expect((await okm(dir, ["generate", "a_avatar"], ENV)).code).toBe(0);
   setAside(dir, "0002_a_avatar", branchA);
   writeFileSync(join(dir, "schema.ts"), users(", locale: t.text().nullable()"));
-  expect(okm(dir, ["generate", "b_locale"], ENV).code).toBe(0);
+  expect((await okm(dir, ["generate", "b_locale"], ENV)).code).toBe(0);
   setAside(dir, "0002_b_locale", branchB);
   // Production ran the later file. Staging ran the earlier one, or neither.
   bring(dir, branchB);
-  expect(apply("production").code).toBe(0);
+  expect((await apply("production")).code).toBe(0);
   setAside(dir, "0002_b_locale", branchB);
   if (ran.staging === "a") {
     bring(dir, branchA);
-    expect(apply("staging").code).toBe(0);
+    expect((await apply("staging")).code).toBe(0);
     setAside(dir, "0002_a_avatar", branchA);
   }
   bring(dir, branchA);
@@ -126,7 +129,7 @@ postgresTest(
         ["check", ["migrate", "verify", "--target", "staging"]],
       ];
       for (const [caller, args] of runs) {
-        const result = okm(setup.dir, args, ENV);
+        const result = await okm(setup.dir, args, ENV);
         const text = `${result.stdout}\n${result.stderr}`;
         expect(text, caller).toContain("OKM1548");
         expect(text, caller).toContain("Not read: production");
@@ -209,13 +212,13 @@ postgresTest(
     const setup = await merged({ staging: "a" });
     try {
       for (const args of [["generate", "fix"], ["doctor"]]) {
-        const result = okm(setup.dir, args, ENV);
+        const result = await okm(setup.dir, args, ENV);
         const text = `${result.stdout}\n${result.stderr}`;
         expect(text).toContain("0002_a_avatar already ran on target staging");
         expect(text).toContain("Not read: production");
         expect(text).toContain("Delete 0002_b_locale.sql and 0002_b_locale.catalog.json");
       }
-      const applied = okm(setup.dir, ["migrate", "apply", "--target", "staging"], ENV);
+      const applied = await okm(setup.dir, ["migrate", "apply", "--target", "staging"], ENV);
       expect(applied.stderr).toContain("0002_a_avatar already ran on target staging");
       expect(applied.stderr).toContain("Not read: production");
     } finally {
@@ -235,14 +238,14 @@ postgresTest(
       const body = config({ default: database.url }, ', namespace: "app_ns"');
       writeFileSync(join(dir, "okmodel.config.ts"), body);
       writeFileSync(join(dir, "schema.ts"), users(""));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
       const loaded = (await import(join(dir, "okmodel.config.ts"))).default;
       // Nothing applied yet: no history table, so the target answers with nothing run.
       const before = await readSiblingRuns(loaded);
       expect(before.unread).toEqual([]);
       expect([...(before.ran.get("default") ?? ["x"])]).toEqual([]);
 
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       const sql = openPostgres(database.url);
       try {
         const where = await sql.unsafe<{ schema: string }[]>(

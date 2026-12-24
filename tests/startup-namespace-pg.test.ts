@@ -17,6 +17,7 @@ import type { QuerySchema } from "../src/dialects/pg/model.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
+import { runEntry } from "../packages/harness/src/in-process.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -169,14 +170,8 @@ async function sqlOn(url: string, statement: string): Promise<void> {
 }
 
 async function cli(cwd: string, argv: readonly string[]): Promise<void> {
-  const script = [
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    `await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: () => undefined });`,
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const stderr = await new Response(proc.stderr).text();
-  const code = await proc.exited;
-  if (code !== 0) throw new Error(stderr.length > 0 ? stderr : `okm exited ${String(code)}`);
+  const { code, stderr } = await runEntry(cwd, argv);
+  if (code !== 0) throw new Error(stderr);
 }
 
 async function catchError(run: () => Promise<unknown>): Promise<unknown> {

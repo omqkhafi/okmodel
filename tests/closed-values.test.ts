@@ -5,7 +5,6 @@
  */
 
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,11 +32,11 @@ import { okid } from "../src/runtime/ids/okid-generator.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
 import { plan } from "../src/tooling/migrate/api.js";
 import { repoRoot } from "../scripts/root.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const notes = table("notes", { id: t.integer().primaryKey(), title: t.text() });
 const app = schema({ tables: [notes] });
 const root = repoRoot();
-const cli = join(root, "src/tooling/cli.ts");
 
 function thrown(run: () => unknown): OkmError {
   try {
@@ -299,7 +298,7 @@ test("migrate plan refuses allowProtected and a lockTimeout that is not a durati
   expect((timeout as OkmError).message).toContain("lockTimeout");
 });
 
-test("okm check and migrate apply refuse protected: yes in a config file", () => {
+test("okm check and migrate apply refuse protected: yes in a config file", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-protected-"));
   writeFileSync(
     join(cwd, "schema.ts"),
@@ -324,10 +323,10 @@ test("okm check and migrate apply refuse protected: yes in a config file", () =>
   );
   mkdirSync(join(cwd, "migrations"));
   for (const args of [
-    [cli, "check", "--json"],
-    [cli, "migrate", "apply", "--json"],
+    ["check", "--json"],
+    ["migrate", "apply", "--json"],
   ]) {
-    const proc = spawnSync("bun", args, { cwd, encoding: "utf8" });
+    const proc = await runOkmStreams(cwd, args);
     expect(proc.status).not.toBe(0);
     const text = `${proc.stdout}\n${proc.stderr}`;
     expect(text).toContain("OKM1120");

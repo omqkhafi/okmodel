@@ -25,6 +25,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
+// Real processes: with cli-contract, this is where every command still runs through the bin.
 import { hasPty, okm, okmPty, stripAnsi, type Ran } from "./cli-output-harness.js";
 
 const gate = await loadPostgresGate();

@@ -13,7 +13,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -50,12 +50,12 @@ postgresTest(
     try {
       writeFileSync(join(cwd, "okmodel.config.ts"), configText(database.url));
       writeFileSync(join(cwd, "schema.ts"), schemaText([]));
-      expect(okm(cwd, ["generate", "init"]).code).toBe(0);
-      expect(okm(cwd, ["migrate", "apply"]).code).toBe(0);
+      expect((await okm(cwd, ["generate", "init"])).code).toBe(0);
+      expect((await okm(cwd, ["migrate", "apply"])).code).toBe(0);
       await sql.unsafe("insert into tasks select g from generate_series(1, 150000) g");
 
       writeFileSync(join(cwd, "schema.ts"), schemaText(["note"]));
-      expect(okm(cwd, ["generate", "add_note"]).code).toBe(0);
+      expect((await okm(cwd, ["generate", "add_note"])).code).toBe(0);
       const file = readdirSync(join(cwd, "migrations")).find(
         (name) => name.includes("add_note") && name.endsWith(".sql"),
       );
@@ -65,7 +65,7 @@ postgresTest(
       expect(text).toContain("-- lock: ");
       writeFileSync(path, text.replace(/(-- lock: [^\n]*\n)/, "$1-- weight: rewrite\n"));
 
-      const refused = okm(cwd, ["migrate", "apply"]);
+      const refused = await okm(cwd, ["migrate", "apply"]);
       expect(refused.code).toBe(4);
       expect(refused.stderr).toContain("OKM1847");
       expect(refused.stderr).toContain("rewrite step on tasks");
@@ -76,7 +76,7 @@ postgresTest(
       );
       expect(none[0]?.n).toBe(0);
 
-      const json = okm(cwd, ["migrate", "apply", "--json"]);
+      const json = await okm(cwd, ["migrate", "apply", "--json"]);
       expect(json.code).toBe(4);
       const body = JSON.parse(json.stdout) as {
         errors: { code: string; retryable: boolean }[];
@@ -84,7 +84,7 @@ postgresTest(
       expect(body.errors[0]?.code).toBe("OKM1847");
       expect(body.errors[0]?.retryable).toBe(false);
 
-      const allowed = okm(cwd, ["migrate", "apply", "--allow-blocking"]);
+      const allowed = await okm(cwd, ["migrate", "apply", "--allow-blocking"]);
       expect(allowed.code).toBe(0);
       const done = await sql.unsafe(
         "select count(*)::int as n from information_schema.columns where table_name = 'tasks' and column_name = 'note'",

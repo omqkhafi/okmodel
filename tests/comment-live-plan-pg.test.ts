@@ -8,7 +8,6 @@
  */
 
 import { expect } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +17,7 @@ import type { Sql } from "postgres";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -44,26 +44,26 @@ postgresTest(
     try {
       writeFileSync(join(cwd, "okmodel.config.ts"), configText(database.url));
       writeFileSync(join(cwd, "schema.ts"), schemaText(false, false));
-      cli(cwd, ["generate", "init"]);
-      cli(cwd, ["migrate", "apply"]);
+      await cli(cwd, ["generate", "init"]);
+      await cli(cwd, ["migrate", "apply"]);
       await writeDbaComments(sql);
-      const pushed = cli(cwd, ["push"]);
+      const pushed = await cli(cwd, ["push"]);
       expect(pushed).toContain("no changes");
       expect(await readComments(sql)).toEqual(DBA);
       writeFileSync(join(cwd, "schema.ts"), schemaText(false, true));
-      const planned = cli(cwd, ["migrate", "plan", "addnote", "--target", "default"]);
+      const planned = await cli(cwd, ["migrate", "plan", "addnote", "--target", "default"]);
       expect(planned.toLowerCase()).toContain("add column");
       expect(planned.toLowerCase()).not.toMatch(/comment on\b[\s\S]*?\bis null/);
-      cli(cwd, ["generate", "addnote"]);
+      await cli(cwd, ["generate", "addnote"]);
       const migration = readFileSync(latestSql(cwd), "utf8");
       expect(migration.toLowerCase()).not.toMatch(/comment on\b[\s\S]*?\bis null/);
-      cli(cwd, ["migrate", "apply"]);
+      await cli(cwd, ["migrate", "apply"]);
       expect(await readComments(sql)).toEqual(DBA);
-      const checked = cli(cwd, ["check"]);
+      const checked = await cli(cwd, ["check"]);
       expect(checked).toContain("OKM2107");
       expect(checked.trimEnd().endsWith("ok")).toBe(true);
       expect(await readComments(sql)).toEqual(DBA);
-      const replayed = cli(cwd, ["migrate", "verify"]);
+      const replayed = await cli(cwd, ["migrate", "verify"]);
       expect(replayed.toLowerCase()).not.toContain("okm1547");
       expect(await readComments(sql)).toEqual(DBA);
     } finally {
@@ -78,10 +78,10 @@ postgresTest(
     try {
       writeFileSync(join(adopted, "okmodel.config.ts"), configText(bare.url));
       writeFileSync(join(adopted, "schema.ts"), schemaText(false, false));
-      cli(adopted, ["generate", "init"]);
+      await cli(adopted, ["generate", "init"]);
       await bareSql.unsafe(readFileSync(latestSql(adopted), "utf8"));
       await writeDbaComments(bareSql);
-      const baselined = cli(adopted, ["migrate", "baseline"]);
+      const baselined = await cli(adopted, ["migrate", "baseline"]);
       expect(baselined).toContain("baselined");
       expect(baselined.toLowerCase()).not.toContain("okm1858");
       expect(await readComments(bareSql)).toEqual(DBA);
@@ -104,16 +104,16 @@ postgresTest(
     try {
       writeFileSync(join(applyDir, "okmodel.config.ts"), configText(applied.url));
       writeFileSync(join(applyDir, "schema.ts"), schemaText(true, false));
-      cli(applyDir, ["generate", "init"]);
-      cli(applyDir, ["migrate", "apply"]);
+      await cli(applyDir, ["generate", "init"]);
+      await cli(applyDir, ["migrate", "apply"]);
       expect(await readComments(applySql)).toEqual(OWNED);
       writeFileSync(join(applyDir, "schema.ts"), schemaText(false, false));
-      const planned = cli(applyDir, ["migrate", "plan", "dropc", "--target", "default"]);
+      const planned = await cli(applyDir, ["migrate", "plan", "dropc", "--target", "default"]);
       expect(planned.toLowerCase()).toMatch(/comment on table\b[\s\S]*?\bis null/);
       expect(planned.toLowerCase()).toMatch(/comment on column\b[\s\S]*?\bis null/);
       expect(planned.toLowerCase()).toMatch(/comment on index\b[\s\S]*?\bis null/);
-      cli(applyDir, ["generate", "dropc"]);
-      cli(applyDir, ["migrate", "apply"]);
+      await cli(applyDir, ["generate", "dropc"]);
+      await cli(applyDir, ["migrate", "apply"]);
       expect(await readComments(applySql)).toEqual({ table: null, column: null, index: null });
     } finally {
       await applySql.end({ timeout: 5 });
@@ -127,11 +127,11 @@ postgresTest(
     try {
       writeFileSync(join(pushDir, "okmodel.config.ts"), configText(pushed.url));
       writeFileSync(join(pushDir, "schema.ts"), schemaText(true, false));
-      cli(pushDir, ["generate", "init"]);
-      cli(pushDir, ["migrate", "apply"]);
+      await cli(pushDir, ["generate", "init"]);
+      await cli(pushDir, ["migrate", "apply"]);
       expect(await readComments(pushSql)).toEqual(OWNED);
       writeFileSync(join(pushDir, "schema.ts"), schemaText(false, false));
-      cli(pushDir, ["push"]);
+      await cli(pushDir, ["push"]);
       expect(await readComments(pushSql)).toEqual({ table: null, column: null, index: null });
     } finally {
       await pushSql.end({ timeout: 5 });
@@ -185,16 +185,12 @@ function configText(url: string): string {
   ].join("\n");
 }
 
-function cli(cwd: string, argv: readonly string[]): string {
+async function cli(cwd: string, argv: readonly string[]): Promise<string> {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
     if (key.startsWith("NEON_") || key.startsWith("SUPABASE_")) delete env[key];
   }
-  const result = spawnSync("bun", [join(root, "src/tooling/cli.ts"), ...argv], {
-    cwd,
-    encoding: "utf8",
-    env,
-  });
+  const result = await runOkmStreams(cwd, argv, env);
   if (result.status !== 0) {
     throw new Error(
       `${argv.join(" ")} exited ${String(result.status)}\n${result.stdout}\n${result.stderr}`,

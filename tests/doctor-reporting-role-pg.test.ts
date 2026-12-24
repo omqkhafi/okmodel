@@ -7,7 +7,6 @@
  * report is the one any role gets, including the OKM1902 view-invoker check for the session role.
  */
 
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +17,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import type { ProductionReport } from "../src/tooling/migrate/doctor-production.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -37,12 +37,8 @@ const SCHEMA = [
 
 type Ran = { readonly code: number; readonly report: ProductionReport; readonly out: string };
 
-function okm(args: readonly string[], cwd: string) {
-  const proc = spawnSync("bun", [join(root, "src/tooling/cli.ts"), ...args], {
-    cwd,
-    encoding: "utf8",
-  });
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+async function okm(args: readonly string[], cwd: string) {
+  return runOkmStreams(cwd, args);
 }
 
 function project(url: string, targets: string): string {
@@ -62,8 +58,8 @@ export default defineConfig({ schema: "./schema.ts", migrations: "./migrations",
 async function prepare(url: string, grants: readonly string[]): Promise<void> {
   const dir = project(url, "database: URL,");
   try {
-    expect(okm(["generate", "init"], dir).code).toBe(0);
-    const applied = okm(["migrate", "apply"], dir);
+    expect((await okm(["generate", "init"], dir)).code).toBe(0);
+    const applied = await okm(["migrate", "apply"], dir);
     expect(applied.code, applied.stderr + applied.stdout).toBe(0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -85,11 +81,11 @@ function asReporting(url: string): string {
   return next.href.replace(/\/$/, "");
 }
 
-function doctor(url: string): Ran {
+async function doctor(url: string): Promise<Ran> {
   const dir = project(asReporting(url), "targets: { production: { url: URL, protected: true } },");
   try {
-    const json = okm(["doctor", "--production", "--json", "--target", "production"], dir);
-    const human = okm(["doctor", "--production", "--target", "production"], dir);
+    const json = await okm(["doctor", "--production", "--json", "--target", "production"], dir);
+    const human = await okm(["doctor", "--production", "--target", "production"], dir);
     expect(human.code).toBe(json.code);
     const parsed = JSON.parse(json.stdout) as {
       readonly data: { readonly production?: ProductionReport };
@@ -127,7 +123,7 @@ postgresTest(
   "doctor --production as a role with select on a view only reports and exits 0, with the table reads skipped",
   async () => {
     await withRole(VIEW_ONLY, async (url) => {
-      const run = doctor(url);
+      const run = await doctor(url);
       expect(run.code).toBe(0);
       const skipped = run.report.findings.filter((item) => item.severity === "skip");
       expect(skipped.map((item) => item.id)).toEqual(["sequence-read"]);
@@ -155,7 +151,7 @@ postgresTest(
         "grant select on invoice_invoker to ROLE",
       ],
       async (url) => {
-        const run = doctor(url);
+        const run = await doctor(url);
         expect(run.code).toBe(0);
         expect(run.report.findings.find((item) => item.id === "view-invoker")).toMatchObject({
           severity: "warn",
@@ -175,7 +171,7 @@ postgresTest(
     await withRole(
       [...VIEW_ONLY, "grant select on invoices, okm_ctr_invoice_no, invoices_id_seq to ROLE"],
       async (url) => {
-        const run = doctor(url);
+        const run = await doctor(url);
         expect(run.code).toBe(0);
         expect(run.report.findings.some((item) => item.severity === "skip")).toBe(false);
         expect(run.report.summary.skip).toBeUndefined();
@@ -192,7 +188,7 @@ postgresTest(
     await withRole(
       [...VIEW_ONLY, "grant select on invoices, okm_ctr_invoice_no to ROLE"],
       async (url) => {
-        const run = doctor(url);
+        const run = await doctor(url);
         expect(run.code).toBe(0);
         const skipped = run.report.findings.find((item) => item.id === "sequence-read");
         expect(skipped?.severity).toBe("skip");
@@ -211,7 +207,7 @@ postgresTest(
     await withRole(
       [...VIEW_ONLY, "grant select on invoices, invoices_id_seq to ROLE"],
       async (url) => {
-        const run = doctor(url);
+        const run = await doctor(url);
         expect(run.code).toBe(0);
         const skipped = run.report.findings.find((item) => item.id === "sequence-read");
         expect(skipped?.severity).toBe("skip");
@@ -238,7 +234,7 @@ postgresTest(
         } finally {
           await admin.end({ timeout: 5 });
         }
-        const run = doctor(url);
+        const run = await doctor(url);
         expect(run.report.findings.some((item) => item.code === "OKM2205")).toBe(true);
       },
     );

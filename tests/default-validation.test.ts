@@ -16,7 +16,7 @@ import { index, schema, sql, table, t } from "../src/dialects/pg/index.js";
 import { fn, trigger, triggerType } from "../src/dialects/pg/fn/index.js";
 import "../src/dialects/pg/policy.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const root = repoRoot();
 
@@ -36,7 +36,7 @@ test("a bigint default is OKM1060 and names the table and the column", () => {
   expect(refusal.message).toContain("ledgers.total has a default of type bigint, not SQL text.");
 });
 
-test("every command that reads the schema reports it instead of an internal TypeError", () => {
+test("every command that reads the schema reports it instead of an internal TypeError", async () => {
   const dir = mkdtempSync(join(tmpdir(), "okm-default-"));
   try {
     writeFileSync(
@@ -54,7 +54,7 @@ test("every command that reads the schema reports it instead of an internal Type
       ["doctor"],
       ["build"],
     ]) {
-      const ran = okm(dir, args, { NO_COLOR: "1" });
+      const ran = await okm(dir, args, { NO_COLOR: "1" });
       expect(ran.code, args.join(" ")).toBe(1);
       expect(ran.stderr, args.join(" ")).toContain("OKM1060");
       expect(ran.stderr, args.join(" ")).toContain("ledgers.total");
@@ -111,7 +111,7 @@ test("a whitespace-only check and domain check are refused like the empty ones",
   }
 });
 
-test("okm generate reports the empty default instead of writing `default` with no value", () => {
+test("okm generate reports the empty default instead of writing `default` with no value", async () => {
   const dir = mkdtempSync(join(tmpdir(), "okm-default-"));
   try {
     writeFileSync(
@@ -122,7 +122,7 @@ test("okm generate reports the empty default instead of writing `default` with n
       join(dir, "okmodel.config.ts"),
       `import { defineConfig } from ${JSON.stringify(join(root, "src/tooling/migrate/index.ts"))};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations" });\n`,
     );
-    const ran = okm(dir, ["generate", "init"], { NO_COLOR: "1" });
+    const ran = await okm(dir, ["generate", "init"], { NO_COLOR: "1" });
     expect(ran.code).toBe(1);
     expect(ran.stderr).toContain("OKM1060: A sql default is empty.");
   } finally {

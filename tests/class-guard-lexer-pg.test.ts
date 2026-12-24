@@ -20,7 +20,7 @@ import { applyTarget } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import { lintMigrationDirectory } from "../src/tooling/migrate/lint.js";
 import type { PlanStep } from "../src/tooling/migrate/plan.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const { url, withPostgresSchema } = await createFileDatabase(gate);
@@ -123,7 +123,7 @@ for (const form of FORMS) {
         try {
           writeMigration(cwd, "0001_init.sql", fileText("create-table", `${created};`));
           writeMigration(cwd, "0002_drop.sql", fileText("raw-sql", `${drop};`));
-          const status = okm(cwd, ["migrate", "status"]);
+          const status = await okm(cwd, ["migrate", "status"]);
           expect(status.code).toBe(0);
           const note = status.stdout.split("\n").find((line) => line.startsWith("note:"));
           expect(note).toContain("note: apply is refused here");

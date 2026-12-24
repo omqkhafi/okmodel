@@ -10,15 +10,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { spawnSync } from "node:child_process";
 
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = join(import.meta.dir, "..");
-const cli = join(root, "src/tooling/cli.ts");
 const guides = join(root, "site/content/docs/guides");
 
 const imports: readonly (readonly [string, string])[] = [
@@ -170,14 +169,14 @@ export default defineConfig({ schema: "./schema.ts", database: process.env.DATAB
         cwd,
         `const notes = table("notes", { id: t.identity().primaryKey(), title: t.text() });`,
       );
-      expect(cliProc(cwd, ["generate", "init"]).status).toBe(0);
-      expect(cliProc(cwd, ["migrate", "apply"]).status).toBe(0);
+      expect((await cliProc(cwd, ["generate", "init"])).status).toBe(0);
+      expect((await cliProc(cwd, ["migrate", "apply"])).status).toBe(0);
 
       writeSchema(
         cwd,
         `const notes = table("notes", { id: t.identity().primaryKey(), title: t.text(), body: t.text() });`,
       );
-      const refused = cliProc(cwd, ["migrate", "plan", "add-body"]);
+      const refused = await cliProc(cwd, ["migrate", "plan", "add-body"]);
       expect(refused.status).toBe(1);
       expect(refused.stdout).toBe(body(text, "text", "plan-required.out"));
       expect(withoutConfig(refused.stderr)).toBe(body(text, "text", "lint.err"));
@@ -186,11 +185,11 @@ export default defineConfig({ schema: "./schema.ts", database: process.env.DATAB
         cwd,
         `const notes = table("notes", { id: t.identity().primaryKey(), title: t.text(), body: t.text().nullable() });`,
       );
-      const nullable = cliProc(cwd, ["migrate", "plan", "add-body"]);
+      const nullable = await cliProc(cwd, ["migrate", "plan", "add-body"]);
       expect(nullable.status).toBe(0);
       expect(nullable.stdout).toBe(body(text, "text", "plan-nullable.out"));
-      expect(cliProc(cwd, ["generate", "add-body"]).status).toBe(0);
-      expect(cliProc(cwd, ["migrate", "apply"]).status).toBe(0);
+      expect((await cliProc(cwd, ["generate", "add-body"])).status).toBe(0);
+      expect((await cliProc(cwd, ["migrate", "apply"])).status).toBe(0);
 
       const sql = openPostgres(database.url);
       try {
@@ -204,7 +203,7 @@ export default defineConfig({ schema: "./schema.ts", database: process.env.DATAB
         cwd,
         `const notes = table("notes", { id: t.identity().primaryKey(), title: t.text(), body: t.text() });`,
       );
-      const requirePlan = cliProc(cwd, ["migrate", "plan", "require-body"]);
+      const requirePlan = await cliProc(cwd, ["migrate", "plan", "require-body"]);
       expect(requirePlan.status).toBe(0);
       expect(requirePlan.stdout).toBe(body(text, "text", "plan-require.out"));
     } finally {
@@ -242,13 +241,14 @@ export default defineConfig({
         cwd,
         `const notes = table("notes", { id: t.identity().primaryKey(), title: t.text(), body: t.text().nullable() });`,
       );
-      expect(cliProc(cwd, ["generate", "init"]).status).toBe(0);
-      expect(cliProc(cwd, ["migrate", "apply", "--target", "ci"]).status).toBe(0);
+      expect((await cliProc(cwd, ["generate", "init"])).status).toBe(0);
+      expect((await cliProc(cwd, ["migrate", "apply", "--target", "ci"])).status).toBe(0);
       expect(
-        cliProc(cwd, ["migrate", "apply", "--target", "production", "--allow-protected"]).status,
+        (await cliProc(cwd, ["migrate", "apply", "--target", "production", "--allow-protected"]))
+          .status,
       ).toBe(0);
 
-      const checkProtected = cliProc(cwd, ["migrate", "verify", "--target", "production"]);
+      const checkProtected = await cliProc(cwd, ["migrate", "verify", "--target", "production"]);
       expect(checkProtected.status).toBe(4);
       expect(withoutConfig(`${checkProtected.stdout}${checkProtected.stderr}`)).toBe(
         body(text, "text", "check-protected.err"),
@@ -264,21 +264,21 @@ export default defineConfig({
         cwd,
         `const notes = table("notes", { id: t.identity().primaryKey(), title: t.text(), body: t.text() });`,
       );
-      expect(cliProc(cwd, ["generate", "require-body"]).status).toBe(0);
-      const contract = cliProc(cwd, ["migrate", "apply", "--target", "production"]);
+      expect((await cliProc(cwd, ["generate", "require-body"])).status).toBe(0);
+      const contract = await cliProc(cwd, ["migrate", "apply", "--target", "production"]);
       expect(contract.status).toBe(4);
       expect(withoutConfig(`${contract.stdout}${contract.stderr}`)).toBe(
         body(text, "text", "contract-protected.err"),
       );
 
-      expect(cliProc(cwd, ["migrate", "apply", "--target", "ci"]).status).toBe(0);
+      expect((await cliProc(cwd, ["migrate", "apply", "--target", "ci"])).status).toBe(0);
       const driftSql = openPostgres(ci.url);
       try {
         await driftSql.unsafe(`alter table notes add column drift text`);
       } finally {
         await driftSql.end({ timeout: 5 });
       }
-      const drift = cliProc(cwd, ["check", "--target", "ci"]);
+      const drift = await cliProc(cwd, ["check", "--target", "ci"]);
       expect(drift.status).toBe(1);
       expect(withoutConfig(`${drift.stdout}${drift.stderr}`)).toBe(body(text, "text", "drift.err"));
     } finally {
@@ -306,7 +306,7 @@ postgresTest(
         `create table notes (id bigint generated always as identity primary key, title text not null)`,
       );
       writeFileSync(join(cwd, "okmodel.config.ts"), rewrite(body(text, "ts", "pull-config.ts")));
-      const pulled = cliProc(cwd, ["pull", "--out", "./adopted"]);
+      const pulled = await cliProc(cwd, ["pull", "--out", "./adopted"]);
       expect(pulled.status, pulled.stderr).toBe(0);
       expect(readFileSync(join(cwd, "adopted", "schema.ts"), "utf8")).toContain("schema(");
     } finally {
@@ -330,17 +330,11 @@ export default schema({ tables: [notes] });
   );
 }
 
-function cliProc(
+async function cliProc(
   cwd: string,
   argv: readonly string[],
-): { status: number | null; stdout: string; stderr: string } {
-  const proc = spawnSync("bun", [cli, ...argv], {
-    cwd,
-    encoding: "utf8",
-    timeout: 60_000,
-    env: { ...process.env, NO_COLOR: "1" },
-  });
-  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return runOkmStreams(cwd, argv, { ...process.env, NO_COLOR: "1" });
 }
 
 function withoutConfig(text: string): string {

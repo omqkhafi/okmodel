@@ -7,7 +7,6 @@
  * it, and `migrate plan` after `generate` prints the pending migration.
  */
 
-import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,26 +16,20 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
-const cli = join(root, "src/tooling/cli.ts");
 const PREFIX = "bun run --bun okm";
 
-function run(
+async function run(
   cwd: string,
   command: string,
   url: string,
-): { readonly code: number; readonly stdout: string; readonly stderr: string } {
+): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
   const args = command.startsWith(PREFIX) ? command.slice(PREFIX.length).trim().split(/\s+/) : [];
   if (args.length === 0 && command !== PREFIX) throw new Error(`not an okm script: ${command}`);
-  const proc = spawnSync("bun", [cli, ...args], {
-    cwd,
-    encoding: "utf8",
-    env: { ...process.env, DATABASE_URL: url, NO_COLOR: "1" },
-    timeout: 60_000,
-  });
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+  return runOkmStreams(cwd, args, { ...process.env, DATABASE_URL: url, NO_COLOR: "1" });
 }
 
 function pointAtSource(cwd: string): void {
@@ -59,7 +52,7 @@ postgresTest(
     const cwd = mkdtempSync(join(tmpdir(), "okm-init-flow-"));
     try {
       cpSync(join(root, "tests/fixtures/init/bun"), cwd, { recursive: true });
-      const init = spawnSync("bun", [cli, "init", "--yes"], { cwd, encoding: "utf8" });
+      const init = await runOkmStreams(cwd, ["init", "--yes"]);
       expect(init.status).toBe(0);
       const steps = init.stdout.trimEnd().split("\n").slice(-4);
       expect(steps).toEqual([
@@ -76,27 +69,27 @@ postgresTest(
       ).scripts;
 
       // Before the first migration is written, db:plan prints the create it would write.
-      const early = run(cwd, scripts["db:plan"] ?? "", database.url);
+      const early = await run(cwd, scripts["db:plan"] ?? "", database.url);
       expect(early.code).toBe(0);
       expect(early.stdout).toContain("create table");
 
       for (const step of steps.slice(0, 2)) {
-        const ran = run(cwd, step, database.url);
+        const ran = await run(cwd, step, database.url);
         expect(ran.stderr, step).not.toContain("error");
         expect(ran.code, step).toBe(0);
       }
       // The migration is written and not applied: the plan is that migration, not "no steps".
-      const pending = run(cwd, scripts["db:plan"] ?? "", database.url);
+      const pending = await run(cwd, scripts["db:plan"] ?? "", database.url);
       expect(pending.code).toBe(0);
       expect(pending.stdout).toContain("create table");
       expect(pending.stdout).not.toContain("-- no steps");
-      const named = run(cwd, `${PREFIX} migrate plan init`, database.url);
+      const named = await run(cwd, `${PREFIX} migrate plan init`, database.url);
       expect(named.stdout).toBe(pending.stdout.replace("-- name: plan", "-- name: init"));
 
-      expect(run(cwd, steps[3] ?? "", database.url).code).toBe(0);
-      expect(run(cwd, scripts["db:status"] ?? "", database.url).code).toBe(0);
-      expect(run(cwd, scripts["db:check"] ?? "", database.url).code).toBe(0);
-      const done = run(cwd, scripts["db:plan"] ?? "", database.url);
+      expect((await run(cwd, steps[3] ?? "", database.url)).code).toBe(0);
+      expect((await run(cwd, scripts["db:status"] ?? "", database.url)).code).toBe(0);
+      expect((await run(cwd, scripts["db:check"] ?? "", database.url)).code).toBe(0);
+      const done = await run(cwd, scripts["db:plan"] ?? "", database.url);
       expect(done.code).toBe(0);
       expect(done.stdout).toContain("-- no steps");
 
@@ -118,8 +111,8 @@ postgresTest(
           "  createdAt: t.timestamptz(),\n  nickname: t.text().nullable(),",
         ),
       );
-      expect(run(cwd, `${PREFIX} generate add_nickname`, database.url).code).toBe(0);
-      const later = run(cwd, scripts["db:plan"] ?? "", database.url);
+      expect((await run(cwd, `${PREFIX} generate add_nickname`, database.url)).code).toBe(0);
+      const later = await run(cwd, scripts["db:plan"] ?? "", database.url);
       expect(later.code).toBe(0);
       expect(later.stdout).toContain('add column "nickname"');
       expect(later.stdout).toContain("-- lock: ACCESS EXCLUSIVE on users, about 300 rows");

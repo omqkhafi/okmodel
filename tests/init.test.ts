@@ -39,6 +39,7 @@ import { normalizeInitPath } from "../src/tooling/init/paths.js";
 import { scriptPrefix } from "../src/tooling/init/text.js";
 import { checkProject, loadConfig } from "../src/tooling/migrate/project.js";
 import { repoRoot } from "../scripts/root.js";
+import { runOkmStreams } from "./okm-run.js";
 
 const root = repoRoot();
 const cli = join(root, "src/tooling/cli.ts");
@@ -150,6 +151,7 @@ test("install follows the terminal and the flags", () => {
 test("an empty directory is an unsupported project and does not hang", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-init-empty-"));
   try {
+    // A real process: it has to exit on its own, with stdin closed, and not hang.
     const proc = Bun.spawn(["bun", cli, "init", "--yes"], {
       cwd,
       stdin: "ignore",
@@ -173,13 +175,13 @@ test("an empty directory is an unsupported project and does not hang", async () 
   }
 });
 
-test("unknown flags are usage errors", () => {
+test("unknown flags are usage errors", async () => {
   const cwd = copyFixture("bun");
   try {
-    expect(run(["init", "--template", "x"], cwd).code).toBe(2);
-    expect(run(["init", "--force"], cwd).code).toBe(2);
-    expect(run(["init", "--driver", "sqlite"], cwd).code).toBe(2);
-    const forced = run(["init", "--yes", "--force-file", "README.md"], cwd);
+    expect((await run(["init", "--template", "x"], cwd)).code).toBe(2);
+    expect((await run(["init", "--force"], cwd)).code).toBe(2);
+    expect((await run(["init", "--driver", "sqlite"], cwd)).code).toBe(2);
+    const forced = await run(["init", "--yes", "--force-file", "README.md"], cwd);
     expect(forced.code).toBe(2);
     expect(existsSync(join(cwd, "db"))).toBe(false);
   } finally {
@@ -187,11 +189,11 @@ test("unknown flags are usage errors", () => {
   }
 });
 
-test("bun, npm, pnpm, and drizzle fixtures plan and apply", () => {
+test("bun, npm, pnpm, and drizzle fixtures plan and apply", async () => {
   for (const name of ["bun", "npm", "pnpm", "drizzle"] as const) {
     const cwd = copyFixture(name);
     try {
-      const dry = run(["init", "--json", "--dry-run", "--yes"], cwd);
+      const dry = await run(["init", "--json", "--dry-run", "--yes"], cwd);
       expect(dry.code, name).toBe(0);
       const planned = envelope(dry.stdout);
       expect(schemaProblems(schemaFor("init"), planned.data), name).toEqual([]);
@@ -201,7 +203,10 @@ test("bun, npm, pnpm, and drizzle fixtures plan and apply", () => {
       expect(planned.data.nextSteps, name).toHaveLength(4);
       expect(planned.command, name).toBe("init");
       expectSnap(`${name}-dry.json`, normalize(dry.stdout));
-      const apply = run(["init", "--json", "--yes", "--plan-hash", planned.data.planHash], cwd);
+      const apply = await run(
+        ["init", "--json", "--yes", "--plan-hash", planned.data.planHash],
+        cwd,
+      );
       expect(apply.code, name).toBe(0);
       const applied = envelope(apply.stdout);
       expect(applied.data.status, name).toBe("applied");
@@ -214,7 +219,7 @@ test("bun, npm, pnpm, and drizzle fixtures plan and apply", () => {
       assertPackage(cwd, name);
       assertRecord(cwd, applied.data.detection.driver, "none");
       const before = treeBytes(cwd);
-      const again = run(["init", "--yes"], cwd);
+      const again = await run(["init", "--yes"], cwd);
       expect(again.code, name).toBe(0);
       expect(again.stdout, name).toContain("nothing to do");
       assertSteps(again.stdout, applied.data.detection.pm);
@@ -235,11 +240,11 @@ test("bun, npm, pnpm, and drizzle fixtures plan and apply", () => {
   }
 });
 
-test("init writes a tsconfig.json when there is none and leaves an existing one alone", () => {
+test("init writes a tsconfig.json when there is none and leaves an existing one alone", async () => {
   const fresh = copyFixture("bun");
   const existing = copyFixture("npm");
   try {
-    const written = run(["init", "--yes", "--no-install"], fresh);
+    const written = await run(["init", "--yes", "--no-install"], fresh);
     expect(written.code, written.stderr).toBe(0);
     const text = readFileSync(join(fresh, "tsconfig.json"), "utf8");
     expect(JSON.parse(text).compilerOptions).toMatchObject({
@@ -247,12 +252,12 @@ test("init writes a tsconfig.json when there is none and leaves an existing one 
       allowImportingTsExtensions: true,
     });
     expect(JSON.parse(text).include).toEqual(["db", "okmodel.config.ts"]);
-    const again = run(["init", "--yes", "--no-install"], fresh);
+    const again = await run(["init", "--yes", "--no-install"], fresh);
     expect(again.stdout).toContain("nothing to do");
 
     const own = '{ "compilerOptions": { "moduleResolution": "nodenext" } }\n';
     writeFileSync(join(existing, "tsconfig.json"), own);
-    const kept = run(["init", "--yes", "--no-install"], existing);
+    const kept = await run(["init", "--yes", "--no-install"], existing);
     expect(kept.code, kept.stderr).toBe(0);
     expect(readFileSync(join(existing, "tsconfig.json"), "utf8")).toBe(own);
   } finally {
@@ -261,19 +266,19 @@ test("init writes a tsconfig.json when there is none and leaves an existing one 
   }
 });
 
-test("limits are scaffolded, hinted on a later run, and applied only to an unmodified client", () => {
+test("limits are scaffolded, hinted on a later run, and applied only to an unmodified client", async () => {
   const cwd = copyFixture("bun");
   const client = join(cwd, "db/client.ts");
   const recordPath = join(cwd, ".okm/init.json");
   const snippet = "limits: { find: 100, include: 20, page: 50, groupBy: 500, max: 1000 },";
   try {
-    const apply = run(["init", "--yes"], cwd);
+    const apply = await run(["init", "--yes"], cwd);
     expect(apply.code).toBe(0);
     const schema = readFileSync(join(cwd, "db/schema.ts"));
     const written = readFileSync(client, "utf8");
     expect(written).toContain(snippet);
     expect(written).toContain(".all(reason) reads past them.");
-    const again = run(["init"], cwd);
+    const again = await run(["init"], cwd);
     expect(again.code).toBe(0);
     expect(again.stdout).toContain("nothing to do");
     expect(again.stdout).not.toContain("has no limits");
@@ -288,7 +293,7 @@ test("limits are scaffolded, hinted on a later run, and applied only to an unmod
     record.files["db/client.ts"] = contentHash(stripped);
     writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
 
-    const hinted = run(["init"], cwd);
+    const hinted = await run(["init"], cwd);
     expect(hinted.code).toBe(0);
     expect(hinted.stdout).toContain("db/client.ts has no limits.");
     expect(hinted.stdout).toContain(snippet);
@@ -296,14 +301,14 @@ test("limits are scaffolded, hinted on a later run, and applied only to an unmod
     expect(readFileSync(client, "utf8")).toBe(stripped);
     expect(readFileSync(join(cwd, "db/schema.ts"))).toEqual(schema);
 
-    const dry = run(["init", "--limits", "--dry-run", "--json"], cwd);
+    const dry = await run(["init", "--limits", "--dry-run", "--json"], cwd);
     expect(dry.code).toBe(0);
     expect(readFileSync(client, "utf8")).toBe(stripped);
     const planned = envelope(dry.stdout);
     expect(schemaProblems(schemaFor("init"), planned.data)).toEqual([]);
     expect(planned.data.status).toBe("planned");
 
-    const applied = run(["init", "--limits", "--json"], cwd);
+    const applied = await run(["init", "--limits", "--json"], cwd);
     expect(applied.code).toBe(0);
     const body = envelope(applied.stdout);
     expect(schemaProblems(schemaFor("init"), body.data)).toEqual([]);
@@ -321,7 +326,7 @@ test("limits are scaffolded, hinted on a later run, and applied only to an unmod
     writeFileSync(recordPath, `${JSON.stringify(after, null, 2)}\n`);
     const edited = `${stripped}// local\n`;
     writeFileSync(client, edited);
-    const left = run(["init", "--limits"], cwd);
+    const left = await run(["init", "--limits"], cwd);
     expect(left.code).toBe(0);
     expect(left.stdout).toContain("db/client.ts has no limits.");
     expect(left.stdout).toContain("okm init --limits");
@@ -333,21 +338,21 @@ test("limits are scaffolded, hinted on a later run, and applied only to an unmod
   }
 });
 
-test("init writes defaults.time, and --time changes it only in an unmodified schema", () => {
+test("init writes defaults.time, and --time changes it only in an unmodified schema", async () => {
   const cwd = copyFixture("bun");
   const schemaPath = join(cwd, "db/schema.ts");
   try {
-    expect(run(["init", "--yes"], cwd).code).toBe(0);
+    expect((await run(["init", "--yes"], cwd)).code).toBe(0);
     const written = readFileSync(schemaPath, "utf8");
     expect(written).toContain('defaults: { time: "iso" },');
     expect(written).toContain("Node 26+, Bun 1.4+, or a polyfill");
 
-    const dry = run(["init", "--time", "temporal", "--dry-run", "--json"], cwd);
+    const dry = await run(["init", "--time", "temporal", "--dry-run", "--json"], cwd);
     expect(dry.code).toBe(0);
     expect(envelope(dry.stdout).data.status).toBe("planned");
     expect(readFileSync(schemaPath, "utf8")).toBe(written);
 
-    const applied = run(["init", "--time", "temporal", "--json"], cwd);
+    const applied = await run(["init", "--time", "temporal", "--json"], cwd);
     expect(applied.code).toBe(0);
     expect(envelope(applied.stdout).data.status).toBe("applied");
     const temporal = readFileSync(schemaPath, "utf8");
@@ -357,29 +362,29 @@ test("init writes defaults.time, and --time changes it only in an unmodified sch
     };
     expect(record.files["db/schema.ts"]).toBe(contentHash(temporal));
 
-    const same = run(["init", "--time", "temporal"], cwd);
+    const same = await run(["init", "--time", "temporal"], cwd);
     expect(same.stdout).toContain('already sets defaults: { time: "temporal" }');
 
     const edited = `${temporal}// local\n`;
     writeFileSync(schemaPath, edited);
-    const left = run(["init", "--time", "date"], cwd);
+    const left = await run(["init", "--time", "date"], cwd);
     expect(left.code).toBe(0);
     expect(left.stdout).toContain('Set defaults: { time: "date" } in schema() yourself.');
     expect(readFileSync(schemaPath, "utf8")).toBe(edited);
 
-    expect(run(["init", "--time", "week"], cwd).code).not.toBe(0);
+    expect((await run(["init", "--time", "week"], cwd)).code).not.toBe(0);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
 
-test("a user-modified config is left unchanged until force-file names it", () => {
+test("a user-modified config is left unchanged until force-file names it", async () => {
   const cwd = copyFixture("npm");
   const config = join(cwd, "okmodel.config.ts");
   const original = "export const kept = true;\n";
   writeFileSync(config, original);
   try {
-    const dry = run(["init", "--json", "--dry-run", "--yes"], cwd);
+    const dry = await run(["init", "--json", "--dry-run", "--yes"], cwd);
     expect(dry.code).toBe(4);
     const body = envelope(dry.stdout);
     expect(body.errors[0]?.code).toBe("OKM1864");
@@ -387,7 +392,7 @@ test("a user-modified config is left unchanged until force-file names it", () =>
     expect(schemaProblems(schemaFor("init"), body.data)).toEqual([]);
     expect(readFileSync(config, "utf8")).toBe(original);
     expect(existsSync(join(cwd, "db/schema.ts"))).toBe(false);
-    const replaced = run(["init", "--yes", "--force-file", "okmodel.config.ts"], cwd);
+    const replaced = await run(["init", "--yes", "--force-file", "okmodel.config.ts"], cwd);
     expect(replaced.code).toBe(0);
     expect(readFileSync(config, "utf8")).not.toBe(original);
     expect(readFileSync(config, "utf8")).toContain("defineConfig");
@@ -396,18 +401,18 @@ test("a user-modified config is left unchanged until force-file names it", () =>
   }
 });
 
-test("a Windows force-file path replaces one schema file", () => {
+test("a Windows force-file path replaces one schema file", async () => {
   const cwd = copyFixture("bun");
   try {
-    expect(run(["init", "--yes"], cwd).code).toBe(0);
+    expect((await run(["init", "--yes"], cwd)).code).toBe(0);
     const schema = join(cwd, "db/schema.ts");
     writeFileSync(schema, "export const edited = 1;\n");
     const kept = readFileSync(join(cwd, "db/client.ts"));
-    const refused = run(["init", "--yes"], cwd);
+    const refused = await run(["init", "--yes"], cwd);
     expect(refused.code).toBe(4);
     expect(readFileSync(schema, "utf8")).toBe("export const edited = 1;\n");
     expect(readFileSync(join(cwd, "db/client.ts"))).toEqual(kept);
-    const replaced = run(["init", "--yes", "--force-file", "db\\schema.ts"], cwd);
+    const replaced = await run(["init", "--yes", "--force-file", "db\\schema.ts"], cwd);
     expect(replaced.code).toBe(0);
     expect(readFileSync(schema, "utf8")).toContain('table("users"');
   } finally {
@@ -415,14 +420,14 @@ test("a Windows force-file path replaces one schema file", () => {
   }
 });
 
-test("CRLF bytes stay put on a second init", () => {
+test("CRLF bytes stay put on a second init", async () => {
   const cwd = copyFixture("crlf");
   toCrlf(cwd);
   try {
-    expect(run(["init", "--yes"], cwd).code).toBe(0);
+    expect((await run(["init", "--yes"], cwd)).code).toBe(0);
     toCrlf(cwd);
     const before = treeBytes(cwd);
-    const again = run(["init", "--yes"], cwd);
+    const again = await run(["init", "--yes"], cwd);
     expect(again.code).toBe(0);
     expect(again.stdout).toContain("nothing to do");
     expect(treeBytes(cwd)).toEqual(before);
@@ -432,17 +437,17 @@ test("CRLF bytes stay put on a second init", () => {
   }
 });
 
-test("a differing driver, tenancy mode, or plan hash writes nothing", () => {
+test("a differing driver, tenancy mode, or plan hash writes nothing", async () => {
   const cwd = copyFixture("npm");
   const before = readFileSync(join(cwd, "package.json"), "utf8");
   try {
-    const driver = run(["init", "--yes", "--driver", "pg", "--json"], cwd);
+    const driver = await run(["init", "--yes", "--driver", "pg", "--json"], cwd);
     expect(driver.code).toBe(4);
     expect(envelope(driver.stdout).errors[0]?.code).toBe("OKM1862");
-    const tenancy = run(["init", "--yes", "--tenancy", "database", "--json"], cwd);
+    const tenancy = await run(["init", "--yes", "--tenancy", "database", "--json"], cwd);
     expect(tenancy.code).toBe(3);
     expect(envelope(tenancy.stdout).errors[0]?.code).toBe("OKM1867");
-    const hash = run(["init", "--yes", "--plan-hash", "deadbeef", "--json"], cwd);
+    const hash = await run(["init", "--yes", "--plan-hash", "deadbeef", "--json"], cwd);
     expect(hash.code).toBe(4);
     expect(envelope(hash.stdout).errors[0]?.code).toBe("OKM1866");
     expect(readFileSync(join(cwd, "package.json"), "utf8")).toBe(before);
@@ -459,7 +464,7 @@ test("a differing driver, tenancy mode, or plan hash writes nothing", () => {
         2,
       )}\n`,
     );
-    const choice = run(["init", "--json", "--yes"], cwd);
+    const choice = await run(["init", "--json", "--yes"], cwd);
     expect(choice.code).toBe(3);
     expect(envelope(choice.stdout).errors[0]?.code).toBe("OKM1863");
     expect(envelope(choice.stdout).errors[0]?.summary).toContain("--driver");
@@ -468,7 +473,7 @@ test("a differing driver, tenancy mode, or plan hash writes nothing", () => {
   }
 });
 
-test("secrets, env files, and symlink escapes stay outside the write", () => {
+test("secrets, env files, and symlink escapes stay outside the write", async () => {
   const cwd = copyFixture("npm");
   const outside = mkdtempSync(join(tmpdir(), "okm-init-out-"));
   const leaked = "postgres://user:LEAKEDTOKEN@127.0.0.1:1/db";
@@ -477,7 +482,7 @@ test("secrets, env files, and symlink escapes stay outside the write", () => {
     symlinkSync(join(outside, "secret.env"), join(cwd, ".env"));
     writeFileSync(join(cwd, ".env.example"), "OTHERSECRET=1\n");
     writeFileSync(join(cwd, ".env.local"), `LOCAL=${leaked}\n`);
-    const result = run(["init", "--yes"], cwd, { DATABASE_URL: leaked });
+    const result = await run(["init", "--yes"], cwd, { DATABASE_URL: leaked });
     expect(result.code).toBe(0);
     const spoken = `${result.stdout}\n${result.stderr}`;
     expect(spoken).not.toContain("LEAKEDTOKEN");
@@ -498,19 +503,19 @@ test("secrets, env files, and symlink escapes stay outside the write", () => {
   }
 });
 
-test("a symlinked directory is not followed out of the project", () => {
+test("a symlinked directory is not followed out of the project", async () => {
   const cwd = copyFixture("bun");
   const outside = mkdtempSync(join(tmpdir(), "okm-init-link-"));
   const parent = mkdtempSync(join(tmpdir(), "okm-init-parent-"));
   try {
     symlinkSync(outside, join(cwd, "db"));
-    const escaped = run(["init", "--yes"], cwd);
+    const escaped = await run(["init", "--yes"], cwd);
     expect(escaped.code).toBe(5);
     expect(escaped.stderr).toContain("OKM1865");
     expect(readdirSync(outside)).toEqual([]);
     const app = join(parent, "app");
     cpSync(join(fixtures, "bun"), app, { recursive: true });
-    const placed = run(["init", "--yes", app], parent);
+    const placed = await run(["init", "--yes", app], parent);
     expect(placed.code).toBe(0);
     expect(readdirSync(parent).sort()).toEqual(["app"]);
     expect(existsSync(join(app, "okmodel.config.ts"))).toBe(true);
@@ -557,10 +562,10 @@ test("column tenancy typechecks and okm check stays offline", async () => {
   }
 }, 60_000);
 
-test("a managed diff updates only with --yes, and a broken init.json blocks", () => {
+test("a managed diff updates only with --yes, and a broken init.json blocks", async () => {
   const cwd = copyFixture("bun");
   try {
-    expect(run(["init", "--yes"], cwd).code).toBe(0);
+    expect((await run(["init", "--yes"], cwd)).code).toBe(0);
     const schema = join(cwd, "db/schema.ts");
     const edited = "export const edited = 1;\n";
     writeFileSync(schema, edited);
@@ -570,16 +575,16 @@ test("a managed diff updates only with --yes, and a broken init.json blocks", ()
     };
     record.files["db/schema.ts"] = contentHash(edited);
     writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
-    const skipped = run(["init", "--json"], cwd);
+    const skipped = await run(["init", "--json"], cwd);
     expect(skipped.code).toBe(0);
     expect(readFileSync(schema, "utf8")).toBe(edited);
     const file = envelope(skipped.stdout).data.files.find((item) => item.path === "db/schema.ts");
     expect(file?.state).toBe("managed-diff");
     expect(file?.action).toBe("skip");
-    expect(run(["init", "--yes"], cwd).code).toBe(0);
+    expect((await run(["init", "--yes"], cwd)).code).toBe(0);
     expect(readFileSync(schema, "utf8")).toContain('table("users"');
     writeFileSync(recordPath, "{");
-    const blocked = run(["init", "--yes"], cwd);
+    const blocked = await run(["init", "--yes"], cwd);
     expect(blocked.code).toBe(4);
     expect(blocked.stderr).toContain("OKM1864");
   } finally {
@@ -587,11 +592,11 @@ test("a managed diff updates only with --yes, and a broken init.json blocks", ()
   }
 });
 
-test("an existing gitattributes file is left unchanged and a write failure names the rest", () => {
+test("an existing gitattributes file is left unchanged and a write failure names the rest", async () => {
   const cwd = copyFixture("pnpm");
   writeFileSync(join(cwd, ".gitattributes"), "custom text\n");
   try {
-    expect(run(["init", "--yes"], cwd).code).toBe(0);
+    expect((await run(["init", "--yes"], cwd)).code).toBe(0);
     expect(readFileSync(join(cwd, ".gitattributes"), "utf8")).toBe("custom text\n");
     const fresh = copyFixture("pnpm");
     try {
@@ -616,7 +621,7 @@ test("an existing gitattributes file is left unchanged and a write failure names
   }
 });
 
-test("detection reports git, an ancestor config, and moduleResolution", () => {
+test("detection reports git, an ancestor config, and moduleResolution", async () => {
   const parent = mkdtempSync(join(tmpdir(), "okm-init-ancestor-"));
   const cwd = join(parent, "app");
   cpSync(join(fixtures, "npm"), cwd, { recursive: true });
@@ -627,7 +632,7 @@ test("detection reports git, an ancestor config, and moduleResolution", () => {
     '{ "compilerOptions": { "moduleResolution": "node" } }\n',
   );
   try {
-    const result = run(["init", "--json", "--dry-run", "--yes"], cwd);
+    const result = await run(["init", "--json", "--dry-run", "--yes"], cwd);
     expect(result.code).toBe(0);
     const body = envelope(result.stdout);
     expect(body.data.detection.git).toBe(true);
@@ -642,10 +647,10 @@ test("detection reports git, an ancestor config, and moduleResolution", () => {
   }
 });
 
-test("--dir accepts a backslash and bun can add postgres.js", () => {
+test("--dir accepts a backslash and bun can add postgres.js", async () => {
   const cwd = copyFixture("bun");
   try {
-    const result = run(
+    const result = await run(
       ["init", "--yes", "--json", "--dir", "db\\extra", "--driver", "postgresjs"],
       cwd,
     );
@@ -674,18 +679,12 @@ function copyFixture(name: string): string {
   return dest;
 }
 
-function run(
+async function run(
   args: readonly string[],
   cwd: string,
   env?: Readonly<Record<string, string>>,
-): { readonly code: number; readonly stdout: string; readonly stderr: string } {
-  const proc = spawnSync("bun", [cli, ...args], {
-    cwd,
-    encoding: "utf8",
-    env: { ...process.env, ...env },
-    timeout: 20_000,
-  });
-  return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
+): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
+  return runOkmStreams(cwd, args, { ...process.env, ...env });
 }
 
 function envelope(stdout: string): Envelope {

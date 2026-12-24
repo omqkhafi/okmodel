@@ -16,7 +16,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
-import { okm } from "./cli-output-harness.js";
+import { okm } from "./okm-run.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -42,8 +42,8 @@ async function project(rows: number): Promise<Project> {
     `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", database: ${JSON.stringify(database.url)} });\n`,
   );
   writeFileSync(join(dir, "schema.ts"), schemaText(""));
-  expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-  expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+  expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+  expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
   const sql = openPostgres(database.url);
   try {
     await sql.unsafe(
@@ -96,20 +96,22 @@ postgresTest(
         join(p.dir, "schema.ts"),
         schemaText(", prio: t.integer().default(sql`(random() * 10)::int`)"),
       );
-      expect(okm(p.dir, ["generate", "volatile"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "volatile"], ENV)).code).toBe(0);
       expect(headers(lastMigration(p.dir))).toEqual([
         "add-column/expand",
         "set-default/expand",
         "backfill-expand/expand",
         ...CLOSING,
       ]);
-      expect(okm(p.dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["migrate", "apply"], ENV)).code).toBe(0);
 
       writeFileSync(
         join(p.dir, "schema.ts"),
         schemaText(", prio: t.integer().default(sql`(random() * 10)::int`), rank: t.integer()"),
       );
-      expect(okm(p.dir, ["generate", "filled", "--fill", "tasks.rank=0"], ENV).code).toBe(0);
+      expect((await okm(p.dir, ["generate", "filled", "--fill", "tasks.rank=0"], ENV)).code).toBe(
+        0,
+      );
       expect(headers(lastMigration(p.dir))).toEqual([
         "add-column/expand",
         "backfill-contract/contract",
@@ -133,8 +135,10 @@ postgresTest(
     const p = await project(2500);
     try {
       writeFileSync(join(p.dir, "schema.ts"), schemaText(", rank: t.integer()"));
-      expect(okm(p.dir, ["generate", "filled", "--fill", "tasks.rank=0"], ENV).code).toBe(0);
-      const applied = okm(p.dir, ["migrate", "apply"], ENV);
+      expect((await okm(p.dir, ["generate", "filled", "--fill", "tasks.rank=0"], ENV)).code).toBe(
+        0,
+      );
+      const applied = await okm(p.dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(0);
       const lines = applied.stdout
         .split("\n")
@@ -171,8 +175,10 @@ postgresTest(
     const p = await project(0);
     try {
       writeFileSync(join(p.dir, "schema.ts"), schemaText(", rank: t.integer()"));
-      expect(okm(p.dir, ["generate", "filled", "--fill", "tasks.rank=0"], ENV).code).toBe(0);
-      const applied = okm(p.dir, ["migrate", "apply"], ENV);
+      expect((await okm(p.dir, ["generate", "filled", "--fill", "tasks.rank=0"], ENV)).code).toBe(
+        0,
+      );
+      const applied = await okm(p.dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(0);
       const text = `${applied.stdout}\n${applied.stderr}`;
       expect(text).not.toContain(" key ");
@@ -196,7 +202,7 @@ postgresTest(
           ', note: t.text().default("x"), label: t.text(), qty: t.integer(), ok: t.boolean(), seen: t.timestamptz()',
         ),
       );
-      const refused = okm(p.dir, ["generate", "required", "--json"], ENV);
+      const refused = await okm(p.dir, ["generate", "required", "--json"], ENV);
       expect(refused.code).toBe(1);
       const document = JSON.parse(refused.stdout) as {
         readonly data: { readonly needs: { readonly target: string; readonly suggest: string[] } };
@@ -229,18 +235,18 @@ postgresTest(
         `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", database: ${JSON.stringify(database.url)} });\n`,
       );
       writeFileSync(join(dir, "schema.ts"), users(""));
-      expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "init"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       writeFileSync(join(dir, "schema.ts"), users(", locale: t.text().nullable()"));
-      expect(okm(dir, ["generate", "b_locale"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "b_locale"], ENV)).code).toBe(0);
       for (const file of readdirSync(join(dir, "migrations"))) {
         if (!file.startsWith("0002_b_locale")) continue;
         writeFileSync(join(branch, file), readFileSync(join(dir, "migrations", file)));
         rmSync(join(dir, "migrations", file));
       }
       writeFileSync(join(dir, "schema.ts"), users(", avatar: t.text().nullable()"));
-      expect(okm(dir, ["generate", "a_avatar"], ENV).code).toBe(0);
-      expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
+      expect((await okm(dir, ["generate", "a_avatar"], ENV)).code).toBe(0);
+      expect((await okm(dir, ["migrate", "apply"], ENV)).code).toBe(0);
       for (const file of readdirSync(branch)) {
         writeFileSync(join(dir, "migrations", file), readFileSync(join(branch, file)));
       }
@@ -248,7 +254,7 @@ postgresTest(
         join(dir, "schema.ts"),
         users(", avatar: t.text().nullable(), locale: t.text().nullable()"),
       );
-      const checked = okm(dir, ["migrate", "verify"], ENV);
+      const checked = await okm(dir, ["migrate", "verify"], ENV);
       expect(checked.code).toBe(1);
       const lines = checked.stderr.split("\n");
       expect(lines[0]?.startsWith("error OKM1548: 0002_a_avatar and 0002_b_locale")).toBe(true);

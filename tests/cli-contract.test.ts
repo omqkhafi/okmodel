@@ -422,6 +422,7 @@ function spawnOkm(
   args: readonly string[],
   cwd: string,
 ): { readonly code: number; readonly stdout: string; readonly stderr: string } {
+  // A real process: this file holds that every command runs through the bin.
   const proc = spawnSync("bun", [cli, ...args], { cwd, encoding: "utf8" });
   return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
 }

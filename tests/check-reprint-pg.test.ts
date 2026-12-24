@@ -15,6 +15,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import { run } from "../src/tooling/migrate/commands.js";
+import { runEntry } from "../packages/harness/src/in-process.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -117,40 +118,17 @@ function writeProject(cwd: string, url: string): void {
 }
 
 async function capture(cwd: string, argv: readonly string[]): Promise<string> {
-  const result = await spawn(cwd, argv);
+  const result = await runEntry(cwd, argv);
   if (result.code !== 0) throw new Error(result.stderr.length > 0 ? result.stderr : result.stdout);
   return result.stdout;
 }
 
 async function refused(cwd: string, argv: readonly string[]): Promise<OkmError> {
-  const result = await spawn(cwd, argv);
+  const result = await runEntry(cwd, argv);
   if (result.code === 0) throw new Error(`${argv.join(" ")} should have failed`);
   const match = /error (OKM\d+): ([^\n]*)\n([^\n]*)/.exec(`${result.stderr}\n${result.stdout}`);
   if (match === null) throw new Error(result.stderr.length > 0 ? result.stderr : result.stdout);
   return new OkmError(match[1] ?? "invalid", match[2] ?? "", {
     fix: { summary: match[3] ?? "" },
   });
-}
-
-async function spawn(
-  cwd: string,
-  argv: readonly string[],
-): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
-  const script = [
-    `import { OkmError } from ${JSON.stringify(join(root, "src/contracts/error.ts"))};`,
-    `import { run } from ${JSON.stringify(join(root, "src/tooling/migrate/commands.ts"))};`,
-    "const lines = [];",
-    "try {",
-    `  await run(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(cwd)}, stdout: (text) => lines.push(text) });`,
-    "  process.stdout.write(lines.join(''));",
-    "} catch (error) {",
-    "  process.stdout.write(lines.join(''));",
-    "  process.stderr.write(error instanceof OkmError ? `error ${error.code}: ${error.message}\\n${error.fix.summary}\\n` : String(error));",
-    "  process.exitCode = 1;",
-    "}",
-  ].join("\n");
-  const proc = Bun.spawn(["bun", "-e", script], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
-  return { code: await proc.exited, stdout, stderr };
 }
