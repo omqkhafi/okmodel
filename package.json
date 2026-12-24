@@ -23,9 +23,6 @@
     "okm": "./dist/okm.js",
     "okmodel": "./dist/okmodel.js"
   },
-  "workspaces": [
-    "packages/*"
-  ],
   "files": [
     "dist",
     "docs",
@@ -35,7 +32,12 @@
     "LICENSE"
   ],
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/dialects/pg/event/index.js",
+    "./dist/dialects/pg/policy.js",
+    "./dist/dialects/pg/seq/index.js",
+    "./dist/runtime/pg/pg.js"
+  ],
   "exports": {
     ".": {
       "types": "./dist/contracts/index.d.ts",
@@ -252,6 +254,7 @@
     "test": "bun ./scripts/test-entry.ts",
     "test:postgres": "bun ./scripts/postgres-suite.ts",
     "test:resume": "bun ./scripts/test-resume.ts",
+    "test:affected": "bun ./scripts/test-affected.ts",
     "test:tarball": "bun ./scripts/tarball-smoke.ts",
     "verify": "bun ./scripts/verify.ts",
     "check": "bun run format:check && bun run lint && bun run typecheck && bun run editor-check && bun run type-cost && bun run layers-check && bun run core-purity && bun run import-once && bun run docs:check && bun run readme:check && bun run compiler-api && bun run bundle-purity && bun run build && bun test && bun run test:runtimes && bun run publint && bun run attw && bun run pack-tracked && bun run pack-contract && bun run size",

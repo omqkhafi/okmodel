@@ -61,7 +61,9 @@ test("a title edit during the first run waits and does not cancel it", () => {
   const jobsOf = (id: number) => (id === 1 ? going : []);
   expect(editVerdict("success", [run(1, "in_progress", null)], 2, jobsOf)).toBe("pending");
   const workflow = readFileSync(join(repoRoot(), ".github/workflows/ci.yml"), "utf8");
-  expect(workflow).toContain("cancel-in-progress: ${{ github.event.action != 'edited' }}");
+  expect(workflow).toContain(
+    "${{ github.event.action != 'edited' && (github.event.action != 'labeled' || github.event.label.name == 'ci: full') }}",
+  );
 });
 
 test("an edit queued behind this run is not waited for", () => {

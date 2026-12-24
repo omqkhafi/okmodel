@@ -296,7 +296,7 @@ test("no workflow uses pull_request_target, and a title edit starts CI", () => {
     }).toEqual({ name, blocked: false });
   }
   const ci = readFileSync(join(folder, "ci.yml"), "utf8");
-  expect(ci).toContain("types: [opened, synchronize, reopened, edited]");
+  expect(ci).toContain("types: [opened, synchronize, reopened, edited, labeled]");
   const pull = ci.slice(ci.indexOf("  pull:\n"), ci.indexOf("  suite:\n"));
   expect(pull).not.toMatch(/^ {4}if:/m);
   expect(pull).toContain("bun ./scripts/pr-lint.ts");
@@ -371,9 +371,11 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   expect(ci).not.toContain("tests/harness.test.ts");
   expect(ci).not.toMatch(/push:\n {4}branches:\n {6}- main\n/);
   expect(ci).toContain("pull_request:");
-  expect(ci).toContain("types: [opened, synchronize, reopened, edited]");
-  expect(ci).toContain("cancel-in-progress: ${{ github.event.action != 'edited' }}");
-  expect(ci).toContain("group: ci-${{ github.event.pull_request.number }}");
+  expect(ci).toContain("types: [opened, synchronize, reopened, edited, labeled]");
+  expect(ci).toContain(
+    "${{ github.event.action != 'edited' && (github.event.action != 'labeled' || github.event.label.name == 'ci: full') }}",
+  );
+  expect(ci).toContain("ci-${{ github.event.pull_request.number }}");
   expect(ci).toContain("bun ./scripts/ci-gate-mirror.ts");
   expect(ci).toContain("TITLE_RESULT: ${{ needs.pull.result }}");
   expect(ci).not.toContain("upload-artifact");
@@ -401,8 +403,10 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   expect(docsLoopJob).not.toContain("needs.suite");
   expect(ci).toContain("name: package / tarball");
   expect(ci).toContain("bun run pack-contract");
-  expect(ci).toContain("bun test --timeout 30000 --changed=");
-  expect(ci).toContain("--shard=");
+  // A pull request runs the files its plan selected, and Before release runs every file.
+  expect(ci).toContain("bun test --timeout 30000 --parallel");
+  expect(ci).toContain("matrix.files");
+  expect(ci).not.toContain("--changed=");
   expect(ci).toContain("bun ./scripts/size-report.ts");
   expect(after).toContain("bun run size");
   expect(after).toContain("workflow_dispatch:");
@@ -445,7 +449,7 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   const checks = ci.slice(ci.indexOf("  static:\n"), ci.indexOf("  test:\n"));
   // Each check runs after an earlier one failed, so one push shows every problem.
   const runs = checks.match(/^ {8}run: /gm)?.length ?? 0;
-  expect(runs).toBe(16);
+  expect(runs).toBe(17);
   expect(checks.match(/^ {8}if: \$\{\{ !cancelled\(\) && steps\./gm)).toHaveLength(runs + 1);
   expect(after).toContain("name: runtimes / portable");
   expect(after).toContain("name: temporal / node ${{ matrix.node }}");

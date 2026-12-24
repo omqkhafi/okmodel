@@ -33,10 +33,10 @@ const asks =
 export const GATE_JOBS: Readonly<Record<string, (plan: GatePlan) => boolean>> = {
   changes: always,
   static: always,
-  test: always,
+  test: asks("testjobs"),
   pull: always,
-  suite: asks("postgres", "floors", "examples", "pooler"),
-  pgchanged: asks("pgfiles"),
+  suite: asks("full", "floors", "examples", "pooler"),
+  postgres: asks("pgjobs"),
   lifecycle: asks("lifecycle"),
   site: asks("site"),
   docscode: asks("docscode"),

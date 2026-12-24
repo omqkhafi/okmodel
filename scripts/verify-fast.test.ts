@@ -1,19 +1,19 @@
 /**
- * `verify:fast` runs the static checks, then `bun test --changed`.
+ * `verify:fast` runs the static checks, then the affected tests without Postgres.
  */
 
 import { expect, test } from "bun:test";
 
 import {
+  AFFECTED,
   VERIFY_FAST_STEPS,
   bunPinRefusal,
   bunPinWarning,
-  changedTestCommand,
   verifyFastBase,
 } from "./verify-fast.js";
 import { repoRoot } from "./root.js";
 
-test("the static steps are the fast loop, and tests use bun --changed", () => {
+test("the static steps are the fast loop, and tests are the affected ones", () => {
   expect(VERIFY_FAST_STEPS.map((step) => step.join(" "))).toEqual([
     "bun run format:check",
     "bun run lint",
@@ -28,12 +28,7 @@ test("the static steps are the fast loop, and tests use bun --changed", () => {
   ]);
   const base = verifyFastBase(repoRoot());
   expect(base.length).toBeGreaterThan(0);
-  expect(changedTestCommand(base)).toEqual([
-    "bun",
-    "test",
-    `--changed=${base}`,
-    "--pass-with-no-tests",
-  ]);
+  expect(AFFECTED).toEqual(["bun", "run", "test:affected", "--no-pg"]);
 });
 
 test("a different local Bun warns and the pinned version does not", () => {

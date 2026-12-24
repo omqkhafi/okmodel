@@ -1,6 +1,6 @@
 # an-optional-job-starts-only-for-what-can-change-its-result — An optional job starts only for what can change its result
 
-- **Status:** accepted
+- **Status:** superseded by a-pull-request-runs-the-areas-it-touches
 - **Area:** ci
 - **Supersedes:** docs-loop-runs-in-three-jobs-outside-the-postgres-suite
 

@@ -6,8 +6,8 @@
  *
  * - `postgres.json`: files that need Postgres, measured inside a Postgres suite shard on a real
  *   topology. `scripts/ci-postgres-shards.ts` deals those files by these times.
- * - `changed.json`: every file, measured with no database (a `test /` job). The `test / changed`
- *   shards pass it to `bun test --timings` so Bun balances `--shard` by it.
+ * - `changed.json`: every file, measured with no database (a `test /` job). The plan
+ *   deals the `test / selected` jobs by these times (`scripts/ci-paths.ts`).
  *
  * A time comes from Bun's own `--update-timings` JSON. A CI job runs `bun test` with it, and
  * `scripts/ci-timings.ts` prints that file as one `okm-timings:` line in the job log, which a

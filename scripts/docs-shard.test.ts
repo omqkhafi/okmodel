@@ -41,9 +41,14 @@ test("an empty OKM_DOCS_PAGE is every page, not no page", () => {
 });
 
 test("every workflow that runs the loop lists the same two shards", () => {
-  for (const name of ["ci.yml", "postgres-suite.yml"]) {
+  // The CI loop takes its shards from the plan, which writes one or these two.
+  const lists = {
+    "ci.yml": "shard: ${{ fromJSON(needs.changes.outputs.docsshards) }}\n",
+    "postgres-suite.yml": 'shard: ["1/2", "2/2"]\n',
+  };
+  for (const [name, list] of Object.entries(lists)) {
     const workflow = readFileSync(join(root, ".github/workflows", name), "utf8");
-    expect(workflow, name).toContain('shard: ["1/2", "2/2"]\n');
+    expect(workflow, name).toContain(list);
     expect(workflow, name).toContain("OKM_DOCS_SHARD: ${{ matrix.shard }}");
   }
 });
