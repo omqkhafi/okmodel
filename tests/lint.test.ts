@@ -1669,6 +1669,31 @@ test("a new key that holds every column of an old one is not OKM1528 or OKM1529"
   ).toContain("OKM1528");
 });
 
+test("a key built after its drop committed is OKM1528, and one built before the swap is not", () => {
+  const shape = (columns: readonly string[]) =>
+    keptCatalog(
+      table(
+        "tasks",
+        { id: t.integer(), title: t.text() },
+        { primaryKey: [...(columns as ["id"])] },
+      ),
+    );
+  const [narrow, wide] = [shape(["id"]), shape(["id", "title"])];
+  const found = (sql: string): readonly string[] =>
+    lintSql(sql, narrow, wide).map((item) => item.code);
+  const next = "\n\n-- class: expand\n\n";
+  const drop = 'alter table "tasks" drop constraint "tasks_pkey"';
+  const build = (name: string) =>
+    `-- transactional: false\ncreate unique index concurrently "${name}" on "tasks" ("id", "title")`;
+  const add =
+    'alter table "tasks" add constraint "tasks_pkey" primary key using index "tasks_pkey"';
+  // The old order: the drop commits, and the table has no key while the index is built.
+  expect(found(`${drop};${next}${build("tasks_pkey")};${next}${add};`)).toContain("OKM1528");
+  const swap =
+    'alter table "tasks" drop constraint "tasks_pkey", add constraint "tasks_pkey" primary key using index "n"';
+  expect(found(`${build("n")};${next}${swap};`)).not.toContain("OKM1528");
+});
+
 test("the two renames that end a conversion are not OKM1523, and a written rename is", () => {
   const empty = schema({ tables: [] }).catalog;
   const found = (statements: readonly string[]): readonly string[] =>

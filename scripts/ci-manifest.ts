@@ -19,6 +19,8 @@ export interface ManifestEffect {
   readonly pack: boolean;
   /** `exports` changed. */
   readonly exports: boolean;
+  /** A field of the root `package.json` that the site shows changed. */
+  readonly identity: boolean;
   /** Drivers whose declared range or locked version changed. */
   readonly drivers: ReadonlySet<string>;
   /** Drivers whose locked version changed, so the suite runs another one. */
@@ -35,7 +37,10 @@ export const DRIVER_PACKAGES: Readonly<Record<string, string>> = {
   "@electric-sql/pglite-socket": "pglite",
 };
 
-/** `package.json` keys that change nothing a job reads. */
+/** Keys of the root `package.json` the site tests read. */
+const SITE_KEYS: readonly string[] = ["version", "description", "license"];
+
+/** `package.json` keys that start nothing else. */
 const INERT_KEYS: ReadonlySet<string> = new Set([
   "version",
   "description",
@@ -70,6 +75,7 @@ interface Effect {
   everything: boolean;
   pack: boolean;
   exports: boolean;
+  identity: boolean;
   drivers: Set<string>;
   locked: Set<string>;
 }
@@ -89,6 +95,7 @@ export function manifestEffect(
     everything: false,
     pack: false,
     exports: false,
+    identity: false,
     drivers: new Set(),
     locked: new Set(),
   };
@@ -98,7 +105,12 @@ export function manifestEffect(
     const after = parse(text?.after);
     if (before === undefined || after === undefined) effect.everything = true;
     else if (path === "bun.lock") lockEffect(before, after, effect);
-    else packageEffect(before, after, effect);
+    else {
+      packageEffect(before, after, effect);
+      if (path === "package.json") {
+        effect.identity = changedKeys(before, after).some((key) => SITE_KEYS.includes(key));
+      }
+    }
   }
   return effect;
 }

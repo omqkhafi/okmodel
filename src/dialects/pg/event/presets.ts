@@ -35,7 +35,10 @@ export const Guard = {
   /**
    * Role boundary. The session user must be a member of an `allow` role.
    *
-   * The trigger is named `okm_guard_manual`. A session cannot switch this off.
+   * The triggers are named `okm_guard_manual*`. A session cannot switch this off.
+   * PostgreSQL fires no event trigger for `REASSIGN OWNED`, for
+   * `EXPLAIN ANALYZE CREATE TABLE AS`, or for a statement on a role, a
+   * database, or a tablespace, so the boundary does not reach those.
    */
   roles: Object.freeze({ "~guard": "manual" as const }),
   /**
@@ -89,11 +92,11 @@ export type GuardDdlOptions = {
    */
   readonly allow?: readonly string[];
   /**
-   * Schemas the manual guard watches.
+   * Schemas the manual guard watches. Without a list it refuses every command.
    *
-   * `ddl_command_start` cannot see the object, so a list still refuses every
-   * non-member. The end event is used when this is set, and a command whose
-   * schema is outside the list is left alone.
+   * With a list, a non-member runs a command only when PostgreSQL names a schema
+   * for every object it touches and none is in the list. A command with no
+   * schema, such as `GRANT` or `DROP EXTENSION`, is refused.
    */
   readonly schemas?: readonly string[];
 };
@@ -181,12 +184,15 @@ export function guardDdl(options: GuardDdlOptions): PresetDeclaration {
 }
 
 /**
- * Enables row security on tables created in the named schemas.
+ * Enables row security on tables that appear in the named schemas.
  *
- * The trigger runs at `ddl_command_end` for `CREATE TABLE`, `CREATE TABLE AS`,
- * and `SELECT INTO`. It does not force row security. Extension objects and
- * temporary tables are skipped. Tables in those schemas default `rls` to
- * true, and `rls: false` there is OKM1931.
+ * The triggers cover `CREATE TABLE`, `CREATE TABLE AS`, `SELECT INTO`, the
+ * tables inside `CREATE SCHEMA`, `ALTER TABLE ... SET SCHEMA` into a named
+ * schema, and a schema renamed to one. PostgreSQL fires no event trigger for
+ * `EXPLAIN ANALYZE CREATE TABLE AS`, so that table is not covered, and a
+ * foreign table has no row security. Row security is not forced. Extension
+ * objects and temporary tables are skipped. Tables in those schemas default
+ * `rls` to true, and `rls: false` there is OKM1931.
  *
  * @param options - Schemas to cover
  * @returns A trigger declaration
@@ -202,15 +208,26 @@ export function enableRls(options: EnableRlsOptions): PresetDeclaration {
     name: "okm_enable_rls",
     rlsSchemas: options.schemas,
     contribute() {
-      const body = enableBody(options.schemas);
-      return pair(
-        "okm_enable_rls",
-        "enableRls",
-        "ddl_command_end",
-        ["CREATE TABLE", "CREATE TABLE AS", "SELECT INTO"],
-        body,
-        "public",
-      );
+      return eventObjects("okm_enable_rls", "enableRls", enableBody(options.schemas), [
+        {
+          name: "okm_enable_rls",
+          event: "ddl_command_end",
+          tags: [
+            "ALTER SCHEMA",
+            "ALTER TABLE",
+            "CREATE SCHEMA",
+            "CREATE TABLE",
+            "CREATE TABLE AS",
+            "SELECT INTO",
+          ],
+        },
+        // Which tables a schema held before an ALTER, so one that moves in is told apart.
+        {
+          name: "okm_enable_rls_start",
+          event: "ddl_command_start",
+          tags: ["ALTER SCHEMA", "ALTER TABLE"],
+        },
+      ]);
     },
   };
 }
@@ -334,7 +351,7 @@ export function notifyDdl(options: NotifyDdlOptions): PresetDeclaration {
         "  end loop;",
         "end",
       ].join("\n");
-      return pair("okm_notify_ddl", "notifyDdl", "ddl_command_end", tags, body, "public");
+      return pair("okm_notify_ddl", "notifyDdl", "ddl_command_end", tags, body);
     },
   };
 }
@@ -342,36 +359,61 @@ export function notifyDdl(options: NotifyDdlOptions): PresetDeclaration {
 function guardPair(block: GuardWord, options: GuardDdlOptions): readonly CatalogObject[] {
   const fn = `okm_guard_${block}`;
   if (block === "rewrites") {
-    return pair(fn, "guardDdl", "table_rewrite", undefined, rewriteBody(), "public");
+    return pair(fn, "guardDdl", "table_rewrite", undefined, rewriteBody());
   }
   if (block === "drops") {
-    return pair(fn, "guardDdl", "ddl_command_start", undefined, dropBody(), "public");
+    return pair(fn, "guardDdl", "ddl_command_start", undefined, dropBody());
   }
+  const allow = options.allow ?? [];
   const schemas = options.schemas;
-  const event =
-    schemas !== undefined && schemas.length > 0 ? "ddl_command_end" : "ddl_command_start";
-  return pair(fn, "guardDdl", event, undefined, manualBody(options.allow ?? [], schemas), "public");
+  if (schemas === undefined || schemas.length === 0) {
+    return pair(fn, "guardDdl", "ddl_command_start", undefined, manualBody(allow));
+  }
+  return eventObjects(fn, "guardDdl", scopedBody(allow, schemas), [
+    { name: fn, event: "ddl_command_end" },
+    { name: `${fn}_drop`, event: "sql_drop" },
+    { name: `${fn}_start`, event: "ddl_command_start" },
+  ]);
 }
 
+/** One event trigger of a preset. */
+type Firing = {
+  readonly name: string;
+  readonly event: "ddl_command_start" | "ddl_command_end" | "sql_drop" | "table_rewrite";
+  readonly tags?: readonly string[] | undefined;
+};
+
+/** A function in `public` and the event triggers that call it. */
+function eventObjects(
+  fn: string,
+  preset: string,
+  body: string,
+  firings: readonly Firing[],
+): readonly CatalogObject[] {
+  const namespace = staticNamespace("public");
+  return [
+    eventFunction(fn, preset, namespace, body),
+    ...firings.map(({ name, event, tags }) =>
+      eventTriggerObject({
+        name,
+        event,
+        ...(tags !== undefined && tags.length > 0 ? { tags } : {}),
+        calls: { namespace, name: fn, argTypes: [] },
+        provenance: PROVENANCE(preset),
+      }),
+    ),
+  ];
+}
+
+/** {@link eventObjects} for a preset whose one trigger has the function's name. */
 function pair(
   name: string,
   preset: string,
-  event: "ddl_command_start" | "ddl_command_end" | "sql_drop" | "table_rewrite",
+  event: Firing["event"],
   tags: readonly string[] | undefined,
   body: string,
-  schemaName: string,
 ): readonly CatalogObject[] {
-  const namespace = staticNamespace(schemaName);
-  return [
-    eventFunction(name, preset, namespace, body, schemaName === "public" ? undefined : "auditDdl"),
-    eventTriggerObject({
-      name,
-      event,
-      ...(tags !== undefined && tags.length > 0 ? { tags } : {}),
-      calls: { namespace, name, argTypes: [] },
-      provenance: PROVENANCE(preset),
-    }),
-  ];
+  return eventObjects(name, preset, body, [{ name, event, tags }]);
 }
 
 function eventFunction(
@@ -379,7 +421,6 @@ function eventFunction(
   preset: string,
   namespace: Namespace,
   body: string,
-  pinName: string | undefined,
 ): FunctionObject {
   return functionObject({
     namespace,
@@ -391,32 +432,92 @@ function eventFunction(
     security: "invoker",
     searchPath: "pg_catalog, pg_temp",
     body,
-    provenance: PROVENANCE(pinName ?? preset),
+    provenance: PROVENANCE(preset),
     dependencies: [],
   });
 }
 
-function manualBody(allow: readonly string[], schemas: readonly string[] | undefined): string {
+/** The lines that let a superuser or a member of an `allow` role through. */
+function allowedLines(allow: readonly string[]): readonly string[] {
   const role = (key: string, privilege: string): string =>
     `pg_has_role(session_user, '${roleToken(key)}', '${privilege}')`;
   const modern = allow.map((key) => `${role(key, "usage")} or ${role(key, "set")}`).join(" or ");
   const legacy = allow.map((key) => role(key, "member")).join(" or ");
   const checks = `current_setting('server_version_num')::int >= 160000 and (${modern}) or current_setting('server_version_num')::int < 160000 and (${legacy})`;
-  const schemaGate =
-    schemas === undefined || schemas.length === 0
-      ? ""
-      : `  if not exists (select 1 from pg_event_trigger_ddl_commands() c where c.schema_name in (${schemas.map((item) => quoteLiteral(item)).join(", ")})) then return; end if;\n`;
+  return [
+    "  if exists (select 1 from pg_roles where rolname = session_user and rolsuper) then return; end if;",
+    `  if ${checks} then return; end if;`,
+  ];
+}
+
+const REFUSE =
+  "raise exception 'okm_guard_manual refuses % for %', tg_tag, session_user using errcode = '42501';";
+
+/** The guard without `schemas`: every command of a non-member, at `ddl_command_start`. */
+function manualBody(allow: readonly string[]): string {
   return [
     "begin",
     "  if tg_tag = 'DROP EVENT TRIGGER' then return; end if;",
-    schemaGate.trimEnd(),
-    "  if exists (select 1 from pg_roles where rolname = session_user and rolsuper) then return; end if;",
-    `  if ${checks} then return; end if;`,
-    "  raise exception 'okm_guard_manual refuses % for %', tg_tag, session_user using errcode = '42501';",
+    ...allowedLines(allow),
+    `  ${REFUSE}`,
     "end",
-  ]
-    .filter((line) => line.length > 0)
-    .join("\n");
+  ].join("\n");
+}
+
+/**
+ * The guard with `schemas`, on three events.
+ *
+ * A non-member passes only what PostgreSQL places outside the list. `sql_drop`
+ * sees the dropped objects, which `ddl_command_end` does not. `ALTER ... SET
+ * SCHEMA` and a schema rename report the new name alone, so the start of an
+ * `ALTER` records what the listed schemas hold.
+ */
+function scopedBody(allow: readonly string[], schemas: readonly string[]): string {
+  // A trigger, a policy, a rule, and a schema have no schema of their own. Their address does.
+  const addressed = (type: string, names: string): string =>
+    `case when ${type} in ('policy', 'publication namespace', 'publication relation', 'rule', 'schema', 'trigger') then ${names} end`;
+  const identified = addressed(
+    "c.object_type",
+    "(pg_identify_object_as_address(c.classid, c.objid, c.objsubid)).object_names[1]",
+  );
+  return [
+    "declare",
+    `  listed constant text[] := ${textArray(schemas)};`,
+    "  held text[] := coalesce(nullif(current_setting('okm.guard_held', true), ''), '{}')::text[];",
+    "begin",
+    "  if tg_tag = 'DROP EVENT TRIGGER' then return; end if;",
+    ...allowedLines(allow),
+    "  if tg_event = 'ddl_command_start' then",
+    "    if tg_tag like 'ALTER %' then",
+    // Added to what an outer command recorded: enableRls runs an ALTER TABLE inside one.
+    "      perform set_config('okm.guard_held', array(",
+    "        select unnest(held)",
+    "        union select d.classid::text || ' ' || d.objid::text from pg_depend d join pg_namespace n on n.oid = d.refobjid",
+    "          where d.refclassid = 'pg_namespace'::regclass and n.nspname = any (listed)",
+    "        union select 'pg_namespace'::regclass::oid::text || ' ' || n.oid::text from pg_namespace n where n.nspname = any (listed)",
+    "      )::text, true);",
+    "    end if;",
+    "    return;",
+    "  end if;",
+    "  if tg_event = 'sql_drop' then",
+    "    if not exists (select 1 from pg_event_trigger_dropped_objects() d where not d.is_temporary",
+    `      and coalesce(coalesce(d.schema_name, ${addressed("d.object_type", "d.address_names[1]")}) = any (listed), true))`,
+    "    then return; end if;",
+    // DROP OWNED revokes without reporting. A CREATE or DROP with no command row changed nothing
+    // here; any other command with no row names nothing.
+    "  elsif tg_tag <> 'DROP OWNED'",
+    "    and (tg_tag like 'CREATE %' or tg_tag like 'DROP %' or tg_tag = 'SELECT INTO' or exists (select 1 from pg_event_trigger_ddl_commands()))",
+    "    and not exists (select 1 from pg_event_trigger_ddl_commands() c",
+    "      where c.classid::text || ' ' || c.objid::text = any (held)",
+    `        or coalesce(coalesce(c.schema_name, ${identified}) = any (listed), true))`,
+    "  then return; end if;",
+    `  ${REFUSE}`,
+    "end",
+  ].join("\n");
+}
+
+function textArray(values: readonly string[]): string {
+  return `array[${values.map((item) => quoteLiteral(item)).join(", ")}]::text[]`;
 }
 
 function dropBody(): string {
@@ -440,16 +541,36 @@ function rewriteBody(): string {
 }
 
 function enableBody(schemas: readonly string[]): string {
-  const list = schemas.map((item) => quoteLiteral(item)).join(", ");
+  const tables =
+    "from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = any (listed) and c.relkind in ('r', 'p')";
   return [
-    "declare cmd record;",
+    "declare",
+    `  listed constant text[] := ${textArray(schemas)};`,
+    "  held oid[];",
+    "  cmd record;",
     "begin",
+    "  if tg_event = 'ddl_command_start' then",
+    `    perform set_config('okm.rls_held', array(select c.oid ${tables})::text, true);`,
+    "    return;",
+    "  end if;",
+    "  if tg_tag in ('ALTER SCHEMA', 'ALTER TABLE') then",
+    "    held := coalesce(nullif(current_setting('okm.rls_held', true), ''), '{}')::oid[];",
+    // The altered table, or the altered schema's tables, when new to the list: moved or renamed in.
+    `    for cmd in select format('%I.%I', n.nspname, c.relname) as name ${tables}`,
+    "      and not c.relrowsecurity and c.oid <> all (held)",
+    "      and exists (select 1 from pg_event_trigger_ddl_commands() a where a.objid in (c.oid, c.relnamespace))",
+    "      and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')",
+    "    loop",
+    "      execute format('alter table %s enable row level security', cmd.name);",
+    "    end loop;",
+    "    return;",
+    "  end if;",
     "  for cmd in select * from pg_event_trigger_ddl_commands() loop",
     "    if cmd.in_extension then continue; end if;",
-    "    if cmd.schema_name is null or cmd.schema_name like 'pg_temp%' then continue; end if;",
     "    if cmd.command_tag not in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO') then continue; end if;",
-    `    if cmd.schema_name not in (${list}) then continue; end if;`,
-    "    execute format('alter table %s enable row level security', cmd.object_identity);",
+    "    if cmd.schema_name = any (listed) then",
+    "      execute format('alter table %s enable row level security', cmd.object_identity);",
+    "    end if;",
     "  end loop;",
     "end",
   ].join("\n");

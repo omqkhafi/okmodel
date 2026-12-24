@@ -939,8 +939,9 @@ function newKeyColumns(sql: string): readonly string[] | undefined {
  * Whether an old key still forbids duplicates when this step runs.
  *
  * Its columns are the ones it was built on, with their type. When an earlier
- * step dropped it, nothing wrote the table since, and no other session could:
- * every step from the drop runs in a transaction.
+ * step dropped it, the judged step has to run in that drop's transaction: it and
+ * every step from the drop are transactional, so no other session can write, and
+ * none of them writes the table itself.
  */
 function stillHolds(input: StepInput, table: string, key: ConstraintObject): boolean {
   const touched = (column: string): boolean => key.definition.columns.includes(column);
@@ -959,14 +960,12 @@ function stillHolds(input: StepInput, table: string, key: ConstraintObject): boo
   const name = key.identity.name;
   const dropped = input.earlier.findIndex((step) => droppedEarlier([step], name));
   if (dropped < 0) return true;
-  return input.earlier
-    .slice(dropped)
-    .every(
-      (step) =>
-        step.transactional &&
-        step.backfill === undefined &&
-        !writesTable(normalizedSql(step.sql), statementTableToken(input.step)),
-    );
+  return [...input.earlier.slice(dropped), input.step].every(
+    (step) =>
+      step.transactional &&
+      step.backfill === undefined &&
+      !writesTable(normalizedSql(step.sql), statementTableToken(input.step)),
+  );
 }
 
 function uniqueIndex(input: StepInput): boolean {

@@ -94,9 +94,11 @@ import {
   bareCheck,
   deferrableSteps,
   enforcementSteps,
+  keyBuildStep,
   stepsForExistingTable,
   type SafeStep,
 } from "./safe.js";
+import { isKey, planKeySwaps } from "./key-swap.js";
 import {
   assertGeneratedSwap,
   generatedColumnChange,
@@ -664,6 +666,18 @@ export function planMigration(
   }
   const recreatedIds = [...recreated];
   const eventRenames = pairEventRenames(beforeBy, afterBy, dropKeys, createKeys);
+  const swaps = planKeySwaps({
+    beforeBy,
+    afterBy,
+    dropKeys,
+    createKeys,
+    alters,
+    converting: converts.map((change) => change.table),
+  });
+  // What waits for the new indexes, in the order it runs after them.
+  const keyForeignDrops: PlanStep[] = [];
+  const keyLoosens: PlanStep[] = [];
+  const keyColumnDrops: PlanStep[] = [];
   const steps: PlanStep[] = [];
   if (moved !== undefined) {
     const created = [...createKeys].flatMap((key) => afterBy.get(key) ?? []);
@@ -701,17 +715,20 @@ export function planMigration(
   }
   const alterColumn = (change: (typeof alters)[number]): void => {
     const aligned = alignedColumnType(change.before, change.after);
-    steps.push(
-      ...take(
-        dialect.lower({
-          op: "alter-column",
-          before: aligned,
-          after: change.after,
-          schema,
-          catalogs: [renamed, request.after],
-        }),
-      ),
+    const lowered = take(
+      dialect.lower({
+        op: "alter-column",
+        before: aligned,
+        after: change.after,
+        schema,
+        catalogs: [renamed, request.after],
+      }),
     );
+    // PostgreSQL refuses `drop not null` on a column of the primary key that still stands.
+    const keyed = swaps.keyColumns.has(identityKey(change.after.identity));
+    for (const item of lowered) {
+      (keyed && item.kind === "drop-not-null" ? keyLoosens : steps).push(item);
+    }
   };
   // The auditDdl trigger writes a row for every GRANT and REVOKE, and Postgres gives that row no
   // object identity. An audit table that still refuses the null loosens before the first of them.
@@ -777,13 +794,16 @@ export function planMigration(
     }
     if (object.kind === "column") {
       const late = rewritten.has(object.identity.parent.name) && !createKeys.has(key);
-      (late ? lateColumnDrops : steps).push(
+      (swaps.columns.has(key) ? keyColumnDrops : late ? lateColumnDrops : steps).push(
         ...take(dialect.lower({ op: "drop-column", object, schema })),
       );
       return;
     }
     if (object.kind === "constraint") {
-      steps.push(...take(dialect.lower({ op: "drop-constraint", object, schema })));
+      if (swaps.held.has(key)) return;
+      (swaps.foreignKeys.has(key) ? keyForeignDrops : steps).push(
+        ...take(dialect.lower({ op: "drop-constraint", object, schema })),
+      );
       return;
     }
     if (object.kind === "index") {
@@ -981,7 +1001,13 @@ export function planMigration(
     tableIsNew: boolean,
   ): void => {
     if (!tableIsNew && parent !== undefined && hasTable(renamed, parent)) {
-      const safe = stepsForExistingTable(object, schema, [renamed, request.after], batchSize);
+      const temp = swaps.built.get(identityKey(object.identity));
+      // A key names its table in its own schema: `namespace` moves the table.
+      const home = object.kind === "constraint" && isKey(object) ? homeOf(parent) : schema;
+      const safe =
+        temp !== undefined && object.kind === "constraint"
+          ? [keyBuildStep(object, home, temp)]
+          : stepsForExistingTable(object, home, [renamed, request.after], batchSize);
       if (safe !== undefined) {
         pushSafe(steps, safe);
         return;
@@ -1007,6 +1033,7 @@ export function planMigration(
     for (const change of rewrites) alterColumn(change);
     steps.push(...lateColumnDrops);
   }
+  const waiting: (ColumnObject | ConstraintObject)[] = [];
   for (const object of uniqueBeforeForeignKey(creationOrder(request.after))) {
     if (
       object.kind === "type" ||
@@ -1056,12 +1083,23 @@ export function planMigration(
       continue;
     }
     if (object.kind === "column" || object.kind === "constraint") {
-      addPart(object, parent, tableIsNew);
+      if (swaps.waits(object)) waiting.push(object);
+      else addPart(object, parent, tableIsNew);
       continue;
     }
     if (object.kind === "sequence") {
       steps.push(...take(dialect.lower({ op: "create-sequence", object, schema })));
     }
+  }
+  steps.push(
+    ...keyForeignDrops,
+    ...takeOptional(swaps.statements(homeOf)),
+    ...keyLoosens,
+    ...keyColumnDrops,
+  );
+  for (const object of waiting) {
+    const parent = anchoredParent(object);
+    addPart(object, parent, parent !== undefined && createdTables.has(parent));
   }
   const warnings: SeriesWarning[] = [];
   for (const change of storageAlters) {

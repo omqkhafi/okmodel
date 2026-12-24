@@ -141,6 +141,18 @@ Destructive, backward-incompatible, and data-dependent rules are errors. OKM1534
 
 On a table that already exists, the planner writes the safe form these locking rules accept: `CREATE INDEX CONCURRENTLY` / `DROP INDEX CONCURRENTLY`; `ADD CONSTRAINT … NOT VALID` then `VALIDATE CONSTRAINT` in its own step, committed on its own, so a writer is not held for the scan and a failed validate leaves the `NOT VALID` constraint for the next apply to validate; `SET NOT NULL` after a validated `CHECK (column IS NOT NULL)`; a unique or primary key via `CREATE UNIQUE INDEX CONCURRENTLY` then `ADD CONSTRAINT … USING INDEX`. A new table keeps the plain statements. The linter recognises the form from the SQL, so a hand-edited file is judged the same way. The planner's own `ADD CONSTRAINT … NOT VALID` then `VALIDATE` is not [OKM1531](/docs/reference/errors#okm1531) on a column the same migration adds, or on a picklist swap whose backfill step sets that column earlier with no other write on the table after it. Every other `VALIDATE` of a check is OKM1531.
 
+A changed primary key or `unique` keeps the old key until the new one is ready. Going from `primaryKey: ["seq"]` to `["orgId", "seq"]` on `notes` is two steps:
+
+```sql
+create unique index concurrently "notes_pkey_okmnew" on "public"."notes" ("orgId", "seq");
+
+alter table "public"."notes" drop constraint "notes_pkey", add constraint "notes_pkey" primary key using index "notes_pkey_okmnew";
+```
+
+The old key refuses duplicates while the index is built, and the index takes the constraint's name. A build that fails, for example on duplicate rows, leaves the old key in place, and `apply` can run again. A foreign key that has to be dropped for the change is dropped after the build, in the transaction of the `alter table`. A `drop not null` or a column drop on the old key's columns runs after it.
+
+The old constraint is still dropped first, so the table has no such key until the new one is added, when the new key is `WITHOUT OVERLAPS` (PostgreSQL cannot attach an index to it), when the same migration drops and adds one of the old key's columns again, when a foreign key that stays as it is reads the old key (PostgreSQL refuses that drop), or when only the column type changes and the key's definition does not. A build that runs after that drop has committed is [OKM1528](/docs/reference/errors#okm1528), even when the new key holds every column of the old one.
+
 ## Lint codes
 
 | Code | Category | Severity | What it flags |

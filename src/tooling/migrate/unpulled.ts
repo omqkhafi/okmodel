@@ -142,21 +142,28 @@ export function unpulledDropLabels(
 ): readonly string[] {
   if (objects.length === 0 || steps.length === 0) return [];
   const byKey = new Map(objects.map((item) => [item.key, item.label]));
-  const drops = new Set(
-    steps
-      .filter((step) => step.kind === "drop-column" || step.kind === "drop-constraint")
-      .map((step) => step.sql),
-  );
-  if (drops.size === 0) return [];
+  const drops = steps
+    .filter((step) => step.kind === "drop-column" || step.kind === "drop-constraint")
+    .map((step) => step.sql);
+  if (drops.length === 0) return [];
   const labels: string[] = [];
   for (const object of live.objects) {
     if (object.kind !== "column" && object.kind !== "constraint") continue;
     const label = byKey.get(identityKey(object.identity));
     if (label === undefined) continue;
     const sql = dropObjectSql(object, schema);
-    if (sql !== undefined && drops.has(sql)) labels.push(label);
+    if (sql !== undefined && drops.some((drop) => dropsIt(drop, sql))) labels.push(label);
   }
   return labels;
+}
+
+/** Whether a statement holds a drop, alone or as one action of a key swap. */
+function dropsIt(statement: string, drop: string): boolean {
+  const at = drop.indexOf(" drop constraint ");
+  if (statement === drop) return true;
+  if (at < 0 || !statement.startsWith(drop.slice(0, at + 1))) return false;
+  const action = drop.slice(at + 1);
+  return statement.includes(` ${action},`);
 }
 
 /**

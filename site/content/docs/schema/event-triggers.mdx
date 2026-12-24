@@ -185,15 +185,29 @@ The presets live in `okmodel/event`. They are not a second list. Put them in `sc
 
 #### Guard DDL [feature="trigger.guardDdl"]
 
-`guardDdl({ block, allow?, schemas? })` refuses DDL that a session is not meant to run, so a stray `DROP TABLE` in a console fails instead of reaching production. `block: Guard.roles` is a role boundary: a session whose `session_user` is not a member of an `allow` role cannot run DDL. Membership is `pg_has_role(session_user, role, 'usage')` or `'set'` on PostgreSQL 16 and later, and `'member'` on 15. `SET ROLE` does not bypass it, because the check reads `session_user`. A superuser passes. `schemas` limits the end-of-command form to those schemas. The start form cannot see the schema, so it still refuses every non-member. The end-of-command form sees only commands PostgreSQL reports with a schema, so it does not refuse a `DROP`, a `GRANT`, or a `REVOKE`. Leave `schemas` out to refuse those too.
+`guardDdl({ block, allow?, schemas? })` refuses DDL that a session is not meant to run, so a stray `DROP TABLE` in a console fails instead of reaching production. `block: Guard.roles` is a role boundary: a session whose `session_user` is not a member of an `allow` role cannot run DDL. Membership is `pg_has_role(session_user, role, 'usage')` or `'set'` on PostgreSQL 16 and later, and `'member'` on 15. `SET ROLE` does not bypass it, because the check reads `session_user`. A superuser passes.
+
+Without `schemas` the guard refuses every command of a non-member before it runs. With `schemas` a non-member runs a command only when PostgreSQL names a schema for everything it touches and none of them is in the list. So a non-member cannot create, alter, drop, or move out anything in a listed schema, and can still work in the others. The guard judges the object a command names. PostgreSQL does not report a listed table that changes through its parent, so `ADD COLUMN`, `ATTACH PARTITION`, or `DETACH PARTITION` on an unlisted parent is not refused. What PostgreSQL does not place in a schema is refused too, wherever it is:
+
+| Refused for a non-member, in any schema | Why |
+| --- | --- |
+| `GRANT`, `REVOKE`, `ALTER DEFAULT PRIVILEGES`, `DROP OWNED` | PostgreSQL does not name the object. |
+| `CREATE`, `ALTER`, or `DROP` of an extension, a foreign server, a publication, a cast, and other objects with no schema | They belong to the whole database. |
+| An `ALTER` that does nothing, such as `ALTER TABLE IF EXISTS` on a missing table | PostgreSQL names nothing. |
+
+`okm roles apply` runs `GRANT` and `REVOKE`, so the role it connects as has to be a superuser or a member of an `allow` role.
+
+With `schemas` the guard is one function and three triggers: `okm_guard_manual` at `ddl_command_end`, `okm_guard_manual_drop` at `sql_drop` for the dropped objects, and `okm_guard_manual_start` at `ddl_command_start`, which records what the listed schemas hold before an `ALTER`. PostgreSQL reports only the new name after `SET SCHEMA` or a schema rename. A database that has the guard from an earlier version gets the new function and triggers in its next `okm generate`.
+
+PostgreSQL fires no event trigger for `REASSIGN OWNED`, for `EXPLAIN ANALYZE CREATE TABLE AS`, or for a statement on a role, a database, or a tablespace. No guard sees those. Privileges still apply to them.
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `block` | `"manual"`, `"drops"`, `"rewrites"`, or a list | required | What to refuse. A list installs one trigger per entry. |
 | `allow` | list of `roles` keys | none | The roles that may run DDL when `block` is `"manual"`. |
-| `schemas` | list of schema names | every schema | Limits the manual guard to commands in those schemas. |
+| `schemas` | list of schema names | every schema | The schemas the manual guard watches. |
 
-`block: ["drops", "rewrites"]` is a belt, not a boundary. It refuses `DROP` and `table_rewrite` unless `okm.allow_drop` or `okm.allow_rewrite` is `'true'`. Any session can set those values. Real protection is `manual` plus privileges. The program installs both belts, and the plan shows the two functions and the two triggers.
+`block: ["drops", "rewrites"]` is a belt, not a boundary, and `schemas` does not apply to it. It refuses a `DROP` command and `table_rewrite` unless `okm.allow_drop` or `okm.allow_rewrite` is `'true'`. Any session can set those values. The drop belt reads the command tag, so `ALTER TABLE ... DROP COLUMN` passes it. Real protection is `manual` plus privileges. The program installs both belts, and the plan shows the two functions and the two triggers.
 
 ```ts title="guard-drops.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -279,7 +293,21 @@ Details: okm help OKM1931
 
 #### Enable row security [feature="trigger.enableRls"]
 
-`enableRls({ schemas })` keeps a new table from shipping with row security off, which is the mistake that exposes every row to every role with a grant. It runs at `ddl_command_end` for `CREATE TABLE`, `CREATE TABLE AS`, and `SELECT INTO`, and runs `ENABLE ROW LEVEL SECURITY` without forcing it. Extension objects and temporary tables are skipped. `schemas` is required, and an empty list is OKM1931. Tables in those schemas default `rls` to true, and `rls: false` there is OKM1931.
+`enableRls({ schemas })` keeps a new table from shipping with row security off, which is the mistake that exposes every row to every role with a grant. It runs `ENABLE ROW LEVEL SECURITY`, without forcing it, on a table that appears in a listed schema:
+
+| How the table appears | Row security |
+| --- | --- |
+| `CREATE TABLE`, `CREATE TABLE AS`, `SELECT INTO` | enabled |
+| `CREATE TABLE` inside `CREATE SCHEMA` | enabled |
+| A partition (`PARTITION OF`) or a child (`INHERITS`) | enabled |
+| Any of these inside a `DO` block or a function | enabled |
+| `ALTER TABLE ... SET SCHEMA` into a listed schema | enabled |
+| `ALTER SCHEMA ... RENAME TO` a listed name | enabled on its tables |
+| `EXPLAIN ANALYZE CREATE TABLE AS` | not covered: PostgreSQL fires no event trigger |
+| `IMPORT FOREIGN SCHEMA`, `CREATE FOREIGN TABLE` | none: a foreign table has no row security |
+| A table an extension creates | skipped |
+
+A table that was already in the schema is left as it is, so `ALTER TABLE` does not turn row security back on after you disable it. Temporary tables are skipped. The preset is one function, `okm_enable_rls`, and two triggers, at `ddl_command_end` and `ddl_command_start`. A database that has the preset from an earlier version gets both in its next `okm generate`. `schemas` is required, and an empty list is OKM1931. Tables in those schemas default `rls` to true, and `rls: false` there is OKM1931.
 
 ```ts
 import { schema, table, t } from "okmodel/pg";

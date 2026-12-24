@@ -16,7 +16,9 @@
  *   suite, or another locked driver version.
  * - `floors`: a JSON list of `{driver, version}`. See {@link floorPlan}.
  * - `lifecycle`: the migration lifecycle property. Dialects, migrate, `tests/lifecycle`.
- * - `site`: the site tests and `docs code`. `site/`, `src/tooling`, `src/dialects`, or `exports`.
+ * - `site`: the site tests. `site/`, what they read outside it (`scripts/site-reads.ts`), and
+ *   `exports`, `version`, `description`, or `license` in `package.json`.
+ * - `docscode`: `docs code`. The built package, the handbook pages, the check, or `exports`.
  * - `examples`: the framework examples. `examples/`, `src/runtime`, `src/dialects`, Frameworks pages.
  * - `pooler`: the pooler job without the suite, for a changed file only that job can run.
  * - `pack`: the packed-tarball check.
@@ -36,6 +38,7 @@ import { docsLoopInputs, importClosure } from "./docs-loop-cache.js";
 import { suitesFor } from "./perf-suites.js";
 import { discoverTestFiles } from "./postgres-suite.js";
 import { repoRoot } from "./root.js";
+import { SITE_READS } from "./site-reads.js";
 
 /** Files that say what the suite runs. A change to one is proven by running it. */
 const SUITE_DEFINITION: ReadonlySet<string> = new Set([
@@ -79,8 +82,6 @@ export const STARTS_NOTHING: readonly string[] = [
   "CONTRIBUTING.md",
   "PERF.md",
   "SECURITY.md",
-  "changelog.md",
-  "docs/decisions/",
 ];
 
 /** Paths whose jobs the rules below choose. */
@@ -91,6 +92,7 @@ export const RULED: readonly string[] = [
   "LICENSE",
   "README.md",
   "bun.lock",
+  "changelog.md",
   "docs/",
   "examples/",
   "fixtures/",
@@ -309,17 +311,40 @@ export function cliTextRelevant(paths: readonly string[]): boolean {
 }
 
 /**
- * Whether a pull request runs the site tests and `docs code` inside `gate / check`.
+ * Whether a pull request runs the site tests inside `gate / check`.
  *
- * The paths are `site/` and what prints the CLI text the site checks. A change to `exports` in
- * `package.json` starts them too (`ciPlan`). The Site workflow is not a required check and runs
- * neither.
+ * The paths are `site/` and what the tests read outside it (`SITE_READS`). `package.json` is read
+ * by content (`ciPlan`). The Site workflow is not a required check and does not run them.
  *
  * @param paths - Paths from the repository root
- * @returns True when any path is in those trees
+ * @returns True when any path is one the tests read
  */
 export function siteTestsRelevant(paths: readonly string[]): boolean {
-  return paths.some((path) => path.startsWith("site/")) || cliTextRelevant(paths);
+  return paths.some((path) => path.startsWith("site/") || listed(SITE_READS, path));
+}
+
+/**
+ * What `docs code` type-checks: the handbook pages against the package built from `src/`, leaving
+ * out the fences of the readme examples. A change to `exports` starts it too (`ciPlan`).
+ */
+export const DOCS_CODE_INPUTS: readonly string[] = [
+  "site/content/docs/",
+  "site/lib/markdown-source.ts",
+  "site/lib/repo.ts",
+  "site/scripts/docs-code.site-test.ts",
+  "site/scripts/docs-code.ts",
+  "src/",
+  "tests/fixtures/readme-examples.md",
+];
+
+/**
+ * Whether a pull request runs `docs code` inside `gate / check`.
+ *
+ * @param paths - Paths from the repository root
+ * @returns True when any path is one of `DOCS_CODE_INPUTS`
+ */
+export function docsCodeRelevant(paths: readonly string[]): boolean {
+  return paths.some((path) => listed(DOCS_CODE_INPUTS, path));
 }
 
 /**
@@ -350,8 +375,8 @@ export function examplesRelevant(paths: readonly string[]): boolean {
  * Whether a pull request installs the packed tarball inside `gate / check`.
  *
  * The packed file list drifts when a path in `package.json` `files` changes,
- * when npm packs a root README, LICENSE, LICENCE, CHANGELOG, CHANGES, or
- * HISTORY name, and when `src/`, `scripts/`, or `packages/harness/` changes. `package.json` is
+ * when npm packs a root README, LICENSE, or LICENCE name, and when `src/`, `scripts/`, or
+ * `packages/harness/` changes. `docs/.npmignore` keeps `docs/decisions/` out. `package.json` is
  * read by content (`ciPlan`).
  * The job runs `scripts/packed-check.ts`, and the packed `okm driver test` is bundled from
  * the harness. A pull request that does not touch those paths skips it.
@@ -370,7 +395,8 @@ export function packContractRelevant(paths: readonly string[]): boolean {
       // The packed `okm driver test` runner bundles the harness suites.
       (path.startsWith("packages/harness/") && !isManifest(path)) ||
       npmAlwaysPacked(path) ||
-      packed.some((entry) => path === entry || path.startsWith(`${entry}/`)),
+      (!path.startsWith("docs/decisions/") &&
+        packed.some((entry) => path === entry || path.startsWith(`${entry}/`))),
   );
 }
 
@@ -440,7 +466,7 @@ export function changedHandbookPages(paths: readonly string[]): readonly string[
 }
 
 /** Root names npm packs even when `files` does not list them. */
-const ALWAYS_PACKED_ROOT = /^(?:readme|license|licence|changelog|changes|history)(?:\.[^/]+)?$/i;
+const ALWAYS_PACKED_ROOT = /^(?:readme|license|licence)(?:\.[^/]+)?$/i;
 
 function npmAlwaysPacked(path: string): boolean {
   return !path.includes("/") && ALWAYS_PACKED_ROOT.test(path);
@@ -487,6 +513,7 @@ export interface CiPlan {
   readonly floors: string;
   readonly lifecycle: boolean;
   readonly site: boolean;
+  readonly docscode: boolean;
   readonly examples: boolean;
   readonly pooler: boolean;
   readonly pack: boolean;
@@ -531,7 +558,8 @@ export function planReport(paths: readonly string[], context: PlanContext = {}):
 
   const postgres = everything || manifest.locked.size > 0 || postgres18Relevant(files);
   const lifecycle = everything || lifecycleRelevant(files);
-  const site = everything || manifest.exports || siteTestsRelevant(files);
+  const site = everything || manifest.exports || manifest.identity || siteTestsRelevant(files);
+  const docscode = everything || manifest.exports || docsCodeRelevant(files);
   const examples = everything || examplesRelevant(files);
   const pooler = !postgres && files.some((path) => POOLER_FILES.includes(path));
   const pack = everything || manifest.pack || packContractRelevant(files);
@@ -562,6 +590,7 @@ export function planReport(paths: readonly string[], context: PlanContext = {}):
     floors: JSON.stringify(floors.run),
     lifecycle,
     site,
+    docscode,
     examples,
     pooler,
     pack,
@@ -588,8 +617,8 @@ export function planReport(paths: readonly string[], context: PlanContext = {}):
     postgres ? "the suite runs the changed files" : "no changed Postgres test file for this job",
   );
   skip(lifecycle, "lifecycle / 18", "no dialect, migrate, or tests/lifecycle path");
-  skip(site, "site / tests", "no site/, src/tooling, src/dialects, or exports change");
-  skip(site, "docs code", "no site/, src/tooling, src/dialects, or exports change");
+  skip(site, "site / tests", "nothing the site tests read changed");
+  skip(docscode, "docs code", "no src/, handbook page, docs code check, or exports change");
   skip(examples, "framework examples", "no example, runtime, dialect, or Frameworks page path");
   skip(postgres || pooler, "pooler / 18", "no suite and no changed pooler test file");
   skip(pack, "package / tarball", "nothing the tarball is built from changed");
