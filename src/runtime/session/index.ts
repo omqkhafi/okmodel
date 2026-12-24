@@ -646,19 +646,24 @@ function merge(
     bad("with() takes an object of values.", "Pass db.with({ userId }).");
   }
   const given = values as Readonly<Record<string, unknown>>;
-  const next = new Map<string, string>(was);
   for (const key of Object.keys(given)) {
     if (!entries.some((entry) => entry.key === key)) {
       bad(`with() does not know ${key}.`, `Declared: ${entries.map((e) => e.key).join(", ")}.`);
     }
   }
+  const next: [string, string][] = [];
+  let absent: Entry | undefined;
   for (const entry of entries) {
     const value = given[entry.key];
-    if (value !== undefined) next.set(entry.name, wire(entry, value, signed));
+    const text =
+      value !== undefined
+        ? wire(entry, value, signed)
+        : was?.find((pair) => pair[0] === entry.name)?.[1];
+    if (text !== undefined) next.push([entry.name, text]);
+    else if (entry.required) absent ??= entry;
   }
-  const absent = entries.find((entry) => entry.required && !next.has(entry.name));
   if (absent !== undefined) throw missing(absent);
-  return [...next].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  return next.sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 
 function wire(entry: Entry, value: unknown, signed: boolean): string {

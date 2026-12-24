@@ -9,6 +9,8 @@
  *
  * - `derive`: `db.for({ tenantId })`, nothing read from the result
  * - `derive + 1`: the same, then one table handle read from it
+ * - `with().for()`: `db.with({ kind }).for({ tenantId })` on a client with `sessionSettings`, what a
+ *   server does once per request
  * - `root`: `createClient` over the same schema
  *
  *   bun ./packages/bench/src/derive-cost.ts [--runs 10] [--ops 2000] [--tables 5,30,80,200]
@@ -21,6 +23,7 @@ import { POSTGRESJS_CAPABILITIES } from "../../../src/adapters/capabilities.js";
 import type { DriverPool, ExecuteResult } from "../../../src/contracts/driver.js";
 import { schema, t, table } from "../../../src/dialects/pg/index.js";
 import { createClient } from "../../../src/runtime/client.js";
+import { sessionSettings } from "../../../src/runtime/session/index.js";
 import { archivable } from "../../../src/runtime/traits/index.js";
 import { columnTenancy } from "../../../src/runtime/tenancy/index.js";
 
@@ -46,6 +49,8 @@ const pool: DriverPool = {
 };
 
 type Db = { for(scope: object): Record<string, unknown> };
+type SessionDb = { with(values: object): Db; close(): Promise<void> };
+const session = sessionSettings({ kind: { name: "app.kind", type: "text" } });
 
 const median = (values: readonly number[]): number =>
   [...values].sort((left, right) => left - right)[Math.floor(values.length / 2)] ?? 0;
@@ -90,14 +95,20 @@ for (const size of SIZES) {
     };
     await db.connected;
     const values = { tenantId: "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c21" };
+    const requests = createClient(app, pool, { session }) as unknown as SessionDb & {
+      connected: Promise<unknown>;
+    };
+    await requests.connected;
     const name = `${size} tables${traits ? ", archivable" : ""}`;
     results[name] = {
       root: measure(() => createClient(app, pool, {})),
       derive: measure(() => db.for(values)),
       "derive + 1": measure(() => db.for(values).t0),
+      "with().for()": measure(() => requests.with({ kind: "user" }).for(values)),
     };
     console.error(name.padEnd(24), JSON.stringify(results[name]));
     await db.close();
+    await requests.close();
   }
 }
 const out = join(import.meta.dir, "..", "results");

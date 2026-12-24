@@ -486,6 +486,89 @@ function derived(session: Session, change: Partial<Session>): Connected<QuerySch
 }
 
 /**
+ * What every client of one schema shares. A shared accessor reads the client it is on from
+ * {@link SLOT}, so deriving a client creates no function per table.
+ */
+type Layout = {
+  readonly names: readonly string[];
+  /** The tables a scoped client shows, and every client of a schema with no tenancy. */
+  readonly all: Shown;
+  /** The tables a client with no scope shows, under tenancy. Built by the first such client. */
+  unscoped?: Shown;
+};
+
+/** The accessor of each table a client shows, in model order. */
+type Shown = ReadonlyMap<string, PropertyDescriptor>;
+
+/** The real client, and its handles, for an accessor that runs with a proxy as `this`. */
+type Slot = {
+  readonly self: object;
+  readonly handle: (name: string) => TableApi<QuerySchema, string>;
+};
+
+const SLOT: unique symbol = /* @__PURE__ */ Symbol("okm.slot");
+
+type Slotted = { readonly [SLOT]: Slot };
+
+const layouts = /* @__PURE__ */ new WeakMap<QuerySchema, Layout>();
+
+function layoutOf(schema: QuerySchema): Layout {
+  let layout = layouts.get(schema);
+  if (layout === undefined) {
+    const names = Object.keys(schema.model);
+    layout = { names, all: new Map(names.map((name) => [name, accessor(name)])) };
+    layouts.set(schema, layout);
+  }
+  return layout;
+}
+
+/** The tables this client shows. Tenancy says which ones need a scope. */
+function shownTo(session: Session, layout: Layout): Shown {
+  const tenancy = session.schema.tenancy;
+  if (tenancy === undefined || session.scope !== undefined) return layout.all;
+  if (layout.unscoped === undefined) {
+    const { names } = tenancy.client({ names: layout.names, scoped: false, open: () => undefined });
+    const open = new Set(names);
+    layout.unscoped = new Map([...layout.all].filter(([name]) => open.has(name)));
+  }
+  return layout.unscoped;
+}
+
+/**
+ * The property of one table: it builds the handle on first read.
+ *
+ * The first read, or a write, turns it into a plain data property on the client, so every later read
+ * is a lookup. The property stays enumerable and configurable, so `delete`, `Object.keys`, `in` and a
+ * spread see it as they saw the handle itself.
+ *
+ * @param name - The table name
+ * @returns The descriptor every client of the schema defines
+ */
+function accessor(name: string): PropertyDescriptor {
+  const settle = (target: object, value: unknown): void => {
+    Object.defineProperty(target, name, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  };
+  return {
+    get(this: Slotted) {
+      const { self, handle } = this[SLOT];
+      const value = handle(name);
+      settle(self, value);
+      return value;
+    },
+    set(this: Slotted, value: unknown) {
+      settle(this[SLOT].self, value);
+    },
+    enumerable: true,
+    configurable: true,
+  };
+}
+
+/**
  * Builds the client for a session.
  *
  * @param session - The session
@@ -493,7 +576,9 @@ function derived(session: Session, change: Partial<Session>): Connected<QuerySch
  * @returns The client
  */
 export function openClient<S extends QuerySchema>(session: Session, root?: boolean): Connected<S> {
-  const names = Object.keys(session.schema.model);
+  const layout = layoutOf(session.schema);
+  const { names } = layout;
+  const shown = shownTo(session, layout);
   // A handle is built when its table is first read, then kept for this client's life.
   const handles = new Map<string, TableApi<QuerySchema, string>>();
   const make = (name: string): TableApi<QuerySchema, string> => {
@@ -504,12 +589,15 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
     }
     return handle;
   };
-  const tables: Record<string, TableApi<QuerySchema, string>> = {};
+  /** Names a hook took off this client. */
+  let hidden: Set<string> | undefined;
   const client: Record<string, unknown> = {};
-  for (const name of names) {
-    lazy(tables, name, make);
-    lazy(client, name, make);
-  }
+  // Configurable, so a topology proxy may answer for it.
+  Object.defineProperty(client, SLOT, {
+    value: { self: client, handle: make } satisfies Slot,
+    configurable: true,
+  });
+  for (const [name, property] of shown) Object.defineProperty(client, name, property);
   const close = (): Promise<void> => {
     if (!root) return Promise.resolve();
     session.closing.early = true;
@@ -519,11 +607,10 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
   };
   Object.assign(client, {
     table(name: string) {
-      const found = tables[name];
-      if (found !== undefined) return found;
+      if (shown.has(name) && hidden?.has(name) !== true) return make(name);
       try {
         if (
-          session.schema.model[name] !== undefined &&
+          Object.hasOwn(session.schema.model, name) &&
           session.schema.tenancy !== undefined &&
           session.scope === undefined
         ) {
@@ -565,8 +652,14 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
   if (hooks !== undefined) {
     for (const hook of hooks) {
       hook(client, {
-        names,
-        tables,
+        handle: (name) =>
+          Object.hasOwn(session.schema.model, name) && hidden?.has(name) !== true
+            ? make(name)
+            : undefined,
+        hide: (name) => {
+          delete client[name];
+          (hidden ??= new Set()).add(name);
+        },
         session,
         scoped: session.scope !== undefined,
         open: (scope) => derived(session, { scope }),
@@ -577,38 +670,6 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
   session.guard?.wrapClient(client, session.guard, rejectedRead);
   attachAsyncDispose(client, close);
   return client as unknown as Connected<S>;
-}
-
-/**
- * Defines `name` on `target` as a property that builds its value on first read.
- *
- * The first read, or a write, turns it into a plain data property, so every later read is a lookup.
- * The property stays enumerable and configurable, so `delete`, `Object.keys`, `in` and a spread see
- * it as they saw the handle itself.
- *
- * @param target - The client, or the `tables` object a hook edits
- * @param name - The table name
- * @param make - Builds, or returns, the handle of one table
- */
-function lazy(target: object, name: string, make: (name: string) => unknown): void {
-  const settle = (value: unknown): void => {
-    Object.defineProperty(target, name, {
-      value,
-      writable: true,
-      enumerable: true,
-      configurable: true,
-    });
-  };
-  Object.defineProperty(target, name, {
-    get() {
-      const value = make(name);
-      settle(value);
-      return value;
-    },
-    set: settle,
-    enumerable: true,
-    configurable: true,
-  });
 }
 
 /**

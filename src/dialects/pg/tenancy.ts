@@ -148,7 +148,7 @@ export type ColumnTenancy = {
    * The same hook archivable uses for its table methods.
    *
    * @param target - The client object
-   * @param ctx - Names, scope, and the table map
+   * @param ctx - The scope, and the calls that read or hide one table
    */
   hook(target: Record<string, unknown>, ctx: SchemaHookCtx): void;
   /**

@@ -280,8 +280,8 @@ function publish(
   ctx: SchemaHookCtx,
   strict: readonly string[],
 ): void {
-  if (ctx.tables === undefined || ctx.table !== undefined) return;
-  const handle = ctx.tables[field];
+  if (ctx.handle === undefined || ctx.table !== undefined) return;
+  const handle = ctx.handle(field);
   if (typeof handle !== "object" || handle === null) return;
   const source = handle as Record<string, unknown>;
   const views = target.views;
@@ -298,8 +298,7 @@ function publish(
     ...(typeof source.refresh === "function" ? { refresh: source.refresh } : {}),
   };
   target.views = map;
-  delete ctx.tables[field];
-  delete target[field];
+  ctx.hide?.(field);
 }
 
 /**

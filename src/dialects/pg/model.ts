@@ -417,13 +417,14 @@ export type SchemaHook = (target: Record<string, unknown>, ctx: SchemaHookCtx) =
 /**
  * What the client passes to a {@link SchemaHook}.
  *
- * A client-level call sets `tables` and `session`, once per client, whether or not a table is ever
- * read. `tables` builds a handle when an entry is first read. A table-level call sets `table`, once
- * per handle, when that handle is first built.
+ * A client-level call sets `handle`, `hide` and `session`, once per client, whether or not a table is
+ * ever read. A table-level call sets `table`, once per handle, when that handle is first built.
  */
 export type SchemaHookCtx = {
-  readonly names?: readonly string[];
-  readonly tables?: Record<string, unknown>;
+  /** The handle of one table, built on the first call. `undefined` for a name the client has no table for. */
+  readonly handle?: (name: string) => unknown;
+  /** Takes a table off the client and off `table(name)`. */
+  readonly hide?: (name: string) => void;
   readonly scoped?: boolean;
   readonly open?: (scope: { readonly value: string } | { readonly unscoped: string }) => unknown;
   /** Opens a client whose `db.with()` settings are `merge` of the current ones. */
