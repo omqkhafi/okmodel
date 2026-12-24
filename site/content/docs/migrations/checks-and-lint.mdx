@@ -182,6 +182,8 @@ On a table that already exists, the planner writes the safe form these locking r
 | [OKM1557](/docs/reference/errors#okm1557) | locking | error | A committed step (not a backfill) with no built-in probe and no `-- probe:` |
 | [OKM1558](/docs/reference/errors#okm1558) | locking | error | `-- probe:` is empty, is not one read-only `SELECT`, has more than one statement, or sits on a transactional or backfill step |
 
+A `drop policy` on a table that a later step of the same migration drops is not OKM1550: OKM1511 already asks about the table. The planner turns row security off only on a table that stays.
+
 Reference rows are not migration steps, so OKM1542 does not see them. See [Required rows](/docs/schema/required-rows).
 
 ## In a workflow

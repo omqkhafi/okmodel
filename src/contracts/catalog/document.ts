@@ -774,6 +774,9 @@ function rewriteTableName(
         ? {}
         : { partition: object.definition.partition }),
       ...(object.definition.storage === undefined ? {} : { storage: object.definition.storage }),
+      ...(object.definition.rowSecurity === undefined
+        ? {}
+        : { rowSecurity: object.definition.rowSecurity }),
     });
   }
   if (object.kind === "column" || object.kind === "index" || object.kind === "constraint") {

@@ -12,6 +12,8 @@ import { ddlStep } from "../../dialects/ddl-step.js";
 import { createsRowSecurity, rlsStateOf, rlsTables, rlsTogglePlan } from "../../dialects/pg/ddl.js";
 import type { PlanStep } from "./plan.js";
 
+const OFF = { enable: false, force: false } as const;
+
 /**
  * Enable and force steps that the generated policy SQL does not already cover.
  *
@@ -21,6 +23,7 @@ import type { PlanStep } from "./plan.js";
  * @param afterBy - Next objects by identity
  * @param createKeys - Objects this plan creates
  * @param dropKeys - Objects this plan drops
+ * @param droppedTables - Tables this plan drops. Their row security goes with them
  * @param schema - Schema name
  * @param homes - Schema of each table that lives outside `schema`, by table name
  * @returns The toggle steps
@@ -32,6 +35,7 @@ export function rlsToggleSteps(
   afterBy: ReadonlyMap<string, CatalogObject>,
   createKeys: ReadonlySet<string>,
   dropKeys: ReadonlySet<string>,
+  droppedTables: ReadonlySet<string>,
   schema: string,
   homes: ReadonlyMap<string, string> = new Map(),
 ): readonly PlanStep[] {
@@ -43,7 +47,8 @@ export function rlsToggleSteps(
     const planned = rlsTogglePlan(
       table,
       homes.get(table) ?? schema,
-      rlsStateOf(before, table),
+      // A table this plan drops starts again from off, so one it creates again is turned on.
+      droppedTables.has(table) ? OFF : rlsStateOf(before, table),
       rlsStateOf(after.objects, table),
     );
     for (const item of planned) {

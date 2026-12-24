@@ -823,11 +823,18 @@ export function planMigration(
       steps.push(...take(dialect.lower({ op: "drop-sequence", object, schema })));
     }
   };
+  // A policy drops before anything it reads. Row security is not turned off on a table that
+  // goes too: the statement would name a table that is gone.
+  const dropPolicy = (object: PolicyObject): void => {
+    const lowered = take(dialect.lower({ op: "drop-policy", object, schema }));
+    const gone = droppedTables.has(object.identity.parent.name);
+    steps.push(...(gone ? lowered.filter((step) => step.kind === "drop-policy") : lowered));
+  };
   for (const object of reverse) {
     if (object.kind !== "policy" || plainGenerated(object)) continue;
     const key = identityKey(object.identity);
     if (!dropKeys.has(key) || deferred.has(key)) continue;
-    steps.push(...take(dialect.lower({ op: "drop-policy", object, schema })));
+    dropPolicy(object);
   }
   // Event triggers drop first. The function they call cannot go while they exist.
   for (const object of reverse) {
@@ -848,7 +855,7 @@ export function planMigration(
     if (object.kind !== "policy" || !plainGenerated(object)) continue;
     const key = identityKey(object.identity);
     if (!dropKeys.has(key) || deferred.has(key)) continue;
-    steps.push(...take(dialect.lower({ op: "drop-policy", object, schema })));
+    dropPolicy(object);
   }
   for (const object of reverse) {
     if (
@@ -1095,6 +1102,7 @@ export function planMigration(
       afterBy,
       createKeys,
       dropKeys,
+      droppedTables,
       schema,
       moved === undefined
         ? undefined

@@ -78,8 +78,8 @@ const CASES: readonly Case[] = [
     digestAfter: "select md5(string_agg(row(id, email)::text, ',' order by id)) from tasks",
   },
   {
-    title: "removing an rlsTenancy table (OKM1550 and OKM1511)",
-    codes: ["OKM1511", "OKM1550"],
+    title: "removing an rlsTenancy table (OKM1511)",
+    codes: ["OKM1511"],
     before: `import { schema, table, t } from ${pg};\nimport { rlsTenancy } from ${tenancy};\nexport const app = schema({ tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }), tables: [table("notes", { id: t.integer().primaryKey(), body: t.text() }), table("keep", { id: t.integer().primaryKey(), label: t.text() })] });\n`,
     after: `import { schema, table, t } from ${pg};\nimport { rlsTenancy } from ${tenancy};\nexport const app = schema({ tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }), tables: [table("keep", { id: t.integer().primaryKey(), label: t.text() })] });\n`,
     seed: "insert into keep (id, label, \"tenantId\") select g, 'k' || g, gen_random_uuid() from generate_series(1, 499) g",
