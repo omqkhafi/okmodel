@@ -277,6 +277,7 @@ function pathParam(operand: unknown): string {
 
 const MATCH_FN: Readonly<Record<string, string>> = {
   natural: "websearch_to_tsquery",
+  "any-word": "plainto_tsquery",
   "all-words": "plainto_tsquery",
   phrase: "phraseto_tsquery",
   advanced: "to_tsquery",
@@ -284,6 +285,8 @@ const MATCH_FN: Readonly<Record<string, string>> = {
 
 type BoundQuery = {
   readonly fn: string;
+  /** `any-word`: the `&` of `plainto_tsquery` becomes `|`. */
+  readonly anyWord: boolean;
   readonly language: string | undefined;
   readonly query: string;
 };
@@ -308,27 +311,35 @@ function readMatch(column: ColumnModel, value: unknown, label: string): BoundQue
   if (fn === undefined) {
     fail(
       "OKM1121",
-      `${label} on ${column.field} match must be natural, all-words, phrase, or advanced.`,
+      `${label} on ${column.field} match must be natural, any-word, all-words, phrase, or advanced.`,
     );
   }
-  if (value.language === undefined) return { fn, language: undefined, query: value.query };
+  const anyWord = match === "any-word";
+  if (value.language === undefined) {
+    return { fn, anyWord, language: undefined, query: value.query };
+  }
   if (typeof value.language !== "string") {
     fail("OKM1121", `${label} on ${column.field} language must be a name such as english.`);
   }
   assertRegconfig(value.language);
-  return { fn, language: value.language, query: value.query };
+  return { fn, anyWord, language: value.language, query: value.query };
 }
 
 /**
- * Writes the query function `matches` and `relevance` share.
+ * Writes the query `matches`, `relevance`, and `headline` share.
  *
  * The function and the language parameter are text the sink keys, so two
  * matches do not share a cached statement.
+ *
+ * `any-word` rewrites the text of the parsed query, not the caller's text,
+ * which stays one bound parameter. `plainto_tsquery` joins its words with
+ * ` & ` only, and the cast back does not normalize the words again.
  *
  * @param sink - Statement builder
  * @param query - Function, language, and text
  */
 function emitTsquery(sink: Sink, query: BoundQuery): void {
+  if (query.anyWord) sink.text("replace(");
   sink.text(query.fn);
   sink.text("(");
   if (query.language !== undefined) {
@@ -337,6 +348,7 @@ function emitTsquery(sink: Sink, query: BoundQuery): void {
   }
   sink.param(query.query);
   sink.text(")");
+  if (query.anyWord) sink.text("::text, ' & ', ' | ')::tsquery");
 }
 
 function emitMatches(column: ColumnModel, ref: string, value: unknown, sink: Sink): void {
@@ -354,9 +366,10 @@ function emitRelevance(column: ColumnModel, ref: string, value: unknown, sink: S
   }
   sink.text(rank === "cover" ? "ts_rank_cd(" : "ts_rank(");
   sink.text(ref);
-  sink.text(", ");
+  // A scalar subquery is planned once, so a generic plan does not parse the text for each row.
+  sink.text(", (select ");
   emitTsquery(sink, readMatch(column, value, "relevance"));
-  sink.text(")");
+  sink.text("))");
 }
 
 function emitTrigram(

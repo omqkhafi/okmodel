@@ -418,7 +418,7 @@ function searchInputError(
       sqlstate,
       cause,
       fix: {
-        summary: "Fix the advanced search text, or use natural, all-words, or phrase.",
+        summary: "Fix the advanced search text, or use natural, any-word, all-words, or phrase.",
       },
     });
   }

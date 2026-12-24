@@ -183,7 +183,7 @@ const helpers: readonly Row[] = [
     () => matches("a", any({ match: "zz" })),
     "OKM1120",
     'matches() does not accept `"zz"` for the option `match`.',
-    "all-words",
+    '"natural", "any-word", "all-words", "phrase", or "advanced"',
   ],
   [
     "matches language",
@@ -712,8 +712,8 @@ function reads(db: Handles): readonly Row[] {
           search: { for: "a", match: "zz" },
         }),
       "OKM1120",
-      "search.match must be natural, all-words, phrase, or advanced.",
-      "Use natural, all-words, phrase, or advanced.",
+      "search.match must be natural, any-word, all-words, phrase, or advanced.",
+      "Use natural, any-word, all-words, phrase, or advanced.",
     ],
   ];
 }
