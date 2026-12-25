@@ -38,10 +38,12 @@ const BACKUP = "package.json.packbak";
 
 /**
  * Removes `workspaces` from `package.json` and lists the import-time entries, keeping a backup to restore.
+ * A backup an interrupted pack left behind is restored first, so it is never overwritten.
  *
  * @param root - Repository root
  */
 export function stripWorkspaces(root: string): void {
+  restoreWorkspaces(root);
   const manifest = `${root}/package.json`;
   const text = readFileSync(manifest, "utf8");
   renameSync(manifest, `${root}/${BACKUP}`);

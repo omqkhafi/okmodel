@@ -454,7 +454,7 @@ export function entryCostSummary(root: string): readonly string[] {
     const found = checkEntryCost(root);
     if (found.problems.length > 0) {
       lines.push(
-        "Blocking findings. `test / changed` fails on these (`tests/package.entry-cost.test.ts`):",
+        "Blocking findings. `test / selected` fails on these (`tests/package.entry-cost.test.ts`):",
         "",
         ...found.problems.map((problem) => `- ${problem}`),
         "",

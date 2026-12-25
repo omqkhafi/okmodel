@@ -18,8 +18,9 @@ function needs(results: Readonly<Record<string, string>> = {}): GateNeeds {
 }
 
 const OPTIONAL = [
+  "test",
   "suite",
-  "pgchanged",
+  "postgres",
   "lifecycle",
   "site",
   "docscode",
@@ -29,8 +30,9 @@ const OPTIONAL = [
 
 /** The plan key that asks for each optional job. */
 const ASKED_BY: Readonly<Record<(typeof OPTIONAL)[number], readonly string[]>> = {
-  suite: ["postgres", "floors", "examples", "pooler"],
-  pgchanged: ["pgfiles"],
+  test: ["testjobs"],
+  suite: ["full", "floors", "examples", "pooler"],
+  postgres: ["pgjobs"],
   lifecycle: ["lifecycle"],
   site: ["site"],
   docscode: ["docscode"],
@@ -53,11 +55,9 @@ test("a list asks for its job when it has an item", () => {
   const floors = JSON.stringify([{ driver: "pg", version: "latest" }]);
   expect(gateFailures(needs({ suite: "skipped" }), { floors })).toEqual(["suite: skipped"]);
   expect(gateFailures(needs({ suite: "skipped" }), { floors: "[]" })).toEqual([]);
-  const pgfiles = "tests/pull-pg.test.ts";
-  expect(gateFailures(needs({ pgchanged: "skipped" }), { pgfiles })).toEqual([
-    "pgchanged: skipped",
-  ]);
-  expect(gateFailures(needs({ pgchanged: "skipped" }), { pgfiles: "" })).toEqual([]);
+  const pgjobs = JSON.stringify([{ shard: "1/1", files: "tests/pull-pg.test.ts" }]);
+  expect(gateFailures(needs({ postgres: "skipped" }), { pgjobs })).toEqual(["postgres: skipped"]);
+  expect(gateFailures(needs({ postgres: "skipped" }), { pgjobs: "[]" })).toEqual([]);
 });
 
 test("a job the plan did not ask for may be skipped", () => {
@@ -68,7 +68,7 @@ test("a job the plan did not ask for may be skipped", () => {
 });
 
 test("a job that always runs may not be skipped", () => {
-  for (const job of ["changes", "static", "test", "pull"]) {
+  for (const job of ["changes", "static", "pull"]) {
     expect(gateFailures(needs({ [job]: "skipped" }), {})).toEqual([`${job}: skipped`]);
   }
 });

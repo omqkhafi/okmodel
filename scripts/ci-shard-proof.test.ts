@@ -3,7 +3,7 @@
  */
 
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -47,50 +47,6 @@ test("two layouts that hold the same files differ only in where they put them", 
     "d only in the second",
   ]);
 });
-
-test("Bun's own shards, balanced by timings, run every file once, with files the timings lack", () => {
-  const dir = mkdtempSync(join(tmpdir(), "okm-bun-shards-"));
-  try {
-    const names = Array.from({ length: 11 }, (_, index) => `f${String(index)}.test.ts`);
-    for (const name of names) {
-      writeFileSync(
-        join(dir, name),
-        'import { expect, test } from "bun:test";\ntest("x", () => { expect(1).toBe(1); });\n',
-      );
-    }
-    const timings = join(dir, "timings.json");
-    const known = Object.fromEntries(
-      names.slice(0, 7).map((name, index) => [name, 9000 - index * 1200]),
-    );
-    writeFileSync(timings, JSON.stringify({ version: 1, files: known }));
-    const ran: string[] = [];
-    for (const index of [1, 2, 3]) {
-      const report = join(dir, `junit-${String(index)}.xml`);
-      const result = Bun.spawnSync(
-        [
-          "bun",
-          "test",
-          `--shard=${String(index)}/3`,
-          `--timings=${timings}`,
-          "--reporter=junit",
-          `--reporter-outfile=${report}`,
-          ...names.map((name) => join(dir, name)),
-        ],
-        { cwd: dir, stdout: "ignore", stderr: "ignore" },
-      );
-      expect(result.exitCode).toBe(0);
-      const xml = readFileSync(report, "utf8");
-      ran.push(...[...xml.matchAll(/<testsuite name="([^"]+\.test\.ts)"/g)].map((m) => m[1] ?? ""));
-    }
-    expect(
-      ran
-        .map((file) => file.split("/").at(-1))
-        .sort((a, b) => (a ?? "").localeCompare(b ?? "", "en", { numeric: true })),
-    ).toEqual([...names].sort((a, b) => a.localeCompare(b, "en", { numeric: true })));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}, 60_000);
 
 function git(cwd: string, ...args: string[]): void {
   const run = Bun.spawnSync(["git", ...args], { cwd, stdout: "ignore", stderr: "pipe" });
