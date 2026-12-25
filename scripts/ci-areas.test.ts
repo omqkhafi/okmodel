@@ -10,6 +10,7 @@ import {
   areaProblems,
   handbookPages,
   matches,
+  repoFiles,
   sourceFiles,
   testMatches,
 } from "./ci-areas.js";
@@ -19,6 +20,7 @@ import { repoRoot } from "./root.js";
 
 const root = repoRoot();
 const tests = discoverTestFiles(root);
+const files = repoFiles(root);
 
 const selected = (path: string) => {
   const { rows } = planReport([path]);
@@ -30,7 +32,7 @@ const selected = (path: string) => {
 };
 
 test("every test file and every source file has a place", () => {
-  expect(areaProblems(tests, sourceFiles(root), handbookPages(root))).toEqual([]);
+  expect(areaProblems(tests, sourceFiles(root), handbookPages(root), files)).toEqual([]);
 });
 
 test("a new file with no place is a problem that says what to add", () => {
@@ -38,10 +40,23 @@ test("a new file with no place is a problem that says what to add", () => {
     [...tests, "tests/zzz-new.test.ts"],
     [...sourceFiles(root), "src/zzz/new.ts"],
     handbookPages(root),
+    files,
   );
   expect(problems).toEqual([
     "tests/zzz-new.test.ts: in no area. Add it to the `tests` of the area it is about in scripts/ci-areas.ts.",
     "src/zzz/new.ts: no area owns it. Add it to the `owns` of an area in scripts/ci-areas.ts, or to HUBS when every area uses it.",
+  ]);
+});
+
+test("one dead name in a list is a problem", () => {
+  const problems = areaProblems(
+    tests,
+    sourceFiles(root),
+    handbookPages(root),
+    files.filter((file) => file !== "src/tooling/migrate/plan.ts"),
+  );
+  expect(problems).toEqual([
+    "planner owns: src/tooling/migrate/plan.ts matches no file. Remove it from scripts/ci-areas.ts.",
   ]);
 });
 

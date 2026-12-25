@@ -10,7 +10,8 @@
  *   bun ./scripts/ci-areas.ts
  *
  * The command is the check that keeps the map true, run by `static`: every test file is in an area
- * or in the core, every `src/` file has an owner, and no pattern is left that matches nothing.
+ * or in the core, every `src/` file has an owner, and no pattern is left that matches nothing,
+ * each name inside `{a,b}` on its own.
  *
  * Patterns are `Bun.Glob` over paths from the repository root. A test pattern without a `/` at the
  * start of `tests/`, `packages/`, or `scripts/` is under `tests/`, without the `.test.ts` suffix:
@@ -78,7 +79,6 @@ export const HUBS: readonly string[] = [
   "src/dialects/pg/{index,index.workerd,model,schema,table,errors,handles,strict-handles,declarations,misuse,floor,owner}.ts",
   "src/dialects/internal.ts",
   "packages/harness/**",
-  "packages/fixtures/**",
 ];
 
 export const AREAS: readonly Area[] = [
@@ -140,7 +140,7 @@ export const AREAS: readonly Area[] = [
       "src/dialects/pg/role/**",
       dialect("policy,policy-compile,policy-slot,forbidden"),
       migrate(
-        "roles-cli,roles-cmd,roles-schema,policy,policy-plan,policy-rules,protect,protected-store,access-cmd,purpose-url,set-option",
+        "roles-cli,roles-cmd,roles-schema,policy,policy-plan,policy-rules,protect,protected-store,access-cmd,purpose-url,set-option,sandbox",
       ),
     ],
     tests: [
@@ -168,7 +168,7 @@ export const AREAS: readonly Area[] = [
     name: "planner",
     owns: [
       migrate(
-        "plan,plan-json,composite-plan,range-plan,key-swap,key-change,generated-swap,generated-check,generated-probe,classify,acted-class,safe,adopt-step,equal,snapshot,schema-facts,schema-rules,sql-template,sql-lex,values,expr-sql,data-check,data-probe,data-splice,data-questions,data-loss,row-violations,type-order,optional-read,plural,escape-regexp,text,fingerprint,allows,confirm-allow,procedure-rules,event-check,requirements,server-requirements,weight,weight-rate",
+        "plan,plan-json,composite-plan,range-plan,key-swap,generated-swap,generated-check,generated-probe,classify,acted-class,safe,adopt-step,equal,snapshot,schema-facts,schema-rules,sql-template,sql-lex,values,expr-sql,data-check,data-probe,data-splice,data-questions,data-loss,row-violations,type-order,optional-read,plural,escape-regexp,text,fingerprint,allows,confirm-allow,procedure-rules,event-check,requirements,server-requirements,weight,weight-rate",
       ),
       "src/dialects/{ddl,ddl-step,step-class,sql-scan,extension-type}.ts",
       dialect(
@@ -209,7 +209,6 @@ export const AREAS: readonly Area[] = [
       "data-aware*",
       "catalog*",
       "stored-rows-pg",
-      "weight*",
       "step-weight*",
       "server-check",
       "canonical-json",
@@ -231,7 +230,7 @@ export const AREAS: readonly Area[] = [
         "column,column-mark,constraint-index,index-print,exclusion,not-null,enum,casing,quote,text,keys,raw-key,type-home,introspect",
       ),
       migrate(
-        "index-rules,index-form,check-value,reprint,reprint-types,type-name,type-measurement,exclusion-probe,opclass-extensions,vector-sources,reference,lint-rules,pg-probe,filter-scan",
+        "index-rules,index-form,check-value,reprint,reprint-types,type-name,exclusion-probe,opclass-extensions,vector-sources,reference,lint-rules,pg-probe,filter-scan",
       ),
       "src/runtime/{encode-column,numeric-type}.ts",
     ],
@@ -306,7 +305,6 @@ export const AREAS: readonly Area[] = [
       "migrate-api-pg",
       "migrate-push-check*",
       "migrate-session-lost-pg",
-      "migrate-status-shape*",
       "migration-history-order-pg",
       "scratch-check",
       "fleet*",
@@ -936,18 +934,44 @@ export function handbookPages(root: string): readonly string[] {
     .sort();
 }
 
+/** `a.{b,c}` as `a.b` and `a.c`, so that one dead name in a list is seen. */
+function alternatives(pattern: string): readonly string[] {
+  const list = /\{([^{}]*)\}/.exec(pattern);
+  if (list === null) return [pattern];
+  const head = pattern.slice(0, list.index);
+  const tail = pattern.slice(list.index + list[0].length);
+  return list[1]!.split(",").flatMap((name) => alternatives(`${head}${name}${tail}`));
+}
+
+/**
+ * Every file git knows or would add.
+ *
+ * @param root - Repository root
+ * @returns Paths from the repository root
+ */
+export function repoFiles(root: string): readonly string[] {
+  const { stdout, exitCode } = Bun.spawnSync(
+    ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    { cwd: root },
+  );
+  if (exitCode !== 0) throw new Error("ci-areas: git ls-files failed");
+  return stdout.toString().split("\0").filter(Boolean);
+}
+
 /**
  * What is wrong with the map.
  *
  * @param tests - Discovered test files
  * @param sources - Files under `src/`
  * @param pages - Handbook pages
- * @returns One line per problem, saying what to add
+ * @param files - Every file of the repository, which `owns` and `HUBS` name
+ * @returns One line per problem, saying what to add or remove
  */
 export function areaProblems(
   tests: readonly string[],
   sources: readonly string[],
   pages: readonly string[],
+  files: readonly string[],
 ): readonly string[] {
   const problems: string[] = [];
   const patterns = [...CORE_TESTS, ...AREAS.flatMap((area) => area.tests)].map(testPattern);
@@ -965,16 +989,20 @@ export function areaProblems(
       );
     }
   }
-  for (const area of AREAS) {
-    for (const pattern of area.pages ?? []) {
-      if (!pages.some((page) => matches([pattern], page))) {
-        problems.push(`${area.name}: the page pattern ${pattern} matches no handbook page.`);
+  const named: readonly (readonly [string, readonly string[], readonly string[]])[] = [
+    ["CORE_TESTS", CORE_TESTS.map(testPattern), tests],
+    ["HUBS", HUBS, files],
+    ...AREAS.flatMap((area) => [
+      [`${area.name} owns`, area.owns, files] as const,
+      [`${area.name} tests`, area.tests.map(testPattern), tests] as const,
+      [`${area.name} pages`, area.pages ?? [], pages] as const,
+    ]),
+  ];
+  for (const [where, list, universe] of named) {
+    for (const pattern of list.flatMap(alternatives)) {
+      if (!universe.some((file) => matches([pattern], file))) {
+        problems.push(`${where}: ${pattern} matches no file. Remove it from scripts/ci-areas.ts.`);
       }
-    }
-  }
-  for (const pattern of CORE_TESTS.map(testPattern)) {
-    if (!tests.some((file) => matches([pattern], file))) {
-      problems.push(`${pattern}: in CORE_TESTS and no test file matches it.`);
     }
   }
   return problems;
@@ -986,7 +1014,7 @@ if (import.meta.main) {
   const root = repoRoot();
   const tests = discoverTestFiles(root);
   const sources = sourceFiles(root);
-  const problems = areaProblems(tests, sources, handbookPages(root));
+  const problems = areaProblems(tests, sources, handbookPages(root), repoFiles(root));
   for (const problem of problems) console.error(`ci-areas: ${problem}`);
   if (problems.length > 0) process.exit(1);
   console.log(
