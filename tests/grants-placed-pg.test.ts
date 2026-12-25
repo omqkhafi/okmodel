@@ -193,10 +193,11 @@ for (const item of CASES) {
             NAMESPACE,
             liveIntrospectOptions(roles, declared),
           ),
+          NAMESPACE,
         );
         const again = planMigration({
           before: live,
-          after: await sealViews(queryOf(sql), declared),
+          after: await sealViews(queryOf(sql), declared, NAMESPACE),
           name: "again",
           schema: NAMESPACE,
         });

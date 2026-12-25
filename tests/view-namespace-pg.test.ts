@@ -85,13 +85,19 @@ async function query(url: string, text: string): Promise<Record<string, unknown>
 async function onProject(
   programs: readonly string[],
   then?: (project: LoopProject, url: string) => Promise<void>,
+  config?: string,
 ): Promise<void> {
   const database = await createIsolatedDatabase();
   try {
-    await withLoopProject(database.url, programs[0] ?? "", async (project) => {
-      await evolve(project, programs);
-      await then?.(project, database.url);
-    });
+    await withLoopProject(
+      database.url,
+      programs[0] ?? "",
+      async (project) => {
+        await evolve(project, programs);
+        await then?.(project, database.url);
+      },
+      config,
+    );
     const left = await query(
       database.url,
       `select nspname from pg_namespace where starts_with(nspname, 'okm_view_seal')`,
@@ -176,6 +182,29 @@ const count = fn("count_n", { returns: t.bigint(), language: "sql", security: "i
         expect([...(await query(url, "select * from over"))]).toEqual([{ id: 2, v: "live" }]);
         expect(await must(project, "check")).toContain("ok");
       },
+    );
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "with a configured namespace and a function in it, a view joins a table there with one in app",
+  () => {
+    const declare = `${N()}
+const joined = view("joined", { tables: [n, kept] }, (q) =>
+  q.sql({
+    columns: [{ name: "id", type: t.integer() }, { name: "label", type: t.text() }],
+    query: sql\`select a.id, k.label from app.n a join oke.kept k on k.id = a.id\`,
+  }),
+);
+const one_ = fn("one_", { namespace: "oke", returns: t.integer(), language: "sql", security: "invoker", volatility: "immutable", body: sql\`select 1\` });`;
+    return onProject(
+      [source(), source({ declare, tables: ", n", rest: ", views: [joined], functions: [one_]" })],
+      async (project) => {
+        expect(stored(project)).not.toContain("okm_");
+      },
+      `namespace: "oke"`,
     );
   },
   240_000,

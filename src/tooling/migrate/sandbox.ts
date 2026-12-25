@@ -469,17 +469,6 @@ function retargetStoredText(
   return changed ? { version: source.version, objects } : source;
 }
 
-/**
- * Scratch schema for each schema a routine in `source` is installed in.
- *
- * A routine's schema is database-wide, so a replay that created it under its
- * own name would meet the real routine. The scratch name sits next to the
- * scratch schema and goes away with the transaction.
- *
- * @param source - Catalog of the migration
- * @param scratch - Scratch schema of the replay
- * @returns Declared schema to scratch schema
- */
 /** Every namespace outside `logical` that a table of any migration in the history lived in. */
 function historyNamespaces(
   history: readonly CheckMigration[],
@@ -492,6 +481,19 @@ function historyNamespaces(
   return names;
 }
 
+/**
+ * Scratch schema for each schema a routine in `source` is installed in.
+ *
+ * A routine's schema is database-wide, so a replay that created it under its
+ * own name would meet the real routine. The scratch name sits next to the
+ * scratch schema and goes away with the transaction. The catalog schema is not listed: it
+ * maps to the scratch schema.
+ *
+ * @param source - Catalog of the migration
+ * @param scratch - Scratch schema of the replay
+ * @param logical - Namespace the catalog stores
+ * @returns Declared schema to scratch schema
+ */
 function scratchRoutineSchemas(
   source: Catalog,
   scratch: string,
@@ -499,6 +501,8 @@ function scratchRoutineSchemas(
 ): ReadonlyMap<string, string> {
   const schemas = new Set(routineSchemas(source));
   for (const name of outsideSchemas(source, logical).keys()) schemas.add(name);
+  // The catalog schema is the scratch schema itself, even when a routine names it.
+  schemas.delete(logical);
   return new Map([...schemas].map((name) => [name, `${scratch}_${name}`]));
 }
 
