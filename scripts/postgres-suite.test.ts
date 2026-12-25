@@ -3,13 +3,14 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
   connectionPeakReport,
   connectionPeakWarns,
+  discoverTestFiles,
   failedStatePath,
   postgresReachable,
   readSkipCount,
@@ -18,6 +19,21 @@ import {
   suiteSteps,
   parseSuiteFiles,
 } from "./postgres-suite.js";
+
+describe("discoverTestFiles", () => {
+  test("skips hidden directories, as bun test does", () => {
+    const root = mkdtempSync(join(tmpdir(), "okm-walk-"));
+    try {
+      for (const file of ["a.test.ts", ".okm-pull-x/b.test.ts", ".cache/c.test.ts"]) {
+        mkdirSync(join(root, file, ".."), { recursive: true });
+        writeFileSync(join(root, file), "");
+      }
+      expect(discoverTestFiles(root)).toEqual(["a.test.ts"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("R2 postgresReachable", () => {
   test("a refused port is not reachable", async () => {
