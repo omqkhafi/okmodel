@@ -9,16 +9,15 @@ import { join } from "node:path";
 import {
   ciPlan,
   docsCodeRelevant,
-  docsLoopRelevant,
+  docsLoopPages,
   floorDrivers,
   examplesRelevant,
-  lifecycleRelevant,
-  postgres18Relevant,
-  packContractRelevant,
+  packRelevant,
   siteTestsRelevant,
   DOCS_CODE_INPUTS,
   DOGFOOD_PATHS,
   EVERYTHING,
+  FULL_LABEL,
   LIFECYCLE_FILES,
   POOLER_FILES,
   RULED,
@@ -26,23 +25,14 @@ import {
   listed,
   planReport,
   type CiPlan,
+  type PgJob,
+  type TestJob,
 } from "./ci-paths.js";
 import { lockedVersion } from "./ci-manifest.js";
 import { importClosure } from "./docs-loop-cache.js";
-import { postgresSuiteFiles, suiteIgnoreFlags } from "./ci-postgres-shards.js";
-import { discoverTestFiles } from "./postgres-suite.js";
 import { repoRoot } from "./root.js";
 import { suitesFor } from "./perf-suites.js";
 import { SITE_READS, siteReadProblems } from "./site-reads.js";
-
-test("dialects, adapters, migrate, and runtime paths run Postgres 18", () => {
-  expect(postgres18Relevant(["src/dialects/pg/ddl.ts"])).toBe(true);
-  expect(postgres18Relevant(["src/runtime/client.ts", "docs/github.md"])).toBe(true);
-  expect(postgres18Relevant(["src/tooling/migrate/apply.ts"])).toBe(true);
-  expect(postgres18Relevant(["src/adapters/pg/bunsql.ts"])).toBe(true);
-  expect(postgres18Relevant(["docs/github.md"])).toBe(false);
-  expect(postgres18Relevant([])).toBe(false);
-});
 
 test("the site and every root file the site tests read run the site tests", () => {
   for (const path of [
@@ -97,7 +87,8 @@ test("the site read list fails on a read it does not have, and on one nothing ma
 test("examples, runtime, dialects, and Frameworks pages run the examples job", () => {
   expect(examplesRelevant(["examples/express/src/server.ts"])).toBe(true);
   expect(examplesRelevant(["src/runtime/client.ts"])).toBe(true);
-  expect(examplesRelevant(["src/dialects/pg/ddl.ts"])).toBe(true);
+  // A change to DDL moves no example: the planner's own tests hold it.
+  expect(examplesRelevant(["src/dialects/pg/ddl.ts"])).toBe(false);
   expect(examplesRelevant(["site/content/docs/frameworks/nextjs.mdx"])).toBe(true);
   expect(examplesRelevant(["scripts/examples-test.ts"])).toBe(true);
   expect(examplesRelevant(["site/content/docs/start/installation.mdx"])).toBe(false);
@@ -105,79 +96,39 @@ test("examples, runtime, dialects, and Frameworks pages run the examples job", (
   expect(examplesRelevant([])).toBe(false);
 });
 
-test("packed paths, src, and scripts run the pack contract", () => {
-  expect(packContractRelevant(["src/runtime/client.ts"])).toBe(true);
-  expect(packContractRelevant(["scripts/pack-contract.ts"])).toBe(true);
-  expect(packContractRelevant(["package.json"])).toBe(false);
-  expect(packContractRelevant(["packages/harness/src/driver-run.ts"])).toBe(true);
-  expect(packContractRelevant(["tests/driver-runner.test.ts"])).toBe(false);
-  expect(packContractRelevant(["src/dialects/pg/ddl.ts", "docs/github.md"])).toBe(true);
-  expect(packContractRelevant(["docs/errors/OKM9999.md"])).toBe(true);
-  expect(packContractRelevant(["docs/github.md"])).toBe(true);
-  expect(packContractRelevant(["schemas/config.json"])).toBe(true);
-  expect(packContractRelevant(["skills/okm/SKILL.md"])).toBe(true);
-  expect(packContractRelevant(["README.md"])).toBe(true);
-  expect(packContractRelevant(["LICENSE"])).toBe(true);
-  expect(packContractRelevant(["LICENSE.md"])).toBe(true);
-  expect(packContractRelevant(["readme.md"])).toBe(true);
-  expect(packContractRelevant(["changelog.md"])).toBe(false);
-  expect(packContractRelevant(["docs/decisions/notes.md"])).toBe(false);
-  expect(packContractRelevant(["site/README.md"])).toBe(false);
-  expect(packContractRelevant(["site/package.json"])).toBe(false);
-  expect(packContractRelevant(["tests/fixtures/pack-contract.snap.json"])).toBe(false);
-  expect(packContractRelevant([])).toBe(false);
+test("the build, the bin, and what okm driver test loads run the packed tarball", () => {
+  for (const path of [
+    "scripts/write-bin-wrappers.ts",
+    "scripts/packed-check.ts",
+    "tsconfig.build.json",
+    "packages/harness/src/driver-run.ts",
+    "src/tooling/cli.ts",
+  ]) {
+    expect(packRelevant([path]), path).toBe(true);
+  }
+  expect(packRelevant(["src/runtime/client.ts", "docs/github.md", "README.md"])).toBe(false);
 });
 
-test("dialects, migrate, and tests/lifecycle run the lifecycle property", () => {
-  expect(lifecycleRelevant(["src/dialects/pg/ddl.ts"])).toBe(true);
-  expect(lifecycleRelevant(["src/tooling/migrate/apply.ts"])).toBe(true);
-  expect(lifecycleRelevant(["tests/lifecycle/lifecycle-pg.test.ts"])).toBe(true);
-  expect(lifecycleRelevant(["src/runtime/client.ts"])).toBe(false);
-  expect(lifecycleRelevant(["docs/github.md"])).toBe(false);
-  expect(lifecycleRelevant([])).toBe(false);
-});
-
-test("a handbook page starts the docs loop", () => {
-  expect(docsLoopRelevant(["site/content/docs/queries/transactions.mdx"])).toBe(true);
-  expect(docsLoopRelevant(["site/content/docs/start/cheat-sheet.mdx", "docs/github.md"])).toBe(
-    true,
-  );
-});
-
-test("the loop, what it imports, and the CLI and packages it runs start the docs loop", () => {
-  expect(docsLoopRelevant(["tests/docs-examples-pg.test.ts"])).toBe(true);
-  expect(docsLoopRelevant(["tests/closed-loop.ts"])).toBe(true);
-  expect(docsLoopRelevant(["site/lib/handbook-fences.ts"])).toBe(true);
-  expect(docsLoopRelevant(["scripts/docs-loop-cache.ts"])).toBe(true);
-  expect(docsLoopRelevant(["packages/harness/src/postgres.ts"])).toBe(true);
-  expect(docsLoopRelevant(["src/tooling/cli.ts"])).toBe(true);
-  expect(docsLoopRelevant(["src/tooling/describe/render.ts"])).toBe(true);
-  expect(docsLoopRelevant(["src/contracts/error.ts"])).toBe(true);
-  // The manifests are read by content, not by name.
-  expect(docsLoopRelevant(["package.json", "bun.lock"])).toBe(false);
-});
-
-test("a path the loop does not read leaves the docs loop off", () => {
-  expect(docsLoopRelevant(["docs/github.md"])).toBe(false);
-  expect(docsLoopRelevant(["docs/decisions/notes.md"])).toBe(false);
-  expect(docsLoopRelevant(["site/lib/hero-derived.json"])).toBe(false);
-  expect(docsLoopRelevant(["site/content/blog/post.mdx"])).toBe(false);
-  expect(docsLoopRelevant(["examples/express/src/server.ts"])).toBe(false);
-  expect(docsLoopRelevant(["tests/lifecycle/lifecycle-pg.test.ts"])).toBe(false);
-  expect(docsLoopRelevant(["scripts/ci-paths.ts"])).toBe(false);
-  expect(docsLoopRelevant([".github/workflows/ci.yml"])).toBe(false);
-  expect(docsLoopRelevant(["srcs/other.ts", "packages/harnessed/x.ts"])).toBe(false);
-  expect(docsLoopRelevant([])).toBe(false);
-});
-
-test("a diff that runs the Postgres 18 suite does not run the docs loop twice", () => {
-  expect(docsLoopRelevant(["src/dialects/pg/ddl.ts"])).toBe(false);
-  expect(docsLoopRelevant(["src/adapters/pg/bunsql.ts"])).toBe(false);
-  expect(
-    docsLoopRelevant(["src/runtime/client.ts", "site/content/docs/queries/transactions.mdx"]),
-  ).toBe(false);
-  expect(docsLoopRelevant(["src/tooling/migrate/apply.ts", "tests/closed-loop.ts"])).toBe(false);
-  expect(postgres18Relevant(["src/tooling/migrate/apply.ts", "tests/closed-loop.ts"])).toBe(true);
+test("the docs loop takes the changed pages, and every page when the loop itself changed", () => {
+  const root = repoRoot();
+  const page = "site/content/docs/schema/views.mdx";
+  expect(docsLoopPages(root, [page, "docs/github.md"])).toEqual(["schema/views.mdx"]);
+  expect(docsLoopPages(root, ["docs/github.md", "src/runtime/client.ts"])).toEqual([]);
+  for (const path of [
+    "tests/docs-examples-pg.test.ts",
+    "tests/closed-loop.ts",
+    "site/lib/handbook-fences.ts",
+    "scripts/docs-loop-cache.ts",
+  ]) {
+    expect(docsLoopPages(root, [page, path]), path).toBeUndefined();
+  }
+  expect(ciPlan(["tests/closed-loop.ts"])).toMatchObject({
+    docsloop: true,
+    docspages: "",
+    docsshards: '["1/2","2/2"]',
+  });
+  expect(ciPlan([page])).toMatchObject({ docspages: "schema/views.mdx", docsshards: '["1/1"]' });
+  expect(ciPlan(["docs/github.md"])).toMatchObject({ docsloop: false, docsshards: "[]" });
 });
 
 test("a hot path of PERF.md selects its bench suites and nothing else does", () => {
@@ -207,25 +158,6 @@ test("the driver floors run only for what a driver depends on", () => {
   expect(of("site/content/docs/schema/views.mdx")).toEqual([]);
 });
 
-test("the docs loop is limited to the changed pages only when nothing else can move it", () => {
-  const page = "site/content/docs/schema/views.mdx";
-  expect(ciPlan([page, "docs/github.md"]).docspages).toBe("schema/views.mdx");
-  expect(ciPlan([page, "src/runtime/client.ts"]).docspages).toBe("");
-});
-
-test("a change to what defines the suite runs the suite", () => {
-  for (const path of [
-    ".github/workflows/postgres-suite.yml",
-    "scripts/postgres-suite.ts",
-    "scripts/postgres-exclusions.ts",
-    "scripts/postgres-serial-lane.ts",
-    "scripts/ci-postgres-shards.ts",
-  ]) {
-    expect(postgres18Relevant([path]), path).toBe(true);
-    expect(docsLoopRelevant([path, "site/content/docs/schema/views.mdx"]), path).toBe(false);
-  }
-});
-
 const json = (value: unknown): string => JSON.stringify(value);
 const read = (path: string): string => readFileSync(join(repoRoot(), path), "utf8");
 
@@ -242,11 +174,17 @@ const LATEST = {
   "@neondatabase/serverless": lockedVersion(read("bun.lock"), "@neondatabase/serverless")!,
 };
 
+const pgFilesOf = (plan: CiPlan): string[] =>
+  (JSON.parse(plan.pgjobs) as PgJob[]).flatMap((job) => job.files.split(","));
+const testFilesOf = (plan: CiPlan): string[] =>
+  (JSON.parse(plan.testjobs) as TestJob[]).flatMap((job) => job.files.split(","));
+
 /** The jobs a plan starts, in the names CI shows. */
 function jobs(plan: CiPlan): string[] {
   const floors = JSON.parse(plan.floors) as { driver: string; version: string }[];
   return [
-    ...(plan.postgres ? ["suite"] : []),
+    ...(plan.full ? ["suite"] : []),
+    ...(plan.pgjobs === "[]" ? [] : ["postgres"]),
     ...floors.map((item) => `floor ${item.driver} ${item.version}`),
     ...(plan.lifecycle ? ["lifecycle"] : []),
     ...(plan.site ? ["site"] : []),
@@ -255,7 +193,6 @@ function jobs(plan: CiPlan): string[] {
     ...(plan.pooler ? ["pooler"] : []),
     ...(plan.pack ? ["pack"] : []),
     ...(plan.docsloop ? ["docs loop"] : []),
-    ...(plan.pgfiles === "" ? [] : plan.pgfiles.split(",").map((file) => `changed ${file}`)),
   ];
 }
 
@@ -265,11 +202,19 @@ const RELEASE = [
   "package.json",
   "site/lib/generated/docs-constants.ts",
 ];
-const EVERY_FLOOR = ["floor postgres latest", "floor pg 8.16.0", "floor neon 1.2.1"];
+/** The floors of a diff that touches every adapter: no suite runs the locked versions. */
+const LOCKED_FLOORS = [
+  "floor postgres 4.2.0",
+  "floor postgres latest",
+  "floor pg 8.16.0",
+  "floor pg latest",
+  "floor neon 1.2.1",
+  "floor neon latest",
+];
 
 /** Real diffs, as path lists, and the jobs each one starts. */
 const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] = [
-  ["#953 release", RELEASE, ["site", "pack"]],
+  ["#953 release", RELEASE, ["site"]],
   [
     "#954 one fixed Postgres test",
     [
@@ -277,23 +222,15 @@ const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] =
       "tests/read-only-pg.test.ts",
       "tests/signed-session.test-d.ts",
     ],
-    ["changed tests/bunsql-named-oids-pg.test.ts", "changed tests/read-only-pg.test.ts"],
+    ["postgres"],
   ],
   ["#960 changelog", ["changelog.md"], ["site"]],
-  ["the README alone", ["README.md"], ["site", "pack"]],
-  ["a docs page alone", ["docs/github.md"], ["site", "pack"]],
+  ["the README alone", ["README.md"], ["site"]],
+  ["a docs page alone", ["docs/github.md"], ["site"]],
   ["a decision alone", ["docs/decisions/notes.md"], ["site"]],
-  ["a CLI schema alone", ["schemas/cli-1/error.json"], ["site", "pack"]],
-  [
-    "#961 one Postgres test",
-    ["tests/bun-stream-evict-pg.test.ts"],
-    ["changed tests/bun-stream-evict-pg.test.ts"],
-  ],
-  [
-    "#965 one Postgres test",
-    ["tests/close-dead-peer-pg.test.ts"],
-    ["changed tests/close-dead-peer-pg.test.ts"],
-  ],
+  ["a CLI schema alone", ["schemas/cli-1/error.json"], ["postgres", "site"]],
+  ["#961 one Postgres test", ["tests/bun-stream-evict-pg.test.ts"], ["postgres"]],
+  ["#965 one Postgres test", ["tests/close-dead-peer-pg.test.ts"], ["postgres"]],
   [
     "#966 deploy script",
     [
@@ -303,8 +240,7 @@ const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] =
       "tests/checks.test.ts",
       "tests/release-gate.test.ts",
     ],
-    // It reads the Postgres gate, so it is a file the suite deals.
-    ["site", "pack", "changed tests/release-gate.test.ts"],
+    ["postgres", "site"],
   ],
   [
     "#931 dialects and migrate",
@@ -318,7 +254,7 @@ const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] =
       "tests/access-pg.test.ts",
       "tests/roles-config.test.ts",
     ],
-    ["suite", "lifecycle", "site", "docs code", "examples", "pack"],
+    ["postgres", "site", "docs code", "pooler", "docs loop"],
   ],
   [
     "#951 adapters and runtime",
@@ -332,7 +268,7 @@ const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] =
       "tests/fixtures/wire-counts.json",
       "tests/read-unit-pg.test.ts",
     ],
-    ["suite", ...EVERY_FLOOR, "site", "docs code", "examples", "pack"],
+    ["postgres", ...LOCKED_FLOORS, "site", "docs code", "examples", "docs loop"],
   ],
   [
     "#959 adapters, harness, and pages",
@@ -348,7 +284,16 @@ const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] =
       "src/runtime/client.ts",
       "tests/close-dead-peer-pg.test.ts",
     ],
-    ["suite", ...EVERY_FLOOR, "lifecycle", "site", "docs code", "examples", "pack"],
+    [
+      "postgres",
+      ...LOCKED_FLOORS,
+      "floor pglite 0.6.1",
+      "site",
+      "docs code",
+      "examples",
+      "pack",
+      "docs loop",
+    ],
   ],
 ];
 
@@ -371,9 +316,14 @@ test("package.json and bun.lock start what their content changes", () => {
     ).toEqual(["site"]);
   }
   expect(plan((value) => ({ ...value, keywords: [] }))).toEqual([]);
-  expect(plan((value) => ({ ...value, files: ["dist"] }))).toEqual(["pack"]);
-  expect(plan((value) => ({ ...value, bin: {} }))).toEqual(["pack"]);
-  expect(plan((value) => ({ ...value, exports: {} }))).toEqual(["site", "docs code", "pack"]);
+  expect(plan((value) => ({ ...value, files: ["dist"] }))).toEqual(["postgres", "pack"]);
+  expect(plan((value) => ({ ...value, bin: {} }))).toEqual(["postgres", "pack"]);
+  expect(plan((value) => ({ ...value, exports: {} }))).toEqual([
+    "postgres",
+    "site",
+    "docs code",
+    "pack",
+  ]);
   expect(
     plan((value) => ({ ...value, peerDependencies: { ...value.peerDependencies, pg: "^8.17.0" } })),
   ).toEqual(["floor pg 8.16.0", "floor pg latest"]);
@@ -381,12 +331,12 @@ test("package.json and bun.lock start what their content changes", () => {
     manifests: manifest((value) => ({ ...(value as Manifest), scripts: {} })),
     latest: LATEST,
   });
-  expect(everything).toMatchObject({ postgres: true, lifecycle: true, site: true, pack: true });
-  // Content that cannot be read starts everything.
-  expect(ciPlan(["package.json"]).postgres).toBe(true);
+  expect(everything).toMatchObject({ lifecycle: true, site: true, pack: true, pooler: true });
+  // Content that cannot be read starts every job.
+  expect(ciPlan(["package.json"])).toMatchObject({ lifecycle: true, pooler: true, pack: true });
 });
 
-test("another locked driver runs the suite and its floors, another dependency everything", () => {
+test("another locked driver runs its area and floors, another dependency every job", () => {
   const before = read("bun.lock");
   const lock = (from: string, to: string) =>
     ciPlan(["bun.lock"], {
@@ -395,16 +345,19 @@ test("another locked driver runs the suite and its floors, another dependency ev
     });
   const locked = lockedVersion(before, "pg")!;
   const pg = lock(`"pg@${locked}"`, '"pg@8.99.0"');
-  expect(pg.postgres).toBe(true);
-  expect(pg.lifecycle).toBe(false);
-  expect(jobs(pg)).toEqual(["suite", "floor pg 8.16.0", "floor pg latest"]);
+  expect(pg).toMatchObject({ full: false, lifecycle: false });
+  expect(pgFilesOf(pg).length).toBeGreaterThan(0);
+  expect(jobs(pg).filter((job) => job.startsWith("floor"))).toEqual([
+    "floor pg 8.16.0",
+    "floor pg latest",
+  ]);
   const other = lock('"oxfmt@', '"oxfmt-next@');
-  expect(other).toMatchObject({ postgres: true, lifecycle: true, site: true, examples: true });
+  expect(other).toMatchObject({ full: false, lifecycle: true, site: true, examples: true });
 });
 
 test("a floor at the locked version stays when no suite runs it", () => {
   const plan = ciPlan(["packages/harness/src/tx-suite.ts"], { latest: LATEST });
-  expect(plan.postgres).toBe(false);
+  expect(plan.full).toBe(false);
   expect(jobs(plan).filter((job) => job.startsWith("floor"))).toEqual([
     "floor postgres 4.2.0",
     "floor postgres latest",
@@ -417,22 +370,24 @@ test("a floor at the locked version stays when no suite runs it", () => {
 test("a registry that does not answer keeps every latest floor", () => {
   const plan = ciPlan(["src/adapters/capabilities.ts"]);
   expect(jobs(plan).filter((job) => job.startsWith("floor"))).toEqual([
+    "floor postgres 4.2.0",
     "floor postgres latest",
     "floor pg 8.16.0",
     "floor pg latest",
     "floor neon 1.2.1",
     "floor neon latest",
+    "floor pglite 0.6.1",
   ]);
 });
 
 test("a changed Postgres test runs on the job that can run it", () => {
   const composition = "tests/composition/composition-pg.test.ts";
-  expect(ciPlan([composition]).pgfiles).toBe(composition);
+  expect(pgFilesOf(ciPlan([composition]))).toEqual([composition]);
   // Lifecycle runs its two files with its own settings. The other files of the folder do not.
   const lifecycle = ciPlan(LIFECYCLE_FILES);
-  expect(lifecycle).toMatchObject({ lifecycle: true, pgfiles: "" });
+  expect(lifecycle).toMatchObject({ lifecycle: true, pgjobs: "[]" });
   for (const file of POOLER_FILES) {
-    expect(ciPlan([file]), file).toMatchObject({ pooler: true, pgfiles: "", postgres: false });
+    expect(ciPlan([file]), file).toMatchObject({ pooler: true, pgjobs: "[]", full: false });
   }
   const workflow = read(".github/workflows/postgres-suite.yml");
   for (const file of POOLER_FILES) expect(workflow).toContain(file);
@@ -440,16 +395,45 @@ test("a changed Postgres test runs on the job that can run it", () => {
   for (const file of LIFECYCLE_FILES) expect(ci).toContain(file);
 });
 
-test("a path on no list starts everything", () => {
+test("a path on no list starts every job once, on the core", () => {
   for (const path of ["new-tool.config.ts", ".github/workflows/new.yml", "tsconfig.json"]) {
-    expect(ciPlan([path]), path).toMatchObject({
-      postgres: true,
+    const plan = ciPlan([path]);
+    expect(plan, path).toMatchObject({
+      full: false,
       lifecycle: true,
       site: true,
       examples: true,
       pack: true,
+      pooler: true,
+      docsloop: true,
+      floors: "[]",
     });
+    expect(testFilesOf(plan).length + pgFilesOf(plan).length, path).toBeGreaterThan(0);
   }
+});
+
+test("the full label runs the suite, every floor, and every test file", () => {
+  const report = planReport(["src/runtime/client.ts"], { labels: [FULL_LABEL], latest: LATEST });
+  expect(report.plan).toMatchObject({
+    full: true,
+    lifecycle: true,
+    pooler: true,
+    pack: true,
+    pgjobs: "[]",
+    docsloop: false,
+  });
+  expect(report.rows.map((row) => row.name)).toContain("full");
+  expect(jobs(report.plan).filter((job) => job.startsWith("floor")).length).toBeGreaterThanOrEqual(
+    3,
+  );
+});
+
+test("a selected file runs in one job", () => {
+  const plan = ciPlan(["src/runtime/client.ts", "src/dialects/pg/table.ts"]);
+  const all = [...testFilesOf(plan), ...pgFilesOf(plan)];
+  expect(new Set(testFilesOf(plan)).size).toBe(testFilesOf(plan).length);
+  expect(new Set(pgFilesOf(plan)).size).toBe(pgFilesOf(plan).length);
+  expect(all.length).toBeGreaterThan(20);
 });
 
 test("every tracked top-level path is on one list", () => {
@@ -487,9 +471,11 @@ test("the site tests and docs code run in the gate and not in the Site workflow"
 test("every skipped job has one line that says why", () => {
   const { skipped } = planReport(["AGENTS.md"]);
   expect(skipped.map((line) => line.slice(0, line.indexOf(":")))).toEqual([
-    "suite / 18",
+    "areas",
+    "suite / 18 (every shard)",
+    "test / selected",
+    "postgres / 18",
     "floor / *",
-    "changed postgres / 18",
     "lifecycle / 18",
     "site / tests",
     "docs code",
@@ -500,15 +486,4 @@ test("every skipped job has one line that says why", () => {
     "perf / bench",
     "dogfood / migrate plan",
   ]);
-});
-
-test("the files the suite runs are ignored by test / changed", () => {
-  const root = repoRoot();
-  const files = discoverTestFiles(root);
-  const flags = suiteIgnoreFlags(root, files);
-  expect(flags).toContain("--path-ignore-patterns=site/**");
-  for (const file of postgresSuiteFiles(root, files)) {
-    expect(flags).toContain(`--path-ignore-patterns=${file}`);
-  }
-  expect(read(".github/workflows/ci.yml")).toContain("--ignore-flags");
 });

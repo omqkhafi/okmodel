@@ -5,42 +5,50 @@ name: CI
 # including one concurrency replaced, does not record a failed gate. Before
 # release is manual (`workflow_dispatch` on after-merge.yml, D331).
 #
-# The gate is the `static` job, tests for files changed since the merge base,
-# the cross-cutting tests, and the title lint. `static` runs format, lint,
-# layers, core purity, import once, docs, JSDoc, readme, compiler API, bundle
-# purity, release flow, typecheck, the build, the size report, the entry-cost
-# report, and the pack contract, and every step runs after an earlier one
-# failed. No job builds `dist` for another: a job that needs it runs
-# `bun run build`. The size and entry-cost reports do not fail. A comparison
-# against a stored baseline reports; a purity rule or an absolute fact blocks
-# (PERF.md). `perf / bench` runs the packages/bench suites whose hot path the
-# diff touches, base and pull request on one runner, and reports to the job
-# summary. It is not in the gate and never fails. The cross-cutting tests are
-# the `package` group of scripts/ci-test-groups.ts (API surface, export shake,
-# package, quickstart, release gate, provenance, specifiers, testing). They
-# run on every pull request, because `--changed` skips them when a change
-# touches what they check without touching what they import.
+# A pull request runs what its diff can affect, chosen by subject
+# (decision:a-pull-request-runs-the-areas-it-touches). `changes / filter` plans
+# it (scripts/ci-paths.ts over the map in scripts/ci-areas.ts) and writes one
+# table of what runs and why to its job summary. `test / selected` runs the
+# selected files that need no database, `postgres / 18` the ones that do, one
+# job for each two minutes or so. Both run the core, the areas that own a
+# changed file, the changed test files, and the test files that import a changed
+# module. `bun run test:affected` runs the same plan locally. The full suite
+# runs before a release, or on a pull request with the `ci: full` label, whose
+# body says why.
 #
-# Every other job starts only for what can change its result
-# (decision:an-optional-job-starts-only-for-what-can-change-its-result).
-# scripts/ci-paths.ts holds the lists and the rules, and writes one line per
-# skipped job to the summary of `changes / filter`. A path on no list starts
-# every job. When the Postgres 18 suite runs, `test / changed` leaves out the
-# files the suite runs. When it does not, the Postgres test files the diff
-# changes run in `changed postgres / 18`. The Site workflow is not required.
+# The gate is `static`, the title lint, and every job the plan asked for.
+# `static` runs format, lint, layers, core purity, import once, docs, the area
+# map, JSDoc, readme, compiler API, bundle purity, release flow, typecheck, the
+# build, the size report, the entry-cost report, and the pack contract, and
+# every step runs after an earlier one failed. No job builds `dist` for another:
+# a job that needs it runs `bun run build`. The size and entry-cost reports do
+# not fail. A comparison against a stored baseline reports; a purity rule or an
+# absolute fact blocks (PERF.md). `perf / bench` runs the packages/bench suites
+# whose hot path the diff touches, base and pull request on one runner, and
+# reports to the job summary. It is not in the gate and never fails. The
+# cross-cutting tests (the `package` group of scripts/ci-test-groups.ts) run
+# in `test / selected` for any change to code, scripts, or the manifests.
+#
+# Every other job starts only for what can change its result, from the same
+# map. The Site workflow is not required.
 #
 # An `edited` event runs no tests and waits for the run of the same commit
 # instead of cancelling it. Every edit, of the title or the body, runs
 # `lint / pull request`, and the gate takes the result of that lint and of every
-# other job of the last full run of the commit (scripts/ci-gate-mirror.ts).
+# other job of the last full run of the commit (scripts/ci-gate-mirror.ts). A
+# label other than `ci: full` is handled the same way, in its own concurrency
+# group so it never replaces a waiting run of tests.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, labeled]
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}
+  group: >-
+    ci-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' &&
+    github.event.label.name != 'ci: full' && '-label' || '' }}
   # An edit waits for the run of this commit, then reads its jobs.
-  cancel-in-progress: ${{ github.event.action != 'edited' }}
+  cancel-in-progress: >-
+    ${{ github.event.action != 'edited' && (github.event.action != 'labeled' || github.event.label.name == 'ci: full') }}
 
 permissions:
   contents: read
@@ -49,10 +57,13 @@ permissions:
 jobs:
   changes:
     name: changes / filter
-    if: github.event.action != 'edited'
+    if: >-
+      github.event.action != 'edited' && (github.event.action != 'labeled' || github.event.label.name == 'ci: full')
     runs-on: ubuntu-24.04
     outputs:
-      postgres: ${{ steps.plan.outputs.postgres }}
+      testjobs: ${{ steps.plan.outputs.testjobs }}
+      pgjobs: ${{ steps.plan.outputs.pgjobs }}
+      full: ${{ steps.plan.outputs.full }}
       floors: ${{ steps.plan.outputs.floors }}
       lifecycle: ${{ steps.plan.outputs.lifecycle }}
       site: ${{ steps.plan.outputs.site }}
@@ -62,7 +73,7 @@ jobs:
       pack: ${{ steps.plan.outputs.pack }}
       docsloop: ${{ steps.plan.outputs.docsloop }}
       docspages: ${{ steps.plan.outputs.docspages }}
-      pgfiles: ${{ steps.plan.outputs.pgfiles }}
+      docsshards: ${{ steps.plan.outputs.docsshards }}
       bench: ${{ steps.plan.outputs.bench }}
     steps:
       - name: Checkout
@@ -86,15 +97,20 @@ jobs:
 
       - name: Plan
         id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.sha }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
-          git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}"
-          bun ./scripts/ci-paths.ts --base "${{ github.event.pull_request.base.sha }}" --head "${{ github.sha }}"
+          git fetch --no-tags origin "$BASE"
+          bun ./scripts/ci-paths.ts --base "$BASE" --head "$HEAD" --labels "$LABELS"
 
   # Every check that needs no database and no test run. Each step runs even if an earlier one
   # failed, so one push shows every problem, and the job still fails.
   static:
     name: static
-    if: github.event.action != 'edited'
+    if: >-
+      github.event.action != 'edited' && (github.event.action != 'labeled' || github.event.label.name == 'ci: full')
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -129,6 +145,10 @@ jobs:
       - name: Docs
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run docs:check
+
+      - name: Test areas
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bun ./scripts/ci-areas.ts
 
       - name: JSDoc
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -180,20 +200,19 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bun run pack-contract
 
+  # The selected files that need no database, and the cross-cutting group, slowest first on one
+  # worker per core. The last step lists any file with no committed time, and the measured times
+  # are printed for `scripts/ci-shard-timings.ts`.
   test:
-    # Bun deals the changed files to the shards by the committed per-file times
-    # (`tests/fixtures/ci-timings/changed.json`), and runs each shard's files on
-    # one worker per core (`--parallel`), slowest first. The run measures this
-    # shard's files into a scratch copy, and the last step prints it for
-    # `scripts/ci-shard-timings.ts` and lists any file with no time.
-    name: test / changed (${{ matrix.shard }})
+    name: test / selected (${{ matrix.shard }})
     needs: [changes]
-    if: github.event.action != 'edited'
+    if: needs.changes.outputs.testjobs != '[]'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/3", "2/3", "3/3"]
+        include: ${{ fromJSON(needs.changes.outputs.testjobs) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -206,30 +225,19 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Changed tests
+      - name: Selected tests
         env:
           OKM_PROPERTY_SCALE: "0.25"
-          SUITE: ${{ needs.changes.outputs.postgres }}
+          FILES: ${{ matrix.files }}
         run: |
-          ignore=()
-          if [ "$SUITE" = "true" ]; then
-            flags="$(bun ./scripts/ci-postgres-shards.ts --ignore-flags)"
-            mapfile -t ignore <<< "$flags"
-          fi
-          git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}"
-          merge="$(git merge-base HEAD "${{ github.event.pull_request.base.sha }}")"
+          mapfile -t files < <(tr ',' '\n' <<< "$FILES" | sed 's|^|./|')
           cp tests/fixtures/ci-timings/changed.json "$RUNNER_TEMP/changed-timings.json"
-          bun test --timeout 30000 --changed="$merge" --parallel --shard="${{ matrix.shard }}" --timings="$RUNNER_TEMP/changed-timings.json" --update-timings --pass-with-no-tests "${ignore[@]}"
-
-      # Once per run, on the first shard, so the other shards do not repeat it.
-      - name: Cross-cutting tests
-        if: matrix.shard == '1/3'
-        run: bun test --timeout 30000 $(bun ./scripts/ci-test-groups.ts package)
+          bun test --timeout 30000 --parallel --timings="$RUNNER_TEMP/changed-timings.json" --update-timings "${files[@]}"
 
       - name: Files with no timing
         if: always()
         continue-on-error: true
-        run: bun ./scripts/ci-timings.ts missing "$RUNNER_TEMP/changed-timings.json" tests/fixtures/ci-timings/changed.json "test / changed (${{ matrix.shard }})"
+        run: bun ./scripts/ci-timings.ts missing "$RUNNER_TEMP/changed-timings.json" tests/fixtures/ci-timings/changed.json "test / selected (${{ matrix.shard }})"
 
   bench:
     name: perf / bench
@@ -314,7 +322,7 @@ jobs:
     name: suite
     needs: [changes]
     if: >-
-      needs.changes.outputs.postgres == 'true' || needs.changes.outputs.floors != '[]' ||
+      needs.changes.outputs.full == 'true' || needs.changes.outputs.floors != '[]' ||
       needs.changes.outputs.examples == 'true' || needs.changes.outputs.pooler == 'true'
     permissions:
       contents: read
@@ -322,20 +330,28 @@ jobs:
     uses: ./.github/workflows/postgres-suite.yml
     with:
       versions: '["18"]'
-      shards: ${{ needs.changes.outputs.postgres == 'true' }}
+      shards: ${{ needs.changes.outputs.full == 'true' }}
       floors: ${{ needs.changes.outputs.floors }}
       examples: ${{ needs.changes.outputs.examples == 'true' }}
       pooler: ${{ needs.changes.outputs.pooler == 'true' }}
 
-  # The Postgres test files the diff changes, when the suite does not run them. Same lanes as a
-  # shard (`postgres-suite.ts --files`).
-  pgchanged:
-    name: changed postgres / 18
+  # The selected Postgres test files, dealt by their committed times. Same lanes as a suite shard
+  # (`postgres-suite.ts --files`). The time files read through the drivers in two zones once.
+  postgres:
+    name: postgres / 18 (${{ matrix.shard }})
     needs: [changes]
-    if: needs.changes.outputs.pgfiles != ''
+    if: needs.changes.outputs.pgjobs != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.pgjobs) }}
     steps:
+      # The image downloads while checkout and install run.
+      - name: Pull Postgres in the background
+        run: nohup docker pull "postgres:18" >/dev/null 2>&1 &
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -350,12 +366,25 @@ jobs:
         with:
           version: "18"
 
-      - name: Changed Postgres tests
+      - name: Postgres tests
         run: bun ./scripts/postgres-suite.ts --files "$FILES"
         env:
-          FILES: ${{ needs.changes.outputs.pgfiles }}
+          FILES: ${{ matrix.files }}
           REQUIRE_DOCKER: "1"
           POSTGRES_VERSION: "18"
+          OKM_TEST_TIMINGS: ${{ runner.temp }}/timings.json
+
+      - name: Time zones
+        if: ${{ !cancelled() && matrix.zones }}
+        run: bun ./scripts/postgres-suite.ts --zones
+        env:
+          REQUIRE_DOCKER: "1"
+          POSTGRES_VERSION: "18"
+
+      - name: Slowest files
+        if: always()
+        continue-on-error: true
+        run: bun ./scripts/ci-timings.ts "$RUNNER_TEMP/timings.json" "postgres / 18 (${{ matrix.shard }})"
 
       - name: Stop Postgres
         if: always()
@@ -372,7 +401,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/2", "2/2"]
+        shard: ${{ fromJSON(needs.changes.outputs.docsshards) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -519,8 +548,7 @@ jobs:
 
   check:
     name: gate / check
-    needs:
-      [changes, static, test, pull, suite, pgchanged, lifecycle, site, docscode, pack, docsloop]
+    needs: [changes, static, test, pull, suite, postgres, lifecycle, site, docscode, pack, docsloop]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -534,14 +562,17 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Require the jobs
-        if: github.event.action != 'edited'
+        if: >-
+          github.event.action != 'edited' && (github.event.action != 'labeled' || github.event.label.name == 'ci: full')
         env:
           NEEDS: ${{ toJSON(needs) }}
           PLAN: ${{ toJSON(needs.changes.outputs) }}
         run: bun ./scripts/ci-gate.ts
 
       - name: Read the last run on an edit
-        if: github.event.action == 'edited'
+        if: >-
+          github.event.action == 'edited' ||
+          (github.event.action == 'labeled' && github.event.label.name != 'ci: full')
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

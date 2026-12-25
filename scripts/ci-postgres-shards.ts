@@ -4,9 +4,9 @@
  * A shard runs only test files that need Postgres: files whose import closure
  * reaches a module that reads `REQUIRE_DOCKER` (the gate in
  * `packages/harness/src/docker-gate.ts`, or a file that reads it itself).
- * Every other file runs only in the `test / <group>` jobs, which already run
- * every file. A pull request that starts the suite runs one job per shard,
- * each with its own topology. Local `postgres-suite.ts` without `--shard`
+ * Every other file runs without a database. A run of the suite has one job per
+ * shard, each with its own topology. A pull request without the `ci: full`
+ * label deals only its selected files (`scripts/ci-paths.ts`). Local `postgres-suite.ts` without `--shard`
  * still runs every file.
  *
  * Files are dealt by what they add to a shard's wall time, longest first, each
@@ -20,12 +20,6 @@
  *
  *   bun ./scripts/ci-postgres-shards.ts s3
  *   bun ./scripts/ci-postgres-shards.ts --plan s3
- *
- *   bun ./scripts/ci-postgres-shards.ts --ignore-flags
- *
- * `--ignore-flags` prints one `--path-ignore-patterns=<file>` per file the suite runs, and the
- * patterns of `bunfig.toml`, which the flag replaces: `test / changed` passes them when the suite
- * runs, so no file runs twice.
  *
  * The first prints that shard's files, one path per line. The second writes
  * `needs_build=yes|no` to `GITHUB_OUTPUT` and the shard's time and the files
@@ -352,28 +346,7 @@ export function postgresSuiteFiles(root: string, discovered: readonly string[]):
   return postgresTestFiles(root, discovered).filter((file) => !excluded.has(file));
 }
 
-/**
- * Flags that make `bun test` leave out the files the suite runs.
- *
- * @param root - Repository root
- * @param discovered - Every discovered test file
- * @returns One `--path-ignore-patterns` flag per file, after the patterns `bunfig.toml` sets
- */
-export function suiteIgnoreFlags(root: string, discovered: readonly string[]): readonly string[] {
-  const bunfig = Bun.TOML.parse(readFileSync(join(root, "bunfig.toml"), "utf8")) as {
-    test?: { pathIgnorePatterns?: readonly string[] };
-  };
-  return [...(bunfig.test?.pathIgnorePatterns ?? []), ...postgresSuiteFiles(root, discovered)].map(
-    (pattern) => `--path-ignore-patterns=${pattern}`,
-  );
-}
-
-if (import.meta.main && process.argv[2] === "--ignore-flags") {
-  const { discoverTestFiles } = await import("./postgres-suite.js");
-  const { repoRoot } = await import("./root.js");
-  const root = repoRoot();
-  process.stdout.write(`${suiteIgnoreFlags(root, discoverTestFiles(root)).join("\n")}\n`);
-} else if (import.meta.main) {
+if (import.meta.main) {
   const plan = process.argv[2] === "--plan";
   const name = plan ? process.argv[3] : process.argv[2];
   if (name === undefined || !isPostgresShard(name)) {

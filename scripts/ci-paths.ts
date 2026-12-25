@@ -1,29 +1,36 @@
 /**
- * Decides which optional jobs a pull request runs inside `gate / check`. A job starts only for
- * what can change its result.
+ * Decides what a pull request runs inside `gate / check`: which test files, in how many jobs, and
+ * which other jobs. A check is chosen by what the change affects
+ * (decision:a-pull-request-runs-the-areas-it-touches). `bun run test:affected` runs the same plan
+ * locally.
  *
- *   bun ./scripts/ci-paths.ts --base <sha> --head <sha>
+ *   bun ./scripts/ci-paths.ts --base <sha> --head <sha> [--labels '["ci: full"]']
  *
  * Writes one line per {@link CiPlan} key to `GITHUB_OUTPUT` when that file is set, prints the same
- * lines, and writes one line per skipped job, with the reason, to the job summary.
+ * lines, and writes to the job summary one table of what runs and why, then what does not.
+ *
+ * The test files come from `scripts/ci-select.ts` and the map in `scripts/ci-areas.ts`: the core,
+ * the areas that own a changed file, the changed test files, and the test files that import a
+ * changed module. The `ci: full` label runs every test file and every job.
  *
  * Every changed path is on one of two lists. {@link STARTS_NOTHING} starts no job. A path under
  * {@link RULED} starts what the functions below say. A path on neither list, one of
- * {@link EVERYTHING}, or a manifest change this cannot place starts every job. `package.json` and
- * `bun.lock` are read by content (`scripts/ci-manifest.ts`).
+ * {@link EVERYTHING}, or a manifest change this cannot place starts every kind of job once, with
+ * the core tests. `package.json` and `bun.lock` are read by content (`scripts/ci-manifest.ts`).
  *
- * - `postgres`: the Postgres 18 suite. Dialects, adapters, runtime, migrate, what defines the
- *   suite, or another locked driver version.
+ * - `testjobs`: the matrix of `test / selected`, the files that need no database.
+ * - `pgjobs`: the matrix of `postgres / 18`, one job for each two minutes or so of selected tests.
+ * - `full`: the `ci: full` label. The Postgres files then run in the suite's shards.
  * - `floors`: a JSON list of `{driver, version}`. See {@link floorPlan}.
- * - `lifecycle`: the migration lifecycle property. Dialects, migrate, `tests/lifecycle`.
+ * - `lifecycle`: the migration lifecycle property: the planner, apply, and `tests/lifecycle`.
  * - `site`: the site tests. `site/`, what they read outside it (`scripts/site-reads.ts`), and
  *   `exports`, `version`, `description`, or `license` in `package.json`.
  * - `docscode`: `docs code`. The built package, the handbook pages, the check, or `exports`.
- * - `examples`: the framework examples. `examples/`, `src/runtime`, `src/dialects`, Frameworks pages.
- * - `pooler`: the pooler job without the suite, for a changed file only that job can run.
- * - `pack`: the packed-tarball check.
- * - `docsloop`: the docs loop, when the suite does not run it. `docspages` limits its pages.
- * - `pgfiles`: the changed Postgres test files, when the suite does not run them.
+ * - `examples`: the framework examples. `examples/`, Frameworks pages, and the modules they use.
+ * - `pooler`: the PgBouncer job: its area or one of its files.
+ * - `pack`: the packed-tarball check. `files`, `bin`, `exports`, or the build.
+ * - `docsloop`: the docs loop, over the changed pages and the pages of the changed areas
+ *   (`docspages`), in the jobs of `docsshards`.
  * - `bench`: the `packages/bench` suites whose hot path the diff touches. Report only.
  */
 
@@ -31,17 +38,26 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { AREAS, handbookPages, matches, type Area } from "./ci-areas.js";
 import { FLOOR_DRIVERS, FLOOR_ENTRIES, type FloorEntry } from "./ci-driver-floor.js";
 import { isManifest, lockedVersion, manifestEffect, type ManifestText } from "./ci-manifest.js";
-import { postgresSuiteFiles } from "./ci-postgres-shards.js";
+import { SHARD_WORKERS, postgresTestFiles } from "./ci-postgres-shards.js";
+import { selectTests, type Selected, type Selection } from "./ci-select.js";
+import { medianWeight, readTimings, type Timings } from "./ci-shard-timings.js";
 import { docsLoopInputs, importClosure } from "./docs-loop-cache.js";
+import { docsPrograms } from "./docs-shard.js";
 import { suitesFor } from "./perf-suites.js";
-import { discoverTestFiles } from "./postgres-suite.js";
+import { POSTGRES_EXCLUSIONS } from "./postgres-exclusions.js";
+import { splitSerialLane } from "./postgres-serial-lane.js";
+import { TZ_FILES, discoverTestFiles } from "./postgres-suite.js";
 import { repoRoot } from "./root.js";
 import { SITE_READS } from "./site-reads.js";
 
-/** Files that say what the suite runs. A change to one is proven by running it. */
-const SUITE_DEFINITION: ReadonlySet<string> = new Set([
+/** The label that runs everything. The pull request body says why. */
+export const FULL_LABEL = "ci: full";
+
+/** Files that say how Postgres files run. A change to one runs the core on them. */
+export const SUITE_DEFINITION: ReadonlySet<string> = new Set([
   ".github/actions/download-dist/action.yml",
   ".github/workflows/postgres-suite.yml",
   "scripts/ci-postgres-shards.ts",
@@ -155,31 +171,6 @@ export const LIFECYCLE_FILES: readonly string[] = [
   "tests/lifecycle/lifecycle-pg.test.ts",
 ];
 
-/**
- * Whether a pull request runs the Postgres 18 suite.
- *
- * The paths are `src/dialects`, `src/adapters`, `src/runtime`, `src/tooling/migrate`, and the
- * files that define the suite.
- * The suite is selected by path. A label does not start it.
- *
- * @param paths - Paths from the repository root
- * @returns True when any path is in those trees or files
- */
-export function postgres18Relevant(paths: readonly string[]): boolean {
-  return paths.some(
-    (path) =>
-      SUITE_DEFINITION.has(path) ||
-      path === "src/dialects" ||
-      path.startsWith("src/dialects/") ||
-      path === "src/adapters" ||
-      path.startsWith("src/adapters/") ||
-      path === "src/runtime" ||
-      path.startsWith("src/runtime/") ||
-      path === "src/tooling/migrate" ||
-      path.startsWith("src/tooling/migrate/"),
-  );
-}
-
 /** The adapter modules of each floor driver. Their import closures are the driver's own files. */
 const ADAPTER_ENTRIES: Readonly<Record<string, readonly string[]>> = {
   postgres: ["postgresjs.ts", "postgres-extra.ts"],
@@ -280,37 +271,6 @@ export function floorPlan(input: {
 }
 
 /**
- * Whether a pull request runs the migration lifecycle property on Postgres 18.
- *
- * The paths are `src/dialects`, `src/tooling/migrate`, and `tests/lifecycle`.
- *
- * @param paths - Paths from the repository root
- * @returns True when any path is in those trees
- */
-export function lifecycleRelevant(paths: readonly string[]): boolean {
-  return paths.some(
-    (path) =>
-      path === "src/dialects" ||
-      path.startsWith("src/dialects/") ||
-      path === "src/tooling/migrate" ||
-      path.startsWith("src/tooling/migrate/") ||
-      path === "tests/lifecycle" ||
-      path.startsWith("tests/lifecycle/"),
-  );
-}
-
-/**
- * Whether a diff can change the text `okm` prints: it is produced under `src/tooling` and
- * `src/dialects`.
- *
- * @param paths - Paths from the repository root
- * @returns True when any path is in those trees
- */
-export function cliTextRelevant(paths: readonly string[]): boolean {
-  return paths.some((path) => path.startsWith("src/tooling/") || path.startsWith("src/dialects/"));
-}
-
-/**
  * Whether a pull request runs the site tests inside `gate / check`.
  *
  * The paths are `site/` and what the tests read outside it (`SITE_READS`). `package.json` is read
@@ -347,110 +307,78 @@ export function docsCodeRelevant(paths: readonly string[]): boolean {
   return paths.some((path) => listed(DOCS_CODE_INPUTS, path));
 }
 
+/** Hubs every example loads. The areas with `examples` own the rest. */
+const EXAMPLE_HUBS: readonly string[] = [
+  "examples/**",
+  "site/content/docs/frameworks/**",
+  "scripts/examples-test.ts",
+  "src/runtime/client.ts",
+  "src/dialects/pg/index.ts",
+];
+
 /**
  * Whether a pull request runs the framework examples inside `gate / check`.
  *
- * The paths are `examples/`, `src/runtime/`, `src/dialects/`, and the
- * Frameworks handbook pages.
- *
  * @param paths - Paths from the repository root
- * @returns True when any path is in those trees
+ * @returns True for the examples, the Frameworks pages, and the modules they use
  */
 export function examplesRelevant(paths: readonly string[]): boolean {
-  return paths.some(
-    (path) =>
-      path === "examples" ||
-      path.startsWith("examples/") ||
-      path === "src/runtime" ||
-      path.startsWith("src/runtime/") ||
-      path === "src/dialects" ||
-      path.startsWith("src/dialects/") ||
-      path === "site/content/docs/frameworks" ||
-      path.startsWith("site/content/docs/frameworks/") ||
-      path === "scripts/examples-test.ts",
-  );
+  const used = AREAS.filter((area) => area.examples === true).flatMap((area) => area.owns);
+  return paths.some((path) => matches([...EXAMPLE_HUBS, ...used], path));
 }
 
+/** What the tarball is built by. `files`, `bin`, and `exports` are read from the manifest. */
+const PACK_PATHS: readonly string[] = [
+  "scripts/{write-bin-wrappers,packed-check,strip-workspaces,docs-pack}.ts",
+  "tsconfig.build.json",
+  "packages/harness/src/driver-*.ts",
+  "src/tooling/{cli,driver-test,driver-report}.ts",
+];
+
 /**
- * Whether a pull request installs the packed tarball inside `gate / check`.
- *
- * The packed file list drifts when a path in `package.json` `files` changes,
- * when npm packs a root README, LICENSE, or LICENCE name, and when `src/`, `scripts/`, or
- * `packages/harness/` changes. `docs/.npmignore` keeps `docs/decisions/` out. `package.json` is
- * read by content (`ciPlan`).
- * The job runs `scripts/packed-check.ts`, and the packed `okm driver test` is bundled from
- * the harness. A pull request that does not touch those paths skips it.
+ * Whether a pull request installs the packed tarball inside `gate / check`. The file list of the
+ * pack is `bun run pack-contract` in `static`, on every pull request.
  *
  * @param paths - Paths from the repository root
- * @returns True when any path can change the packed list
+ * @returns True when a path is part of the build of the tarball
  */
-export function packContractRelevant(paths: readonly string[]): boolean {
-  const packed = packedEntries();
-  return paths.some(
-    (path) =>
-      path === "src" ||
-      path.startsWith("src/") ||
-      path === "scripts" ||
-      path.startsWith("scripts/") ||
-      // The packed `okm driver test` runner bundles the harness suites.
-      (path.startsWith("packages/harness/") && !isManifest(path)) ||
-      npmAlwaysPacked(path) ||
-      (!path.startsWith("docs/decisions/") &&
-        packed.some((entry) => path === entry || path.startsWith(`${entry}/`))),
-  );
+export function packRelevant(paths: readonly string[]): boolean {
+  return paths.some((path) => matches(PACK_PATHS, path));
 }
 
 /** Handbook pages the docs loop runs. */
 const HANDBOOK_PAGES = "site/content/docs/";
 
-/**
- * Whether a pull request runs the docs loop on Postgres 18 inside `gate / check`.
- *
- * The loop (`tests/docs-examples-pg.test.ts`) runs every complete program on a handbook page and
- * compares what it prints with the output fences beside it. A diff can change that comparison
- * through a handbook page, through the loop and what it imports, through the CLI it spawns and the
- * packages the programs import (all of `src/`), and through `packages/harness/`. The code paths
- * come from `docsLoopInputs`, the list the loop's result cache already hashes. `package.json` and
- * `bun.lock` are on that list and are not read here: their content decides (`ciPlan`).
- *
- * A diff that starts the Postgres 18 suite does not start this job: the suite holds the loop.
- *
- * @param paths - Paths from the repository root
- * @returns True when the loop is not already part of the suite and a path can change its result
- */
-export function docsLoopRelevant(paths: readonly string[]): boolean {
-  if (postgres18Relevant(paths)) return false;
-  const { directories, files } = docsLoopInputs(repoRoot());
+/** Whether a diff changes the docs loop itself, so every page has to run. */
+function loopChanged(root: string, paths: readonly string[]): boolean {
+  const { directories, files } = docsLoopInputs(root);
   return paths.some(
     (path) =>
       !isManifest(path) &&
-      (path.startsWith(HANDBOOK_PAGES) ||
-        files.includes(path) ||
-        directories.some((directory) => path.startsWith(`${directory}/`))),
+      !path.startsWith(HANDBOOK_PAGES) &&
+      !path.startsWith("src/") &&
+      (files.includes(path) || directories.some((directory) => path.startsWith(`${directory}/`))),
   );
 }
 
 /**
- * The pages the docs loop can be limited to.
+ * The pages the docs loop runs: the ones the diff changes, and the ones about a changed area.
  *
  * @param root - Repository root
  * @param paths - Changed paths
- * @returns Page paths for `OKM_DOCS_PAGE`, or undefined when the whole loop has to run: the
- *   loop, its harness, the fences code, or anything else the programs import changed
+ * @param areas - Areas that own a changed path
+ * @returns Page paths for `OKM_DOCS_PAGE`, empty when the loop does not run, or undefined when
+ *   the whole loop has to run
  */
 export function docsLoopPages(
   root: string,
   paths: readonly string[],
+  areas: readonly Area[] = [],
 ): readonly string[] | undefined {
-  const { directories, files } = docsLoopInputs(root);
-  const code = paths.some(
-    (path) =>
-      !path.startsWith(HANDBOOK_PAGES) &&
-      (files.includes(path) || directories.some((directory) => path.startsWith(`${directory}/`))),
-  );
-  if (code) return undefined;
-  const pages = changedHandbookPages(paths);
-  return pages.length === 0 ? undefined : pages;
+  if (loopChanged(root, paths)) return undefined;
+  const patterns = areas.flatMap((area) => area.pages ?? []);
+  const changed = new Set(changedHandbookPages(paths));
+  return handbookPages(root).filter((page) => changed.has(page) || matches(patterns, page));
 }
 
 /**
@@ -463,22 +391,6 @@ export function changedHandbookPages(paths: readonly string[]): readonly string[
   return paths
     .filter((path) => path.startsWith(HANDBOOK_PAGES) && path.endsWith(".mdx"))
     .map((path) => path.slice(HANDBOOK_PAGES.length));
-}
-
-/** Root names npm packs even when `files` does not list them. */
-const ALWAYS_PACKED_ROOT = /^(?:readme|license|licence)(?:\.[^/]+)?$/i;
-
-function npmAlwaysPacked(path: string): boolean {
-  return !path.includes("/") && ALWAYS_PACKED_ROOT.test(path);
-}
-
-/** Directories and files named in the root `package.json` `files` list. */
-function packedEntries(): readonly string[] {
-  const manifest = JSON.parse(readFileSync(join(repoRoot(), "package.json"), "utf8")) as {
-    files?: unknown;
-  };
-  if (!Array.isArray(manifest.files)) return [];
-  return manifest.files.filter((entry): entry is string => typeof entry === "string");
 }
 
 /**
@@ -506,9 +418,28 @@ export function diffPaths(root: string, base: string, head: string): readonly st
     .filter((line) => line.length > 0);
 }
 
-/** Which optional jobs a diff starts. The keys are the outputs of the `changes / filter` job. */
+/** One job of the `test / selected` matrix. */
+export interface TestJob {
+  readonly shard: string;
+  /** Comma-separated test files. */
+  readonly files: string;
+}
+
+/** One job of the `postgres / 18` matrix. */
+export interface PgJob {
+  readonly shard: string;
+  readonly files: string;
+  /** Whether this job also runs the time files in two zones. */
+  readonly zones: boolean;
+}
+
+/** What a diff runs. The keys are the outputs of the `changes / filter` job. */
 export interface CiPlan {
-  readonly postgres: boolean;
+  /** JSON list of {@link TestJob}. */
+  readonly testjobs: string;
+  /** JSON list of {@link PgJob}. `[]` runs none. */
+  readonly pgjobs: string;
+  readonly full: boolean;
   /** JSON list of `{driver, version}`. `[]` runs no floor job. */
   readonly floors: string;
   readonly lifecycle: boolean;
@@ -520,8 +451,8 @@ export interface CiPlan {
   readonly docsloop: boolean;
   /** Comma-separated pages for `OKM_DOCS_PAGE`. Empty runs every page. */
   readonly docspages: string;
-  /** Comma-separated Postgres test files to run without the suite. Empty runs none. */
-  readonly pgfiles: string;
+  /** JSON list of `OKM_DOCS_SHARD` values. */
+  readonly docsshards: string;
   /** Comma-separated bench suite ids. Report only, not part of the gate. */
   readonly bench: string;
 }
@@ -532,100 +463,256 @@ export interface PlanContext {
   readonly manifests?: Readonly<Record<string, ManifestText>>;
   /** The newest release of each driver package, as far as the registry answered. */
   readonly latest?: Readonly<Record<string, string>>;
+  /** Labels of the pull request. */
+  readonly labels?: readonly string[];
   readonly root?: string;
 }
 
-/** A plan, and one line per job it skips. */
+/** A row of the summary table. */
+export interface ReportRow extends Selected {
+  /** Seconds the committed timings give its files. */
+  readonly seconds: number;
+}
+
+/** A plan, what it selected, and one line per job it skips. */
 export interface PlanReport {
   readonly plan: CiPlan;
+  readonly rows: readonly ReportRow[];
   readonly skipped: readonly string[];
 }
 
+/** Seconds of tests one Postgres job takes on, and the most jobs a selection gets. */
+export const PG_JOB_SECONDS = 110;
+const PG_JOBS_MAX = 6;
+/** Seconds of files without a database one `test / selected` job takes on: it has four cores. */
+const PLAIN_JOB_SECONDS = 360;
+const PLAIN_JOBS_MAX = 3;
+
+/** Handbook programs one docs loop job takes on. */
+const PROGRAMS_PER_JOB = 200;
+
+function programCount(root: string, pages: readonly string[]): number {
+  const only = new Set(pages);
+  return docsPrograms(join(root, "site/content/docs")).filter((item) => only.has(item.rel)).length;
+}
+
+interface Weights {
+  readonly of: (file: string) => number;
+}
+
+/** Milliseconds by the committed timings. A file with no time weighs the median. */
+function weights(timings: Timings): Weights {
+  const median = medianWeight([...timings.keys()], timings);
+  return { of: (file) => timings.get(file) ?? median };
+}
+
+/** Deals files to `count` jobs, longest first, each to the job with the least so far. */
+function deal(
+  files: readonly string[],
+  count: number,
+  cost: (file: string) => number,
+): readonly (readonly string[])[] {
+  const jobs = Array.from({ length: count }, () => ({ total: 0, files: [] as string[] }));
+  for (const file of [...files].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b))) {
+    const job = jobs.reduce((least, next) => (next.total < least.total ? next : least));
+    job.total += cost(file);
+    job.files.push(file);
+  }
+  return jobs.map((job) => job.files.sort()).filter((job) => job.length > 0);
+}
+
+const jobCount = (milliseconds: number, seconds: number, most: number): number =>
+  Math.min(most, Math.max(1, Math.ceil(milliseconds / 1000 / seconds)));
+
+/** The wall time a Postgres job takes for a file: a lane file runs alone, others two at a time. */
+function pgCost(root: string): (file: string) => number {
+  const time = weights(readTimings(root, "postgres"));
+  return (file) =>
+    splitSerialLane([file]).serial.length > 0 ? time.of(file) : time.of(file) / SHARD_WORKERS;
+}
+
+function pgJobs(root: string, files: readonly string[]): readonly PgJob[] {
+  if (files.length === 0) return [];
+  const cost = pgCost(root);
+  const total = files.reduce((sum, file) => sum + cost(file), 0);
+  const dealt = deal(files, jobCount(total, PG_JOB_SECONDS, PG_JOBS_MAX), cost);
+  const zoned = dealt.findIndex((job) =>
+    job.some((file) => (TZ_FILES as readonly string[]).includes(file)),
+  );
+  return dealt.map((job, at) => ({
+    shard: `${String(at + 1)}/${String(dealt.length)}`,
+    files: job.join(","),
+    zones: at === zoned,
+  }));
+}
+
+function testJobs(root: string, files: readonly string[]): readonly TestJob[] {
+  if (files.length === 0) return [];
+  const time = weights(readTimings(root, "changed"));
+  const total = files.reduce((sum, file) => sum + time.of(file), 0);
+  const dealt = deal(files, jobCount(total, PLAIN_JOB_SECONDS, PLAIN_JOBS_MAX), time.of);
+  return dealt.map((job, at) => ({
+    shard: `${String(at + 1)}/${String(dealt.length)}`,
+    files: job.join(","),
+  }));
+}
+
+/** Seconds of each row, each file by the timings of the job that runs it. */
+function timedRows(
+  root: string,
+  rows: readonly Selected[],
+  postgres: ReadonlySet<string>,
+): readonly ReportRow[] {
+  const pg = weights(readTimings(root, "postgres"));
+  const plain = weights(readTimings(root, "changed"));
+  return rows.map((row) => ({
+    ...row,
+    seconds:
+      row.files.reduce((sum, file) => sum + (postgres.has(file) ? pg : plain).of(file), 0) / 1000,
+  }));
+}
+
 /**
- * The plan for one diff, with the reason for each skipped job.
+ * The plan for one diff, with what it selected and the reason for each skipped job.
  *
  * @param paths - Paths from the repository root
  * @param context - What the plan reads besides the paths
- * @returns The plan and the skip lines
+ * @returns The plan, the table rows, and the skip lines
  */
 export function planReport(paths: readonly string[], context: PlanContext = {}): PlanReport {
   const root = context.root ?? repoRoot();
+  const full = context.labels?.includes(FULL_LABEL) === true;
   const live = paths.filter((path) => !listed(STARTS_NOTHING, path));
   const manifest = manifestEffect(live.filter(isManifest), context.manifests ?? {});
   const files = live.filter((path) => !isManifest(path));
   const everything =
     manifest.everything || files.some((path) => listed(EVERYTHING, path) || !listed(RULED, path));
 
-  const postgres = everything || manifest.locked.size > 0 || postgres18Relevant(files);
-  const lifecycle = everything || lifecycleRelevant(files);
-  const site = everything || manifest.exports || manifest.identity || siteTestsRelevant(files);
-  const docscode = everything || manifest.exports || docsCodeRelevant(files);
-  const examples = everything || examplesRelevant(files);
-  const pooler = !postgres && files.some((path) => POOLER_FILES.includes(path));
-  const pack = everything || manifest.pack || packContractRelevant(files);
-  const docsloop = !postgres && docsLoopRelevant(files);
-  const drivers = everything
-    ? new Set(Object.keys(FLOOR_DRIVERS))
-    : new Set([...floorDrivers(root, files), ...manifest.drivers]);
+  const tests = discoverTestFiles(root);
+  const extra = new Map<string, string>();
+  for (const driver of manifest.locked) {
+    extra.set(driver === "pg" ? "driver-pg" : `driver-${driver}`, "another locked driver version");
+  }
+  if (manifest.exports || manifest.pack) extra.set("package", "files, bin, or exports changed");
+  const core =
+    everything ||
+    manifest.locked.size > 0 ||
+    files.some(
+      (path) =>
+        path.startsWith("src/") ||
+        path.startsWith("packages/harness/") ||
+        SUITE_DEFINITION.has(path),
+    );
+  const selection: Selection = full
+    ? {
+        rows: [{ name: "full", why: `label ${FULL_LABEL}`, files: tests }],
+        areas: AREAS,
+        files: tests,
+        crossCutting: [],
+      }
+    : selectTests(files, { root, tests, core, extra });
+
+  const excluded = new Set(POSTGRES_EXCLUSIONS.map((item) => item.file));
+  const runnable = selection.files.filter((file) => !excluded.has(file));
+  const owns = (flag: "lifecycle" | "pooler"): boolean =>
+    selection.areas.some((area) => area[flag] === true);
+  const lifecycle =
+    everything || full || owns("lifecycle") || runnable.some((f) => LIFECYCLE_FILES.includes(f));
+  const pooler =
+    everything || full || owns("pooler") || runnable.some((f) => POOLER_FILES.includes(f));
+  const postgres = new Set(postgresTestFiles(root, tests));
+  for (const file of POOLER_FILES) postgres.add(file);
+  // The lifecycle and PgBouncer files run in the jobs that have what they need.
+  const pgFiles = full
+    ? []
+    : runnable.filter(
+        (file) =>
+          postgres.has(file) &&
+          !(lifecycle && LIFECYCLE_FILES.includes(file)) &&
+          !(pooler && POOLER_FILES.includes(file)),
+      );
+  const cross = new Set(selection.crossCutting);
+  // The cross-cutting group runs without a database, whatever a file of it would do with one.
+  const plainFiles = [
+    ...new Set([...runnable.filter((file) => !postgres.has(file)), ...cross]),
+  ].sort();
+
+  const site = everything || full || manifest.exports || manifest.identity;
+  const loop = full ? [] : docsLoopPages(root, files, everything ? [] : selection.areas);
+  const whole = everything || loop === undefined;
+  // The suite holds the loop.
+  const docsloop = !full && (whole || loop.length > 0);
+  const docsshards = !docsloop
+    ? []
+    : whole || programCount(root, loop) > PROGRAMS_PER_JOB
+      ? ["1/2", "2/2"]
+      : ["1/1"];
+  const drivers =
+    full || (everything && files.includes(".github/workflows/ci.yml"))
+      ? new Set(Object.keys(FLOOR_DRIVERS))
+      : new Set([...floorDrivers(root, files), ...manifest.drivers]);
   const floors = floorPlan({
     drivers,
-    suite: postgres,
+    suite: full,
     // The head's lockfile: the diff's when it changes it.
     lock: context.manifests?.["bun.lock"]?.after ?? readFileSync(join(root, "bun.lock"), "utf8"),
     latest: context.latest ?? {},
   });
-  const changed = new Set(files);
-  const pgfiles = postgres
-    ? []
-    : postgresSuiteFiles(
-        root,
-        discoverTestFiles(root).filter((file) => changed.has(file)),
-      ).filter(
-        (file) =>
-          !(pooler && POOLER_FILES.includes(file)) &&
-          !(lifecycle && LIFECYCLE_FILES.includes(file)),
-      );
+  const testjobs = testJobs(root, plainFiles);
+  const pgjobs = pgJobs(root, pgFiles);
   const plan: CiPlan = {
-    postgres,
+    testjobs: JSON.stringify(testjobs),
+    pgjobs: JSON.stringify(pgjobs),
+    full,
     floors: JSON.stringify(floors.run),
     lifecycle,
-    site,
-    docscode,
-    examples,
+    site: site || siteTestsRelevant(files),
+    docscode: everything || full || manifest.exports || docsCodeRelevant(files),
+    examples: everything || full || examplesRelevant(files),
     pooler,
-    pack,
+    pack: everything || full || manifest.pack || packRelevant(files),
     docsloop,
-    docspages: docsloop ? (docsLoopPages(root, files)?.join(",") ?? "") : "",
-    pgfiles: pgfiles.join(","),
+    docspages: docsloop && !whole ? loop.join(",") : "",
+    docsshards: JSON.stringify(docsshards),
     bench: suitesFor(paths).join(","),
   };
+
+  const rows = [...timedRows(root, selection.rows, postgres)];
+  if (cross.size > 0) {
+    rows.push(
+      ...timedRows(
+        root,
+        [{ name: "cross-cutting", why: "the diff can change what they check", files: [...cross] }],
+        new Set(),
+      ),
+    );
+  }
 
   const skipped: string[] = [];
   const skip = (ran: boolean, job: string, reason: string): void => {
     if (!ran) skipped.push(`${job}: ${reason}`);
   };
-  skip(postgres, "suite / 18", "no dialect, adapter, runtime, migrate, or suite definition path");
+  const off = AREAS.filter((area) => !selection.areas.includes(area)).map((area) => area.name);
+  skip(off.length === 0, "areas", `not touched: ${off.join(", ")}`);
+  skip(full, "suite / 18 (every shard)", `no \`${FULL_LABEL}\` label`);
+  skip(testjobs.length > 0, "test / selected", "no file without a database was selected");
+  skip(full || pgjobs.length > 0, "postgres / 18", "no Postgres test file was selected");
   if (drivers.size === 0) skip(false, "floor / *", "no adapter or harness file of a driver");
   else {
     for (const item of floors.skipped) {
       skip(false, `floor / ${item.driver} ${item.version}`, item.reason);
     }
   }
-  skip(
-    pgfiles.length > 0,
-    "changed postgres / 18",
-    postgres ? "the suite runs the changed files" : "no changed Postgres test file for this job",
-  );
-  skip(lifecycle, "lifecycle / 18", "no dialect, migrate, or tests/lifecycle path");
-  skip(site, "site / tests", "nothing the site tests read changed");
-  skip(docscode, "docs code", "no src/, handbook page, docs code check, or exports change");
-  skip(examples, "framework examples", "no example, runtime, dialect, or Frameworks page path");
-  skip(postgres || pooler, "pooler / 18", "no suite and no changed pooler test file");
-  skip(pack, "package / tarball", "nothing the tarball is built from changed");
+  skip(lifecycle, "lifecycle / 18", "no planner, apply, or tests/lifecycle change");
+  skip(plan.site, "site / tests", "nothing the site tests read changed");
+  skip(plan.docscode, "docs code", "no src/, handbook page, docs code check, or exports change");
+  skip(plan.examples, "framework examples", "nothing an example uses changed");
+  skip(pooler, "pooler / 18", "no change to named statements or the pooler");
+  skip(plan.pack, "package / tarball", "no files, bin, exports, or build change");
   skip(
     docsloop,
     "docs loop / 18",
-    postgres ? "the suite runs the loop" : "nothing that changes a handbook program's output",
+    full ? "the suite runs the loop" : "no changed page and no page of a changed area",
   );
   skip(plan.bench !== "", "perf / bench", "no hot path of PERF.md");
   skip(
@@ -633,7 +720,35 @@ export function planReport(paths: readonly string[], context: PlanContext = {}):
     "dogfood / migrate plan",
     "no tooling, dialect, contracts, or migrate action path",
   );
-  return { plan, skipped };
+  return { plan, rows, skipped };
+}
+
+/**
+ * The job summary: one table of what runs and why, then what does not.
+ *
+ * @param report - A plan report
+ * @returns Markdown
+ */
+export function formatReport(report: PlanReport): string {
+  const jobs = (value: string): number => (JSON.parse(value) as unknown[]).length;
+  const lines = [
+    "### What runs",
+    "",
+    "| area | why it is on | files | seconds |",
+    "| --- | --- | ---: | ---: |",
+    ...report.rows.map(
+      (row) =>
+        `| ${row.name} | ${row.why} | ${String(row.files.length)} | ${row.seconds.toFixed(0)} |`,
+    ),
+    "",
+    `Jobs: test / selected ${String(jobs(report.plan.testjobs))}, postgres / 18 ${String(jobs(report.plan.pgjobs))}.` +
+      " Seconds are the committed timings, one file after another.",
+    "",
+    "### What does not run",
+    "",
+    ...report.skipped.map((line) => `- ${line}`),
+  ];
+  return `${lines.join("\n")}\n`;
 }
 
 /**
@@ -704,36 +819,43 @@ export async function latestDrivers(): Promise<Readonly<Record<string, string>>>
   return Object.fromEntries(found.flat());
 }
 
-async function writeOutputs(root: string, base: string, head: string): Promise<void> {
+async function writeOutputs(
+  root: string,
+  base: string,
+  head: string,
+  labels: readonly string[],
+): Promise<void> {
   const paths = diffPaths(root, base, head);
-  const { plan, skipped } = planReport(paths, {
+  const report = planReport(paths, {
     manifests: manifestTexts(root, base, paths),
     latest: await latestDrivers(),
+    labels,
   });
-  const text = Object.entries(plan)
+  const text = Object.entries(report.plan)
     .map(([key, value]) => `${key}=${String(value)}\n`)
     .join("");
   const output = process.env.GITHUB_OUTPUT;
   if (output !== undefined && output.length > 0) appendFileSync(output, text);
   process.stdout.write(text);
-  const report = `### Skipped jobs\n\n${skipped.map((line) => `- ${line}\n`).join("")}`;
+  const markdown = formatReport(report);
   const summary = process.env.GITHUB_STEP_SUMMARY;
-  if (summary !== undefined && summary.length > 0) appendFileSync(summary, `${report}\n`);
-  process.stdout.write(`\n${report}`);
+  if (summary !== undefined && summary.length > 0) appendFileSync(summary, markdown);
+  process.stdout.write(`\n${markdown}`);
 }
 
 if (import.meta.main) {
   const { values } = parseArgs({
-    options: { base: { type: "string" }, head: { type: "string" } },
+    options: { base: { type: "string" }, head: { type: "string" }, labels: { type: "string" } },
     args: process.argv.slice(2),
     strict: true,
   });
   if (values.base === undefined || values.head === undefined) {
-    console.error("usage: bun ./scripts/ci-paths.ts --base <sha> --head <sha>");
+    console.error("usage: bun ./scripts/ci-paths.ts --base <sha> --head <sha> [--labels <json>]");
     process.exit(1);
   }
   try {
-    await writeOutputs(repoRoot(), values.base, values.head);
+    const labels = JSON.parse(values.labels || "[]") as string[];
+    await writeOutputs(repoRoot(), values.base, values.head, labels);
   } catch (error: unknown) {
     console.error("[ci-paths]", error instanceof Error ? error.message : error);
     process.exit(1);

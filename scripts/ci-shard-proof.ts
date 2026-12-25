@@ -11,16 +11,12 @@
  *   bun ./scripts/ci-shard-proof.ts
  *   bun ./scripts/ci-shard-proof.ts --against origin/main
  *   bun ./scripts/ci-shard-proof.ts --against origin/main --list
- *   bun ./scripts/ci-shard-proof.ts --changed origin/main~40
  *
- * `--list` prints `shard<TAB>file` for the current layout. `--changed <base>` does the same for the
- * `test / changed` job: it asks Bun for the files `--changed=<base>` selects with no shard, with the
- * two shards the job had (no timings), and with the three it has (the committed timings), and
- * proves the three runs hold the same files. No test body runs: a name filter matches nothing.
+ * `--list` prints `shard<TAB>file` for the current layout.
  * The exit code is 1 on any problem.
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -102,44 +98,6 @@ function toLayout(dealt: Dealt | { readonly groups: Dealt }): Layout {
 }
 
 /**
- * The test files Bun runs for one `bun test --changed` invocation, without running a test.
- *
- * @param root - Repository root
- * @param base - Git ref the changed set is taken against
- * @param extra - `--shard` and `--timings` flags
- * @returns Test file paths, sorted
- */
-function changedFiles(root: string, base: string, extra: readonly string[]): readonly string[] {
-  const scratch = mkdtempSync(join(tmpdir(), "okm-changed-proof-"));
-  try {
-    const report = join(scratch, "junit.xml");
-    const run = Bun.spawnSync(
-      [
-        "bun",
-        "test",
-        `--changed=${base}`,
-        ...extra,
-        "--pass-with-no-tests",
-        "-t",
-        "^no test has this name$",
-        "--reporter=junit",
-        `--reporter-outfile=${report}`,
-      ],
-      { cwd: root, stdout: "ignore", stderr: "ignore" },
-    );
-    if (run.exitCode !== 0)
-      throw new Error(`bun test ${extra.join(" ")} exited ${String(run.exitCode)}`);
-    const xml = readFileSync(report, "utf8");
-    const files = [...xml.matchAll(/<testsuite name="([^"]+\.test\.[cm]?[jt]sx?)"/g)].map(
-      (match) => match[1] ?? "",
-    );
-    return [...new Set(files)].sort();
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
-}
-
-/**
  * The files the suite excluded at a git ref, read as text: the module there imports packages that
  * an unpacked copy cannot resolve.
  *
@@ -199,38 +157,7 @@ function flagValue(name: string): string | undefined {
   return index === -1 ? undefined : process.argv[index + 1];
 }
 
-if (import.meta.main && flagValue("--changed") !== undefined) {
-  const { repoRoot } = await import("./root.js");
-  const { timingsPath } = await import("./ci-shard-timings.js");
-  const root = repoRoot();
-  const base = flagValue("--changed") ?? "";
-  const timings = `--timings=${timingsPath(root, "changed")}`;
-  const all = changedFiles(root, base, []);
-  const before: Layout = new Map(
-    [1, 2].map((index) => [
-      `${String(index)}/2`,
-      changedFiles(root, base, [`--shard=${String(index)}/2`]),
-    ]),
-  );
-  const after: Layout = new Map(
-    [1, 2, 3].map((index) => [
-      `${String(index)}/3`,
-      changedFiles(root, base, [`--shard=${String(index)}/3`, timings]),
-    ]),
-  );
-  const problems = [
-    ...layoutProblems(all, before).map((problem) => `two shards: ${problem}`),
-    ...layoutProblems(all, after).map((problem) => `three shards: ${problem}`),
-    ...layoutDifference(before, after),
-  ];
-  for (const problem of problems) console.error(problem);
-  if (problems.length > 0) process.exit(1);
-  const sizes = (layout: Layout): string =>
-    [...layout.values()].map((files) => String(files.length)).join(" + ");
-  console.error(
-    `ok: ${String(all.length)} changed files against ${base}; two shards ${sizes(before)}, three shards ${sizes(after)}; each file on exactly one shard, none missing`,
-  );
-} else if (import.meta.main) {
+if (import.meta.main) {
   const { postgresShards, postgresSuiteFiles } = await import("./ci-postgres-shards.js");
   const { POSTGRES_EXCLUSIONS } = await import("./postgres-exclusions.js");
   const { discoverTestFiles } = await import("./postgres-suite.js");

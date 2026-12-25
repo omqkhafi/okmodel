@@ -34,7 +34,7 @@
  * warning. It never fails the run.
  */
 
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, readdirSync, statSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 
@@ -141,19 +141,22 @@ export function postgresSuitePlan(root: string, version: string): PostgresSuiteP
 }
 
 function walk(root: string, dir: string, files: string[]): void {
-  for (const entry of readdirSync(dir)) {
-    // `examples/` tests boot a framework app from that directory. The frameworks
-    // job runs them. This suite and the `test /` groups do not.
-    if (entry === "node_modules" || entry === "dist" || entry === ".git" || entry === "examples") {
+  // The entry types come with the listing. A test beside this one removes its
+  // scratch at any moment, so a `stat` of a listed name can find nothing.
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const { name } = entry;
+    // `bun test` skips hidden entries. `examples/` tests boot a framework app from
+    // that directory. The frameworks job runs them. This suite and the `test /`
+    // groups do not.
+    if (name.startsWith(".") || name === "node_modules" || name === "dist" || name === "examples") {
       continue;
     }
-    const path = join(dir, entry);
-    const info = statSync(path);
-    if (info.isDirectory()) {
+    const path = join(dir, name);
+    if (entry.isDirectory()) {
       walk(root, path, files);
       continue;
     }
-    if (info.isFile() && TEST_FILE.test(entry)) {
+    if (entry.isFile() && TEST_FILE.test(name)) {
       files.push(relative(root, path).split(sep).join("/"));
     }
   }

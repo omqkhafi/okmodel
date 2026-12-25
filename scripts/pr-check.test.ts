@@ -5,21 +5,22 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "bun:test";
 
 import {
-  SNAPSHOT_TESTS,
   STATIC_STEPS,
-  changedTestFiles,
+  packagingChanged,
+  pinnedBunRefusal,
+  prCheckSteps,
+  runPrCheck,
+} from "./pr-check.js";
+import { ciPlan, diffPaths, docsLoopPages, planReport } from "./ci-paths.js";
+import { AREAS } from "./ci-areas.js";
+import {
+  affectedSteps,
   failureAdvice,
   formatTimings,
   jobSteps,
   jobsNotRun,
   localDiffPaths,
-  packagingChanged,
-  pinnedBunRefusal,
-  postgresJobs,
-  prCheckSteps,
-  runPrCheck,
-} from "./pr-check.js";
-import { ciPlan, diffPaths, docsLoopPages } from "./ci-paths.js";
+} from "./test-affected.js";
 import { repoRoot } from "./root.js";
 import { removeTempRepos, tempRepo, writeFiles } from "./temp-repo.js";
 
@@ -38,10 +39,6 @@ test("entry-cost names no update command: a stale baseline is report-only there"
   expect(advice).toContain("never fails this gate");
   expect(advice).toContain("forbidden module");
   expect(advice).toContain("dialect");
-  // The cross-cutting step says the same instead of sending the agent to update a baseline.
-  const cross = STATIC_STEPS.find((candidate) => candidate.name === "cross-cutting tests");
-  expect(cross?.update).toContain("report-only");
-  expect(cross?.update).not.toContain("entry-cost.ts update");
 });
 
 test("a gate with an update command tells the person to read the diff", () => {
@@ -96,15 +93,13 @@ const SAMPLE_DIFFS = [
 
 function names(
   paths: readonly string[],
-  flags: { postgres?: boolean; full?: boolean; suite?: boolean } = {},
+  flags: { postgres?: boolean; full?: boolean } = {},
 ): string[] {
   return prCheckSteps(repoRoot(), {
-    plan: ciPlan(paths),
+    plan: ciPlan(paths, flags.full === true ? { labels: ["ci: full"] } : {}),
     base: "HEAD",
     paths,
     postgres: flags.postgres ?? true,
-    full: flags.full ?? false,
-    suite: flags.suite ?? false,
   }).map((step) => step.name);
 }
 
@@ -128,7 +123,7 @@ test("ci.yml plans with ci-paths, and every output it gates a job on is one ciPl
   expect(outputs).toEqual(keys);
 });
 
-test("every path-selected job has a local step under --full or is named as not run", () => {
+test("every path-selected job has a local step or is named as not run", () => {
   const gated = [...workflow.matchAll(/needs\.changes\.outputs\.(\w+) (?:==|!=) '/g)].map(
     (m) => m[1] as string,
   );
@@ -139,90 +134,45 @@ test("every path-selected job has a local step under --full or is named as not r
       "docsloop",
       "examples",
       "floors",
+      "full",
       "lifecycle",
       "pack",
-      "pgfiles",
+      "pgjobs",
       "pooler",
-      "postgres",
       "site",
+      "testjobs",
     ].sort(),
   );
   const paths = [
     "src/dialects/pg/table.ts",
     "src/runtime/client.ts",
     "src/adapters/pg/postgresjs.ts",
+    "src/tooling/cli.ts",
   ];
-  const everything = names(paths, { full: true });
-  for (const step of [
-    "packed tarball",
-    "docs code",
-    "generated",
-    "registry and snapshot tests",
-    "changed tests",
-    "site tests",
-    "docs loop / 18",
-    "lifecycle / 18",
-    "examples / frameworks",
-  ]) {
-    expect(everything).toContain(step);
+  const local = names(paths);
+  for (const step of ["docs code", "generated", "test / selected", "site tests", "postgres / 18"]) {
+    expect(local).toContain(step);
   }
-  const run = { full: true, suite: false, packed: true, docker: true };
-  expect(jobsNotRun(ciPlan(paths), run)).toEqual([
-    "perf / bench",
-    "suite / 18 (every shard, pooler / 18)",
-    "floor / *",
-  ]);
+  const notRun = jobsNotRun(ciPlan(paths), { postgres: false, packed: false });
+  for (const job of ["package / tarball (packed tarball)", "floor / *", "postgres / 18"]) {
+    expect(notRun).toContain(job);
+  }
+  const full = names(paths, { full: true });
+  expect(full).toContain("suite / 18");
+  // The suite leaves the docs loop out, so the loop still runs beside it.
+  expect(full).toContain("docs loop / 18");
+  expect(full).not.toContain("postgres / 18");
 });
 
-test("the default run leaves the broad steps to --full", () => {
-  const paths = ["src/runtime/client.ts", "src/dialects/pg/table.ts"];
-  const quick = names(paths);
-  for (const step of ["docs code", "generated", "registry and snapshot tests", "site tests"]) {
-    expect(quick).toContain(step);
-  }
-  for (const step of [
-    "packed tarball",
-    "changed tests",
-    "docs loop / 18",
-    "lifecycle / 18",
-    "examples / frameworks",
-  ]) {
-    expect(quick).not.toContain(step);
-  }
-  const run = { full: false, suite: false, packed: false, docker: true };
-  // Every job CI runs for this diff that the default does not.
-  expect(jobsNotRun(ciPlan(paths), run)).toEqual([
-    "test / changed (every file `bun test --changed` selects)",
-    "package / tarball (packed tarball)",
-    "perf / bench",
-    "suite / 18 (every shard, pooler / 18)",
-    "suite / 18 / docs (1/2, 2/2)",
-    "lifecycle / 18",
-    "suite / pooler / 18 (framework examples)",
-  ]);
-});
-
-test("the default run takes the changed test files and handbook pages", () => {
-  const paths = [
-    "tests/call-kinds.test.ts",
-    "tests/pull-pg.test.ts",
-    "tests/error.test.ts",
-    "tests/docs-examples-pg.test.ts",
-    "tests/deleted-long-ago.test.ts",
-  ];
-  expect(changedTestFiles(repoRoot(), paths)).toEqual({
-    plain: ["tests/call-kinds.test.ts"],
-    postgres: ["tests/pull-pg.test.ts"],
-  });
-  const steps = names([...paths, "site/content/docs/schema/views.mdx"]);
-  expect(steps).toContain("changed test files");
-  expect(steps).toContain("changed Postgres tests");
-  expect(steps).toContain("changed handbook pages");
+test("the changed Postgres test files and handbook pages are selected", () => {
+  const paths = ["tests/pull-pg.test.ts", "site/content/docs/schema/views.mdx"];
+  const report = planReport(paths);
+  const files = JSON.parse(report.plan.pgjobs) as { files: string }[];
+  expect(files.flatMap((job) => job.files.split(","))).toContain("tests/pull-pg.test.ts");
+  expect(report.plan.docspages.split(",")).toContain("schema/views.mdx");
   expect(names(["docs/rules.md"]).some((name) => name.startsWith("db:up"))).toBe(false);
   // Without a database a Postgres test file still runs its other tests.
-  expect(names(["tests/pull-pg.test.ts"], { postgres: false })).toContain("changed test files");
-  for (const file of SNAPSHOT_TESTS)
-    expect(() => readFileSync(join(repoRoot(), file))).not.toThrow();
+  expect(names(["tests/pull-pg.test.ts"], { postgres: false })).toContain("test / selected");
 });
 
 test("the packed tarball is installed only when files, bin, or the wrappers change", () => {
@@ -239,22 +189,13 @@ test("the packed tarball is installed only when files, bin, or the wrappers chan
 });
 
 test("steps run cheapest first and Postgres comes last", () => {
-  const order = names(["src/dialects/pg/table.ts"], { full: true });
+  const order = names(["src/dialects/pg/table.ts"]);
   const at = (name: string): number => order.indexOf(name);
   expect(at("size")).toBeLessThan(at("generated"));
-  expect(at("generated")).toBeLessThan(at("changed tests"));
-  expect(at("changed tests")).toBeLessThan(at("site tests"));
-  expect(at("site tests")).toBeLessThan(at("db:up 18"));
-});
-
-test("the suite runs only when asked, and no Docker drops every Postgres step", () => {
-  const paths = ["src/runtime/client.ts"];
-  expect(names(paths, { full: true })).not.toContain("suite / 18");
-  expect(names(paths, { full: true, suite: true })).toContain("suite / 18");
-  // The suite leaves the docs loop out, so the loop still runs beside it.
-  expect(names(paths, { full: true, suite: true })).toContain("docs loop / 18");
-  expect(names(paths, { full: true, postgres: false })).not.toContain("db:up 18");
-  expect(postgresJobs(ciPlan(paths)).join("\n")).toContain("suite / 18");
+  expect(at("generated")).toBeLessThan(at("test / selected"));
+  expect(at("test / selected")).toBeLessThan(at("db:up 18"));
+  expect(at("db:up 18")).toBeLessThan(at("postgres / 18"));
+  expect(names(["src/dialects/pg/table.ts"], { postgres: false })).not.toContain("db:up 18");
 });
 
 test("job commands and env come from ci.yml", () => {
@@ -262,15 +203,11 @@ test("job commands and env come from ci.yml", () => {
   expect(lifecycle?.run).toContain("tests/lifecycle/lifecycle-pg.test.ts");
   expect(lifecycle?.env.OKM_LIFECYCLE).toBe("1");
   expect(() => jobSteps(workflow, "no-such-job")).toThrow("no command");
-  const loop = prCheckSteps(repoRoot(), {
-    plan: ciPlan(["site/content/docs/schema/views.mdx"]),
-    base: "HEAD",
-    paths: ["site/content/docs/schema/views.mdx"],
-    postgres: true,
-    full: true,
-    suite: false,
-  }).find((step) => step.name === "docs loop / 18");
-  // The shard and page list of the CI job are runner expressions, not values.
+  const page = "site/content/docs/schema/views.mdx";
+  const loop = affectedSteps(repoRoot(), ciPlan([page]), true).find(
+    (step) => step.name === "docs loop / 18",
+  );
+  // The shard of the CI job is a runner expression, not a value.
   expect(loop?.env?.OKM_DOCS_SHARD).toBeUndefined();
   expect(loop?.env?.OKM_DOCS_PAGE).toBe("schema/views.mdx");
 });
@@ -278,10 +215,10 @@ test("job commands and env come from ci.yml", () => {
 test("the docs loop is limited to changed pages unless something it runs changed", () => {
   const root = repoRoot();
   const page = "site/content/docs/schema/views.mdx";
-  expect(docsLoopPages(root, [page])).toEqual(["schema/views.mdx"]);
-  expect(docsLoopPages(root, [page, "tests/closed-loop.ts"])).toBeUndefined();
-  expect(docsLoopPages(root, [page, "site/lib/handbook-fences.ts"])).toBeUndefined();
-  expect(docsLoopPages(root, [page, "src/contracts/error.ts"])).toBeUndefined();
+  const none = AREAS.filter(() => false);
+  expect(docsLoopPages(root, [page], none)).toEqual(["schema/views.mdx"]);
+  expect(docsLoopPages(root, [page, "tests/closed-loop.ts"], none)).toBeUndefined();
+  expect(docsLoopPages(root, [page, "site/lib/handbook-fences.ts"], none)).toBeUndefined();
 });
 
 test("--title is passed to pr-lint", () => {
@@ -291,8 +228,6 @@ test("--title is passed to pr-lint", () => {
     paths: [],
     title: "nope",
     postgres: false,
-    full: false,
-    suite: false,
   });
   expect(steps[0]?.argv).toContain("nope");
 });

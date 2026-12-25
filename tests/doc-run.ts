@@ -4,9 +4,20 @@
 
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
+import { ensurePackedDocs, stampPackedDocs } from "../scripts/docs-pack.js";
+import { stripWorkspaces } from "../scripts/strip-workspaces.js";
 
 /** One fenced block and the line that introduces it. */
 export type MarkdownFence = {
@@ -109,18 +120,37 @@ export async function listenPostgres(): Promise<ListeningPostgres> {
 /**
  * Packs the repository into a tarball in a new temporary directory.
  *
+ * `prepack` rewrites `package.json` and the docs where it runs, so two test
+ * processes that pack one checkout break each other. This packs a copy, and does
+ * the work of `prepack` on the copy. The generated docs are first written in the
+ * checkout when they are missing: they are untracked, each file is replaced by a
+ * rename, and the generator reads the whole repository.
+ *
  * @param root - Repository root
  * @returns Absolute path of the new tarball
  */
 export function pack(root: string): string {
+  ensurePackedDocs(root);
   const destination = mkdtempSync(join(tmpdir(), "okm-pack-"));
-  const proc = Bun.spawnSync(["bun", "pm", "pack", "--destination", destination], {
-    cwd: root,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (proc.exitCode !== 0) {
-    throw new Error(`bun pm pack exited ${String(proc.exitCode)}\n${proc.stderr.toString()}`);
+  const copy = mkdtempSync(join(tmpdir(), "okm-pack-copy-"));
+  try {
+    const { files } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+      files: readonly string[];
+    };
+    for (const entry of ["package.json", ...files]) {
+      cpSync(join(root, entry), join(copy, entry), { recursive: true });
+    }
+    stripWorkspaces(copy);
+    stampPackedDocs(copy);
+    const proc = Bun.spawnSync(
+      ["bun", "pm", "pack", "--ignore-scripts", "--destination", destination],
+      { cwd: copy, stdout: "pipe", stderr: "pipe" },
+    );
+    if (proc.exitCode !== 0) {
+      throw new Error(`bun pm pack exited ${String(proc.exitCode)}\n${proc.stderr.toString()}`);
+    }
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
   }
   const created = readdirSync(destination).find((name) => name.endsWith(".tgz"));
   if (created === undefined) throw new Error("bun pm pack did not write a tarball");

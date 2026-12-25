@@ -1,10 +1,9 @@
 /**
  * The local check to run before a push.
  *
- * Format, lint, typecheck, layers, purity, docs, and the readme, then only
- * the tests whose import graph reaches a file changed since the merge-base
- * with `origin/main`. That selection is `bun test --changed`, which Bun
- * 1.4.2 supports (it landed in 1.3.13). A clean diff exits 0.
+ * Format, lint, typecheck, layers, purity, docs, and the readme, then
+ * `bun run test:affected` without the Postgres steps: the files CI selects for
+ * the diff since the merge-base with `origin/main`. A clean diff exits 0.
  *
  *   bun ./scripts/verify-fast.ts
  */
@@ -14,7 +13,10 @@ import { join } from "node:path";
 
 import { repoRoot } from "./root.js";
 
-/** Commands before the changed-test run, in order. */
+/** The test run after the static checks. */
+export const AFFECTED: readonly string[] = ["bun", "run", "test:affected", "--no-pg"];
+
+/** Commands before the test run, in order. */
 export const VERIFY_FAST_STEPS: readonly (readonly string[])[] = [
   ["bun", "run", "format:check"],
   ["bun", "run", "lint"],
@@ -27,18 +29,6 @@ export const VERIFY_FAST_STEPS: readonly (readonly string[])[] = [
   ["bun", "run", "jsdoc:check"],
   ["bun", "run", "readme:check"],
 ];
-
-/**
- * `bun test --changed` against a commit.
- *
- * `--pass-with-no-tests` keeps a docs-only diff green.
- *
- * @param base - Commit or branch `git diff` compares against
- * @returns The argv, without a shell
- */
-export function changedTestCommand(base: string): readonly string[] {
-  return ["bun", "test", `--changed=${base}`, "--pass-with-no-tests"];
-}
 
 /**
  * Warning when the running Bun is not the version in `.bun-version`.
@@ -125,7 +115,7 @@ export function warnBunPin(root: string): void {
  * Merge-base of `HEAD` and `origin/main`, else `main`, else `HEAD`.
  *
  * @param root - Repository root
- * @returns The commit `--changed` should use
+ * @returns The commit the diff is taken against
  */
 export function verifyFastBase(root: string): string {
   for (const ref of ["origin/main", "main"]) {
@@ -164,7 +154,7 @@ async function main(): Promise<void> {
     const code = await run(root, step);
     if (code !== 0) process.exit(code);
   }
-  const code = await run(root, changedTestCommand(verifyFastBase(root)));
+  const code = await run(root, AFFECTED);
   process.exit(code);
 }
 
