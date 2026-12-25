@@ -380,7 +380,7 @@ export const AREAS: readonly Area[] = [
       migrate(
         "pull,pull-emit,pull-key-expr,pull-partition,pull-routines,pull-tenancy,pull-tenancy-record,pull-types,pull-verify,drift,drizzle-casing,import-drizzle,unpulled",
       ),
-      dialect("introspect"),
+      dialect("introspect,qualifier"),
     ],
     tests: [
       "identity-composite-key-pg",
@@ -585,7 +585,7 @@ export const AREAS: readonly Area[] = [
   },
   {
     name: "views-and-functions",
-    owns: ["src/dialects/pg/{view,fn,event,seq}/**", runtime("procedure")],
+    owns: ["src/dialects/pg/{view,fn,event,seq}/**", dialect("qualifier"), runtime("procedure")],
     tests: [
       "view*",
       "views*",

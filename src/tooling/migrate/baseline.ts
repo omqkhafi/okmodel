@@ -306,7 +306,7 @@ export async function compareLive(
     const runner = catalogQuery(sql);
     const authorOnServer = await sealTriggerWhens(
       runner,
-      await sealStoredChecks(runner, await sealViews(runner, model)),
+      await sealStoredChecks(runner, await sealViews(runner, model, namespace)),
     );
     const live = omitManagedObjects(
       await introspectNamespaces(

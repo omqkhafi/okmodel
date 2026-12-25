@@ -5,7 +5,7 @@
  * granularity when that column is a catalog object.
  */
 
-import { identityKey, staticNamespace } from "../../../contracts/catalog/identity.js";
+import { identityKey } from "../../../contracts/catalog/identity.js";
 import type { CatalogObject, Namespace, ObjectIdentity } from "../../../contracts/catalog/types.js";
 
 /**
@@ -25,16 +25,18 @@ export function cellText(value: unknown): string {
 /**
  * `pg_depend` rows for views and materialized views in one schema.
  *
- * `$1` is the concrete schema name. `refobjsubid > 0` keeps column edges.
+ * `$1` is the concrete schema name. `refobjsubid > 0` keeps column edges. `schema` is where the
+ * table or view a row reads lives.
  */
 export const VIEW_DEPENDENCIES = `
-  select v.relname as view, t.relname as table, a.attname as column
+  select v.relname as view, t.relname as table, a.attname as column, tn.nspname as schema
   from pg_depend d
   join pg_rewrite r on r.oid = d.objid and d.classid = 'pg_rewrite'::regclass
   join pg_class v on v.oid = r.ev_class
   join pg_class t on t.oid = d.refobjid and d.refclassid = 'pg_class'::regclass
   join pg_attribute a on a.attrelid = t.oid and a.attnum = d.refobjsubid
   join pg_namespace n on n.oid = v.relnamespace
+  join pg_namespace tn on tn.oid = t.relnamespace
   where n.nspname = $1
     and v.relkind in ('v', 'm')
     and d.refobjsubid > 0
@@ -50,13 +52,13 @@ export const VIEW_DEPENDENCIES = `
  * refuses an edge whose target is missing.
  *
  * @param rows - Rows from {@link VIEW_DEPENDENCIES}
- * @param namespace - Logical namespace stored on the edges
+ * @param namespaceOf - Logical namespace stored on an edge into the Postgres schema it is given
  * @param objects - Catalog the edges must point into
  * @returns Edges keyed by view name
  */
 export function viewDependencyEdges(
   rows: readonly Readonly<Record<string, unknown>>[],
-  namespace: Namespace,
+  namespaceOf: (schema: string) => Namespace,
   objects: readonly CatalogObject[],
 ): Map<string, ObjectIdentity[]> {
   const keys = new Set(objects.map((object) => identityKey(object.identity)));
@@ -66,6 +68,7 @@ export function viewDependencyEdges(
     const table = cellText(row.table);
     const column = cellText(row.column);
     if (view.length === 0 || table.length === 0 || column.length === 0) continue;
+    const namespace = namespaceOf(cellText(row.schema));
     const columnEdge: ObjectIdentity = {
       kind: "column",
       parent: { namespace, name: table },
@@ -99,6 +102,3 @@ function objectEdge(
   }
   return undefined;
 }
-
-/** Logical public namespace. Tests and the default schema use it. */
-export const PUBLIC = staticNamespace("public");

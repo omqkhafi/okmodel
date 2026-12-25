@@ -1370,7 +1370,7 @@ async function sealCatalogs(
     try {
       const version = await sql<{ v: string }[]>`select current_setting('server_version_num') as v`;
       const runner = catalogQuery(sql);
-      const sealedBefore = await sealAuthored(runner, before);
+      const sealedBefore = await sealAuthored(runner, before, schema);
       const partitioned = after.objects.some(
         (object) => object.kind === "table" && object.definition.partition !== undefined,
       );
@@ -1380,7 +1380,7 @@ async function sealCatalogs(
               await (partitionMaintainModule ??= import("./partition-maintain.js"))
             ).adoptExistingChildren(url, schema, sealedBefore, after)
           : sealedBefore,
-        after: await sealAuthored(runner, after),
+        after: await sealAuthored(runner, after, schema),
         postgres: Math.floor(Number(version[0]?.v ?? "0") / 10_000),
       };
     } finally {
