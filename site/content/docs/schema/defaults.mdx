@@ -490,7 +490,7 @@ alter table "public"."pages" alter column "doc" set expression as (to_tsvector('
 alter table "public"."pages" drop column "doc", add column "doc" tsvector generated always as (to_tsvector('simple', title)) stored not null
 ```
 
-That statement removes the column's indexes and its own constraints, and the plan creates the declared ones again, each index `concurrently`. They are missing until those later steps finish. The comment and the column grants are written again. A foreign key or a view that reads the column is dropped and created by its own steps, and a dropped view is still [OKM1516](/docs/reference/errors#okm1516). A new type or collation in the same change drops the column, and that is [OKM1512](/docs/reference/errors#okm1512).
+That statement removes the column's indexes and its own constraints. An index or a constraint that names the column in an expression or a predicate is dropped by its own step before it. The plan creates the declared ones again, each index `concurrently`. They are missing until those later steps finish. The comment and the column grants are written again. A foreign key or a view that reads the column is dropped and created by its own steps, and a dropped view is still [OKM1516](/docs/reference/errors#okm1516). A new type or collation in the same change drops the column, and that is [OKM1512](/docs/reference/errors#okm1512).
 
 #### Virtual column [feature="column.generatedVirtual"]
 

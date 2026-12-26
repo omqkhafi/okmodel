@@ -4,8 +4,9 @@
  * PostgreSQL 15 and 16 have no `set expression`, so the column is dropped and
  * added again in one `alter table`. It holds nothing of its own: the server
  * computes every value again. The drop takes the column's indexes and its own
- * constraints with it, so the plan does not drop them. It creates the declared
- * ones again.
+ * constraints with it. Where the catalog names the column, the plan leaves their
+ * drop to that statement. Where only SQL text does, it drops them before it. The
+ * declared ones are created again.
  */
 
 import { identityKey } from "../../contracts/catalog/identity.js";
@@ -41,7 +42,7 @@ export function rebuildsGenerated(before: ColumnObject, after: ColumnObject): bo
 
 /** What a rebuild does to the other objects of the plan. */
 export type RebuildDependents = {
-  /** Indexes and constraints the statement removes. The plan does not drop them. */
+  /** Indexes and constraints the catalog says the statement removes. The plan does not drop them. */
   readonly removed: ReadonlySet<string>;
   /** Every index and constraint that leaves and, when declared, comes back. */
   readonly replaced: ReadonlySet<string>;
@@ -50,8 +51,11 @@ export type RebuildDependents = {
 /**
  * Marks what reads a rebuilt column: each is dropped, and created when it is declared.
  *
- * A foreign key keeps its own drop and create. The statement cannot remove one that
- * another table holds on the column.
+ * The drop is left to the statement only where the catalog names the column. A
+ * match in SQL text can be wrong either way, so that object is dropped before the
+ * statement, which is right whether it reads the column or not. A foreign key
+ * keeps its own drop and create: the statement cannot remove one that another
+ * table holds on the column.
  *
  * @param columns - Columns that are rebuilt, as they are after the plan
  * @param beforeBy - Objects already applied, by identity key
@@ -72,64 +76,81 @@ export function rebuildDependents(
   if (columns.length === 0) return { removed, replaced };
   for (const [key, object] of beforeBy) {
     if (object.kind !== "index" && object.kind !== "constraint") continue;
-    if (!columns.some((column) => reads(object, column))) continue;
+    const named = columns.some((column) => names(object, column));
+    if (!named && !columns.some((column) => mentioned(object, column))) continue;
     dropKeys.add(key);
     replaced.add(key);
     if (afterBy.has(key)) createKeys.add(key);
-    if (object.kind === "index" || object.definition.constraintKind !== "foreignKey") {
-      removed.add(key);
-    }
+    const foreign = object.kind === "constraint" && object.definition.references !== undefined;
+    if (named && !foreign) removed.add(key);
   }
   return { removed, replaced };
 }
 
-function reads(object: IndexObject | ConstraintObject, column: ColumnObject): boolean {
+function onTableOf(object: IndexObject | ConstraintObject, column: ColumnObject): boolean {
+  const table = identityKey({ kind: "table", ...column.identity.parent });
+  return identityKey({ kind: "table", ...object.identity.parent }) === table;
+}
+
+/** Whether the catalog names the column: a key, a covering column, or a foreign key's target. */
+function names(object: IndexObject | ConstraintObject, column: ColumnObject): boolean {
   const { name, parent } = column.identity;
-  const table = identityKey({ kind: "table", ...parent });
-  const own = identityKey({ kind: "table", ...object.identity.parent }) === table;
   if (object.kind === "index") {
-    const definition = object.definition;
+    const { columns, include, elements } = object.definition;
     return (
-      own &&
-      (definition.columns.includes(name) ||
-        (definition.include?.includes(name) ?? false) ||
-        (definition.elements?.some(
-          (element) => element.column === name || mentions(element.expression, name),
-        ) ??
-          false) ||
-        mentions(definition.expression, name) ||
-        mentions(definition.predicate, name))
+      onTableOf(object, column) &&
+      (columns.includes(name) ||
+        (include?.includes(name) ?? false) ||
+        (elements?.some((element) => element.column === name) ?? false))
     );
   }
-  const definition = object.definition;
-  const target = definition.references;
+  const { columns, exclusion, references } = object.definition;
   if (
-    target !== undefined &&
-    identityKey({ kind: "table", ...target.parent }) === table &&
-    target.columns.includes(name)
+    references !== undefined &&
+    identityKey({ kind: "table", ...references.parent }) ===
+      identityKey({ kind: "table", ...parent }) &&
+    references.columns.includes(name)
   ) {
     return true;
   }
   return (
-    own &&
-    (definition.columns.includes(name) ||
-      (definition.exclusion?.some(
-        (element) => element.column === name || mentions(element.expression, name),
-      ) ??
-        false) ||
-      mentions(definition.expression, name))
+    onTableOf(object, column) &&
+    (columns.includes(name) || (exclusion?.some((element) => element.column === name) ?? false))
   );
 }
 
+/** Whether an expression or a predicate of the object names the column. */
+function mentioned(object: IndexObject | ConstraintObject, column: ColumnObject): boolean {
+  if (!onTableOf(object, column)) return false;
+  const texts =
+    object.kind === "index"
+      ? [
+          object.definition.expression,
+          object.definition.predicate,
+          ...(object.definition.elements ?? []).map((element) => element.expression),
+        ]
+      : [
+          object.definition.expression,
+          ...(object.definition.exclusion ?? []).map((element) => element.expression),
+        ];
+  return texts.some((text) => mentions(text, column.identity.name));
+}
+
+/** The field of `extract(<field> from ...)`, which is a keyword and not a column. */
+const EXTRACT_FIELD = /(\bextract\s*\(\s*)(?:"(?:[^"]|"")*"|[a-z_]+)(?=\s+from\b)/gi;
+
 /**
  * Whether SQL text names the column. A function of the same name, a cast to a type
- * of that name, and the body of a string are not the column.
+ * of that name, the body of a string, and the field of `extract` are not the column.
  */
 function mentions(sql: string | undefined, column: string): boolean {
   if (sql === undefined) return false;
-  if (sqlIdentifiers(sql).some((item) => item.quoted && item.text === column)) return true;
-  if (!/^[a-z_][a-z0-9_$]*$/.test(column)) return false;
+  const text = sql.replace(EXTRACT_FIELD, "$1");
+  if (sqlIdentifiers(text).some((item) => item.quoted && item.text === column)) return true;
+  // PostgreSQL takes a letter outside ASCII in an unquoted name.
+  if (!/^[a-z_\u0080-\uffff][a-z0-9_$\u0080-\uffff]*$/.test(column)) return false;
   const name = column.replaceAll("$", "\\$");
-  const bare = new RegExp(`(?<![\\w$]|::\\s*|\\bas\\s+)${name}(?![\\w$]|\\s*\\()`);
-  return bare.test(foldSqlWords(sql, { mask: true }));
+  const part = "[\\w$\\u0080-\\uffff]";
+  const bare = new RegExp(`(?<!${part}|::\\s*|\\bas\\s+)${name}(?!${part}|\\s*\\()`);
+  return bare.test(foldSqlWords(text, { mask: true }));
 }

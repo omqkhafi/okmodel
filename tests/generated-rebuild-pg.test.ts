@@ -227,6 +227,88 @@ for (const how of ["migrate", "push"] as const) {
   );
 }
 
+/**
+ * A generated column named like the field of `extract`, and objects that read a
+ * rebuilt column only in SQL text.
+ */
+function worded(offset: number): string {
+  return `const pages = table("pages", {
+  id: t.integer().primaryKey(),
+  at: t.timestamp(),
+  year: t.integer().generated((c) => sql\`\${c.id} + ${offset}\`),
+  prénom: t.integer().generated((c) => sql\`\${c.id} + ${offset}\`),
+}, {
+  indexes: (c) => [
+    index(sql\`(extract(year from \${c.at}))\`).name("ex_idx"),
+    index(sql\`abs(\${c.year})\`).name("year_abs_idx"),
+    index(c.at).where(sql\`\${c.year} > 0\`).name("year_partial_idx"),
+    index(c.id).where(sql\`prénom > 0\`).name("bare_partial_idx"),
+  ],
+  checks: {
+    year_positive: (c) => sql\`\${c.year} > 0\`,
+    bare_positive: () => sql\`year > 0\`,
+    accent_positive: () => sql\`prénom > 0\`,
+  },
+});
+export default schema({ tables: [pages] });`;
+}
+
+for (const how of ["migrate", "push"] as const) {
+  postgresTest(
+    gate,
+    `${how}: what reads the column only in SQL text is dropped and created, and an extract field is not the column`,
+    async () => {
+      await withProject(async (project) => {
+        const ship = async (tables: string, name: string): Promise<void> => {
+          if (how === "push") {
+            await project.run(tables, "push");
+            return;
+          }
+          await project.run(tables, "generate", name);
+          await project.run(tables, "migrate", "apply");
+        };
+        const built = async () =>
+          (
+            await project.query(`
+              select c.relname::text as name from pg_index i join pg_class c on c.oid = i.indexrelid
+                where i.indrelid = 'pages'::regclass and i.indisvalid and not i.indisprimary
+              union all select conname from pg_constraint
+                where conrelid = 'pages'::regclass and contype = 'c' and convalidated
+              order by 1`)
+          ).map((row) => row.name);
+        const all = [
+          "bare_partial_idx",
+          "ex_idx",
+          "pages_accent_positive_check",
+          "pages_bare_positive_check",
+          "pages_year_positive_check",
+          "year_abs_idx",
+          "year_partial_idx",
+        ];
+        await ship(worded(1), "init");
+        expect(await built()).toEqual(all);
+        await project.query("insert into pages (id, at) values (1, '2026-01-01')");
+        await ship(worded(2), "moved");
+        if (how === "migrate") {
+          const text = project.latest();
+          // `ex_idx` reads `at`, not the column named like the field.
+          expect(text).not.toContain("ex_idx");
+          if (project.major < 17) {
+            expect(text).toContain(`drop index concurrently "public"."year_abs_idx"`);
+            expect(text.indexOf(`"year_abs_idx"`)).toBeLessThan(text.indexOf(`drop column "year"`));
+          }
+          await project.run(worded(2), "migrate", "verify");
+        }
+        expect(await built()).toEqual(all);
+        const [row] = await project.query(`select year, "prénom" as accent from pages`);
+        expect(row).toEqual({ year: 3, accent: 3 });
+        expect(await project.run(worded(2), "check")).toContain("ok");
+      });
+    },
+    180_000,
+  );
+}
+
 postgresTest(
   gate,
   "dropping a plain column still raises OKM1512 and OKM1898",

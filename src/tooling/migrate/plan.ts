@@ -872,8 +872,10 @@ export function planMigration(
       // A different name can be built first. The old index stays until that
       // build finishes, so the swap is not a blocking rebuild. A same-name
       // change still drops first: Postgres will not create the name twice.
+      // An index that reads a rebuilt column goes before the statement that drops the column.
       if (
         onExistingTable &&
+        !rebuilt.replaced.has(key) &&
         !readsDroppedColumn(object, dropKeys, beforeBy) &&
         deferIndexDrop(object, createKeys, afterBy)
       ) {
