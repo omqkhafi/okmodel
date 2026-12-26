@@ -210,10 +210,10 @@ function attachInto(
  * table that becomes that partition. One it changes gets its index built
  * concurrently first, then replaces the old key, so the attach adopts it.
  *
- * Each foreign key, check, and exclusion constraint `conversionCovers` names is added to the new
- * parent before the attach, which adopts the one the first partition already has, so its stored rows
- * are not checked again. A foreign key that is new or changed is first added to the plain table
- * `not valid` and validated while writes go on. A foreign key to the table itself is dropped and added on the parent instead: Postgres cannot
+ * Each constraint `conversionCovers` names is put on the new parent before the attach, which adopts
+ * the one the first partition already has, so its stored rows are not checked again. A foreign key
+ * that is new or changed is first added to the plain table `not valid` and validated while writes go
+ * on. A foreign key to the table itself is dropped and added on the parent instead: Postgres cannot
  * point the old one at the parent, so the attach checks the rows.
  *
  * The first transactional statement after the index builds that creates the
@@ -353,20 +353,11 @@ export function conversionStatements(
     qualify(schema, temp),
   );
   steps.push(mark({ sql: created, kind: "create-table", lock: ACCESS }));
-  // The primary key is in `create table`. A unique constraint the plan creates is its own step.
-  for (const constraint of held) {
-    const next = declared.get(constraint.identity.name);
-    if (next?.definition.constraintKind !== "unique") continue;
-    const sql = createObjectSql(next, schema)?.replace(
-      qualify(schema, name),
-      qualify(schema, temp),
-    );
-    if (sql !== undefined) steps.push({ sql, kind: "add-constraint", lock: ACCESS });
-  }
   // Foreign keys last: one to the table itself needs its key on the parent.
   const foreign = (constraint: ConstraintObject): number =>
     constraint.definition.constraintKind === "foreignKey" ? 1 : 0;
   for (const next of [...covered].sort((left, right) => foreign(left) - foreign(right))) {
+    if (next.definition.constraintKind === "primaryKey") continue; // In `create table`.
     const written = createObjectSql(next, schema);
     if (written === undefined) continue;
     const own = qualify(schema, name);

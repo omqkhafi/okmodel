@@ -1126,12 +1126,18 @@ export function planMigration(
     return prelude.some((object) => namesCreated(sql, object, request.after.objects, schema));
   });
   steps.splice(named === -1 ? steps.length : named, 0, ...preludeSteps);
+  const converted = new Set(converts.map((change) => change.table.identity.name));
   const addPart = (
     object: ColumnObject | ConstraintObject,
     parent: string | undefined,
     tableIsNew: boolean,
   ): void => {
-    if (!tableIsNew && parent !== undefined && hasTable(renamed, parent)) {
+    // A table this plan converts is partitioned by now, and takes no key on a concurrent index.
+    const partitionedKey =
+      object.kind === "constraint" &&
+      object.definition.constraintKind === "unique" &&
+      converted.has(object.identity.parent.name);
+    if (!tableIsNew && !partitionedKey && parent !== undefined && hasTable(renamed, parent)) {
       const temp = swaps.built.get(identityKey(object.identity));
       const safe =
         temp !== undefined && object.kind === "constraint"

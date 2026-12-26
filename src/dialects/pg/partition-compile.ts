@@ -581,11 +581,13 @@ function insideChanges(
 }
 
 /**
- * Names the foreign keys, checks, and exclusion constraints a conversion puts on the new parent.
+ * Names the constraints a conversion puts on the new parent. The plan creates none of them again.
  *
- * It takes what the plain table can already hold: a check or an exclusion on its columns, and a
- * foreign key whose columns and referenced key exist. A check is taken only when it is unchanged.
- * The plan refuses a foreign key this leaves out, and adds anything else after the conversion.
+ * The primary key is always one: `create table` writes it. A `unique` is one when the plain table
+ * has it, changed or not. The rest is what the plain table can already hold: a check or an
+ * exclusion on its columns, and a foreign key whose columns and referenced key exist. A check is
+ * taken only when it is unchanged. The plan refuses a foreign key this leaves out, and adds
+ * anything else after the conversion.
  *
  * @param table - SQL table name
  * @param after - Catalog the declaration compiled
@@ -615,16 +617,20 @@ export function conversionCovers(
     const { constraintKind, columns, references } = object.definition;
     const name = object.identity.name;
     const takes =
-      constraintKind === "check"
-        ? held.has(name) && !changed.has(name)
-        : constraintKind === "exclusion"
-          ? columns.every((column) => stored.has(column))
-          : constraintKind === "foreignKey" &&
-            references !== undefined &&
-            columns.every((column) => stored.has(column)) &&
-            (pointsAtItself(object)
-              ? keyOn(after, table, references.columns, held)
-              : keyOn(before, references.parent.name, references.columns));
+      constraintKind === "primaryKey"
+        ? true
+        : constraintKind === "unique"
+          ? held.has(name)
+          : constraintKind === "check"
+            ? held.has(name) && !changed.has(name)
+            : constraintKind === "exclusion"
+              ? columns.every((column) => stored.has(column))
+              : constraintKind === "foreignKey" &&
+                references !== undefined &&
+                columns.every((column) => stored.has(column)) &&
+                (pointsAtItself(object)
+                  ? keyOn(after, table, references.columns, held)
+                  : keyOn(before, references.parent.name, references.columns));
     if (takes) names.push(name);
   }
   return names;

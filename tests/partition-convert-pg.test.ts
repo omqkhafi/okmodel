@@ -463,6 +463,77 @@ postgresTest(
   240_000,
 );
 
+/** The second schema changes both keys and adds a third in the migration that partitions. */
+function rekeyed(partitioned: boolean): string {
+  const extra = partitioned ? `, "occurredAt"` : "";
+  return `import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
+
+const users = table("users", { id: t.integer().primaryKey() });
+
+const events = table(
+  "events",
+  {
+    id: t.integer(),
+    occurredAt: t.timestamptz(),
+    userId: t.integer().references("users"),
+    email: t.text(),
+    body: t.text(),
+  },
+  {
+    primaryKey: ["id"${extra}],
+    unique: {
+      events_email_key: ["email"${extra}],
+      ${partitioned ? `events_body_key: ["body", "occurredAt"],` : ""}
+    },
+    ${partitioned ? `partition: ${month},` : ""}
+  },
+);
+
+export default schema({ tables: [users, events] });
+`;
+}
+
+postgresTest(
+  gate,
+  "a conversion that changes and adds keys creates each key and the foreign key once",
+  async () => {
+    const database = await createIsolatedDatabase();
+    try {
+      await withLoopProject(database.url, rekeyed(false), async (project) => {
+        const ok = async (...argv: string[]): Promise<string> => {
+          const ran = await project.run(...argv);
+          if (ran.status !== 0) throw new Error(`okm ${argv.join(" ")}\n${ran.out}`);
+          return ran.out;
+        };
+        await ok("generate", "init");
+        await ok("migrate", "apply");
+        await seedRows(database.url, [
+          `insert into users values (1)`,
+          `insert into events (id, "occurredAt", "userId", email, body) values (1, '${JANUARY}', 1, 'a@x', 'one')`,
+        ]);
+        const before = await scalar(database.url, DIGEST);
+        project.write(rekeyed(true));
+        await ok("generate", "--ack", "OKM1528=each body is written once");
+        await ok("migrate", "apply");
+        expect(await scalar(database.url, DIGEST)).toBe(before);
+        await ok("check");
+        await ok("migrate", "verify");
+        expect(await ok("generate")).toContain("no changes");
+        expect(
+          await scalar(
+            database.url,
+            `select string_agg(conname, ',' order by conname) from pg_constraint where conrelid = 'events'::regclass and conparentid = 0 and contype in ('p', 'u', 'f')`,
+          ),
+        ).toBe("events_body_key,events_email_key,events_pkey,events_userId_fkey");
+      });
+    } finally {
+      await database.close();
+    }
+  },
+  240_000,
+);
+
 postgresTest(
   gate,
   "a conversion whose new foreign key needs a table the same migration creates is refused by generate",
