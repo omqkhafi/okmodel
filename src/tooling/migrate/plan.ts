@@ -99,6 +99,7 @@ import {
   type SafeStep,
 } from "./safe.js";
 import { planKeySwaps } from "./key-swap.js";
+import { rebuildDependents, rebuildsGenerated } from "./generated-rebuild.js";
 import {
   assertGeneratedSwap,
   generatedColumnChange,
@@ -440,6 +441,7 @@ export function planMigration(
   const roleAlters = new Set<PolicyObject>();
   const deferrable: ConstraintObject[] = [];
   const ungenerate: { readonly before: ColumnObject; readonly after: ColumnObject }[] = [];
+  const rebuilds: { readonly before: ColumnObject; readonly after: ColumnObject }[] = [];
   const enforcement: { readonly before: ConstraintObject; readonly after: ConstraintObject }[] = [];
   const storageReplaces: { readonly before: IndexObject; readonly after: IndexObject }[] = [];
   const attaches: {
@@ -611,6 +613,9 @@ export function planMigration(
       continue;
     }
     if (previous.kind === "column" && item.object.kind === "column") {
+      if (rebuildsGenerated(previous, item.object)) {
+        rebuilds.push({ before: previous, after: item.object });
+      }
       const change = generatedColumnChange(previous, item.object);
       if (change === "ungenerate") {
         ungenerate.push({ before: previous, after: item.object });
@@ -629,7 +634,19 @@ export function planMigration(
     createKeys.add(item.key);
   }
 
-  const keptNames = pairSameShape(beforeBy, afterBy, dropKeys, createKeys);
+  // Before names are paired: an index that leaves with its column cannot be renamed.
+  const rebuilt = rebuildDependents(
+    rebuilds.map((change) => change.after),
+    beforeBy,
+    afterBy,
+    dropKeys,
+    createKeys,
+  );
+  const keptNames = pairSameShape(beforeBy, afterBy, dropKeys, createKeys, rebuilt.replaced);
+  const rebuiltKeys = new Set(rebuilds.map((change) => identityKey(change.after.identity)));
+  // A change in place would name an object the plan creates again.
+  const replaced = (object: CatalogObject): boolean =>
+    rebuilt.replaced.has(identityKey(object.identity));
   const authored =
     request.authored === undefined
       ? undefined
@@ -761,7 +778,13 @@ export function planMigration(
   steps.push(...keptNames.map((item) => renameShapeStep(item, schema, dialect)));
   steps.push(...enumAddSteps(enums, schema, dialect));
   steps.push(...domainCheckSteps(beforeBy, afterBy, schema, dialect));
-  steps.push(...enforcementSteps(enforcement, homeOf, request.postgres));
+  steps.push(
+    ...enforcementSteps(
+      enforcement.filter((change) => !replaced(change.after)),
+      homeOf,
+      request.postgres,
+    ),
+  );
   steps.push(
     ...expandBackfills(
       picklists,
@@ -801,7 +824,9 @@ export function planMigration(
   // `SET EXPRESSION` waits for the columns the new expression reads, and the columns only the
   // old one reads wait for it.
   const rewrites = alters.filter(rewritesExpression);
-  const rewritten = new Set(rewrites.map((change) => change.after.identity.parent.name));
+  const rewritten = new Set(
+    [...rewrites, ...rebuilds].map((change) => change.after.identity.parent.name),
+  );
   const lateColumnDrops: PlanStep[] = [];
   // A policy that is altered still calls its old functions until the alter runs. Then the
   // functions, what they read, and their types leave after the policies are replaced.
@@ -813,6 +838,13 @@ export function planMigration(
     const key = identityKey(object.identity);
     if (!dropKeys.has(key) || deferred.has(key) || covered(object, droppedTables)) return;
     if (object.owner === "ignored" || dropKind(object) === undefined) return;
+    if (rebuilt.removed.has(key)) return;
+    // The column leaves in the statement that adds it again, after every drop here. What the
+    // old expression reads stays until then.
+    if (rebuiltKeys.has(key)) {
+      columnsDroppedLate.push(object);
+      return;
+    }
     if (object.kind === "table") {
       dropsInto(object).push(...take(dialect.lower({ op: "drop-table", object, schema })));
       return;
@@ -840,8 +872,10 @@ export function planMigration(
       // A different name can be built first. The old index stays until that
       // build finishes, so the swap is not a blocking rebuild. A same-name
       // change still drops first: Postgres will not create the name twice.
+      // An index that reads a rebuilt column goes before the statement that drops the column.
       if (
         onExistingTable &&
+        !rebuilt.replaced.has(key) &&
         !readsDroppedColumn(object, dropKeys, beforeBy) &&
         deferIndexDrop(object, createKeys, afterBy)
       ) {
@@ -953,7 +987,12 @@ export function planMigration(
   }
   steps.push(...extensionAlterSteps(beforeBy, afterBy, dropKeys, dialect));
 
-  steps.push(...deferrableSteps(deferrable, homeOf));
+  steps.push(
+    ...deferrableSteps(
+      deferrable.filter((object) => !replaced(object)),
+      homeOf,
+    ),
+  );
   steps.push(
     ...ungenerate.flatMap((change) =>
       ungenerateSteps(change.before, change.after, homeOf, request.columnFills ?? [], types),
@@ -1081,7 +1120,7 @@ export function planMigration(
       ),
     );
   };
-  if (rewrites.length > 0) {
+  if (rewritten.size > 0) {
     for (const object of creationOrder(request.after)) {
       if (object.kind !== "column" || object.definition.generated !== undefined) continue;
       const key = identityKey(object.identity);
@@ -1091,6 +1130,10 @@ export function planMigration(
       addPart(object, parent, false);
     }
     for (const change of rewrites) alterColumn(change);
+    for (const change of rebuilds) {
+      emitted.add(identityKey(change.after.identity));
+      steps.push(...take(dialect.lower({ op: "rebuild-generated", column: change.after, schema })));
+    }
     steps.push(...lateColumnDrops);
   }
   const waiting: (ColumnObject | ConstraintObject)[] = [];
@@ -1348,7 +1391,7 @@ export function planMigration(
       }),
     ),
   );
-  for (const replace of storageReplaces) {
+  for (const replace of storageReplaces.filter((item) => !replaced(item.after))) {
     const home = homeOf(replace.after.identity.parent.name);
     steps.push(...storageReplaceSteps(replace.before, replace.after, home, dialect));
   }
@@ -1998,6 +2041,7 @@ function pairSameShape(
   afterBy: ReadonlyMap<string, CatalogObject>,
   dropKeys: Set<string>,
   createKeys: Set<string>,
+  held: ReadonlySet<string>,
 ): { readonly from: CatalogObject; readonly to: CatalogObject }[] {
   const dropped = [...dropKeys]
     .map((key) => beforeBy.get(key))
@@ -2010,6 +2054,7 @@ function pairSameShape(
   for (const left of dropped) {
     if (left.kind !== "index" && left.kind !== "constraint") continue;
     const leftKey = identityKey(left.identity);
+    if (held.has(leftKey)) continue;
     const hits = created.filter((right) => {
       const key = identityKey(right.identity);
       return key !== leftKey && !used.has(key) && sameShape(left, right);

@@ -8,6 +8,7 @@ import { expect, test } from "bun:test";
 
 import { catalogHash, parseCatalog, serializeCatalog } from "../src/contracts/catalog/document.js";
 import { catalog } from "../src/contracts/catalog/build.js";
+import { classFromStatement, dropsColumn } from "../src/dialects/ddl.js";
 import { roleObject } from "../src/contracts/catalog/privilege.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
@@ -261,4 +262,22 @@ test("a nullable column on an existing table stays expand", () => {
   expect(column?.kind).toBe("add-column");
   expect(column?.class).toBe("expand");
   expect(plan.class).toBe("expand");
+});
+
+test("only a set-generated step may drop a column and add it again", () => {
+  const rebuild = `alter table "public"."pages" drop column "doc", add column "doc" text generated always as (title) stored not null`;
+  expect(dropsColumn(rebuild, "set-generated")).toBe(false);
+  expect(classFromStatement(rebuild, "set-generated")).toBe("expand");
+  for (const kind of [undefined, "raw-sql", "drop-column"] as const) {
+    expect(dropsColumn(rebuild, kind)).toBe(true);
+    expect(classFromStatement(rebuild, kind)).toBe("contract");
+  }
+  for (const other of [
+    `alter table "public"."pages" drop column "note", add column "doc" text generated always as (title) stored`,
+    `alter table "public"."pages" drop column "doc", add column "doc" text default 'generated always as (1) stored'`,
+    `${rebuild}, drop column "note"`,
+  ]) {
+    expect(dropsColumn(other, "set-generated")).toBe(true);
+    expect(classFromStatement(other, "set-generated")).toBe("contract");
+  }
 });

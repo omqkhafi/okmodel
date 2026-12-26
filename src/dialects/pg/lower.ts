@@ -226,6 +226,12 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
         change.column,
         change.schema,
       );
+    case "rebuild-generated":
+      return withObjectComment(
+        rebuildGenerated(change.column, change.schema, types),
+        change.column,
+        change.schema,
+      );
     case "add-constraint":
       return withObjectComment(
         addConstraint(change.constraint, change.schema),
@@ -852,6 +858,20 @@ function addColumn(
     return [{ ...step, weight: "rewrite" }];
   }
   return [step];
+}
+
+/** One statement, so no other session sees the table without the column. */
+function rebuildGenerated(
+  column: ColumnObject,
+  schema: string,
+  types: TypeHome,
+): readonly DdlStep[] {
+  const add = createObjectSql(column, schema, schema, types);
+  if (add === undefined) return [];
+  const table = qualify(schema, column.identity.parent.name);
+  const head = `alter table ${table} `;
+  const sql = `${head}drop column ${quoteIdent(column.identity.name)}, ${add.slice(head.length)}`;
+  return [{ ...ddlStep(sql, "set-generated", "ddl", ACCESS), weight: "rewrite" }];
 }
 
 function addConstraint(constraint: ConstraintObject, schema: string): readonly DdlStep[] {
