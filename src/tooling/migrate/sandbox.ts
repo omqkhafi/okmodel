@@ -10,6 +10,7 @@ import postgres, { type ISql } from "postgres";
 
 import { catalog } from "../../contracts/catalog/build.js";
 import { identityKey } from "../../contracts/catalog/identity-key.js";
+import { rewriteSearchLanguageUses } from "../../contracts/catalog/search-language.js";
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import { isConnectionLost } from "../../contracts/connection.js";
@@ -67,6 +68,16 @@ type CheckMigration = {
   readonly catalog: Catalog;
   readonly steps: readonly PlanStep[];
 };
+
+/** What the catalogs declare, each as `schema\0name`. */
+type Declared = {
+  /** Relations and functions, for a reference a reprint wrote without quotes. */
+  readonly members: ReadonlySet<string>;
+  /** Text search configurations, which SQL also names inside a literal. */
+  readonly configurations: ReadonlySet<string>;
+};
+
+const NONE_DECLARED: Declared = { members: new Set(), configurations: new Set() };
 
 /** Installed extension version against the version the catalog pins. */
 type ExtensionMismatch = {
@@ -144,7 +155,7 @@ export async function replayCheckHistory(
   let stop: ReplayStop | undefined;
   const logical = config.namespace ?? "public";
   const historyOutside = historyNamespaces(history, logical);
-  const members = declaredNames(history.map((migration) => migration.catalog));
+  const names = declaredNames(history.map((migration) => migration.catalog));
   await inCheckTransaction(url, scratch, config, allowPooler, async (sql) => {
     const connection = driverOf(sql);
     await assertUuidV7Available(connection, history);
@@ -164,7 +175,7 @@ export async function replayCheckHistory(
         session,
         skips,
         historyOutside,
-        members,
+        names,
       );
       await restoreSession(sql, session);
       const runner = catalogQuery(sql);
@@ -183,7 +194,7 @@ export async function replayCheckHistory(
       // stores them so a non-canonical author spelling is not OKM1547 when
       // generate is empty (B-37, D128). The live catalog is sealed too: author
       // SQL stores the first printer pass, and that pass is not always stable.
-      const stored = retargetStoredText(migration.catalog, scratch, logical, members);
+      const stored = retargetStoredText(migration.catalog, scratch, logical, names);
       const sealed = withoutEventTriggers(await sealAuthored(runner, stored, logical));
       const sealedLive = await sealStoredChecks(runner, live);
       // A comment the previous snapshot did not record is unmanaged (D345).
@@ -298,7 +309,7 @@ export async function proveCheckSnapshot(
     return introspectReplay(sql, provided, logical, config, session, head.catalog, true);
   });
   const historyOutside = historyNamespaces(history, logical);
-  const members = declaredNames(history.map((migration) => migration.catalog));
+  const names = declaredNames(history.map((migration) => migration.catalog));
   const again = await inCheckTransaction(url, replayed, config, allowPooler, async (sql) => {
     const connection = driverOf(sql);
     await assertUuidV7Available(connection, history);
@@ -314,7 +325,7 @@ export async function proveCheckSnapshot(
         session,
         [],
         historyOutside,
-        members,
+        names,
       );
     }
     await restoreSession(sql, session);
@@ -328,13 +339,14 @@ export async function proveCheckSnapshot(
  *
  * `source` defaults to `public`. A foreign key aimed at another schema is
  * left in place. `CREATE EXTENSION … SCHEMA` names the schema without a
- * trailing dot, so that clause is retargeted too. Only identifiers change:
- * the same text inside a string literal or a comment stays as written.
+ * trailing dot, so that clause is retargeted too. Identifiers change, and so
+ * does the schema in a literal that names a sequence in `nextval()` or a declared
+ * text search configuration. Any other string literal or comment stays as written.
  *
  * @param steps - Plan steps
  * @param schema - Scratch schema
  * @param source - Schema the statements currently name
- * @param members - {@link declaredNames}, for a reference a reprint wrote without quotes
+ * @param names - {@link declaredNames} of the catalogs
  * @returns The same steps, aimed at `schema`
  */
 export function retargetSteps(
@@ -342,9 +354,9 @@ export function retargetSteps(
   schema: string,
   source = "public",
   routines: ReadonlyMap<string, string> = new Map(),
-  members: ReadonlySet<string> = new Set(),
+  names: Declared = NONE_DECLARED,
 ): readonly PlanStep[] {
-  const retarget = (sql: string): string => retargetText(sql, schema, source, routines, members);
+  const retarget = (sql: string): string => retargetText(sql, schema, source, routines, names);
   return steps.map((step) => ({
     ...step,
     sql: retarget(step.sql),
@@ -373,7 +385,7 @@ function retargetText(
   schema: string,
   source: string,
   routines: ReadonlyMap<string, string>,
-  members: ReadonlySet<string>,
+  names: Declared,
   bare = POLICY_STATEMENT.test(sql),
 ): string {
   const scratches = new Map([[source, schema], ...routines]);
@@ -385,16 +397,25 @@ function retargetText(
       `nextval('${scratch}.`,
     );
   }
+  for (const configuration of names.configurations) {
+    const [namespace = "", name = ""] = configuration.split("\u0000");
+    const scratch = scratches.get(namespace);
+    if (scratch === undefined) continue;
+    next = rewriteSearchLanguageUses(next, name, (literal, named) =>
+      named === namespace ? literal.replace(namespace, scratch) : literal,
+    );
+  }
   // Postgres reprints `"app"."n"` as `app.n`, and a generated view or policy carries that text.
   return renameQualifiers(next, (named, name) => {
-    const scratch = members.has(`${named}\u0000${name}`) ? scratches.get(named) : undefined;
+    const scratch = names.members.has(`${named}\u0000${name}`) ? scratches.get(named) : undefined;
     return scratch === undefined ? undefined : quoteIdent(scratch);
   });
 }
 
-/** Every `schema\0name` of a relation or function that `catalogs` declare. */
-function declaredNames(catalogs: readonly Catalog[]): ReadonlySet<string> {
-  const names = new Set<string>();
+/** The {@link Declared} names of `catalogs`. */
+function declaredNames(catalogs: readonly Catalog[]): Declared {
+  const members = new Set<string>();
+  const configurations = new Set<string>();
   for (const source of catalogs) {
     for (const object of source.objects) {
       if (
@@ -402,15 +423,18 @@ function declaredNames(catalogs: readonly Catalog[]): ReadonlySet<string> {
         object.kind !== "view" &&
         object.kind !== "materializedView" &&
         object.kind !== "function" &&
-        object.kind !== "sequence"
+        object.kind !== "sequence" &&
+        object.kind !== "searchLanguage"
       ) {
         continue;
       }
       const { namespace, name } = object.identity;
-      if (namespace.form === "static") names.add(`${namespace.name}\u0000${name}`);
+      if (namespace.form !== "static") continue;
+      const found = object.kind === "searchLanguage" ? configurations : members;
+      found.add(`${namespace.name}\u0000${name}`);
     }
   }
-  return names;
+  return { members, configurations };
 }
 
 /**
@@ -432,7 +456,7 @@ function retargetStoredText(
   source: Catalog,
   scratch: string,
   logical: string,
-  members: ReadonlySet<string>,
+  names: Declared,
 ): Catalog {
   const routines = scratchRoutineSchemas(source, scratch, logical);
   let changed = false;
@@ -449,18 +473,18 @@ function retargetStoredText(
       return { ...object, definition: { ...object.definition, body } } as CatalogObject;
     }
     if (object.kind === "trigger" && object.definition.when !== undefined) {
-      const when = retargetText(object.definition.when, scratch, logical, routines, members, true);
+      const when = retargetText(object.definition.when, scratch, logical, routines, names, true);
       if (when === object.definition.when) return object;
       changed = true;
       return { ...object, definition: { ...object.definition, when } };
     }
     if (object.kind !== "policy") return object;
     const { expression, check } = object.definition;
-    const nextExpression = retargetText(expression, scratch, logical, routines, members, true);
+    const nextExpression = retargetText(expression, scratch, logical, routines, names, true);
     const nextCheck =
       check === undefined
         ? undefined
-        : retargetText(check, scratch, logical, routines, members, true);
+        : retargetText(check, scratch, logical, routines, names, true);
     if (nextExpression === expression && nextCheck === check) return object;
     changed = true;
     return {
@@ -748,7 +772,7 @@ async function replayMigration(
   session: Session,
   skips: string[],
   historyOutside: ReadonlySet<string>,
-  members: ReadonlySet<string>,
+  names: Declared,
 ): Promise<void> {
   const logical = config.namespace ?? "public";
   const routines = new Map(scratchRoutineSchemas(migration.catalog, scratch, logical));
@@ -762,7 +786,7 @@ async function replayMigration(
     config.roles === undefined ? undefined : config.roles.migration.name,
     {
       ...migration,
-      steps: retargetSteps(migration.steps, scratch, logical, routines, members),
+      steps: retargetSteps(migration.steps, scratch, logical, routines, names),
     },
     session,
     skips,
@@ -1083,9 +1107,9 @@ async function declaredSchemas(
 /**
  * A routine body with the declared schema names back.
  *
- * {@link retargetSteps} renames a quoted schema in a body and a `nextval()` literal. The
- * scratch names are random, so each form of them is the replay's own. A table in another
- * namespace was replayed into `<scratch>_<namespace>`.
+ * {@link retargetSteps} renames a quoted schema in a body, a `nextval()` literal, and the
+ * literal of a text search configuration. The scratch names are random, so each form of them
+ * is the replay's own. A table in another namespace was replayed into `<scratch>_<namespace>`.
  *
  * @param body - Body read from the scratch schema
  * @param concrete - Scratch schema name
@@ -1096,7 +1120,8 @@ function declaredBody(body: string, concrete: string, logical: string): string {
     .replaceAll(quoteIdent(concrete), quoteIdent(logical))
     .replaceAll(`"${concrete}_`, '"')
     .replaceAll(`nextval('${concrete}.`, `nextval('${logical}.`)
-    .replaceAll(`nextval('${concrete}_`, "nextval('");
+    .replaceAll(`nextval('${concrete}_`, "nextval('")
+    .replaceAll(`'${concrete}.`, `'${logical}.`);
 }
 
 /**

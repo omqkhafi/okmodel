@@ -214,6 +214,99 @@ for (const namespace of ["public", "app"]) {
   );
 }
 
+/**
+ * `oke_ar_en` named with its schema in a stored generated column, an expression index, a check,
+ * a view and a policy, beside a text default that holds the same characters.
+ */
+function namedWithSchema(namespace: string, mapping: string): string {
+  const name = `${namespace}.oke_ar_en`;
+  return `import { index, schema, sql, table, t } from "okmodel/pg";
+import { fn } from "okmodel/fn";
+import { searchLanguage } from "okmodel/pg/search";
+import { view } from "okmodel/view";
+
+export const language = searchLanguage("oke_ar_en", { copy: "arabic", mapping: ${mapping} });
+
+const pages = table(
+  "pages",
+  {
+    id: t.identity(),
+    title: t.text(),
+    kept: t.text().default("public.oke_ar_en"),
+    doc: t.tsvector().generated((c) => sql\`setweight(to_tsvector('${name}'::regconfig, coalesce(\${c.title}, '')), 'A')\`),
+  },
+  {
+    indexes: (c) => [
+      index(c.doc).using("gin"),
+      index(sql\`to_tsvector('${name}'::regconfig, \${c.title})\`).using("gin"),
+    ],
+    checks: { words: () => sql\`to_tsvector('${name}', title) is not null\` },
+    policies: () => ({
+      seen: { for: "select", to: ["public"], using: sql\`to_tsvector('${name}', title) is not null\` },
+    }),
+  },
+);
+
+const words = view("words", { tables: [pages] }, (q) =>
+  q.sql({
+    columns: [
+      { name: "id", type: t.bigint().nullable() },
+      { name: "doc", type: t.tsvector().nullable() },
+    ],
+    query: sql\`select id, to_tsvector('${name}', title) as doc from pages\`,
+  }),
+);
+
+const stem = fn("stem", {
+  returns: t.tsvector(),
+  language: "sql",
+  volatility: "stable",
+  body: sql\`select to_tsvector('"${namespace}"."oke_ar_en"'::regconfig, 'licenses') || to_tsvector('${name}', 'terms')\`,
+});
+
+export default schema({ tables: [pages], functions: [stem], views: [words], searchLanguages: [language] });
+`;
+}
+
+for (const namespace of ["public", "app"]) {
+  const config = namespace === "public" ? undefined : `namespace: "${namespace}"`;
+  postgresTest(
+    gate,
+    `verify replays a configuration named with its schema in ${namespace}`,
+    async () => {
+      await withDatabase(namedWithSchema(namespace, BEFORE), config, async (context) => {
+        const { run, rows, project } = context;
+        const kept = async (): Promise<unknown> => {
+          await rows(`insert into ${namespace}.pages (title) values ('Licenses')`);
+          const [row] = await rows(`select kept from ${namespace}.pages limit 1`);
+          await rows(`delete from ${namespace}.pages`);
+          return row?.["kept"];
+        };
+        await run("generate", "init");
+        await run("migrate", "verify");
+        await run("migrate", "apply");
+        await run("check");
+        await run("migrate", "verify");
+        expect(await run("push", "--dry-run")).toContain("no changes");
+        expect(await kept()).toBe("public.oke_ar_en");
+
+        project.write(namedWithSchema(namespace, AFTER));
+        // The row probe of `generate` reads `public`: elsewhere the check is acknowledged.
+        await run(
+          "generate",
+          "stem",
+          ...(namespace === "public" ? [] : ["--ack", "OKM1531=mapping change"]),
+        );
+        await run("migrate", "apply");
+        await run("check");
+        await run("migrate", "verify");
+        expect(await kept()).toBe("public.oke_ar_en");
+      });
+    },
+    240_000,
+  );
+}
+
 /** Text that equals a configuration's name, in a default and a partial index predicate. */
 function plainText(mapping: string | undefined): string {
   const declared =

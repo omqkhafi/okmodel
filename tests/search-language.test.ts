@@ -13,11 +13,12 @@ import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { toTsvector } from "../src/dialects/pg/expr/index.js";
 import { sealGenerated } from "../src/dialects/pg/generated-print.js";
-import { standInStatements } from "../src/dialects/pg/search-stand-in.js";
+import { standInStatements, withSearchStandIns } from "../src/dialects/pg/search-stand-in.js";
 import { index, schema, sql, table, t } from "../src/dialects/pg/index.js";
 import { searchLanguage, type SearchLanguageOptions } from "../src/dialects/pg/search-language.js";
-import { formatPlan, planMigration } from "../src/tooling/migrate/plan.js";
+import { formatPlan, planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
 import { emitPull } from "../src/tooling/migrate/pull-emit.js";
+import { retargetSteps } from "../src/tooling/migrate/sandbox.js";
 
 type Mapping = SearchLanguageOptions["mapping"];
 
@@ -243,6 +244,50 @@ test("the stand-in is not a name that plain text holds", () => {
     "select to_tsvector('public.arabic_english', 'public.arabic_english')",
   ]);
   expect(qualified).toBe("select to_tsvector('german', 'public.arabic_english')");
+});
+
+test("a use that names the catalog schema compares the same as a bare one", async () => {
+  const written = async (check: ReturnType<typeof sql>): Promise<Catalog> => {
+    const language = searchLanguage("arabic_english", { copy: "arabic" });
+    const pages = table(
+      "pages",
+      { id: t.identity(), title: t.text(), kept: t.text().default("public.arabic_english") },
+      { checks: { words: () => check } },
+    );
+    const built = schema({ tables: [pages], searchLanguages: [language] }).catalog;
+    return withSearchStandIns(built, (source) => Promise.resolve(source));
+  };
+  const bare = await written(sql`to_tsvector('arabic_english', title) is not null`);
+  for (const check of [
+    sql`to_tsvector('public.arabic_english', title) is not null`,
+    sql`to_tsvector('"public"."arabic_english"', title) is not null`,
+  ]) {
+    expect(await written(check)).toEqual(bare);
+  }
+  expect(JSON.stringify(bare)).toContain("public.arabic_english");
+  const other = await written(sql`to_tsvector('other.arabic_english', title) is not null`);
+  expect(JSON.stringify(other)).toContain("to_tsvector('other.arabic_english', title)");
+});
+
+test("the verify replay retargets the schema of a configuration literal", () => {
+  const step: PlanStep = {
+    sql: [
+      "select to_tsvector('app.x', 'app.x'), 'app.x'::regconfig",
+      `'"app"."x"'::regconfig, 'app.y'::regconfig, 'other.x'::regconfig, 'x'::regconfig`,
+    ].join(", "),
+    class: "expand",
+    action: "ddl",
+    lock: "AccessShareLock",
+    transactional: true,
+  };
+  const names = { members: new Set<string>(), configurations: new Set(["app\u0000x"]) };
+  const [moved] = retargetSteps([step], "scratch", "app", new Map(), names);
+  expect(moved?.sql).toBe(
+    [
+      "select to_tsvector('scratch.x', 'app.x'), 'scratch.x'::regconfig",
+      `'"scratch"."x"'::regconfig, 'app.y'::regconfig, 'other.x'::regconfig, 'x'::regconfig`,
+    ].join(", "),
+  );
 });
 
 test("a value the schema does not list is refused when the catalog is printed", () => {

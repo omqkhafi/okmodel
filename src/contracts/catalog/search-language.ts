@@ -184,6 +184,27 @@ function literalOf(name: string): string {
   return `'(?:(?:[a-z_][a-z0-9_$]*|"(?:[^"]|"")+")\\.)?(?:${name}|"${name}")'`;
 }
 
+/**
+ * Rewrites the literal of each use of the configuration as one. Plain text stays as written.
+ *
+ * @param text - SQL text
+ * @param name - Configuration name, `[a-z_][a-z0-9_]*`
+ * @param rewrite - Given the literal and the schema it names, if any, returns its new text
+ * @returns `text` with each literal of a use rewritten
+ */
+export function rewriteSearchLanguageUses(
+  text: string,
+  name: string,
+  rewrite: (literal: string, schema: string | undefined) => string,
+): string {
+  return text.replace(searchLanguageUses(name), (use) =>
+    use.replace(searchLanguageLiteral(name), (literal) => {
+      const [, bare, quoted] = /^'(?:([a-z_][a-z0-9_$]*)|"((?:[^"]|"")+)")\./.exec(literal) ?? [];
+      return rewrite(literal, bare ?? quoted?.replaceAll('""', '"'));
+    }),
+  );
+}
+
 /** `regconfig`, with or without `pg_catalog`, quoted or not. */
 const REGCONFIG = `(?:(?:pg_catalog|"pg_catalog")\\s*\\.\\s*)?(?:regconfig\\b|"regconfig")`;
 

@@ -8,28 +8,33 @@
 
 import {
   holdsSearchLanguageLiteral,
+  rewriteSearchLanguageUses,
   searchLanguageLiteral,
-  searchLanguageUses,
 } from "../../contracts/catalog/search-language.js";
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 
 /** Configurations every supported major ships. */
 const SHIPPED = ["french", "german", "italian", "spanish", "dutch", "swedish", "danish", "finnish"];
 
-/** One swap: the declared name and the shipped name that stands for it. */
-type Swap = readonly [declared: string, shipped: string];
+/** The declared name, the shipped name that stands for it, and the schema it is declared in. */
+type Swap = {
+  readonly declared: string;
+  readonly shipped: string;
+  readonly schema: string | undefined;
+};
 
 function swapsOf(source: Catalog): readonly Swap[] {
   const declared = source.objects.flatMap((object) =>
-    object.kind === "searchLanguage" ? [object.identity.name] : [],
+    object.kind === "searchLanguage" ? [object.identity] : [],
   );
   if (declared.length === 0) return [];
   const free = SHIPPED.filter(
     (name) => !source.objects.some((object) => holdsSearchLanguageLiteral(object.definition, name)),
   );
-  return declared.flatMap((name, index) => {
+  return declared.flatMap(({ name, namespace }, index) => {
     const shipped = free[index];
-    return shipped === undefined ? [] : [[name, shipped] as const];
+    const schema = namespace.form === "static" ? namespace.name : undefined;
+    return shipped === undefined ? [] : [{ declared: name, shipped, schema }];
   });
 }
 
@@ -50,25 +55,25 @@ function rewrite<T>(value: T, text: (source: string) => string): T {
 }
 
 /**
- * A literal with a schema comes back without it, so it is swapped only where it is used as a
- * configuration. A bare one is swapped anywhere, since it comes back as it was.
+ * A use that names the catalog schema loses it, so both spellings reprint and compare the same.
+ * One that names another schema is another configuration. A bare literal is swapped anywhere,
+ * since it comes back as it was.
  */
 function swapText(swaps: readonly Swap[]): (source: string) => string {
   return (source) =>
-    swaps.reduce((text, [declared, shipped]) => {
+    swaps.reduce((text, { declared, shipped, schema }) => {
       const stand = `'${shipped}'`;
-      return text
-        .replace(searchLanguageUses(declared), (use) =>
-          use.replace(searchLanguageLiteral(declared), stand),
-        )
-        .replaceAll(`'${declared}'`, stand);
+      return rewriteSearchLanguageUses(text, declared, (literal, named) =>
+        named === undefined || named === schema ? stand : literal,
+      ).replaceAll(`'${declared}'`, stand);
     }, source);
 }
 
 function restoreText(swaps: readonly Swap[]): (source: string) => string {
   return (source) =>
     swaps.reduce(
-      (text, [declared, shipped]) => text.replace(searchLanguageLiteral(shipped), `'${declared}'`),
+      (text, { declared, shipped }) =>
+        text.replace(searchLanguageLiteral(shipped), `'${declared}'`),
       source,
     );
 }
@@ -88,7 +93,9 @@ function definitions(source: Catalog, text: (value: string) => string): Catalog 
 /**
  * Runs a reprint with each declared configuration stood in for.
  *
- * An object the reprint leaves alone comes back as it was given.
+ * A use that named the catalog schema comes back without it, whether or not the reprint changed
+ * the text. A function the reprint leaves alone comes back as it was given: Postgres stores a
+ * body as written, and a push creates the function from this text.
  *
  * @param source - Catalog to reprint
  * @param reprint - The reprint
@@ -101,8 +108,10 @@ export async function withSearchStandIns(
   const swaps = swapsOf(source);
   if (swaps.length === 0) return reprint(source);
   const swapped = definitions(source, swapText(swaps));
-  const originals = new Map(
-    swapped.objects.map((object, index) => [object, source.objects[index]]),
+  const functions = new Map<CatalogObject, CatalogObject | undefined>(
+    swapped.objects.flatMap((object, index) =>
+      object.kind === "function" ? [[object, source.objects[index]] as const] : [],
+    ),
   );
   const printed = await reprint(swapped);
   const restore = restoreText(swaps);
@@ -110,7 +119,7 @@ export async function withSearchStandIns(
     version: printed.version,
     objects: printed.objects.map(
       (object) =>
-        originals.get(object) ??
+        functions.get(object) ??
         definitions({ version: printed.version, objects: [object] }, restore).objects[0] ??
         object,
     ),
