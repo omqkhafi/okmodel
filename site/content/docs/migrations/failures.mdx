@@ -135,6 +135,9 @@ The table is generated from `STEP_KINDS`, `postgresHasProbe`, and `unitMode`. Do
 | `rename-attribute` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `alter-attribute` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `set-composite-column` | yes | no | rolls back with the history row; the next apply runs the step again | — |
+| `create-search-language` | yes | no | rolls back with the history row; the next apply runs the step again | — |
+| `alter-search-language` | yes | no | rolls back with the history row; the next apply runs the step again | — |
+| `drop-search-language` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `create-extension` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `drop-extension` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `update-extension` | yes | no | rolls back with the history row; the next apply runs the step again | — |
