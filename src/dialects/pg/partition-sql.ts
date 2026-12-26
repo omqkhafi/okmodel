@@ -29,7 +29,13 @@ import {
 } from "./ddl.js";
 import type { TypeHome } from "../ddl.js";
 import { addKeyAction, dropKeyAction, isKey, keyIndexSql, sameKey } from "./key-swap.js";
-import { boundCheck, boundSql, childName } from "./partition-compile.js";
+import {
+  boundCheck,
+  boundSql,
+  childName,
+  conversionCovers,
+  pointsAtItself,
+} from "./partition-compile.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 
 /** One statement the lowering turns into a plan step. */
@@ -43,6 +49,7 @@ export type PartitionStatement = {
 
 const ACCESS = "ACCESS EXCLUSIVE";
 const SHARE_UPDATE = "SHARE UPDATE EXCLUSIVE";
+const SHARE_ROW = "SHARE ROW EXCLUSIVE";
 const CHECK = "okm_partition_bound";
 
 /**
@@ -203,6 +210,12 @@ function attachInto(
  * table that becomes that partition. One it changes gets its index built
  * concurrently first, then replaces the old key, so the attach adopts it.
  *
+ * Each foreign key, check, and exclusion constraint `conversionCovers` names is added to the new
+ * parent before the attach, which adopts the one the first partition already has, so its stored rows
+ * are not checked again. A foreign key that is new or changed is first added to the plain table
+ * `not valid` and validated while writes go on. A foreign key to the table itself is dropped and added on the parent instead: Postgres cannot
+ * point the old one at the parent, so the attach checks the rows.
+ *
  * The first transactional statement after the index builds that creates the
  * parent carries a marker the apply runner counts. Rows outside that partition
  * refuse with OKM1932 and take no lock.
@@ -214,6 +227,7 @@ function attachInto(
  * @param attach - Child the existing rows must fit
  * @param others - Children created empty on the new parent
  * @param typesAt - Where the managed types are
+ * @param changed - Constraints of the table whose definition differs from the plain table's
  * @returns The conversion, with the attach marked blocking
  */
 export function conversionStatements(
@@ -224,6 +238,7 @@ export function conversionStatements(
   attach: PartitionChild,
   others: readonly PartitionChild[],
   typesAt: TypeHome = { schema, names: new Set() },
+  changed: ReadonlySet<string> = new Set(),
 ): readonly PartitionStatement[] {
   const name = table.identity.name;
   const temp = tempName(name);
@@ -248,20 +263,58 @@ export function conversionStatements(
   const declared = new Map(
     constraintsOf(after, name).map((constraint) => [constraint.identity.name, constraint]),
   );
-  const held = constraintsOf(before, name).filter(
-    (constraint) =>
-      constraint.definition.constraintKind !== "check" && declared.has(constraint.identity.name),
+  const held = constraintsOf(before, name).filter((constraint) =>
+    declared.has(constraint.identity.name),
   );
   const swaps = held.flatMap((old) => {
     const next = declared.get(old.identity.name);
     return next === undefined || !isKey(next) || sameKey(old, next) ? [] : [next];
   });
+  const covered = conversionCovers(name, after, before, changed).flatMap(
+    (constraint) => declared.get(constraint) ?? [],
+  );
+  // Gone from the plain table inside the transaction: the new parent gets the declared one.
+  const dropped = held.filter((old) => {
+    const next = declared.get(old.identity.name);
+    return (
+      next !== undefined && !isKey(next) && (changed.has(old.identity.name) || pointsAtItself(next))
+    );
+  });
+  const unchanged = new Set(
+    held.filter((old) => !dropped.includes(old)).map((constraint) => constraint.identity.name),
+  );
+  for (const next of covered) {
+    if (next.definition.constraintKind !== "foreignKey" || pointsAtItself(next)) continue;
+    if (unchanged.has(next.identity.name)) continue;
+    // A key the plain table lacks goes on it first, under the name the first partition keeps.
+    const own = renamed(child, next.identity.name);
+    const add = createObjectSql(next, schema)?.replace(
+      `add constraint ${quoteIdent(next.identity.name)}`,
+      `add constraint ${quoteIdent(own)}`,
+    );
+    if (add === undefined) continue;
+    steps.push({ sql: `${add} not valid`, kind: "add-constraint", lock: SHARE_ROW });
+    steps.push({
+      sql: `alter table ${qualify(schema, name)} validate constraint ${quoteIdent(own)}`,
+      kind: "validate-constraint",
+      lock: SHARE_UPDATE,
+      transactional: false,
+    });
+  }
   for (const key of swaps) {
     steps.push({
       sql: conversionIndexSql(key, schema, renamed(child, key.identity.name)),
       kind: "create-index",
       lock: SHARE_UPDATE,
       transactional: false,
+    });
+  }
+  // Before the key swaps: a foreign key to the table itself depends on a key.
+  for (const constraint of dropped) {
+    steps.push({
+      sql: `alter table ${qualify(schema, name)} drop constraint ${quoteIdent(constraint.identity.name)}`,
+      kind: "drop-constraint",
+      lock: ACCESS,
     });
   }
   for (const index of indexesOf(before, name)) {
@@ -272,6 +325,8 @@ export function conversionStatements(
     });
   }
   for (const constraint of held) {
+    // A check keeps its name: the attach matches it to the parent's by name.
+    if (constraint.definition.constraintKind === "check" || dropped.includes(constraint)) continue;
     if (swaps.some((key) => key.identity.name === constraint.identity.name)) continue;
     steps.push({
       sql: `alter table ${qualify(schema, name)} rename constraint ${quoteIdent(constraint.identity.name)} to ${quoteIdent(renamed(child, constraint.identity.name))}`,
@@ -307,6 +362,19 @@ export function conversionStatements(
       qualify(schema, temp),
     );
     if (sql !== undefined) steps.push({ sql, kind: "add-constraint", lock: ACCESS });
+  }
+  // Foreign keys last: one to the table itself needs its key on the parent.
+  const foreign = (constraint: ConstraintObject): number =>
+    constraint.definition.constraintKind === "foreignKey" ? 1 : 0;
+  for (const next of [...covered].sort((left, right) => foreign(left) - foreign(right))) {
+    const written = createObjectSql(next, schema);
+    if (written === undefined) continue;
+    const own = qualify(schema, name);
+    // A key to the table itself names it twice, and both become the new parent.
+    const sql = pointsAtItself(next)
+      ? written.replaceAll(own, qualify(schema, temp))
+      : written.replace(own, qualify(schema, temp));
+    steps.push({ sql, kind: "add-constraint", lock: ACCESS });
   }
   for (const index of indexesOf(before, name)) {
     const sql = createIndexSql(index, schema)
@@ -375,6 +443,14 @@ export function conversionStatements(
     });
   }
   steps.push(...moveDependents(before, schema, name, child));
+  for (const constraint of covered) {
+    if (constraint.comment === undefined) continue;
+    steps.push({
+      sql: `comment on constraint ${quoteIdent(constraint.identity.name)} on ${qualify(schema, name)} is ${quoteLiteral(constraint.comment)}`,
+      kind: "comment",
+      lock: SHARE_UPDATE,
+    });
+  }
   return steps;
 }
 

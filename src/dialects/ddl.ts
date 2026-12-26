@@ -585,6 +585,8 @@ type LogicalOperation =
       readonly before: Catalog;
       readonly attach: PartitionChild;
       readonly others: readonly PartitionChild[];
+      /** Constraints of the table whose definition differs between the two catalogs. */
+      readonly changed: ReadonlySet<string>;
     }
   | {
       readonly op: "drop-index";
@@ -1068,6 +1070,21 @@ export type DdlDialect = {
    * @returns Blocker descriptions. Empty when the conversion can proceed
    */
   partitionBlockers?(table: string, catalog: Catalog): readonly string[];
+  /**
+   * Constraints the conversion of a table puts on the new parent. The planner adds no others.
+   *
+   * @param table - Table name
+   * @param after - Catalog the declaration compiled
+   * @param before - Catalog that holds the plain table
+   * @param changed - Constraints whose definition differs
+   * @returns Constraint names
+   */
+  partitionCovers?(
+    table: string,
+    after: Catalog,
+    before: Catalog,
+    changed: ReadonlySet<string>,
+  ): readonly string[];
   /**
    * Physical name of one partition child.
    *

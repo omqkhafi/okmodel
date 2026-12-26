@@ -420,6 +420,7 @@ export function planMigration(
 
   const dropKeys = new Set<string>();
   const createKeys = new Set<string>();
+  const changedOnConverts = new Set<string>();
   const replaces: (
     | {
         readonly kind: "trigger";
@@ -477,7 +478,11 @@ export function planMigration(
     const previous = beforeBy.get(item.key);
     if (previous === undefined || sameDefinition(previous, item.object, extensionSchemas)) continue;
     if (handsOff(item.object) || childOfHandsOff(item.object, afterBy)) continue;
-    if (parentIsConverting(item.object, request.before, request.after, dialect)) continue;
+    if (parentIsConverting(item.object, request.before, request.after, dialect)) {
+      if (item.object.kind === "constraint")
+        changedOnConverts.add(identityKey(item.object.identity));
+      continue;
+    }
     if (
       previous.kind === "table" &&
       item.object.kind === "table" &&
@@ -963,7 +968,10 @@ export function planMigration(
     if (!rewrites.includes(change) && !loosened.includes(change)) alterColumn(change);
   }
 
+  const emitted = new Set<string>();
   for (const change of converts) {
+    const table = change.table.identity.name;
+    const changed = changedConstraints(change.table, request.after, changedOnConverts);
     steps.push(
       ...take(
         dialect.lower({
@@ -974,9 +982,32 @@ export function planMigration(
           before: request.before,
           attach: change.attach,
           others: change.others,
+          changed,
         }),
       ),
     );
+    // The conversion put these on the parent. A changed one it left out is added again after it.
+    const covered = new Set(
+      dialect.partitionCovers?.(table, request.after, request.before, changed),
+    );
+    for (const object of request.after.objects) {
+      if (object.kind !== "constraint" || object.identity.parent.name !== table) continue;
+      const key = identityKey(object.identity);
+      if (covered.has(object.identity.name)) emitted.add(key);
+      else if (object.definition.constraintKind === "foreignKey") {
+        // PostgreSQL 15 to 17 cannot add it `not valid` to the partitioned table afterwards.
+        throw new OkmError(
+          "OKM1932",
+          `Table ${table} cannot become partitioned while its foreign key ${object.identity.name} needs a column, table, or key that the same migration creates.`,
+          {
+            fix: {
+              summary:
+                "Add those first and run okm generate and okm migrate apply. Then add partition.",
+            },
+          },
+        );
+      } else if (changedOnConverts.has(key)) createKeys.add(key);
+    }
   }
   for (const change of attaches) {
     steps.push(
@@ -999,7 +1030,6 @@ export function planMigration(
       .filter((object): object is TableObject => object?.kind === "table")
       .map((object) => object.identity.name),
   );
-  const emitted = new Set<string>();
   steps.push(
     ...takeOptional(
       dialect.lower({
@@ -4030,6 +4060,23 @@ function order(value: unknown): unknown {
     return next;
   }
   return value;
+}
+
+/** Names of the constraints of `table` whose identity is in `keys`. */
+function changedConstraints(
+  table: TableObject,
+  catalog: Catalog,
+  keys: ReadonlySet<string>,
+): ReadonlySet<string> {
+  return new Set(
+    catalog.objects.flatMap((object) =>
+      object.kind === "constraint" &&
+      object.identity.parent.name === table.identity.name &&
+      keys.has(identityKey(object.identity))
+        ? [object.identity.name]
+        : [],
+    ),
+  );
 }
 
 function parentIsConverting(
