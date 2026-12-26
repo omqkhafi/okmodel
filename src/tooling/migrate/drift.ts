@@ -191,7 +191,7 @@ export async function assertAuthorDrift(
     if (plan.steps.length > 0) {
       const version = await sql<{ v: string }[]>`select current_setting('server_version_num') as v`;
       const postgres = Math.floor(Number(version[0]?.v ?? "0") / 10_000);
-      if (postgres >= 19) plan = planMigration({ ...compared, postgres });
+      if (postgres >= 17) plan = planMigration({ ...compared, postgres });
     }
     if (invalid.length === 0 && plan.steps.length === 0) {
       return { information: comments.information, compared: true, noInherit };

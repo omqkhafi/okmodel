@@ -476,6 +476,22 @@ Use only immutable functions here. A year from timestamptz needs a date or times
 Details: okm help OKM1848
 ```
 
+#### Changing the expression
+
+A new expression on a stored column is one `set-generated` step, class expand, and it rewrites the table. It is not a dropped column: no `--ack` and no `--allow-data-loss`. PostgreSQL 17 and later set it in place:
+
+```sql
+alter table "public"."pages" alter column "doc" set expression as (to_tsvector('simple', title))
+```
+
+`okm generate` plans for your `minPostgres`, and `okm push` and `okm check` read the server. For 15 and 16 the one statement drops the column and adds it again, so no session sees the table without it:
+
+```sql
+alter table "public"."pages" drop column "doc", add column "doc" tsvector generated always as (to_tsvector('simple', title)) stored not null
+```
+
+That statement removes the column's indexes and its own constraints, and the plan creates the declared ones again, each index `concurrently`. They are missing until those later steps finish. The comment and the column grants are written again. A foreign key or a view that reads the column is dropped and created by its own steps, and a dropped view is still [OKM1516](/docs/reference/errors#okm1516). A new type or collation in the same change drops the column, and that is [OKM1512](/docs/reference/errors#okm1512).
+
 #### Virtual column [feature="column.generatedVirtual"]
 
 `{ stored: false }` emits `VIRTUAL`. The chip on this heading is the floor. A server older than that floor refuses the schema with OKM1802 before anything is applied.

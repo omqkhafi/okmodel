@@ -168,7 +168,7 @@ export const AREAS: readonly Area[] = [
     name: "planner",
     owns: [
       migrate(
-        "plan,plan-json,composite-plan,range-plan,key-swap,generated-swap,generated-check,generated-probe,classify,acted-class,safe,adopt-step,equal,snapshot,schema-facts,schema-rules,sql-template,sql-lex,values,expr-sql,data-check,data-probe,data-splice,data-questions,data-loss,row-violations,type-order,optional-read,plural,escape-regexp,text,fingerprint,allows,confirm-allow,procedure-rules,event-check,requirements,server-requirements,weight,weight-rate",
+        "plan,plan-json,composite-plan,range-plan,key-swap,generated-swap,generated-rebuild,generated-check,generated-probe,classify,acted-class,safe,adopt-step,equal,snapshot,schema-facts,schema-rules,sql-template,sql-lex,values,expr-sql,data-check,data-probe,data-splice,data-questions,data-loss,row-violations,type-order,optional-read,plural,escape-regexp,text,fingerprint,allows,confirm-allow,procedure-rules,event-check,requirements,server-requirements,weight,weight-rate",
       ),
       "src/dialects/{ddl,ddl-step,step-class,sql-scan,extension-type,type-name}.ts",
       dialect(

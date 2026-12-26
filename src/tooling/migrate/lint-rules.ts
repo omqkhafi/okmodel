@@ -103,7 +103,10 @@ export const STEP_RULES: readonly StepRule[] = [
     hit(matches(input.step, "drop-table", /^drop table\b/), "drops a table"),
   ),
   rule("OKM1512", "destructive", "error", "Dropping a column destroys its values.", (input) =>
-    hit(dropsColumn(input.step.sql) || input.step.kind === "drop-column", "drops a column"),
+    hit(
+      dropsColumn(input.step.sql, input.step.kind) || input.step.kind === "drop-column",
+      "drops a column",
+    ),
   ),
   rule(
     "OKM1513",

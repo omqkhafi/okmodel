@@ -220,11 +220,7 @@ postgresTest(
       await clean();
       // From 17 on the expression is set in place. 15 and 16 drop the column and add it again.
       const inPlace = (await serverVersion(url)) >= 170_000;
-      const migration = await ship(
-        "change",
-        changing("upper", "B", "A"),
-        ...(inPlace ? [] : ["--ack", "OKM1512=the columns are generated"]),
-      );
+      const migration = await ship("change", changing("upper", "B", "A"));
       await clean();
       expect(migration.includes("set expression")).toBe(inPlace);
       // A column set in place keeps its grants. A recreated one gets only what it lost back: no
