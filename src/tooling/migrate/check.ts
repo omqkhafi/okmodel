@@ -26,7 +26,7 @@ import { failureText } from "../cli/failure.js";
 import { cliNote } from "../cli/notices.js";
 import { attachPartial, exitCodeFor } from "../cli/outcome.js";
 import { checkEventTriggers } from "./event-check.js";
-import { canonicalTypeName } from "./type-name.js";
+import { canonicalTypeName } from "../../dialects/type-name.js";
 import { classOf, strictestClass, type MigrationClass } from "./classify.js";
 import type { MigrateConfig } from "./config.js";
 import { catalogsEqual } from "./equal.js";

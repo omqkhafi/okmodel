@@ -20,7 +20,7 @@ import type {
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { importDrizzle } from "../src/tooling/migrate/import-drizzle.js";
 import { buildProject, loadSchema } from "../src/tooling/migrate/project.js";
-import { canonicalTypeName } from "../src/tooling/migrate/type-name.js";
+import { canonicalTypeName } from "../src/dialects/type-name.js";
 import { repoRoot } from "../scripts/root.js";
 
 const root = repoRoot();

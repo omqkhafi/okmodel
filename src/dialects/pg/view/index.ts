@@ -450,6 +450,8 @@ function declare<const Sources extends readonly Named[]>(
     "~kind": kind === "materialized" ? ("materialized" as const) : ("view" as const),
     tenancy: options.tenancy,
     render,
+    /** Whether the author wrote the column types, as `q.sql` does. Known once compiled. */
+    typed: () => box.body?.op === "sql",
     install(
       model: Parameters<ViewInstall>[0],
       tenancy: Parameters<ViewInstall>[1],

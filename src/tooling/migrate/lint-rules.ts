@@ -29,7 +29,7 @@ import {
   UNREADABLE_ALTER_TABLE,
 } from "../../dialects/sql-scan.js";
 import { typeChangeKeepsStorage } from "../../dialects/pg/type-change.js";
-import { canonicalTypeName } from "./type-name.js";
+import { canonicalTypeName } from "../../dialects/type-name.js";
 
 /** Destructive, compatibility, data, locking, or a schema type preference. */
 export type LintCategory =

@@ -108,7 +108,7 @@ import {
 import { sqlQuoteOpen } from "./sql-lex.js";
 import { compositeChanges } from "./composite-plan.js";
 import { rangeChanges } from "./range-plan.js";
-import { canonicalTypeName } from "./type-name.js";
+import { canonicalTypeName } from "../../dialects/type-name.js";
 import { functionsFor, namesCreated, needs, neededFirst, stillUsed } from "./type-order.js";
 import {
   requireLowered,

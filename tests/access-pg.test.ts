@@ -122,7 +122,7 @@ postgresTest(
 
       const live = await introspectSchema(queryOf(sql), "public", "public", {
         managedRoles: [mig, app, report, reader],
-        reportingRole: report,
+        declaredUsage: new Map([["public", [report]]]),
       });
       const drift = planMigration({ before: live, after: declared, name: "drift" })
         .steps.map((step) => step.sql)

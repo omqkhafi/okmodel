@@ -89,6 +89,7 @@ export type AuthorDrift = {
  * @param commentAuthority - Catalog whose comments are authoritative
  * @param connectTimeoutSeconds - Seconds to wait for the first connection. Default 5
  * @param namespace - The catalog schema, `defineConfig({ namespace })`. Omitted reads it off the first managed table
+ * @param typed - {@link typedViews} of the schema. Empty when `author` is a snapshot
  * @returns The comments left alone, whether the database was compared, and the `NOINHERIT` roles
  */
 export async function assertAuthorDrift(
@@ -100,6 +101,7 @@ export async function assertAuthorDrift(
   commentAuthority?: Catalog,
   connectTimeoutSeconds = 5,
   namespace?: string,
+  typed?: ReadonlySet<string>,
 ): Promise<AuthorDrift> {
   const skipped = unpulled ?? NO_UNPULLED;
   refusePooler(await resolvePooler(url, allowPooler), allowPooler);
@@ -151,7 +153,7 @@ export async function assertAuthorDrift(
     const noInherit = noInheritRoles(read);
     const omitted = omitRetired(
       await sealStoredChecks(runner, read),
-      await sealAuthored(runner, author, schema),
+      await sealAuthored(runner, author, schema, typed),
       retired,
     );
     const authorOnServer = omitted.author;
@@ -879,15 +881,34 @@ export async function sealGeneratedColumns(
  * @param runner - Database connection
  * @param source - Catalog whose stored text may still be author SQL
  * @param home - Namespace of the catalog schema
+ * @param typed - {@link typedViews} of the schema `source` comes from. Empty for a snapshot
  * @returns A catalog whose comparison text is the server reprint
  */
 export async function sealAuthored(
   runner: CatalogQuery,
   source: Catalog,
   home = "public",
+  typed?: ReadonlySet<string>,
 ): Promise<Catalog> {
-  const views = await sealViews(runner, source, home);
+  const views = await sealViews(runner, source, home, typed);
   return sealTriggerWhens(runner, await sealStoredChecks(runner, views));
+}
+
+/**
+ * The views of a loaded schema whose column types their author wrote (`q.sql`).
+ *
+ * Read after `schema.catalog`, which compiles each view. The catalog does not say which
+ * they are, and it must not: its hash is what `connect()` checks.
+ *
+ * @param schema - A `schema()` result
+ */
+export function typedViews(schema: object): ReadonlySet<string> {
+  const views = (schema as { readonly views?: readonly unknown[] }).views ?? [];
+  const typed = new Set<string>();
+  for (const view of views as readonly { readonly name: string; typed(): boolean }[]) {
+    if (view.typed()) typed.add(view.name);
+  }
+  return typed;
 }
 
 export async function sealTableChecks(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
@@ -1095,12 +1116,7 @@ class IsolateRollback extends Error {
  */
 export function managedRoleOptions(roles: RolesInput | undefined): IntrospectOptions | undefined {
   const names = managedRoleNames(roles);
-  return names === undefined
-    ? undefined
-    : {
-        managedRoles: names,
-        ...(roles?.reporting !== undefined ? { reportingRole: roles.reporting.name } : {}),
-      };
+  return names === undefined ? undefined : { managedRoles: names };
 }
 
 /**
@@ -1121,14 +1137,30 @@ export function liveIntrospectOptions(
   const hosted = extensionNames(author);
   const routines = routineSchemas(author);
   const managed = managedRoleOptions(roles);
-  if (hosted.length === 0 && routines.length === 0) return managed;
+  const usage = managed === undefined ? new Map<string, string[]>() : declaredUsage(author);
+  if (hosted.length === 0 && routines.length === 0 && usage.size === 0) return managed;
   return {
     ...managed,
+    ...(usage.size > 0 ? { declaredUsage: usage } : {}),
     ...(hosted.length > 0 ? { hostedExtensions: hosted } : {}),
     ...(routines.length > 0
       ? { routineSchemas: new Map(routines.map((name) => [name, name])) }
       : {}),
   };
+}
+
+/** Each schema to the roles the catalog grants `USAGE` on it. */
+function declaredUsage(catalog: Catalog): Map<string, string[]> {
+  const usage = new Map<string, string[]>();
+  for (const object of catalog.objects) {
+    if (object.kind !== "grant") continue;
+    const { role, object: target, privilege } = object.identity;
+    if (target.kind !== "namespace" || privilege.toUpperCase() !== "USAGE") continue;
+    const roles = usage.get(target.name);
+    if (roles === undefined) usage.set(target.name, [role]);
+    else roles.push(role);
+  }
+  return usage;
 }
 
 function extensionNames(catalog: Catalog): string[] {
