@@ -11,7 +11,7 @@
 import postgres from "postgres";
 
 import { open } from "../../adapters/pg/postgresjs.js";
-import { startupCatalog } from "../../contracts/catalog/document.js";
+import { modelCatalog } from "../../contracts/catalog/document.js";
 import { identityKey, identityLabel } from "../../contracts/catalog/identity.js";
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import type { DriverConnection } from "../../contracts/driver.js";
@@ -118,7 +118,7 @@ export async function runBaseline(
   }
   const mark = baselineMark(head.id);
   const catalogHash = head.catalogHash;
-  const model = startupCatalog(head.catalog);
+  const model = modelCatalog(head.catalog);
   const tenancy = await headTenancy(cwd, config, catalogHash);
   const namespace = catalogNamespace(config);
   const url = driverUrl(target.url, LOCK_COMMAND.baseline);

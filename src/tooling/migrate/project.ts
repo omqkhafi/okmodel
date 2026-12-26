@@ -31,7 +31,7 @@ import {
 import { sha256 } from "../../contracts/sha256.js";
 import { OkmError } from "../../contracts/error.js";
 import "../../dialects/pg/policy.js";
-import { policyObject } from "../../contracts/catalog/policy.js";
+import { coversSelect, policyObject } from "../../contracts/catalog/policy.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import { resolveRoleTokens } from "../../dialects/pg/event/tags.js";
 import { assertProjectWarnings } from "../../runtime/warnings/config.js";
@@ -50,7 +50,7 @@ import { readGrants, rememberGrants } from "../../dialects/pg/role/grant-slot.js
 import { attachRoles, type RolesInput, type TableExposure } from "../../dialects/pg/role/index.js";
 import type { BuiltSchema } from "../../dialects/pg/schema.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
-import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
+import type { Catalog, CatalogObject, PolicyObject } from "../../contracts/catalog/types.js";
 import { compareText } from "../../contracts/catalog/object.js";
 import { assertNotEnforcedDeclared, assertVirtualDeclared } from "./requirements.js";
 import { vectorSources } from "./vector-sources.js";
@@ -298,6 +298,8 @@ export async function generateProject(
  * @param next - Catalog the schema builds
  */
 function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
+  // `to: ["app", "reporting"]` and no `to` print one policy, and hash differently at startup.
+  const readers = new Map<string, string | undefined>();
   const rules = new Map<string, string>();
   const types = new Map<string, string>();
   const domains = new Map<string, CatalogObject>();
@@ -310,6 +312,8 @@ function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
       types.set(key, object.definition.dataType);
     } else if (object.kind === "type" && isDomain(object.definition)) {
       domains.set(key, object);
+    } else if (object.kind === "policy") {
+      readers.set(key, object.definition.reader);
     }
   }
   for (const object of next.objects) {
@@ -328,6 +332,8 @@ function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
     } else if (object.kind === "type") {
       const was = domains.get(key);
       if (was !== undefined && gainedEdge(was, object, ranges)) return true;
+    } else if (object.kind === "policy" && readers.has(key)) {
+      if (readers.get(key) !== object.definition.reader) return true;
     }
   }
   return false;
@@ -1456,32 +1462,53 @@ export async function openProject(
   };
 }
 
+/**
+ * Turns role keys in policy `to` lists into the configured role names.
+ *
+ * A policy with no `to` that covers SELECT also applies to `roles.reporting`, so the read-only
+ * client reads the rows the application role reads (decision:a-policy-with-no-to-also-covers-the-reporting-role).
+ */
 function resolvePolicyRoles(source: Catalog, roles: RolesInput): Catalog {
   const names = new Map(normalizeRoles(roles).map((entry) => [entry.key, entry.name]));
   let changed = false;
   const objects = source.objects.map((object) => {
-    if (object.kind !== "policy" || object.definition.roles === undefined) return object;
-    const next = object.definition.roles.map((role) => names.get(role) ?? role);
-    if (next.every((name, index) => name === object.definition.roles?.[index])) return object;
+    if (object.kind !== "policy") return object;
+    const renamed = renamePolicyRoles(object, names);
+    const reader = names.get("reporting");
+    const { unaddressed, command, roles: held } = renamed.definition;
+    if (reader === undefined || unaddressed !== true || !coversSelect(command)) {
+      if (renamed !== object) changed = true;
+      return renamed;
+    }
     changed = true;
-    return policyObject({
-      parent: object.identity.parent,
-      name: object.identity.name,
-      command: object.definition.command,
-      expression: object.definition.expression,
-      force: object.definition.force,
-      ...(object.definition.restrictive === true ? { restrictive: true as const } : {}),
-      roles: next,
-      ...(object.definition.check !== undefined ? { check: object.definition.check } : {}),
-      ...(object.definition.checkOnly === true ? { checkOnly: true as const } : {}),
-      ...(object.definition.disabled === true ? { disabled: true as const } : {}),
-      ...(object.comment !== undefined ? { comment: object.comment } : {}),
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies: object.dependencies.map((edge) => edge.target),
-    });
+    // Sorted, because a database read back lists a policy's roles by name.
+    const both = [...(held ?? []), reader].sort();
+    return { ...renamed, definition: { ...renamed.definition, roles: both, reader } };
   });
   return changed ? catalog(objects) : source;
+}
+
+function renamePolicyRoles(object: PolicyObject, names: ReadonlyMap<string, string>): PolicyObject {
+  if (object.definition.roles === undefined) return object;
+  const next = object.definition.roles.map((role) => names.get(role) ?? role);
+  if (next.every((name, index) => name === object.definition.roles?.[index])) return object;
+  return policyObject({
+    parent: object.identity.parent,
+    name: object.identity.name,
+    command: object.definition.command,
+    expression: object.definition.expression,
+    force: object.definition.force,
+    ...(object.definition.restrictive === true ? { restrictive: true as const } : {}),
+    roles: next,
+    ...(object.definition.unaddressed === true ? { unaddressed: true as const } : {}),
+    ...(object.definition.check !== undefined ? { check: object.definition.check } : {}),
+    ...(object.definition.checkOnly === true ? { checkOnly: true as const } : {}),
+    ...(object.definition.disabled === true ? { disabled: true as const } : {}),
+    ...(object.comment !== undefined ? { comment: object.comment } : {}),
+    owner: object.owner,
+    provenance: object.provenance,
+    dependencies: object.dependencies.map((edge) => edge.target),
+  });
 }
 
 function resolveEventRoles(source: Catalog, roles: RolesInput | undefined): Catalog {

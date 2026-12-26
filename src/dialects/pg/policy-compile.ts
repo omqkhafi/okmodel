@@ -35,7 +35,8 @@ type PolicyAs = "permissive" | "restrictive";
  * One keyed policy.
  *
  * The object key is the stored policy name. `to` defaults to the role key
- * `app`. `to: "public"` is `PUBLIC` and is a protected step.
+ * `app`. With no `to`, a policy that covers SELECT also applies to `roles.reporting`
+ * when the config declares it. `to: "public"` is `PUBLIC` and is a protected step.
  */
 type PolicySpec = {
   readonly as?: PolicyAs;
@@ -170,6 +171,7 @@ function compileTable(
         force: state.force || tenantForced,
         ...(restrictive ? { restrictive: true as const } : {}),
         ...(roles === undefined ? {} : { roles }),
+        ...(spec.to === undefined ? { unaddressed: true as const } : {}),
         ...(checkText !== undefined && checkText !== expression ? { check: checkText } : {}),
         ...(command === "insert" ? { checkOnly: true as const } : {}),
         ...(state.enable ? {} : { disabled: true as const }),

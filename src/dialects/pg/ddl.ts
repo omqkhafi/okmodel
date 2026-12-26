@@ -434,13 +434,21 @@ export function policyCreatePlan(object: PolicyObject, schema: string): readonly
  *
  * @param object - Policy after the change
  * @param schema - Concrete schema name
+ * @param toOnly - Name `TO` alone. `ALTER POLICY` keeps the clauses it does not name
  * @returns The alter statement
  */
-export function policyAlterPlan(object: PolicyObject, schema: string): readonly PolicyPlanStep[] {
+export function policyAlterPlan(
+  object: PolicyObject,
+  schema: string,
+  toOnly?: true,
+): readonly PolicyPlanStep[] {
+  const roles = roleClause(object.definition.roles);
   return [
     {
-      sql: policySql(object, schema, "alter"),
-      kind: roleClause(object.definition.roles) === " to public" ? "policy-public" : "alter-policy",
+      sql: toOnly
+        ? `alter policy ${quoteIdent(object.identity.name)} on ${qualify(schema, object.identity.parent.name)}${roles}`
+        : policySql(object, schema, "alter"),
+      kind: roles === " to public" ? "policy-public" : "alter-policy",
     },
   ];
 }

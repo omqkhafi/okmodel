@@ -436,6 +436,8 @@ export function planMigration(
   const alters: { readonly before: ColumnObject; readonly after: ColumnObject }[] = [];
   const eventEnables: EventTriggerObject[] = [];
   const policyAlters: PolicyObject[] = [];
+  // Altered policies whose role list alone moved with the reporting role.
+  const roleAlters = new Set<PolicyObject>();
   const deferrable: ConstraintObject[] = [];
   const ungenerate: { readonly before: ColumnObject; readonly after: ColumnObject }[] = [];
   const enforcement: { readonly before: ConstraintObject; readonly after: ConstraintObject }[] = [];
@@ -596,6 +598,7 @@ export function planMigration(
     if (previous.kind === "policy" && item.object.kind === "policy") {
       if (policyShapeSame(previous, item.object)) {
         if (!policyBodySame(previous, item.object)) policyAlters.push(item.object);
+        if (readerMoved(previous, item.object)) roleAlters.add(item.object);
         continue;
       }
     }
@@ -1204,10 +1207,16 @@ export function planMigration(
         : outsideHomes(renamed, request.after, request.catalogNamespace ?? schema),
     ),
   );
+  const alterPolicy = (object: PolicyObject): Extract<LogicalChange, { op: "alter-policy" }> => ({
+    op: "alter-policy",
+    object,
+    schema,
+    ...(roleAlters.has(object) ? { toOnly: true as const } : {}),
+  });
   for (const object of policyAlters) {
     // A policy that now calls a function waits for it, with the authored ones.
     if (callsFunction(object)) continue;
-    steps.push(...take(dialect.lower({ op: "alter-policy", object, schema })));
+    steps.push(...take(dialect.lower(alterPolicy(object))));
   }
   for (const object of creationOrder(request.after)) {
     if (object.kind !== "policy" || !plainGenerated(object)) continue;
@@ -1280,7 +1289,7 @@ export function planMigration(
   }
   for (const object of policyAlters) {
     if (!callsFunction(object)) continue;
-    steps.push(...take(dialect.lower({ op: "alter-policy", object, schema })));
+    steps.push(...take(dialect.lower(alterPolicy(object))));
   }
   for (const object of creationOrder(request.after)) {
     if (object.kind !== "policy" || plainGenerated(object)) continue;
@@ -2348,6 +2357,19 @@ function policyShapeSame(before: PolicyObject, after: PolicyObject): boolean {
     before.definition.command === after.definition.command &&
     (before.definition.restrictive === true) === (after.definition.restrictive === true) &&
     (before.definition.checkOnly === true) === (after.definition.checkOnly === true)
+  );
+}
+
+/**
+ * Whether the reporting role came or went and the predicate did not change.
+ *
+ * The statement then names `TO` alone, so it does not rewrite a predicate on a tenant table.
+ */
+function readerMoved(before: PolicyObject, after: PolicyObject): boolean {
+  return (
+    (before.definition.reader !== undefined || after.definition.reader !== undefined) &&
+    before.definition.expression === after.definition.expression &&
+    (before.definition.check ?? "") === (after.definition.check ?? "")
   );
 }
 

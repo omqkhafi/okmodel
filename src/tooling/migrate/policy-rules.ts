@@ -4,7 +4,7 @@
  * `okm check` reads these. A cycle is refused earlier, when the schema builds.
  */
 
-import { isGeneratedPolicy } from "../../contracts/catalog/policy.js";
+import { coversSelect, isGeneratedPolicy } from "../../contracts/catalog/policy.js";
 import type { Catalog, PolicyObject } from "../../contracts/catalog/types.js";
 import { normalizeRoles, type RolesInput } from "../../dialects/pg/role/config.js";
 import { warningRule, type WarningRule } from "../../runtime/warnings/catalog.js";
@@ -35,8 +35,11 @@ export function policyFindings(
   const found: PolicyFound[] = [];
   const known = new Set<string>();
   const bypass = new Set<string>();
+  const entries = roles === undefined ? [] : normalizeRoles(roles);
+  const app = entries.find((entry) => entry.key === "app")?.name;
+  const reporting = entries.find((entry) => entry.key === "reporting");
   if (roles !== undefined) {
-    for (const entry of normalizeRoles(roles)) {
+    for (const entry of entries) {
       known.add(entry.key);
       known.add(entry.name);
       if (entry.bypassRls !== undefined || entry.key === "migration") {
@@ -98,6 +101,30 @@ export function policyFindings(
         push(found, "policy-bypass-role", table, name, `role ${role} bypasses row security`);
       }
     }
+    const held = policy.definition.roles;
+    if (
+      app !== undefined &&
+      reporting !== undefined &&
+      coversSelect(policy.definition.command) &&
+      policy.definition.disabled !== true &&
+      held?.some((role) => role === "app" || role === app) === true &&
+      !held.some(
+        (role) =>
+          role === "reporting" || role === reporting.name || isMember(reporting, role, entries),
+      )
+    ) {
+      const differs =
+        policy.definition.restrictive === true
+          ? `${reporting.name} reads rows this restrictive policy hides from ${app}`
+          : `${reporting.name} misses rows this permissive policy lets ${app} read`;
+      push(
+        found,
+        "policy-reporting-role",
+        table,
+        name,
+        `the policy applies to ${app} and not to the reporting role, so ${differs}. Remove to, or name ${reporting.name} in it`,
+      );
+    }
     const text = `${policy.definition.expression}\n${policy.definition.check ?? ""}`;
     if (outsideSelect(text)) {
       push(
@@ -142,6 +169,24 @@ export function policyFindings(
     }
   }
   return found;
+}
+
+/** Whether `role` inherits `parent`, so a policy for `parent` applies to it. */
+function isMember(
+  role: NormalizedRoleLike,
+  parent: string,
+  entries: readonly NormalizedRoleLike[],
+  seen: Set<string> = new Set(),
+): boolean {
+  return (role.memberOf ?? []).some((member) => {
+    const name = typeof member === "string" ? member : member.role;
+    if (typeof member !== "string" && member.inherit === false) return false;
+    if (name === parent) return true;
+    if (seen.has(name)) return false;
+    seen.add(name);
+    const next = entries.find((entry) => entry.name === name);
+    return next !== undefined && isMember(next, parent, entries, seen);
+  });
 }
 
 function hasSelect(policies: readonly PolicyObject[], update: PolicyObject): boolean {

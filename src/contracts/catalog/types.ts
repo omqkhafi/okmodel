@@ -985,6 +985,16 @@ export type PolicyDefinition = {
    * as public, and means no `TO` clause for a generated tenancy policy.
    */
   readonly roles?: readonly string[];
+  /**
+   * The author wrote no `to`. The project load reads it. It is not stored or hashed.
+   */
+  readonly unaddressed?: true;
+  /**
+   * The name in {@link roles} that the roles config added: `roles.reporting`, on a policy with no
+   * `to` that covers SELECT. The startup catalog leaves it out, because `connect()` does not
+   * know the config.
+   */
+  readonly reader?: string;
   /** `WITH CHECK` when it differs from `USING`. */
   readonly check?: string;
   /** `INSERT`: `expression` is the `WITH CHECK` text and there is no `USING`. */

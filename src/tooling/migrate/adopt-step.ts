@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { parseCatalog, startupCatalog } from "../../contracts/catalog/document.js";
+import { parseCatalog, modelCatalog } from "../../contracts/catalog/document.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
@@ -146,9 +146,7 @@ function notApplied(id: string, message: string): OkmError {
 async function compareStep(request: AdoptRequest): Promise<readonly string[]> {
   const index = request.migrations.findIndex((item) => item.id === request.step.migrationId);
   const read = (id: string) =>
-    startupCatalog(
-      parseCatalog(readFileSync(join(request.directory, `${id}.catalog.json`), "utf8")),
-    );
+    modelCatalog(parseCatalog(readFileSync(join(request.directory, `${id}.catalog.json`), "utf8")));
   const model = read(request.step.migrationId);
   const previousId = request.migrations[index - 1]?.id;
   const previous = new Set(

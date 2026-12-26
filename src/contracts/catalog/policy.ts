@@ -37,6 +37,10 @@ type PolicyInput = {
   readonly restrictive?: true;
   /** `TO` role names. Absent means `PUBLIC` on an authored policy. */
   readonly roles?: readonly string[];
+  /** The author wrote no `to`. */
+  readonly unaddressed?: true;
+  /** The role in {@link roles} that the roles config added. */
+  readonly reader?: string;
   /** `WITH CHECK` when it differs from `USING`. */
   readonly check?: string;
   /** `INSERT`: `expression` is `WITH CHECK` and there is no `USING`. */
@@ -172,6 +176,16 @@ export function bareGetterCalls(text: string): string {
 }
 
 /**
+ * Whether a policy filters reads: `for: "select"` or `for: "all"`.
+ *
+ * @param command - Policy command
+ * @returns `true` when a SELECT runs the policy
+ */
+export function coversSelect(command: PolicyCommand): boolean {
+  return command === "select" || command === "all";
+}
+
+/**
  * Builds a policy record.
  *
  * Identity is `(parent, name)`. A name past the dialect limit is fitted.
@@ -206,6 +220,8 @@ export function policyObject(input: PolicyInput): PolicyObject {
     force: input.force,
     ...(input.restrictive === true ? { restrictive: true as const } : {}),
     ...(input.roles !== undefined ? { roles: [...input.roles] } : {}),
+    ...(input.unaddressed === true ? { unaddressed: true as const } : {}),
+    ...(input.reader !== undefined ? { reader: input.reader } : {}),
     ...(input.check !== undefined ? { check: input.check } : {}),
     ...(input.checkOnly === true ? { checkOnly: true as const } : {}),
     ...(input.disabled === true ? { disabled: true as const } : {}),

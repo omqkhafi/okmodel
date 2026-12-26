@@ -462,7 +462,7 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
       );
     case "alter-policy":
       return withObjectComment(
-        policySteps(policyAlterPlan(change.object, change.schema), change.object),
+        policySteps(policyAlterPlan(change.object, change.schema, change.toOnly), change.object),
         change.object,
         change.schema,
       );

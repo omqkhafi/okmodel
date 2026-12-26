@@ -4061,6 +4061,36 @@ reported(
 );
 
 reported(
+  "OKM2135",
+  () =>
+    adviceCodes(
+      schema({
+        tables: [
+          table(
+            "notes",
+            { id: t.integer().primaryKey() },
+            { policies: () => ({ own: { to: "app", using: true } }) },
+          ),
+        ],
+      }),
+      { ...roles, reporting: { name: "okm_read" } },
+    ),
+  () =>
+    adviceCodes(
+      schema({
+        tables: [
+          table(
+            "notes",
+            { id: t.integer().primaryKey() },
+            { policies: () => ({ own: { to: ["app", "reporting"], using: true } }) },
+          ),
+        ],
+      }),
+      { ...roles, reporting: { name: "okm_read" } },
+    ),
+);
+
+reported(
   "OKM2133",
   () =>
     adviceCodes(

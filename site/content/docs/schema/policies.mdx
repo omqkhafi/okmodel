@@ -65,7 +65,7 @@ alter table "public"."notes" enable row level security;
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "own" on "public"."notes" as permissive for all to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
+create policy "own" on "public"."notes" as permissive for all to "app", "reporting" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
 
 -- class: expand
 -- kind: grant
@@ -115,7 +115,7 @@ The program lets the `app` role see and change only the notes whose `ownerId` eq
 | --- | --- | --- | --- |
 | `for` | `select`, `insert`, `update`, `delete`, `all` | `all` | The command the policy covers. |
 | `as` | `permissive`, `restrictive` | `permissive` | How the policy combines with the others on the table. |
-| `to` | a role key, a role name, or a list | `app` | The roles the policy applies to. |
+| `to` | a role key, a role name, or a list | `app`, and `reporting` on a policy that covers `SELECT` ([rules](#policy-roles-with-to)) | The roles the policy applies to. |
 | `using` | a `where` object, `true`, `false`, or `sql` | none | The rows a command can see, update, or delete. |
 | `check` | the same forms as `using` | none | The rows a write may produce. |
 | `comment` | text | none | A comment stored on the policy. |
@@ -185,13 +185,13 @@ alter table "public"."notes" enable row level security;
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "own" on "public"."notes" as permissive for select to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
+create policy "own" on "public"."notes" as permissive for select to "app", "reporting" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
 
 -- class: expand
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "shared" on "public"."notes" as permissive for select to "app" using ("shared" = true);
+create policy "shared" on "public"."notes" as permissive for select to "app", "reporting" using ("shared" = true);
 
 -- class: expand
 -- kind: grant
@@ -297,13 +297,13 @@ alter table "public"."notes" enable row level security;
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "live" on "public"."notes" as restrictive for select to "app" using ("archived" = false);
+create policy "live" on "public"."notes" as restrictive for select to "app", "reporting" using ("archived" = false);
 
 -- class: expand
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "own" on "public"."notes" as permissive for select to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
+create policy "own" on "public"."notes" as permissive for select to "app", "reporting" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
 
 -- class: expand
 -- kind: grant
@@ -442,7 +442,7 @@ create policy "edit" on "public"."notes" as permissive for update to "app" using
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "read" on "public"."notes" as permissive for select to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
+create policy "read" on "public"."notes" as permissive for select to "app", "reporting" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
 
 -- class: expand
 -- kind: grant
@@ -508,7 +508,19 @@ An `UPDATE` with no `SELECT` policy for the same role matches zero rows, which `
 
 ### Policy roles with `to`
 
-`to` is a role key from the roles config, a role name, or a list of them. The default is `app`. It is never `PUBLIC` unless you write `to: "public"`, and `"public"` cannot be mixed with another role in one list. Creating a PUBLIC policy, or widening an existing policy to PUBLIC, is a protected step that needs `--allow-protected`, the same as a grant to PUBLIC.
+A policy with no `to` applies to `app`. When it covers `SELECT` (`for: "select"` or `"all"`, and `all` is the default of `for`) and the config declares `roles.reporting`, it applies to that role too, so the [read-only client](/docs/operate/read-only-client) reads the rows the application reads. A policy for `insert`, `update`, or `delete` stays on `app`. An explicit `to` is printed as written, `to: "app"` included.
+
+| Policy | With no `roles.reporting` | With `roles.reporting` |
+| --- | --- | --- |
+| no `to`, `for` `select` or `all` | `to "app"` | `to "app", "reporting"` |
+| no `to`, `for` `insert`, `update`, or `delete` | `to "app"` | `to "app"` |
+| `to: "app"` | `to "app"` | `to "app"`, and `okm check` warns (OKM2135) if it covers `SELECT` |
+
+A `SELECT` policy that reaches `app` and not the reporting role makes the two clients read different rows: the reporting role reads more under a restrictive policy and fewer under a permissive one. A subquery in a policy that now applies to the reporting role needs that role to hold `SELECT` on the tables it reads, so keep them in its `grants`.
+
+A project that already declares `roles.reporting` gets one `alter policy` step per affected policy in its next migration. The policy is never dropped. `connect()` does not know the roles config, so the catalog hash it compares does not change.
+
+`to` is a role key from the roles config, a role name, or a list of them. It is never `PUBLIC` unless you write `to: "public"`, and `"public"` cannot be mixed with another role in one list. Creating a PUBLIC policy, or widening an existing policy to PUBLIC, is a protected step that needs `--allow-protected`, the same as a grant to PUBLIC.
 
 ```ts title="to-roles.ts" roles
 import { index, schema, table, t } from "okmodel/pg";
@@ -670,7 +682,7 @@ alter table "public"."notes" force row level security;
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "own" on "public"."notes" as permissive for all to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
+create policy "own" on "public"."notes" as permissive for all to "app", "reporting" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
 
 -- class: expand
 -- kind: grant
@@ -917,7 +929,7 @@ alter table "public"."notes" enable row level security;
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "mine" on "public"."notes" as permissive for all to "app" using ("author" = (select current_user));
+create policy "mine" on "public"."notes" as permissive for all to "app", "reporting" using ("author" = (select current_user));
 
 -- class: expand
 -- kind: grant
@@ -1172,7 +1184,7 @@ create function "public"."is_member"("org" uuid) returns boolean language sql st
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "member" on "public"."notes" as permissive for all to "app" using ("public"."is_member"("orgId"));
+create policy "member" on "public"."notes" as permissive for all to "app", "reporting" using ("public"."is_member"("orgId"));
 
 -- class: expand
 -- kind: grant
@@ -1278,7 +1290,7 @@ alter table "public"."notes" enable row level security;
 -- kind: create-policy
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
-create policy "scoped" on "public"."notes" as permissive for all to "app" using ("tags" = ((select coalesce(nullif(current_setting('app.scopes', true), ''), '{}'))::text[]));
+create policy "scoped" on "public"."notes" as permissive for all to "app", "reporting" using ("tags" = ((select coalesce(nullif(current_setting('app.scopes', true), ''), '{}'))::text[]));
 
 -- class: expand
 -- kind: grant

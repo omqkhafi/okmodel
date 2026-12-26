@@ -45,6 +45,10 @@ export async function browse(url: string, tenantId: string, userId: string) {
 | `readOnly: true` | does not have `BYPASSRLS` | the session's `role`, or the login |
 | `readOnly: { role }` | may have `BYPASSRLS` | `role`, in place of the session's `role` |
 
+`user` reads the rows the application client reads as that user, as long as each policy applies to the reporting role. A [policy with no `to`](/docs/schema/policies#policy-roles-with-to) that covers `SELECT` does. `okm check` reports one that does not as OKM2135.
+
+Such a policy also binds `unscoped()`. `unscoped()` lifts the tenant filter only, as on the application client, so a policy on `principal` returns no rows until `with({ principal })` is set. A console that must browse every row writes `to: "app"` on that policy. "As that user" then does not apply it.
+
 `role` is the SQL name of `roles.reporting`. The same `schema` and `session` objects serve the application client, which keeps its own role. `readOnly` needs `session`, one URL, and a driver that can hold a connection.
 
 ## Set up the roles

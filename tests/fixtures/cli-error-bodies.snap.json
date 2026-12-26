@@ -2761,6 +2761,28 @@
     ]
   },
   {
+    "code": "OKM2135",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A SELECT policy applies to app and not to roles.reporting, so the read-only client does not read the rows the app client reads. It reads more under a restrictive policy and fewer under a permissive one.",
+    "fix": "Remove to from the policy, so it applies to app and to the reporting role, or name both roles in it.",
+    "retryable": false,
+    "safeAlternatives": [
+      {
+        "text": "Leave to out.",
+        "docs": "docs/errors/OKM2135.md#page"
+      }
+    ],
+    "docs": "docs/errors/OKM2135.md",
+    "escapeHatches": [
+      {
+        "name": "ignore",
+        "requiresHumanReason": true,
+        "docs": "docs/errors/OKM2135.md#escape"
+      }
+    ]
+  },
+  {
     "code": "OKM2213",
     "kind": "invalid",
     "category": "input",
