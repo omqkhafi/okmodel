@@ -1060,7 +1060,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
           { v: string }[]
         >`select current_setting('server_version_num') as v`;
         const postgres = Math.floor(Number(version[0]?.v ?? "0") / 10_000);
-        if (postgres >= 19) plan = planStatements({ ...input, postgres });
+        if (postgres >= 17) plan = planStatements({ ...input, postgres });
       }
       const weakened = lintPlan(plan, live, author).filter((item) => item.code === "OKM1550");
       if (weakened.length > 0) throw lintRefusal(weakened, PUSH_RLS_FIX);

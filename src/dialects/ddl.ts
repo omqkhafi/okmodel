@@ -239,7 +239,8 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
     );
   },
   "set-column-type": /^alter table\b.*\bset data type\b/,
-  "set-generated": /^alter table\b.*\bset expression\b/,
+  "set-generated": (text) =>
+    /^alter table\b.*\bset expression\b/.test(text) || rebuildsGeneratedColumn(text),
   "drop-expression": /^alter table\b.*\bdrop expression\b/,
   "alter-constraint": /^alter table\b.*\balter constraint\b/,
   "set-not-null": /^alter table\b.*\bset not null\b/,
@@ -368,6 +369,7 @@ export function classFromStatement(sql: string, kind?: StepKind): MigrationClass
   const actions = alterTableActions(lexed.text);
   if (actions === undefined) return classOfWhole(sql, kind);
   if (actions === UNREADABLE_ALTER_TABLE || lexed.open) return "unclassified";
+  if (kind === "set-generated" && rebuildsGeneratedColumn(lexed.text)) return classOf(kind);
   const decided: MigrationClass[] = [];
   for (const action of actions) {
     const own = dropsColumnAction(action)
@@ -384,12 +386,15 @@ export function classFromStatement(sql: string, kind?: StepKind): MigrationClass
  * `lint` and the apply class share this recogniser, so OKM1512 and the
  * protected-target refusal cannot disagree. Every action is read, so
  * `add column x integer, drop column note` and `drop note` (no `COLUMN`) are
- * drops.
+ * drops. A `set-generated` step that drops a generated column and adds it again
+ * is not one: the server computes every value again.
  *
  * @param sql - One statement
+ * @param kind - Kind from the step header, when the file has one
  * @returns `true` when any action of an `ALTER TABLE` drops a column
  */
-export function dropsColumn(sql: string): boolean {
+export function dropsColumn(sql: string, kind?: StepKind): boolean {
+  if (kind === "set-generated" && rebuildsGeneratedColumn(normalizedStatement(sql))) return false;
   return statementMatchesKind("drop-column", sql);
 }
 
@@ -420,6 +425,22 @@ function classOfWhole(sql: string, kind: StepKind | undefined): MigrationClass |
  */
 function dropsColumnAction(action: string): boolean {
   return /^drop\b/.test(action) && !/^drop constraint\b/.test(action);
+}
+
+/**
+ * Whether the text is exactly `drop column x, add column x ... generated always as (...) stored`.
+ *
+ * @param text - One normalized statement
+ */
+function rebuildsGeneratedColumn(text: string): boolean {
+  const actions = alterTableActions(text);
+  if (actions === undefined || actions === UNREADABLE_ALTER_TABLE || actions.length !== 2) {
+    return false;
+  }
+  const [drop = "", add = ""] = actions;
+  const name = /^drop column ("(?:[^"]|"")*"|[a-z_][\w$]*)$/.exec(drop)?.[1];
+  if (name === undefined || !add.startsWith(`add column ${name} `)) return false;
+  return /\bgenerated always as \(.*\) stored\b/.test(foldSqlWords(add, { mask: true }));
 }
 
 /**
@@ -537,6 +558,12 @@ type LogicalOperation =
       readonly schema: string;
       /** True when the parent table is created in this same plan. */
       readonly tableIsNew: boolean;
+    }
+  | {
+      /** A stored generated column dropped and added again for a new expression. */
+      readonly op: "rebuild-generated";
+      readonly column: ColumnObject;
+      readonly schema: string;
     }
   | {
       readonly op: "add-constraint";
