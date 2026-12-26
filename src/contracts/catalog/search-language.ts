@@ -177,18 +177,75 @@ export function sameDictionaries(left: readonly string[], right: readonly string
  * @returns A global pattern for that literal
  */
 export function searchLanguageLiteral(name: string): RegExp {
-  return new RegExp(`'(?:(?:[a-z_][a-z0-9_$]*|"(?:[^"]|"")+")\\.)?(?:${name}|"${name}")'`, "g");
+  return new RegExp(literalOf(name), "g");
+}
+
+function literalOf(name: string): string {
+  return `'(?:(?:[a-z_][a-z0-9_$]*|"(?:[^"]|"")+")\\.)?(?:${name}|"${name}")'`;
+}
+
+/** `regconfig`, with or without `pg_catalog`, quoted or not. */
+const REGCONFIG = `(?:(?:pg_catalog|"pg_catalog")\\s*\\.\\s*)?(?:regconfig\\b|"regconfig")`;
+
+/** The text search functions whose first of several arguments is a configuration. */
+const TAKES_CONFIGURATION =
+  "(?:json_to_tsvector|jsonb_to_tsvector|to_tsvector|to_tsquery|plainto_tsquery|" +
+  "phraseto_tsquery|websearch_to_tsquery|ts_headline)";
+
+/**
+ * The places a literal is read as a configuration, not as text.
+ *
+ * @param name - Configuration name
+ * @returns A global pattern whose match holds the literal
+ */
+export function searchLanguageUses(name: string): RegExp {
+  const literal = literalOf(name);
+  return new RegExp(
+    [
+      // `'x'::regconfig`, and the server's `('x'::text)::regconfig`.
+      `${literal}(?:\\s*::\\s*text\\b)?(?:\\s*\\))*\\s*::\\s*${REGCONFIG}`,
+      `\\bcast\\s*\\(\\s*${literal}(?:\\s*::\\s*text\\b)?\\s+as\\s+${REGCONFIG}`,
+      `\\bregconfig\\s+${literal}`,
+      `(?<![a-z0-9_$])"?${TAKES_CONFIGURATION}"?\\s*\\(\\s*${literal}\\s*,`,
+    ].join("|"),
+    "gi",
+  );
 }
 
 /**
- * Whether any SQL text of a definition names the configuration.
+ * Whether any string under `value` matches.
+ *
+ * @param value - A definition, or any part of one
+ * @param pattern - A pattern, matched from the start of each string
+ * @returns `true` when one does
+ */
+function someText(value: unknown, pattern: RegExp): boolean {
+  if (typeof value === "string") return value.search(pattern) >= 0;
+  if (typeof value !== "object" || value === null) return false;
+  return Object.values(value).some((item) => someText(item, pattern));
+}
+
+/**
+ * Whether any SQL text of a definition holds the name as a literal, used as a configuration
+ * or not. A stand-in must not be a name the catalog already holds.
  *
  * @param value - A definition, or any part of one
  * @param name - Configuration name
  * @returns `true` when a string under `value` holds the quoted name
  */
+export function holdsSearchLanguageLiteral(value: unknown, name: string): boolean {
+  return someText(value, new RegExp(literalOf(name)));
+}
+
+/**
+ * Whether any SQL text of a definition reads the configuration: a literal cast to
+ * `regconfig`, or the configuration argument of a text search function. Plain text that
+ * equals the name is not a reader.
+ *
+ * @param value - A definition, or any part of one
+ * @param name - Configuration name
+ * @returns `true` when a string under `value` uses it as a configuration
+ */
 export function readsSearchLanguage(value: unknown, name: string): boolean {
-  if (typeof value === "string") return searchLanguageLiteral(name).test(value);
-  if (typeof value !== "object" || value === null) return false;
-  return Object.values(value).some((item) => readsSearchLanguage(item, name));
+  return someText(value, searchLanguageUses(name));
 }

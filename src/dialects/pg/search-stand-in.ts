@@ -7,8 +7,9 @@
  */
 
 import {
-  readsSearchLanguage,
+  holdsSearchLanguageLiteral,
   searchLanguageLiteral,
+  searchLanguageUses,
 } from "../../contracts/catalog/search-language.js";
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 
@@ -24,7 +25,7 @@ function swapsOf(source: Catalog): readonly Swap[] {
   );
   if (declared.length === 0) return [];
   const free = SHIPPED.filter(
-    (name) => !source.objects.some((object) => readsSearchLanguage(object.definition, name)),
+    (name) => !source.objects.some((object) => holdsSearchLanguageLiteral(object.definition, name)),
   );
   return declared.flatMap((name, index) => {
     const shipped = free[index];
@@ -48,12 +49,20 @@ function rewrite<T>(value: T, text: (source: string) => string): T {
   ) as T;
 }
 
+/**
+ * A literal with a schema comes back without it, so it is swapped only where it is used as a
+ * configuration. A bare one is swapped anywhere, since it comes back as it was.
+ */
 function swapText(swaps: readonly Swap[]): (source: string) => string {
   return (source) =>
-    swaps.reduce(
-      (text, [declared, shipped]) => text.replace(searchLanguageLiteral(declared), `'${shipped}'`),
-      source,
-    );
+    swaps.reduce((text, [declared, shipped]) => {
+      const stand = `'${shipped}'`;
+      return text
+        .replace(searchLanguageUses(declared), (use) =>
+          use.replace(searchLanguageLiteral(declared), stand),
+        )
+        .replaceAll(`'${declared}'`, stand);
+    }, source);
 }
 
 function restoreText(swaps: readonly Swap[]): (source: string) => string {

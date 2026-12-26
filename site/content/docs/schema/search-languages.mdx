@@ -87,7 +87,7 @@ export const reports = searchLanguage("reports_language", {
 
 ### Change a mapping
 
-Postgres does not rebuild stored vectors or index entries when a mapping changes. The plan alters the mapping and then computes every reader again. A reader is any stored expression that holds the quoted name, with or without a schema, so `sql` text counts.
+Postgres does not rebuild stored vectors or index entries when a mapping changes. The plan alters the mapping and then computes every reader again. A reader is a stored expression that uses the quoted name as a configuration, with or without a schema: cast to `regconfig`, or passed as the configuration of `to_tsvector`, a `to_tsquery` function, or `ts_headline`. `sql` text counts. A plain text value that equals the name, such as a default or `lang = 'arabic_english'`, does not.
 
 | Reader | What the plan does |
 | --- | --- |

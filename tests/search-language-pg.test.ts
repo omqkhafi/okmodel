@@ -214,6 +214,82 @@ for (const namespace of ["public", "app"]) {
   );
 }
 
+/** Text that equals a configuration's name, in a default and a partial index predicate. */
+function plainText(mapping: string | undefined): string {
+  const declared =
+    mapping === undefined
+      ? ""
+      : `export const arabicEnglish = searchLanguage("arabic_english", { copy: "arabic", mapping: ${mapping} });`;
+  return `import { index, schema, sql, table, t } from "okmodel/pg";
+import { searchLanguage } from "okmodel/pg/search";
+
+${declared}
+
+const pages = table(
+  "pages",
+  {
+    id: t.integer().primaryKey(),
+    title: t.text().default("arabic_english"),
+    spoken: t.text().default("french"),
+    qualified: t.text().default("public.arabic_english"),
+  },
+  { indexes: (c) => [index(c.id).where(sql\`title = 'arabic_english'\`)] },
+);
+
+export default schema({ tables: [pages]${mapping === undefined ? "" : ", searchLanguages: [arabicEnglish]"} });
+`;
+}
+
+postgresTest(
+  gate,
+  "plain text that equals the name neither rebuilds an index nor blocks the drop",
+  async () => {
+    await withDatabase(plainText(BEFORE), undefined, async (context) => {
+      const { run, rows, project } = context;
+      const index = async (): Promise<unknown> =>
+        (
+          await rows(
+            `select c.oid::int as oid, pg_get_indexdef(c.oid) as def from pg_class c
+             join pg_index i on i.indexrelid = c.oid
+             where i.indrelid = 'public.pages'::regclass and i.indpred is not null`,
+          )
+        )[0];
+      const defaults = async (): Promise<unknown> => {
+        await rows("insert into pages (id) values (1)");
+        const row = (await rows("select title, spoken, qualified from pages"))[0];
+        await rows("delete from pages");
+        return row;
+      };
+      const written = {
+        title: "arabic_english",
+        spoken: "french",
+        qualified: "public.arabic_english",
+      };
+      await run("generate", "init");
+      await run("migrate", "apply");
+      expect(await defaults()).toEqual(written);
+      await run("check");
+      const built = await index();
+
+      project.write(plainText(AFTER));
+      const change = await run("generate", "stem");
+      expect(change).not.toContain("index");
+      await run("migrate", "apply");
+      expect(await index()).toEqual(built);
+      await run("check");
+
+      project.write(plainText(undefined));
+      await run("generate", "remove");
+      await run("migrate", "apply");
+      expect(await configurations(context)).toEqual([]);
+      expect(await defaults()).toEqual(written);
+      expect(await index()).toEqual(built);
+      await run("check");
+    });
+  },
+  240_000,
+);
+
 postgresTest(
   gate,
   "proof:comment.searchLanguage",
