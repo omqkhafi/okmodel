@@ -29,6 +29,7 @@ import {
   required,
 } from "./column.js";
 import { tagComposite } from "./column.js";
+import type { HeldType } from "./column-mark.js";
 import {
   type CompositeEnumNote,
   type CompositeFieldMark,
@@ -85,6 +86,8 @@ type FieldSpec = {
   readonly enums: readonly CompositeEnumNote[];
   readonly extension?: string;
   readonly typeName?: string;
+  /** The field's column state. Absent on a spec rebuilt from a mark. */
+  readonly state?: HeldType;
   readonly domain?: (
     namespace: Namespace,
     provenance: Provenance,
@@ -95,9 +98,9 @@ type FieldSpec = {
 /**
  * A named composite type.
  *
- * An unused composite is not in the catalog. A column, or a field of a
- * composite that a column uses, is what records it. A type cannot contain
- * itself.
+ * An unused composite is not in the catalog. A column records it, and so does
+ * a type a column uses that holds it: a composite field at any depth, or the
+ * subtype of a range. A type cannot contain itself.
  *
  * @typeParam TFields - Field builders
  * @param name - Postgres type name
@@ -142,6 +145,7 @@ function readFields(typeName: string, fields: CompositeFieldMap): FieldSpec[] {
     const nested = markOf(state.encode);
     specs.push({
       name,
+      state,
       dataType,
       nullable: state.nullable,
       ...(state.comment !== undefined ? { comment: state.comment } : {}),
@@ -238,6 +242,7 @@ function buildMark(
     rowSql: (value) => rowSql(name, specs, value),
     fields,
     enums,
+    holds: specs.flatMap((spec) => spec.state ?? []),
     fieldValue: (field, value) => fieldWire(name, specs, field, value),
     fieldCodec: (field) => {
       const spec = specs.find((item) => item.name === field);

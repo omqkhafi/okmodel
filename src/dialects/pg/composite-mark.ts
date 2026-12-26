@@ -12,6 +12,7 @@ import type {
   ObjectRef,
   Provenance,
 } from "../../contracts/catalog/types.js";
+import type { HeldType } from "./column-mark.js";
 
 /** One field a dotted read encodes, decodes, and prints. */
 export type CompositeFieldCodec = {
@@ -57,6 +58,8 @@ export type CompositeMark = {
   readonly rowSql: (value: unknown) => string;
   readonly fields: readonly CompositeFieldMark[];
   readonly enums: readonly CompositeEnumNote[];
+  /** The field types, in catalog order. */
+  readonly holds: readonly HeldType[];
   readonly fieldValue: (
     name: string,
     value: unknown,

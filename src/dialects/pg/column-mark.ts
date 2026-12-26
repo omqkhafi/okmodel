@@ -8,6 +8,27 @@
 import type { CatalogObject, Namespace, Provenance } from "../../contracts/catalog/types.js";
 import type { CompositeMark } from "./composite-mark.js";
 
+/**
+ * What a column state says about the type it is. The catalog reads the types a type holds from this:
+ * a composite's fields and a range's subtype.
+ */
+export type HeldType = {
+  readonly encode: (...args: never[]) => string;
+  readonly typeDependency?: string | undefined;
+  readonly enumLabels?: readonly string[] | undefined;
+  readonly enumComment?: string | undefined;
+  readonly enumGrants?: unknown;
+  readonly domain?:
+    | {
+        readonly emit?: (
+          namespace: Namespace,
+          provenance: Provenance,
+          objects: CatalogObject[],
+        ) => void;
+      }
+    | undefined;
+};
+
 const COMPOSITE = Symbol.for("okmodel.composite");
 
 const RANGE = Symbol.for("okmodel.range");
@@ -32,6 +53,8 @@ export type RangeColumnMark = {
   readonly quote: boolean;
   readonly encodeBound: (value: unknown) => string;
   readonly read?: (sql: string) => string;
+  /** The subtype of a `rangeType()`. Absent on a built-in range. */
+  readonly holds?: readonly HeldType[];
   emit?(
     parent: { readonly namespace: Namespace },
     provenance: Provenance,

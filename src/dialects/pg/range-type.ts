@@ -1,7 +1,9 @@
 /**
  * `rangeType()` from `okmodel/pg/range`: a Postgres range type.
  *
- * An unused range is not in the catalog. A column records it. Builtin
+ * An unused range is not in the catalog. A column records it, and so does a
+ * type a column uses that holds it: a composite field at any depth, the base of
+ * a domain, or the subtype of another range. Builtin
  * subtype diffs are filled in. There is no canonical function and no
  * `t.tsrange`. The column it returns carries the codec and the catalog
  * emitter, and the core reads them through the column mark, so an app that
@@ -150,6 +152,7 @@ function buildMark<T>(
     multirange,
     quote,
     encodeBound,
+    holds: [options.subtype.state],
     ...(diff !== undefined ? { subtypeDiff: diff } : {}),
     ...(collation !== undefined ? { collation } : {}),
     ...(options.comment !== undefined ? { comment: options.comment } : {}),

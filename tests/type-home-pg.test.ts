@@ -65,10 +65,10 @@ const CASES: readonly Case[] = [
   },
   {
     kind: "domain over a range",
-    // A domain does not declare its base, and a range's name sorts before the domain's.
+    // The range's name sorts before the domain's, and only the domain holds it.
     declare: `const inner = rangeType("A_$N", { subtype: t.integer() });
 const kind = t.domain("$N", inner, sql\`lower(VALUE) > 0\`);`,
-    columns: `r: inner.nullable(), v: kind.nullable(), vs: kind.array().nullable()`,
+    columns: `v: kind.nullable(), vs: kind.array().nullable()`,
   },
   {
     kind: "composite of managed types",
@@ -77,8 +77,7 @@ const size = t.domain("$N_size", t.integer(), sql\`VALUE > 0\`);
 const leaf = composite("$N_leaf", { n: t.integer() });
 const span = rangeType("$N_span", { subtype: size });
 const kind = composite("$N", { mood, moods: mood.array(), size, leaf, span, spans: span.multi() });`,
-    // A composite does not declare a range it holds, so a column does.
-    columns: `r: span.nullable(), v: kind.nullable(), vs: kind.array().nullable()`,
+    columns: `v: kind.nullable(), vs: kind.array().nullable()`,
   },
 ];
 

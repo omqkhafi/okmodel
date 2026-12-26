@@ -22,6 +22,7 @@ import {
   required,
 } from "./column.js";
 import { closedKeys } from "../../contracts/option.js";
+import { rangeMark } from "./column-mark.js";
 import { rememberTypeGrant } from "./composite-mark.js";
 import { definition, rejected, unreadable } from "./misuse.js";
 
@@ -121,7 +122,13 @@ export function domain<TValue, TFlags extends ColumnFlags>(
   const baseSql = canonicalBase(formatType(base.state.baseType, base.state.dims));
   const extension = base.state.extension;
   const inner = base.state.baseType;
-  const nested = base.state.domain !== undefined;
+  // A domain over a domain waits for that one, which waits for any range under it.
+  const over =
+    base.state.domain !== undefined
+      ? inner
+      : rangeMark(base.state.encode) !== undefined
+        ? base.state.typeDependency
+        : undefined;
   return new Column({
     ...base.state,
     baseType: name,
@@ -135,7 +142,7 @@ export function domain<TValue, TFlags extends ColumnFlags>(
         base.state.domain?.emit?.(namespace, provenance, objects);
         const dependencies: ObjectIdentity[] = [];
         if (extension !== undefined) dependencies.push({ kind: "extension", name: extension });
-        if (nested) dependencies.push({ kind: "type", namespace, name: inner });
+        if (over !== undefined) dependencies.push({ kind: "type", namespace, name: over });
         const built = domainType({
           namespace,
           name,
