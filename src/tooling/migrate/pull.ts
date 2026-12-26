@@ -60,6 +60,7 @@ import { recognizeTenancy } from "./pull-tenancy.js";
 import { readTenancyRecord } from "./tenancy-record.js";
 import { writeUnpulled } from "./unpulled.js";
 import { verifyPulled } from "./pull-verify.js";
+import { coversSelect } from "../../contracts/catalog/policy.js";
 import { loadBuiltSchema, loadConfig } from "./project.js";
 import type { MigrateConfig } from "./config.js";
 
@@ -128,7 +129,7 @@ export async function pullProject(
       stored.state === "record" ? stored.record : undefined,
     );
     const found = reading !== undefined && "tenancy" in reading ? reading : undefined;
-    const declared = found?.catalog ?? read.catalog;
+    const declared = leaveOutDefaultRoles(found?.catalog ?? read.catalog, config.roles);
     const plan = planPullRoutines(declared, tableExportNames(declared, flags.casing));
     const verdicts = await verifyPulled(query, read.catalog, plan);
     const partitions = await readPartitionFacts(query, read.schemas);
@@ -203,6 +204,26 @@ export async function pullProject(
   } finally {
     await finishQuiet(() => sql.end({ timeout: 5 }));
   }
+}
+
+/**
+ * Marks each policy that a missing `to` would produce, so the files write none.
+ *
+ * With `roles.reporting`, a SELECT policy on exactly the application and reporting roles is what
+ * `okm` builds from no `to`.
+ */
+function leaveOutDefaultRoles(source: Catalog, roles: MigrateConfig["roles"]): Catalog {
+  const reader = roles?.reporting?.name;
+  if (roles === undefined || reader === undefined) return source;
+  const both = [roles.app.name, reader].sort().join();
+  return {
+    version: source.version,
+    objects: source.objects.map((object) => {
+      if (object.kind !== "policy" || !coversSelect(object.definition.command)) return object;
+      if ([...(object.definition.roles ?? [])].sort().join() !== both) return object;
+      return { ...object, definition: { ...object.definition, unaddressed: true as const } };
+    }),
+  };
 }
 
 /** The one line a database migrated before the tenancy record gets. */

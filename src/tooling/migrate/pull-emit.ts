@@ -2012,7 +2012,9 @@ function policyOptions(
     const fields = [`for: "${definition.command}"`];
     if (definition.restrictive === true) fields.push('as: "restrictive"');
     const roles = definition.roles;
-    fields.push(roles === undefined ? 'to: "public"' : `to: ${roleLiteral(roles)}`);
+    if (definition.unaddressed !== true) {
+      fields.push(roles === undefined ? 'to: "public"' : `to: ${roleLiteral(roles)}`);
+    }
     if (definition.checkOnly === true) fields.push(`check: ${sqlTemplate(definition.expression)}`);
     else fields.push(`using: ${sqlTemplate(definition.expression)}`);
     if (definition.check !== undefined) fields.push(`check: ${sqlTemplate(definition.check)}`);
