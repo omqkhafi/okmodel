@@ -764,6 +764,7 @@ async function pendingFiles(
       protected: false,
       ...(namespace === "public" ? {} : { searchPath: namespace }),
       migrations,
+      ...(config.roles !== undefined ? { migrationRole: config.roles.migration.name } : {}),
     });
   } catch (error) {
     if (error instanceof OkmError || !skippableRead(error)) throw error;
@@ -996,6 +997,9 @@ async function checkOpenedProject(
       protected: true,
       migrations,
       ...(namespace === "public" ? {} : { searchPath: namespace }),
+      ...(opened.config.roles !== undefined
+        ? { migrationRole: opened.config.roles.migration.name }
+        : {}),
     });
     const refusal = applyRefusalOf(target, migrations, row.pending);
     if (refusal !== undefined) {

@@ -24,6 +24,7 @@ import {
   roleExists,
 } from "../../dialects/pg/role/check.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
+import { createsScratchSchema } from "../../dialects/pg/view/scratch.js";
 import { changesRole } from "../../dialects/pg/role/sql.js";
 import { introspectNamespaces } from "../../dialects/pg/introspect.js";
 import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
@@ -69,6 +70,7 @@ import {
 import { formatPlan, planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
 import {
+  asLedgerReader,
   assertLedgerOwner,
   assertLedgerTables,
   grantMetaReaders,
@@ -448,22 +450,29 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     await lockDatabase(driverLock(connection));
     locked = true;
     request.onLocked?.();
-    await refuseMarkGap(connection, request);
-    await refuseAppliedHistory(connection, request);
-    await refuseEmptyRequired(connection, request);
-    await refuseHeavySteps(connection, request);
-    await refuseGeneratedApply(connection, request);
-    await refuseStoredRows(connection, request);
-    if (request.lintDirectory !== undefined) {
-      await refusePendingLint(
-        connection,
-        request.lintDirectory,
-        request.migrations,
-        concreteSchema(request),
-        request.target,
-        request.otherTargets ?? [],
-      );
-    }
+    // A `noinherit` login reads what the migration role owns only as that role.
+    await asLedgerReader(
+      (sql) => connection.execute(sql),
+      request.migrationRole,
+      async () => {
+        await refuseMarkGap(connection, request);
+        await refuseAppliedHistory(connection, request);
+        await refuseEmptyRequired(connection, request);
+        await refuseHeavySteps(connection, request);
+        await refuseGeneratedApply(connection, request);
+        await refuseStoredRows(connection, request);
+        if (request.lintDirectory !== undefined) {
+          await refusePendingLint(
+            connection,
+            request.lintDirectory,
+            request.migrations,
+            concreteSchema(request),
+            request.target,
+            request.otherTargets ?? [],
+          );
+        }
+      },
+    );
     const session: { setRole?: string } = {};
     await prepareMigrationRole(connection, request, session);
     await assertExtensionsAvailable(connection, request.migrations);
@@ -773,6 +782,7 @@ async function runResolved(
       schema: config.namespace ?? "public",
       lockTimeoutMs: flags.lockTimeoutMs ?? DEFAULT_LOCK_MS,
       lockWaitMs: flags.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS,
+      ...(config.roles !== undefined ? { migrationRole: config.roles.migration.name } : {}),
     });
   }
   return { kind: "ran", report, progress };
@@ -971,6 +981,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     } else {
       // The same order as apply: the migration role creates the schema and owns the ledger.
       await prepareMigrationRole(connection, { ...request, migrations: [] }, session);
+      await createSchemaForRole(connection, schema, session.setRole);
       await enterCatalogSchema(connection, schema);
     }
     const extensionPath = extensionSchemaPath(request.after, schema);
@@ -1001,11 +1012,11 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         await sql.unsafe(createSchemaIfMissing(schema));
       }
       if (searchPath !== undefined) await sql.unsafe(`set search_path to ${searchPath}`);
-      // Planning reads the ledger and the tables, which a `noinherit` login reaches only as the role.
-      if (session.setRole !== undefined) {
-        await sql.unsafe(`set role ${quoteIdent(session.setRole)}`);
-      }
-      const sealed = await sealAuthored(runner, request.after, schema, request.typedViews);
+      // The scratch work needs a role that may create a schema. The reads after it need the
+      // migration role, which owns the ledger and the tables.
+      const sealed = await asScratchRole(sql, request, session.setRole, () =>
+        sealAuthored(runner, request.after, schema, request.typedViews),
+      );
       const unpulled = unpulledKeys(request.unpulled);
       const { live: read, author } = omitRetired(
         await sealStoredChecks(
@@ -2266,6 +2277,100 @@ async function prepareMigrationRole(
   // Defer SET ROLE while the plan still creates or alters roles; otherwise a
   // managed migration role (NOCREATEROLE) would refuse later CREATE ROLE steps.
   if (exists && current !== role && !changes) await assumeRole(connection, role, session);
+}
+
+/** Whether the current role of a session may create a schema in this database. */
+const MAY_CREATE = "select has_database_privilege(current_database(), 'CREATE')::text as may";
+
+/**
+ * Runs the scratch work of a push as a role that may create a schema.
+ *
+ * The login does it when it can, and the migration role when only that one can. A schema
+ * with no view and no atomic function creates none, and stays in the role the session has.
+ * The session is back in `assumed` afterwards, also when `work` throws.
+ *
+ * @param sql - Planning connection, as the login
+ * @param request - The push
+ * @param assumed - Role the planning reads run as. Omitted for the login
+ * @param work - Seals the schema
+ */
+async function asScratchRole<T>(
+  sql: postgres.Sql,
+  request: PushRequest,
+  assumed: string | undefined,
+  work: () => Promise<T>,
+): Promise<T> {
+  const become = (role: string | undefined) =>
+    sql.unsafe(role === undefined ? "reset role" : `set role ${quoteIdent(role)}`);
+  const may = async () => wireTrue((await sql.unsafe(MAY_CREATE))[0]?.may);
+  if (!createsScratchSchema(request.after)) {
+    if (assumed !== undefined) await become(assumed);
+    return work();
+  }
+  try {
+    if (!(await may())) {
+      const role = request.migrationRole;
+      // A dry run that may not take the role stays the login, and reports the right.
+      if (role !== undefined) await become(role).catch(() => undefined);
+      if (!(await may())) throw await cannotCreateSchema(sql, role);
+    }
+    return await work();
+  } finally {
+    await become(assumed);
+  }
+}
+
+/** The refusal when no role of this push may create a schema, with the grant that fixes it. */
+async function cannotCreateSchema(sql: postgres.Sql, role: string | undefined): Promise<OkmError> {
+  await sql.unsafe("reset role");
+  const [named] = await sql<{ login: string; database: string }[]>`
+    select session_user::text as login, current_database()::text as database
+  `;
+  const login = named?.login ?? "";
+  const database = named?.database ?? "";
+  const who =
+    role === undefined || role === login
+      ? `the login ${login} has no`
+      : `neither the login ${login} nor the migration role ${role} has`;
+  return new OkmError(
+    "forbidden",
+    `Push creates a schema, and ${who} CREATE on database ${database}.`,
+    {
+      fix: {
+        summary: `As the owner of the database or a superuser, run: grant create on database ${quoteIdent(database)} to ${quoteIdent(login)};`,
+      },
+    },
+  );
+}
+
+/**
+ * Creates a missing catalog schema that the migration role may not create itself.
+ *
+ * The login creates it for the role, which then owns it and can hold the ledger there.
+ *
+ * @param connection - Push connection, as `role`
+ * @param schema - Catalog schema
+ * @param role - Role the session assumed. Omitted for the login, which creates it itself
+ */
+async function createSchemaForRole(
+  connection: DriverConnection,
+  schema: string,
+  role: string | undefined,
+): Promise<void> {
+  if (schema === "public" || role === undefined) return;
+  const found = await connection.execute(
+    "select (to_regnamespace($1) is null and not has_database_privilege(current_database(), 'CREATE'))::text",
+    [quoteIdent(schema)],
+  );
+  if (!wireTrue(found.rows[0]?.[0])) return;
+  await connection.execute("reset role");
+  try {
+    await connection.execute(
+      `create schema ${quoteIdent(schema)} authorization ${quoteIdent(role)}`,
+    );
+  } finally {
+    await connection.execute(`set role ${quoteIdent(role)}`);
+  }
 }
 
 /**

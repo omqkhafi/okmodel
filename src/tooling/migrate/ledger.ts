@@ -215,6 +215,47 @@ order by c.relname`,
 }
 
 /**
+ * Runs reads as the login, and as the migration role when the login is refused.
+ *
+ * A login that can read sends the same statements as before. A `noinherit` member of the
+ * role cannot, so the reads run again under `set role`, and the session is reset afterwards.
+ * Nothing is granted and no owner changes.
+ *
+ * @param run - Runs one statement on the session `read` uses
+ * @param role - Migration role. Omitted when the config names none
+ * @param read - Reads only, and may run twice
+ * @returns What `read` returns
+ */
+export async function asLedgerReader<T>(
+  run: (sql: string) => Promise<unknown>,
+  role: string | undefined,
+  read: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (role === undefined || !denied(error)) throw error;
+    try {
+      await run(`set role ${quoteIdent(role)}`);
+    } catch {
+      throw error;
+    }
+    try {
+      return await read();
+    } finally {
+      await run("reset role");
+    }
+  }
+}
+
+/** SQLSTATE 42501, on a driver error or one that wraps it. */
+function denied(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const record = error as { code?: unknown; sqlstate?: unknown; cause?: unknown };
+  return record.code === "42501" || record.sqlstate === "42501" || denied(record.cause);
+}
+
+/**
  * A `to_regclass` test for one qualified relation.
  *
  * @param relation - A name from {@link ledgerTables}

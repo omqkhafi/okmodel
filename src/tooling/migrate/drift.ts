@@ -26,7 +26,7 @@ import type {
 import { identityKey } from "../../contracts/catalog/identity.js";
 import { routineSchema } from "../../dialects/pg/ddl.js";
 import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
-import { ledgerTables } from "./ledger.js";
+import { asLedgerReader, ledgerTables } from "./ledger.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import type { CatalogObject, FunctionObject } from "../../contracts/catalog/types.js";
 import {
@@ -148,7 +148,12 @@ export async function assertAuthorDrift(
       const read = await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
       return { information: [], compared: false, noInherit: noInheritRoles(read) };
     }
-    const retired = await readRetired((text) => sql.unsafe(text), namespaces);
+    // Retired partitions are ledger rows. The scratch work below stays with the login.
+    const retired = await asLedgerReader(
+      (text) => sql.unsafe(text),
+      roles?.migration.name,
+      () => readRetired((text) => sql.unsafe(text), namespaces),
+    );
     const read = await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
     const noInherit = noInheritRoles(read);
     const omitted = omitRetired(

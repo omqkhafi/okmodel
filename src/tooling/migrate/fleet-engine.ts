@@ -652,6 +652,7 @@ async function readConnected(
       },
       loaded.migrations,
       loaded.namespace,
+      loaded.roles?.migration.name,
     );
     const bytesRows = await cellsOf(
       sql.unsafe("select pg_database_size(current_database())::text as bytes"),
