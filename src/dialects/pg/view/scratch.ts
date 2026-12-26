@@ -63,6 +63,20 @@ const VIEW_SHAPE = `
 `;
 
 /**
+ * Whether {@link sealViews} creates schemas for `source`, which needs CREATE on the database.
+ *
+ * @param source - Catalog to seal
+ */
+export function createsScratchSchema(source: Catalog): boolean {
+  return source.objects.some(
+    (object) =>
+      object.kind === "view" ||
+      object.kind === "materializedView" ||
+      (object.kind === "function" && object.definition.atomic === true),
+  );
+}
+
+/**
  * Reads dependencies and reprints for every view in `source`.
  *
  * The returned catalog matches what introspection prints for those views
@@ -85,14 +99,10 @@ export async function sealViews(
   home = "public",
   typed: ReadonlySet<string> = new Set(),
 ): Promise<Catalog> {
+  if (!createsScratchSchema(source)) return source;
   const views = source.objects.filter(
-    (object): object is ViewObject | MaterializedViewObject =>
-      object.kind === "view" || object.kind === "materializedView",
+    (object) => object.kind === "view" || object.kind === "materializedView",
   );
-  const hasAtomic = source.objects.some(
-    (object) => object.kind === "function" && object.definition.atomic === true,
-  );
-  if (views.length === 0 && !hasAtomic) return source;
   const scratch = standInSchemas(source, home);
   await removeStaleScratch(runner, [...scratch.schemas.values()]);
   for (const schema of scratch.schemas.values()) {

@@ -31,6 +31,7 @@ import { driverUrl } from "./driver-url.js";
 import { lockWaiter, type LockTally } from "./lock-wait.js";
 import { refusePooler } from "./pooler.js";
 import { catalogNamespaces, tableSchema } from "./namespaces.js";
+import { asLedgerReader } from "./ledger.js";
 import { expectedChildren, readRetired, retireStatement, withChildren } from "./retired.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
@@ -96,20 +97,27 @@ export async function ensurePartitionWindow(input: {
   readonly schema: string;
   readonly lockTimeoutMs: number;
   readonly lockWaitMs: number;
+  /** Migration role, for a login that reaches the ledger and the tables only as that role. */
+  readonly migrationRole?: string;
 }): Promise<void> {
   const tables = managedTables(input.catalog);
   if (tables.length === 0) return;
   const sql = client(input.url);
   try {
     for (const table of tables) {
-      await createMissing(
-        sql,
-        catalogNamespaces(input.catalog, input.schema),
-        tableSchema(input.catalog, table, input.schema),
-        table,
-        input.catalog,
-        input.lockTimeoutMs,
-        input.lockWaitMs,
+      await asLedgerReader(
+        (text) => sql.unsafe(text),
+        input.migrationRole,
+        () =>
+          createMissing(
+            sql,
+            catalogNamespaces(input.catalog, input.schema),
+            tableSchema(input.catalog, table, input.schema),
+            table,
+            input.catalog,
+            input.lockTimeoutMs,
+            input.lockWaitMs,
+          ),
       );
     }
   } finally {
@@ -628,7 +636,12 @@ async function runStatements(
   }
 }
 
-function managedTables(catalog: Catalog): readonly TableObject[] {
+/**
+ * The partitioned tables whose children okm creates.
+ *
+ * @param catalog - Declared catalog
+ */
+export function managedTables(catalog: Catalog): readonly TableObject[] {
   return catalog.objects.filter(
     (object): object is TableObject =>
       object.kind === "table" &&

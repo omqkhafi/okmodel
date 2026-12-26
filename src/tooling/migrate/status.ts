@@ -41,7 +41,7 @@ import { appliedHistoryDetail, appliedHistoryGap } from "./applied-history.js";
 import { markGap, markGapBlocks } from "./siblings.js";
 import { expandProvisioned, isRestampHistoryId, provisionHistoryIsKnown } from "./snapshot.js";
 import { postgresHasProbe } from "./pg-probe.js";
-import { ledgerExists, ledgerTables } from "./ledger.js";
+import { asLedgerReader, ledgerExists, ledgerTables } from "./ledger.js";
 import { nextApplyAction, stepId, type MarkerState } from "./step-engine.js";
 
 /** One status row. `protected` is its own column, not a state. */
@@ -308,6 +308,8 @@ export async function readTargetStatus(input: {
   readonly protected: boolean;
   readonly searchPath?: string;
   readonly migrations: readonly StoredMigration[];
+  /** Migration role, which reads the ledger when the login cannot. */
+  readonly migrationRole?: string;
 }): Promise<TargetStatus> {
   assertTargetPolicy({ name: input.target, protected: input.protected }, "status");
   const pool = open({
@@ -320,6 +322,7 @@ export async function readTargetStatus(input: {
       pool.execute.bind(pool),
       input.migrations,
       input.searchPath ?? "public",
+      input.migrationRole,
     );
     return {
       target: input.target,
@@ -356,17 +359,27 @@ export type StatusExecute = (
  * @param execute - One session
  * @param migrations - Files in apply order
  * @param schema - Schema that holds the ledger
+ * @param role - Migration role, which reads the ledger when the login cannot
  * @returns The same facts {@link readTargetStatus} prints
  */
 export async function inspectTargetHistory(
   execute: StatusExecute,
   migrations: readonly StoredMigration[],
   schema: string,
+  role?: string,
 ): Promise<{
   readonly described: ReturnType<typeof describeStatus>;
   readonly backfills: readonly BackfillProgress[];
   readonly steps: readonly StepProgress[];
 }> {
+  return asLedgerReader(execute, role, () => readHistoryFacts(execute, migrations, schema));
+}
+
+async function readHistoryFacts(
+  execute: StatusExecute,
+  migrations: readonly StoredMigration[],
+  schema: string,
+): ReturnType<typeof inspectTargetHistory> {
   const pool = { execute };
   const ledger = ledgerTables(schema);
   const present = await execute(
@@ -407,6 +420,7 @@ export async function statusProjectRows(
       protected: target.protected,
       ...(namespace === "public" ? {} : { searchPath: namespace }),
       migrations,
+      ...(config.roles !== undefined ? { migrationRole: config.roles.migration.name } : {}),
     });
     const refusal = flags.allowProtected
       ? undefined

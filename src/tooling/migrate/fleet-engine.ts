@@ -4,6 +4,10 @@
  * The fleet schedules {@link applyDirect}. Locks, fill, blocking, pooler
  * refusal, and an empty database's snapshot stay on that path. A transient
  * connect error is retried, then reported as unreachable.
+ *
+ * A target with no pending migration still runs that path when apply has
+ * something to write there: signing keys, required rows, grants on `okm_meta`,
+ * partitions, or the re-stamp of an external catalog. Otherwise it is skipped.
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -55,7 +59,7 @@ import {
 } from "./fleet-config.js";
 import { postgresEndpoint } from "./fingerprint.js";
 import type { InvokeFlags } from "./policy.js";
-import { loadConfig } from "./project.js";
+import { loadBuiltSchema, loadConfig } from "./project.js";
 import { projectContext, projectPath, type ProjectContext } from "./paths.js";
 import { plainMigrationId } from "./snapshot.js";
 import { inspectTargetHistory, type StepProgress } from "./status.js";
@@ -65,6 +69,11 @@ import { durationPhrase } from "./weight.js";
 // One `import()` per module: Bun can run the callbacks of two out of order.
 let postgresModule: Promise<typeof import("postgres")> | undefined;
 let driftModule: Promise<typeof import("./drift.js")> | undefined;
+let partitionModule: Promise<typeof import("./partition-maintain.js")> | undefined;
+
+const WROTE_KEYS = "wrote signing keys";
+const WRITES_KEYS = "apply writes the signing keys";
+const ALREADY_APPLIED = "already applied";
 
 /** Options for {@link applyFleet}, {@link statusFleet}, and {@link planFleet}. */
 export type FleetRunOptions = {
@@ -151,6 +160,15 @@ type Loaded = {
   readonly directory: string;
   readonly roles: RolesInput | undefined;
   readonly allowPooler: boolean;
+  readonly upkeep: Upkeep;
+};
+
+/** What apply writes on a target that has no pending migration. */
+type Upkeep = {
+  /** The schema lists signing keys. */
+  readonly signed: boolean;
+  /** Apply has to run on an up-to-date target. */
+  readonly needed: boolean;
 };
 
 /**
@@ -168,11 +186,14 @@ export async function statusFleet(
   checkFleet(fleet, "fleet config");
   const targets = await selectedTargets(fleet, options);
   const readings = await readAll(loaded, targets, options, limitsOf(fleet, options));
-  const rows = readings.map(eventOf);
+  const rows = readings.map((row) => {
+    const event = eventOf(row);
+    return writesKeys(loaded, row) ? { ...event, summary: WRITES_KEYS } : event;
+  });
   return {
     rows,
     text: redactSecrets(
-      formatStatus(rows),
+      `${formatStatus(rows)}${formatKeys(rows, WRITES_KEYS)}`,
       targets.map((target) => target.url),
     ),
   };
@@ -227,7 +248,13 @@ export async function planFleet(
   return {
     plan,
     text: redactSecrets(
-      formatPlan(plan, readings, loaded.migrations),
+      `${formatPlan(plan, readings, loaded.migrations)}${formatKeys(
+        readings.map((row) => ({
+          name: row.name,
+          ...(writesKeys(loaded, row) ? { summary: WRITES_KEYS } : {}),
+        })),
+        WRITES_KEYS,
+      )}`,
       targets.map((target) => target.url),
     ),
   };
@@ -236,7 +263,8 @@ export async function planFleet(
 /**
  * Applies the reviewed migrations to each database that is behind.
  *
- * A current target is skipped. An ahead target is not touched. A failed or
+ * A current target gets no migration. It is skipped unless apply has something
+ * else to write there. An ahead target is not touched. A failed or
  * unreachable canary stops later stages. A frozen plan names its canary. When
  * that database is unreachable, apply uses the smallest reachable database
  * that still needs work and says so. Re-running retries the targets that are
@@ -348,7 +376,7 @@ export async function* applyFleet(
     await notify(fleet, event, urls);
     yield event;
   }
-  const text = `${chosenCanary.note === undefined ? "" : `${chosenCanary.note}\n`}${formatStatus(produced)}${formatFailures(produced)}`;
+  const text = `${chosenCanary.note === undefined ? "" : `${chosenCanary.note}\n`}${formatStatus(produced)}${formatKeys(produced, WROTE_KEYS)}${formatFailures(produced)}`;
   yield summaryOf(produced, redactSecrets(text, urls), {
     guarded: false,
     failures,
@@ -467,6 +495,9 @@ async function runOne(
   markStarted: () => void,
 ): Promise<FleetTargetEvent> {
   const base = row ?? unreachableReading(target, "The target was not read.");
+  // Set when another run brought this target to the plan's end state.
+  let repeated = false;
+  let current = base.state === "current";
   if (frozen !== undefined && base.state !== "unreachable") {
     const planned = frozen.targets.find((item) => item.name === target.name);
     if (planned === undefined) {
@@ -482,25 +513,24 @@ async function runOne(
     const atEnd = (head: { readonly migrationId: string; readonly catalogHash: string }): boolean =>
       end !== undefined && head.migrationId === end.id && head.catalogHash === end.catalogHash;
     // A target the plan found behind and a canary wave since brought to the plan's end state.
-    if (atEnd(live) && !atEnd(planned)) {
-      return {
-        ...eventOf(base),
-        state: "current",
-        behind: 0,
-        applied: [],
-        summary: "already applied",
-      };
-    }
-    try {
-      assertFleetHead(target.name, planned, live);
-    } catch (error) {
-      const failure = described(error, urls);
-      return failedEvent(base, failure.code, failure.summary, failure.fix);
+    repeated = atEnd(live) && !atEnd(planned);
+    current ||= repeated;
+    if (!repeated) {
+      try {
+        assertFleetHead(target.name, planned, live);
+      } catch (error) {
+        const failure = described(error, urls);
+        return failedEvent(base, failure.code, failure.summary, failure.fix);
+      }
     }
   }
-  if (base.state === "current" || base.state === "ahead" || base.state === "unreachable") {
-    return eventOf({ ...base, applied: [] });
-  }
+  const skipped: FleetTargetEvent = {
+    ...eventOf(base),
+    applied: [],
+    ...(repeated ? { state: "current", behind: 0, summary: ALREADY_APPLIED } : {}),
+  };
+  if (base.state === "ahead" || base.state === "unreachable") return skipped;
+  if (current && !loaded.upkeep.needed) return skipped;
   markStarted();
   try {
     const report = await withTransient(() =>
@@ -515,6 +545,19 @@ async function runOne(
       ),
     );
     const head = loaded.migrations.at(-1);
+    if (current) {
+      const notes = [
+        ...(repeated ? [ALREADY_APPLIED] : []),
+        ...(loaded.upkeep.signed ? [WROTE_KEYS] : []),
+      ];
+      return {
+        ...skipped,
+        state: "current",
+        behind: 0,
+        applied: report.report.applied,
+        ...(notes.length > 0 ? { summary: notes.join(", ") } : {}),
+      };
+    }
     return {
       ...eventOf(base),
       state: "current",
@@ -609,6 +652,7 @@ async function readConnected(
       },
       loaded.migrations,
       loaded.namespace,
+      loaded.roles?.migration.name,
     );
     const bytesRows = await cellsOf(
       sql.unsafe("select pg_database_size(current_database())::text as bytes"),
@@ -896,7 +940,35 @@ async function loadProject(options: FleetRunOptions): Promise<Loaded> {
     directory,
     roles: config.roles,
     allowPooler: options.allowPooler === true || config.allowPooler === true,
+    upkeep: await upkeepOf(project.cwd, config),
   };
+}
+
+/**
+ * Reads from the schema whether an up-to-date target still has work. Sends nothing.
+ *
+ * A schema that does not load runs apply on every target, so each one reports why.
+ */
+async function upkeepOf(
+  cwd: string,
+  config: Awaited<ReturnType<typeof loadConfig>>,
+): Promise<Upkeep> {
+  const configured = config.roles !== undefined || (config.external ?? []).length > 0;
+  let built: Awaited<ReturnType<typeof loadBuiltSchema>>;
+  try {
+    built = await loadBuiltSchema(cwd, config);
+  } catch (error) {
+    const absent = error instanceof OkmError && error.message.endsWith("must export a schema().");
+    return { signed: false, needed: configured || !absent };
+  }
+  const signed = built.session?.keys !== undefined;
+  const required = built.tables.some(
+    (item) =>
+      (item.options as { readonly requiredRows?: unknown } | undefined)?.requiredRows !== undefined,
+  );
+  if (signed || required || configured) return { signed, needed: true };
+  const { managedTables } = await (partitionModule ??= import("./partition-maintain.js"));
+  return { signed, needed: managedTables(built.catalog).length > 0 };
 }
 
 async function selectedTargets(
@@ -942,6 +1014,21 @@ function formatStatus(rows: readonly FleetTargetEvent[]): string {
     );
   }
   return `${lines.join("\n")}\n`;
+}
+
+/** Whether a run would write the signing keys on a target with nothing pending. */
+function writesKeys(loaded: Loaded, row: Reading): boolean {
+  return loaded.upkeep.signed && (row.state === "current" || row.state === "drifted");
+}
+
+/** One line that names the targets whose summary says `phrase`. */
+function formatKeys(
+  rows: readonly { readonly name: string; readonly summary?: string }[],
+  phrase: string,
+): string {
+  const names = rows.filter((row) => row.summary?.endsWith(phrase)).map((row) => row.name);
+  if (names.length === 0) return "";
+  return `${phrase}: ${names.toSorted((a, b) => a.localeCompare(b)).join(", ")}\n`;
 }
 
 function formatFailures(rows: readonly FleetTargetEvent[]): string {
@@ -994,8 +1081,11 @@ function weightedSteps(
 
 function lineOf(result: FleetTargetEvent): string {
   if (result.applied.length > 0) return `applied ${result.applied.join(" ")}`;
-  if (result.state === "current" && result.summary !== undefined)
-    return `skipped, ${result.summary}`;
+  if (result.state === "current" && result.summary !== undefined) {
+    return result.summary === ALREADY_APPLIED
+      ? `skipped, ${result.summary}`
+      : `current, ${result.summary}`;
+  }
   if (result.state === "behind") return `behind ${String(result.behind)}`;
   if (result.state === "ahead") return "ahead, not touched";
   if (result.code !== undefined) return `${result.state} ${result.code}`;
