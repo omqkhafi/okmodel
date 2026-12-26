@@ -71,13 +71,13 @@ export type IntrospectOptions = {
    */
   readonly managedRoles?: readonly string[];
   /**
-   * Read-only role.
+   * Schema `USAGE` grants the compared catalog declares: each schema to its roles.
    *
-   * Schema `USAGE` for this role is always read. `USAGE` and `CREATE` granted
-   * to a managed role that is not the schema owner are read too. The owner's
-   * implicit privileges stay out.
+   * `USAGE` that `PUBLIC` holds satisfies one, so it is read back for that role. It never
+   * reads back for another role, so it never makes a revoke. A `USAGE` or `CREATE` a
+   * managed role holds itself is read either way, and the schema owner's stays out.
    */
-  readonly reportingRole?: string;
+  readonly declaredUsage?: ReadonlyMap<string, readonly string[]>;
   /**
    * Extension names to read even when they are installed in another schema.
    *
@@ -978,7 +978,7 @@ export async function introspectSchema(
         provenance,
         objects,
         options.managedRoles,
-        options.reportingRole,
+        options.declaredUsage,
         storedType,
         options.routineSchemas,
       )),
@@ -1381,15 +1381,10 @@ const COLUMN_GRANTS = `select c.relname as name,
     and x.grantee <> 0
     and x.grantee <> c.relowner`;
 
-const SCHEMA_USAGE = `select 1 as ok
+const PUBLIC_USAGE = `select 1 as ok
   from pg_namespace n
   cross join lateral aclexplode(n.nspacl) as a
-  where n.nspname = $1
-    and a.privilege_type = 'USAGE'
-    and (
-      a.grantee = 0
-      or a.grantee = (select oid from pg_roles where rolname = $2)
-    )
+  where n.nspname = $1 and a.grantee = 0 and a.privilege_type = 'USAGE'
   limit 1`;
 
 /**
@@ -1439,25 +1434,22 @@ async function readPrivileges(
   provenance: Provenance,
   built: readonly CatalogObject[],
   managedRoles: readonly string[],
-  reportingRole: string | undefined,
+  declaredUsage: ReadonlyMap<string, readonly string[]> | undefined,
   storedType: (printed: string) => string,
   routineSchemas: ReadonlyMap<string, string> = new Map(),
 ): Promise<CatalogObject[]> {
   const managed = new Set(managedRoles);
-  const [roles, relations, functions, defaults, columns, usage, types, schemas] = await Promise.all(
-    [
+  const [roles, relations, functions, defaults, columns, publicUsage, types, schemas] =
+    await Promise.all([
       runner.query(ROLES, []),
       runner.query(RELATION_GRANTS, [concrete]),
       runner.query(FUNCTION_GRANTS, [concrete]),
       runner.query(DEFAULT_PRIVILEGES, [concrete]),
       runner.query(COLUMN_GRANTS, [concrete]),
-      reportingRole === undefined
-        ? Promise.resolve([])
-        : runner.query(SCHEMA_USAGE, [concrete, reportingRole]),
+      runner.query(PUBLIC_USAGE, [concrete]),
       runner.query(TYPE_GRANTS, [concrete]),
       runner.query(SCHEMA_GRANTS, [concrete]),
-    ],
-  );
+    ]);
   const objects: CatalogObject[] = [];
   for (const row of roles) {
     const name = text(row, "rolname");
@@ -1506,21 +1498,16 @@ async function readPrivileges(
   // A role that runs a routine in another schema needs USAGE on that schema, so it is read back.
   for (const [named, read] of routineSchemas) {
     if (read === concrete) continue;
-    const home = staticNamespace(named);
-    for (const row of await runner.query(SCHEMA_GRANTS, [read])) {
-      const privilege = text(row, "privilege").toUpperCase();
-      const role = text(row, "role");
-      if (privilege !== "USAGE" || !EMITTED.has(privilege) || !managed.has(role)) continue;
-      objects.push(
-        grantObject({
-          role,
-          object: { kind: "namespace", namespace: home, name: named },
-          privilege,
-          provenance,
-          dependencies: [{ kind: "role", name: role }],
-        }),
-      );
-    }
+    const [own, held] = await Promise.all([
+      runner.query(SCHEMA_GRANTS, [read]),
+      runner.query(PUBLIC_USAGE, [read]),
+    ]);
+    objects.push(
+      ...schemaGrants(
+        own.filter((row) => text(row, "privilege").toUpperCase() === "USAGE"),
+        held.length > 0 ? declaredUsage?.get(named) : undefined,
+      ).map((grant) => namespaceGrant(grant, staticNamespace(named), named, provenance)),
+    );
   }
   for (const { rows, home, schemaName } of routineGrants) {
     for (const row of rows) {
@@ -1617,17 +1604,6 @@ async function readPrivileges(
       }),
     );
   }
-  if (usage.length > 0 && reportingRole !== undefined) {
-    objects.push(
-      grantObject({
-        role: reportingRole,
-        object: { kind: "namespace", namespace, name: logical },
-        privilege: "USAGE",
-        provenance,
-        dependencies: [{ kind: "role", name: reportingRole }],
-      }),
-    );
-  }
   for (const row of types) {
     const privilege = text(row, "privilege").toUpperCase();
     const role = text(row, "role");
@@ -1644,26 +1620,48 @@ async function readPrivileges(
       }),
     );
   }
-  const seenSchema = new Set<string>();
-  if (usage.length > 0 && reportingRole !== undefined) seenSchema.add(`${reportingRole}\0USAGE`);
-  for (const row of schemas) {
-    const privilege = text(row, "privilege").toUpperCase();
-    const role = text(row, "role");
-    if (!EMITTED.has(privilege) || !managed.has(role)) continue;
-    const key = `${role}\0${privilege}`;
-    if (seenSchema.has(key)) continue;
-    seenSchema.add(key);
-    objects.push(
-      grantObject({
-        role,
-        object: { kind: "namespace", namespace, name: logical },
-        privilege,
-        provenance,
-        dependencies: [{ kind: "role", name: role }],
-      }),
-    );
-  }
+  objects.push(
+    ...schemaGrants(schemas, publicUsage.length > 0 ? declaredUsage?.get(logical) : undefined).map(
+      (grant) => namespaceGrant(grant, namespace, logical, provenance),
+    ),
+  );
   return objects;
+
+  /** The schema privileges a managed role holds: its own, and `PUBLIC`'s where declared. */
+  function schemaGrants(
+    own: readonly Record<string, unknown>[],
+    throughPublic: readonly string[] = [],
+  ): readonly SchemaGrant[] {
+    const held = new Map<string, SchemaGrant>();
+    for (const row of own) {
+      const privilege = text(row, "privilege").toUpperCase();
+      const role = text(row, "role");
+      if (!EMITTED.has(privilege) || !managed.has(role)) continue;
+      held.set(`${role}\0${privilege}`, { role, privilege });
+    }
+    for (const role of throughPublic) {
+      if (!managed.has(role) && role !== "public") continue;
+      held.set(`${role}\0USAGE`, { role, privilege: "USAGE" });
+    }
+    return [...held.values()];
+  }
+}
+
+type SchemaGrant = { readonly role: string; readonly privilege: string };
+
+function namespaceGrant(
+  { role, privilege }: SchemaGrant,
+  namespace: ReturnType<typeof staticNamespace>,
+  name: string,
+  provenance: Provenance,
+): CatalogObject {
+  return grantObject({
+    role,
+    object: { kind: "namespace", namespace, name },
+    privilege,
+    provenance,
+    dependencies: [{ kind: "role", name: role }],
+  });
 }
 
 function privilegeTarget(object: CatalogObject): string {
@@ -1904,17 +1902,13 @@ type IndexKeys = Pick<IndexForm, "expression" | "method" | "elements">;
 /** Keys that are all columns: `method` and `elements`, or an extension's `using` tail. */
 function columnKeys(row: Readonly<Record<string, unknown>>, columns: readonly string[]): IndexKeys {
   const method = text(row, "am");
-  const btree = method.length === 0 || method === "btree";
-  const named = btree ? {} : { method };
-  if (btree || method === "gin" || method === "gist") {
+  const named = method.length === 0 || method === "btree" ? {} : { method };
+  // `pgvector()` declares these two as a tail that names the operator class. A default class
+  // is left out of `pg_get_indexdef`, so it is read from `pg_opclass`, unqualified.
+  if (method !== "hnsw" && method !== "ivfflat") {
     const elements = orderedElements(row, columns);
     return { ...named, ...(elements !== undefined ? { elements } : {}) };
   }
-  // hnsw and ivfflat have no default operator class that pg_get_indexdef keeps.
-  // `vector_l2_ops` is default and omitted there. `pg_opclass.opcname` is still
-  // unqualified, and the catalog stores it so the index round-trips.
-  const opclassColumn = method === "hnsw" || method === "ivfflat" ? "opc" : "opc_custom";
-  if (list(text(row, opclassColumn)).every((name) => name.length === 0)) return named;
   const opclasses = list(text(row, "opc"));
   const body = columns.map((name, index) => {
     const opclass = opclasses[index];

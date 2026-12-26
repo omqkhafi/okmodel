@@ -1004,7 +1004,7 @@ async function checkOpenedProject(
       if (records !== undefined) noted.applyRefusals = records;
     }
   }
-  const { assertAuthorDrift } = await (driftModule ??= import("./drift.js"));
+  const { assertAuthorDrift, typedViews } = await (driftModule ??= import("./drift.js"));
   const allowPooler = flags?.allowPooler === true || opened.config.allowPooler === true;
   await assertLiveExternal(target.url, opened.built.catalog, loadSnapshots(cwd, opened.config));
   const { assertSchemaMajor, assertSchemaExtensions, noMetaComparisonNotice } =
@@ -1021,6 +1021,7 @@ async function checkOpenedProject(
     opened.previous,
     undefined,
     catalogNamespace(opened.config),
+    typedViews(opened.built),
   );
   // PostgreSQL 15 reads the role attribute on every inheritance. From 16 each grant has its own option.
   if (major < 16 && drift.noInherit.size > 0) {
@@ -1168,10 +1169,13 @@ export async function projectHead(project: string | ProjectContext): Promise<{
   readonly renames: readonly DeclaredRename[];
   readonly tenancy: TenancyRecord;
   readonly sessionKeys?: readonly SessionKeyRow[];
+  /** The loaded schema, which {@link typedViews} reads. */
+  readonly built: object;
 }> {
   const opened = await openProject(project);
   const { built } = opened;
   return {
+    built,
     previous: opened.previous,
     catalog: built.catalog,
     reference: readReference(built.tables, built.casing, built.catalog),
@@ -1361,6 +1365,7 @@ async function comparedPlan(
     catalogNamespace(opened.config),
     opened.previous,
     opened.built.catalog,
+    opened.built,
   );
   if (sealed === undefined) return { ...plain, unreachable: true };
   return {
@@ -1382,15 +1387,18 @@ async function sealCatalogs(
   schema: string,
   before: Catalog,
   after: Catalog,
+  built: object,
 ): Promise<
   { readonly before: Catalog; readonly after: Catalog; readonly postgres: number } | undefined
 > {
   try {
-    const [{ catalogQuery, sealAuthored }, { driverUrl }, postgres] = await Promise.all([
-      (driftModule ??= import("./drift.js")),
-      (driverUrlModule ??= import("./driver-url.js")),
-      (postgresModule ??= import("postgres")),
-    ]);
+    const [{ catalogQuery, sealAuthored, typedViews }, { driverUrl }, postgres] = await Promise.all(
+      [
+        (driftModule ??= import("./drift.js")),
+        (driverUrlModule ??= import("./driver-url.js")),
+        (postgresModule ??= import("postgres")),
+      ],
+    );
     const sql = postgres.default(driverUrl(url), {
       max: 1,
       connect_timeout: OPTIONAL_CONNECT_SECONDS,
@@ -1410,7 +1418,7 @@ async function sealCatalogs(
               await (partitionMaintainModule ??= import("./partition-maintain.js"))
             ).adoptExistingChildren(url, schema, sealedBefore, after)
           : sealedBefore,
-        after: await sealAuthored(runner, after, schema),
+        after: await sealAuthored(runner, after, schema, typedViews(built)),
         postgres: Math.floor(Number(version[0]?.v ?? "0") / 10_000),
       };
     } finally {

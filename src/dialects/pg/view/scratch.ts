@@ -32,6 +32,7 @@ import type {
   ViewObject,
 } from "../../../contracts/catalog/types.js";
 import { creationOrder } from "../../../contracts/catalog/document.js";
+import { canonicalTypeName } from "../../type-name.js";
 import { columnType, createObjectSql } from "../ddl.js";
 import { quoteIdent, quoteLiteral } from "../quote.js";
 import { renameQualifiers } from "../qualifier.js";
@@ -65,19 +66,24 @@ const VIEW_SHAPE = `
  * Reads dependencies and reprints for every view in `source`.
  *
  * The returned catalog matches what introspection prints for those views
- * when the same query is applied. A declared column list that disagrees
- * with the database is OKM1020. A `BEGIN ATOMIC` function body is the
+ * when the same query is applied. A column list whose names or count
+ * disagree with the database is OKM1020. So is a type in a view of `typed`.
+ * Any other view takes the type the server reports: okm wrote its types from
+ * the tables, and Postgres widens some, such as `sum` of an `integer`. A `BEGIN ATOMIC` function body is the
  * server reprint, including an argument qualifier such as `by_id.n`.
  *
  * @param runner - Database connection. Statements share its session
  * @param source - Catalog whose views and atomic bodies are still author SQL
  * @param home - Namespace of the catalog schema, which unqualified names mean
+ * @param typed - Views whose column types their author wrote, by name. Empty for a stored
+ * snapshot, which is history
  * @returns A catalog whose views and atomic bodies carry the reprint
  */
 export async function sealViews(
   runner: CatalogQuery,
   source: Catalog,
   home = "public",
+  typed: ReadonlySet<string> = new Set(),
 ): Promise<Catalog> {
   const views = source.objects.filter(
     (object): object is ViewObject | MaterializedViewObject =>
@@ -139,7 +145,12 @@ export async function sealViews(
           },
         );
       }
-      const columns = readColumns(object, cellText(row.columns), typeHome([source], SCRATCH));
+      const columns = readColumns(
+        object,
+        cellText(row.columns),
+        typeHome([source], SCRATCH),
+        typed.has(object.identity.name),
+      );
       const query = normaliseViewQuery(declared(cellText(row.query)));
       const dependencies = edges.get(object.identity.name) ?? [];
       if (object.kind === "view") {
@@ -528,26 +539,6 @@ function splitIdentityArguments(args: string): string[] {
 }
 
 /**
- * Abbreviations an author may write, and the type Postgres prints.
- */
-const ARG_TYPE_ALIASES: Readonly<Record<string, string>> = {
-  int: "integer",
-  int2: "smallint",
-  int4: "integer",
-  int8: "bigint",
-  bool: "boolean",
-  decimal: "numeric",
-  char: "character",
-  float4: "real",
-  float8: "double precision",
-  varchar: "character varying",
-  time: "time without time zone",
-  timetz: "time with time zone",
-  timestamp: "timestamp without time zone",
-  timestamptz: "timestamp with time zone",
-};
-
-/**
  * Whether one identity argument is this catalog type.
  *
  * The printed form may lead with the argument name (`n integer`) and may
@@ -584,8 +575,7 @@ function canonicalArgType(type: string): string {
     arrays += 1;
     compact = compact.slice(0, -2).trim();
   }
-  const aliased = ARG_TYPE_ALIASES[compact] ?? compact;
-  return arrays === 0 ? aliased : `${aliased}${"[]".repeat(arrays)}`;
+  return canonicalTypeName(arrays === 0 ? compact : `${compact}${"[]".repeat(arrays)}`);
 }
 
 /**
@@ -656,6 +646,7 @@ function readColumns(
   object: ViewObject | MaterializedViewObject,
   printed: string,
   types: TypeHome,
+  typed: boolean,
 ): ViewObject["definition"]["columns"] {
   const live = printed.length === 0 ? [] : printed.split("\n");
   const declared = object.definition.columns;
@@ -667,10 +658,11 @@ function readColumns(
     const splitAt = line.indexOf("|");
     const name = splitAt < 0 ? line : line.slice(0, splitAt);
     const type = splitAt < 0 ? "" : storedTypeName(line.slice(splitAt + 1), [types]);
-    if (name !== column.name || type !== column.dataType) {
+    const same = canonicalTypeName(type) === canonicalTypeName(column.dataType);
+    if (name !== column.name || (typed && !same)) {
       throw mismatch(object.identity.name, `${column.name}:${column.dataType}`, live[index] ?? "");
     }
-    return column;
+    return same ? column : { ...column, dataType: type };
   });
 }
 

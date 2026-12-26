@@ -43,7 +43,7 @@ import { unlistedTableFiles } from "../src/tooling/migrate/project.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { pullProject, type PullResult } from "../src/tooling/migrate/pull.js";
 import { loadSchema } from "../src/tooling/migrate/project.js";
-import { canonicalTypeName } from "../src/tooling/migrate/type-name.js";
+import { canonicalTypeName } from "../src/dialects/type-name.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import {

@@ -9,7 +9,7 @@ import { isRange } from "../../contracts/catalog/range.js";
 import type { CatalogObject } from "../../contracts/catalog/types.js";
 import type { LogicalChange } from "../../dialects/ddl.js";
 import { OkmError } from "../../contracts/error.js";
-import { canonicalTypeName } from "./type-name.js";
+import { canonicalTypeName } from "../../dialects/type-name.js";
 
 type ColumnUse = {
   readonly table: string;

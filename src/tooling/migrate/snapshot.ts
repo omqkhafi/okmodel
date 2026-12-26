@@ -36,7 +36,7 @@ import {
   ownSchema,
   statementOutsideTransaction,
 } from "./runner.js";
-import { canonicalTypeName } from "./type-name.js";
+import { canonicalTypeName } from "../../dialects/type-name.js";
 
 /** History id prefix for a target installed from the head snapshot. */
 const PROVISION_PREFIX = "provisioned@";

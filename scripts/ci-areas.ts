@@ -170,7 +170,7 @@ export const AREAS: readonly Area[] = [
       migrate(
         "plan,plan-json,composite-plan,range-plan,key-swap,generated-swap,generated-check,generated-probe,classify,acted-class,safe,adopt-step,equal,snapshot,schema-facts,schema-rules,sql-template,sql-lex,values,expr-sql,data-check,data-probe,data-splice,data-questions,data-loss,row-violations,type-order,optional-read,plural,escape-regexp,text,fingerprint,allows,confirm-allow,procedure-rules,event-check,requirements,server-requirements,weight,weight-rate",
       ),
-      "src/dialects/{ddl,ddl-step,step-class,sql-scan,extension-type}.ts",
+      "src/dialects/{ddl,ddl-step,step-class,sql-scan,extension-type,type-name}.ts",
       dialect(
         "ddl,emit,compile,catalog-arm,catalog-compile,catalog-draft,catalog-load,place-catalog,generated-hold,generated-print,key-swap,type-change,table-safe,sql-text,external,storage,sequence-home",
       ),
@@ -232,7 +232,7 @@ export const AREAS: readonly Area[] = [
         "column,column-mark,constraint-index,index-print,exclusion,not-null,enum,casing,quote,text,keys,raw-key,type-home,introspect",
       ),
       migrate(
-        "index-rules,index-form,check-value,reprint,reprint-types,type-name,exclusion-probe,opclass-extensions,vector-sources,reference,lint-rules,pg-probe,filter-scan",
+        "index-rules,index-form,check-value,reprint,reprint-types,exclusion-probe,opclass-extensions,vector-sources,reference,lint-rules,pg-probe,filter-scan",
       ),
       "src/runtime/{encode-column,numeric-type}.ts",
     ],

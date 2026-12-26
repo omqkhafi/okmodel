@@ -9,6 +9,7 @@
 import postgres, { type ISql } from "postgres";
 
 import { catalog } from "../../contracts/catalog/build.js";
+import { identityKey } from "../../contracts/catalog/identity-key.js";
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import { isConnectionLost } from "../../contracts/connection.js";
@@ -17,7 +18,6 @@ import { OkmError } from "../../contracts/error.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { renameQualifiers } from "../../dialects/pg/qualifier.js";
 import { introspectNamespaces } from "../../dialects/pg/introspect.js";
-import { isWatchFunctionName } from "../../dialects/pg/watch-path.js";
 import { outsideSchemas } from "./namespaces.js";
 import { roleExists } from "../../dialects/pg/role/check.js";
 import { changesRole, createdRoleName, createRoleOnce } from "../../dialects/pg/role/sql.js";
@@ -414,7 +414,7 @@ function declaredNames(catalogs: readonly Catalog[]): ReadonlySet<string> {
 }
 
 /**
- * The catalog with each policy's text aimed at the scratch schemas.
+ * The catalog with each policy's text and each trigger's `WHEN` aimed at the scratch schemas.
  *
  * A policy that calls `"oke"."f"()` is stored with that name. The replay creates the function
  * in a scratch schema, so the stored text has to name the scratch one or the server cannot
@@ -426,7 +426,7 @@ function declaredNames(catalogs: readonly Catalog[]): ReadonlySet<string> {
  * @param source - Catalog of the migration
  * @param scratch - Scratch schema of the replay
  * @param logical - Namespace the catalog stores
- * @returns `source` when no policy names a schema
+ * @returns `source` when no policy or trigger names a schema
  */
 function retargetStoredText(
   source: Catalog,
@@ -447,6 +447,12 @@ function retargetStoredText(
       if (body === object.definition.body) return object;
       changed = true;
       return { ...object, definition: { ...object.definition, body } } as CatalogObject;
+    }
+    if (object.kind === "trigger" && object.definition.when !== undefined) {
+      const when = retargetText(object.definition.when, scratch, logical, routines, members, true);
+      if (when === object.definition.when) return object;
+      changed = true;
+      return { ...object, definition: { ...object.definition, when } };
     }
     if (object.kind !== "policy") return object;
     const { expression, check } = object.definition;
@@ -1075,6 +1081,25 @@ async function declaredSchemas(
 }
 
 /**
+ * A routine body with the declared schema names back.
+ *
+ * {@link retargetSteps} renames a quoted schema in a body and a `nextval()` literal. The
+ * scratch names are random, so each form of them is the replay's own. A table in another
+ * namespace was replayed into `<scratch>_<namespace>`.
+ *
+ * @param body - Body read from the scratch schema
+ * @param concrete - Scratch schema name
+ * @param logical - Namespace the migration catalog stores
+ */
+function declaredBody(body: string, concrete: string, logical: string): string {
+  return body
+    .replaceAll(quoteIdent(concrete), quoteIdent(logical))
+    .replaceAll(`"${concrete}_`, '"')
+    .replaceAll(`nextval('${concrete}.`, `nextval('${logical}.`)
+    .replaceAll(`nextval('${concrete}_`, "nextval('");
+}
+
+/**
  * Reads the scratch schema as the catalog a migration stores.
  *
  * Introspection reads `extnamespace`, which is the scratch name for this
@@ -1121,23 +1146,27 @@ async function introspectReplay(
     ...scratchRoutineSchemas(stored, concrete, logical).keys(),
   ]);
   let changed = false;
-  const scratch = `${quoteIdent(concrete)}.`;
-  const home = `${quoteIdent(logical)}.`;
+  // The verifier and getters of a signed session are compared in scratch names, which
+  // {@link retargetStoredText} puts in the stored catalog.
+  const signed = new Set(
+    stored.objects
+      .filter((object) => object.provenance.name === SESSION_PROVENANCE)
+      .map((object) => identityKey(object.identity)),
+  );
   const objects = source.objects.map((object) => {
-    // A watch function and the audit function name their tables in the schema they were created
-    // in. Read back from the scratch schema they name the scratch one, and the stored catalog
-    // names the logical one.
-    if (
-      object.kind === "function" &&
-      (isWatchFunctionName(object.identity.name) || object.identity.name === "okm_audit_ddl") &&
-      (object.definition.body.includes(scratch) || object.definition.body.includes(`"${concrete}_`))
-    ) {
+    // A body is stored as written, and the replay ran it with its quoted schema names aimed
+    // at the scratch schemas. A watch function and the audit function also name their tables
+    // in the schema they were created in.
+    if (object.kind === "function" && !signed.has(identityKey(object.identity))) {
+      const body = declaredBody(
+        object.definition.atomic === true
+          ? declared(object.definition.body)
+          : object.definition.body,
+        concrete,
+        logical,
+      );
+      if (body === object.definition.body) return object;
       changed = true;
-      // A table in another namespace, such as a `via()` parent, was replayed into
-      // `<scratch>_<namespace>`.
-      const body = object.definition.body
-        .replaceAll(scratch, home)
-        .replaceAll(`"${concrete}_`, '"');
       return { ...object, definition: { ...object.definition, body } };
     }
     // A reprint names the scratch schema of each relation it reads. The stored catalog names
@@ -1149,7 +1178,13 @@ async function introspectReplay(
       return { ...object, definition: { ...object.definition, query } } as CatalogObject;
     }
     // Two replays have two scratch names, so comparing them needs the declared ones in a
-    // policy too. The history check compares a policy in scratch names instead.
+    // policy and a trigger too. The history check compares both in scratch names instead.
+    if (object.kind === "trigger" && declaredPolicies && object.definition.when !== undefined) {
+      const when = declared(object.definition.when);
+      if (when === object.definition.when) return object;
+      changed = true;
+      return { ...object, definition: { ...object.definition, when } };
+    }
     if (object.kind === "policy" && declaredPolicies) {
       const { expression, check } = object.definition;
       const nextExpression = declared(expression);
@@ -1164,12 +1199,6 @@ async function introspectReplay(
           ...(nextCheck === undefined ? {} : { check: nextCheck }),
         },
       };
-    }
-    if (object.kind === "function" && object.definition.atomic === true) {
-      const body = declared(object.definition.body);
-      if (body === object.definition.body) return object;
-      changed = true;
-      return { ...object, definition: { ...object.definition, body } };
     }
     if (object.kind !== "extension") return object;
     const host = hosted.get(object.identity.name);
