@@ -400,6 +400,7 @@ function isUnmanagedKind(object: CatalogObject): boolean {
     case "trigger":
     case "eventTrigger":
     case "extension":
+    case "searchLanguage":
     case "type":
     case "sequence":
     case "policy":

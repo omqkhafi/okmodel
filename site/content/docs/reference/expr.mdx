@@ -108,6 +108,8 @@ create index "lines_total_idx" on "public"."lines" ((("qty" * "price")));
 | `setting("app.tenant", "text")` | `(select nullif(current_setting('app.tenant', true), '')::text)` | text | stable |
 | `setting("app.ids", "uuid[]")` | `((select coalesce(nullif(current_setting('app.ids', true), ''), '{}'))::uuid[])` | uuid[] | stable |
 
+`toTsvector(config, value)` prints `to_tsvector('english', "title")` and is immutable. `config` is a name or a [`searchLanguage()` value](/docs/schema/search-languages), and `value` is text, an expression, or a column handle such as `c.title`.
+
 `concat` is not SQL `concat()`. That function is stable, so Postgres refuses it in a generated column. `concat` here reads a missing part as empty text and joins with `||`, which is immutable. A part that is not text is a compile error: cast it first.
 
 A cast to or from a date or time type is stable, because it can depend on the session. Reading a part of a `timestamptz` with `extract` is stable for the same reason. On a `timestamp` or a `date` it is immutable, and `atTimeZone` with a fixed zone turns a `timestamptz` into a `timestamp`.

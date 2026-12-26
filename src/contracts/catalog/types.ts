@@ -33,6 +33,7 @@ export const OBJECT_KINDS = [
   "eventTrigger",
   "policy",
   "extension",
+  "searchLanguage",
   "role",
   "grant",
   "defaultPrivilege",
@@ -85,6 +86,7 @@ export const KIND_OPERATIONS: { readonly [K in ObjectKind]: readonly ObjectOpera
   eventTrigger: ["create", "alter", "drop", "recreateWithDependents"],
   policy: ["create", "alter", "drop"],
   extension: ["create", "alter", "drop"],
+  searchLanguage: ["create", "alter", "drop"],
   role: ["create", "alter"],
   grant: ["create", "drop"],
   defaultPrivilege: ["create", "alter", "drop"],
@@ -112,7 +114,7 @@ export type ObjectRef = {
 
 /** Identity of a table, view, materialized view, sequence, or type. */
 export type NamespaceIdentity = {
-  readonly kind: "table" | "view" | "materializedView" | "sequence" | "type";
+  readonly kind: "table" | "view" | "materializedView" | "sequence" | "type" | "searchLanguage";
   readonly namespace: Namespace;
   readonly name: string;
 };
@@ -1017,6 +1019,46 @@ export type PolicyObject = CatalogEnvelope<
   PolicyDefinition
 >;
 
+/** A token of the default text search parser. */
+export type SearchToken =
+  | "asciiword"
+  | "word"
+  | "numword"
+  | "asciihword"
+  | "hword"
+  | "numhword"
+  | "hword_asciipart"
+  | "hword_part"
+  | "hword_numpart"
+  | "email"
+  | "protocol"
+  | "url"
+  | "host"
+  | "url_path"
+  | "file"
+  | "sfloat"
+  | "float"
+  | "int"
+  | "uint"
+  | "version"
+  | "tag"
+  | "entity";
+
+/** Dictionaries of each token, read in order. Empty leaves the token out. */
+export type SearchMapping = Readonly<Record<SearchToken, readonly string[]>>;
+
+/** A text search configuration's definition. */
+export type SearchLanguageDefinition = {
+  readonly mapping: SearchMapping;
+};
+
+/** A text search configuration. */
+export type SearchLanguageObject = CatalogEnvelope<
+  "searchLanguage",
+  NamespaceIdentity & { readonly kind: "searchLanguage" },
+  SearchLanguageDefinition
+>;
+
 /**
  * One built catalog object.
  */
@@ -1028,6 +1070,7 @@ export type CatalogObject =
   | SequenceObject
   | TypeObject
   | ExtensionObject
+  | SearchLanguageObject
   | FunctionObject
   | TriggerObject
   | EventTriggerObject

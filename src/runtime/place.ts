@@ -97,6 +97,7 @@ export function placeSchema<S extends QuerySchema>(
     const placed: TableModel = {
       ...table,
       ns: home,
+      ...(home === namespace ? {} : { catalog: namespace }),
       ref: qualifiedIdent(home, table.sql),
       ...(archive === undefined
         ? {}

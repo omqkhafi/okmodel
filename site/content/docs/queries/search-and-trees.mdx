@@ -138,7 +138,7 @@ Deploy checklist | How to deploy and deploy again
 
 ### Match mode and language
 
-`match` and `language` name the query. `where` and `orderBy` use the same text, so the filter and the rank agree. The program counts the pages each mode finds for the same words, and prints the error of a malformed `advanced` query.
+`match` and `language` name the query. `language` is a name Postgres has, or a [`searchLanguage()` value](/docs/schema/search-languages) the schema declares. `where` and `orderBy` use the same text, so the filter and the rank agree. The program counts the pages each mode finds for the same words, and prints the error of a malformed `advanced` query.
 
 ```ts title="search.ts"
 import { OkmError } from "okmodel";

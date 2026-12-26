@@ -1,0 +1,391 @@
+/**
+ * `searchLanguage()` against a server: the closed loop by `generate` and by `push`, a mapping
+ * change with rows in the table, and the declaration removed again.
+ */
+
+import { expect, test } from "bun:test";
+
+import { open as openBun } from "../src/adapters/pg/bunsql.js";
+import { open as openPg } from "../src/adapters/pg/nodepostgres.js";
+import { open as openPglite } from "../src/adapters/pg/pglite.js";
+import { open as openPostgresJs } from "../src/adapters/pg/postgresjs.js";
+import type { DriverPool } from "../src/contracts/driver.js";
+import { toTsvector } from "../src/dialects/pg/expr/index.js";
+import { index, schema, table, t } from "../src/dialects/pg/index.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
+import { searchLanguage } from "../src/dialects/pg/search-language.js";
+import { testing } from "../src/tooling/testing/index.js";
+import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
+import { withLoopProject, type LoopProject } from "./closed-loop.js";
+
+const gate = await loadPostgresGate();
+
+type Context = {
+  readonly project: LoopProject;
+  readonly rows: (text: string) => Promise<Record<string, unknown>[]>;
+  /** Runs `okm` and requires exit 0. */
+  readonly run: (...argv: string[]) => Promise<string>;
+};
+
+async function withDatabase(
+  source: string,
+  config: string | undefined,
+  body: (context: Context) => Promise<void>,
+): Promise<void> {
+  const database = await createIsolatedDatabase();
+  const admin = openPostgres(database.url);
+  try {
+    await withLoopProject(
+      database.url,
+      source,
+      async (project) => {
+        await body({
+          project,
+          rows: async (text) => [...(await admin.unsafe(text))],
+          run: async (...argv) => {
+            const ran = await project.run(...argv);
+            expect(ran.status, `okm ${argv.join(" ")}\n${ran.out}`).toBe(0);
+            return ran.out;
+          },
+        });
+      },
+      config,
+    );
+  } finally {
+    await admin.end({ timeout: 5 });
+    await database.close();
+  }
+}
+
+type Stage = {
+  /** `mapping` of the configuration, or `undefined` for a schema without one. */
+  readonly mapping: string | undefined;
+};
+
+/**
+ * `pages`: a generated column, an expression index, a column written with `sql`, a check and a
+ * materialized view, all reading `arabic_english` while it is declared.
+ */
+function program(stage: Stage): string {
+  if (stage.mapping === undefined) {
+    return `import { schema, table, t } from "okmodel/pg";
+
+const pages = table("pages", { id: t.integer().primaryKey(), title: t.text() });
+
+export default schema({ tables: [pages] });
+`;
+  }
+  return `import { index, schema, sql, table, t } from "okmodel/pg";
+import { toTsvector } from "okmodel/expr";
+import { searchLanguage } from "okmodel/pg/search";
+import { materializedView } from "okmodel/view";
+
+export const arabicEnglish = searchLanguage("arabic_english", {
+  copy: "arabic",
+  mapping: ${stage.mapping},
+  comment: "Arabic and English",
+});
+
+const pages = table(
+  "pages",
+  {
+    id: t.integer().primaryKey(),
+    title: t.text(),
+    doc: t.tsvector().generated((c) => toTsvector(arabicEnglish, c.title)),
+    written: t.tsvector().generated(() => sql\`to_tsvector('arabic_english', title)\`),
+    filled: t.tsvector().nullable(),
+  },
+  {
+    indexes: (c) => [index(c.doc).using("gin"), index(toTsvector(arabicEnglish, c.title)).using("gin")],
+    checks: { words: () => sql\`to_tsvector('arabic_english', title) is not null\` },
+  },
+);
+
+const words = materializedView("words", { tables: [pages] }, (q) =>
+  q.sql({
+    columns: [
+      { name: "id", type: t.integer().nullable() },
+      { name: "doc", type: t.tsvector().nullable() },
+    ],
+    query: sql\`select id, to_tsvector('arabic_english', title) as doc from pages\`,
+  }),
+);
+
+export default schema({ tables: [pages], views: [words], searchLanguages: [arabicEnglish] });
+`;
+}
+
+const BEFORE = `{ asciiword: "simple", asciihword: "simple", hword_asciipart: "simple" }`;
+const AFTER = `{ asciiword: "english_stem", asciihword: "english_stem", hword_asciipart: "english_stem" }`;
+
+/** How many rows each stored reader finds for `license`. */
+async function found(context: Context, namespace: string): Promise<Record<string, unknown>> {
+  const query = `plainto_tsquery('${namespace}.arabic_english', 'license')`;
+  const at = (name: string): string => `${quoteIdent(namespace)}.${name}`;
+  await context.rows(`set enable_seqscan = off`);
+  const [row] = await context.rows(`
+    select
+      (select count(*)::int from ${at("pages")} where doc @@ ${query}) as doc,
+      (select count(*)::int from ${at("pages")} where written @@ ${query}) as written,
+      (select count(*)::int from ${at("pages")}
+        where to_tsvector('${namespace}.arabic_english', title) @@ ${query}) as expression,
+      (select count(*)::int from ${at("words")} where doc @@ ${query}) as view`);
+  return row ?? {};
+}
+
+async function configurations(context: Context): Promise<string[]> {
+  const rows = await context.rows(`
+    select n.nspname || '.' || c.cfgname as name from pg_ts_config c
+    join pg_namespace n on n.oid = c.cfgnamespace where n.nspname <> 'pg_catalog' order by 1`);
+  return rows.map((row) => String(row["name"]));
+}
+
+const NONE = { doc: 0, written: 0, expression: 0, view: 0 };
+const ONE = { doc: 1, written: 1, expression: 1, view: 1 };
+
+for (const namespace of ["public", "app"]) {
+  const config = namespace === "public" ? undefined : `namespace: "${namespace}"`;
+  const insert = `insert into ${namespace}.pages (id, title) values (1, 'Licenses رخصة')`;
+  const populate = `refresh materialized view ${namespace}.words`;
+  // The row probe of `generate` reads `public`: elsewhere the check it adds again is acknowledged.
+  const stem = namespace === "public" ? [] : ["--ack", "OKM1531=mapping change"];
+
+  const applied = async () => {
+    await withDatabase(program({ mapping: BEFORE }), config, async (context) => {
+      const { run, rows, project } = context;
+      await run("generate", "init");
+      await run("migrate", "apply");
+      expect(await configurations(context)).toEqual([`${namespace}.arabic_english`]);
+      await run("check");
+      await run("migrate", "verify");
+      await rows(insert);
+      await rows(populate);
+      expect(await found(context, namespace)).toEqual(NONE);
+
+      project.write(program({ mapping: AFTER }));
+      const plan = await run("generate", "stem", ...stem);
+      await run("migrate", "apply");
+      expect(await found(context, namespace), plan).toEqual(ONE);
+      await run("check");
+      await run("migrate", "verify");
+      expect(await run("generate", "nothing")).toContain("no changes");
+
+      project.write(program({ mapping: undefined }));
+      await run("generate", "remove", "--ack", "OKM1518=gone", "--ack", "OKM1512=gone");
+      await run("migrate", "apply");
+      expect(await configurations(context)).toEqual([]);
+      await run("check");
+    });
+  };
+  const title = `generate, apply, check and verify create, change and drop a configuration in ${namespace}`;
+  if (namespace === "public") postgresTest(gate, "proof:search.language", applied, 240_000);
+  else postgresTest(gate, title, applied, 240_000);
+
+  postgresTest(
+    gate,
+    `push creates, changes and drops a configuration in ${namespace}`,
+    async () => {
+      await withDatabase(program({ mapping: BEFORE }), config, async (context) => {
+        const { run, rows, project } = context;
+        await run("generate", "init");
+        await run("push");
+        expect(await configurations(context)).toEqual([`${namespace}.arabic_english`]);
+        await run("check");
+        expect(await run("push")).toContain("no changes");
+        await rows(insert);
+        await rows(populate);
+        expect(await found(context, namespace)).toEqual(NONE);
+
+        project.write(program({ mapping: AFTER }));
+        await run("generate", "stem", ...stem);
+        expect(await run("push", "--allow-data-loss")).toContain("whether pages.filled was built");
+        expect(await found(context, namespace)).toEqual(ONE);
+        await run("check");
+
+        project.write(program({ mapping: undefined }));
+        await run("push", "--allow-data-loss");
+        expect(await configurations(context)).toEqual([]);
+        await run("generate", "remove", "--ack", "OKM1518=gone", "--ack", "OKM1512=gone");
+        await run("check");
+      });
+    },
+    240_000,
+  );
+}
+
+postgresTest(
+  gate,
+  "proof:comment.searchLanguage",
+  async () => {
+    await withDatabase(program({ mapping: AFTER }), undefined, async (context) => {
+      const { run, rows } = context;
+      await run("generate", "init");
+      await run("migrate", "apply");
+      const found = await rows(
+        `select obj_description(oid, 'pg_ts_config') as comment
+         from pg_ts_config where cfgname = 'arabic_english'`,
+      );
+      expect(found).toEqual([{ comment: "Arabic and English" }]);
+    });
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "a configuration made by hand is left alone by push and check",
+  async () => {
+    await withDatabase(program({ mapping: undefined }), undefined, async (context) => {
+      const { run, rows } = context;
+      await run("generate", "init");
+      await run("migrate", "apply");
+      await rows(`create text search configuration public.by_hand (copy = pg_catalog.english)`);
+      expect(await run("push")).toContain("no changes");
+      const checked = await run("check");
+      expect(checked).toContain("by_hand");
+      expect(await configurations(context)).toEqual(["public.by_hand"]);
+    });
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "a mapping reads a dictionary of unaccent in the extensions schema",
+  async () => {
+    const source = (name: string): string => `import { schema, table, t, index } from "okmodel/pg";
+import { toTsvector } from "okmodel/expr";
+import { unaccent } from "okmodel/pg/unaccent";
+import { searchLanguage } from "okmodel/pg/search";
+
+const folded = searchLanguage("folded", {
+  copy: "french",
+  mapping: { hword: ["${name}", "french_stem"], word: ["${name}", "french_stem"], hword_part: ["${name}", "french_stem"] },
+});
+
+const pages = table(
+  "pages",
+  { id: t.integer().primaryKey(), title: t.text(), doc: t.tsvector().generated((c) => toTsvector(folded, c.title)) },
+  { indexes: (c) => [index(c.doc).using("gin")] },
+);
+
+export default schema({ tables: [pages], extensions: [unaccent({ namespace: "extensions" })], searchLanguages: [folded] });
+`;
+    for (const name of ["unaccent", "extensions.unaccent"]) {
+      await withDatabase(source(name), undefined, async (context) => {
+        const { run, rows } = context;
+        await rows("create schema extensions");
+        await run("generate", "init");
+        await run("migrate", "apply");
+        await run("check");
+        await run("migrate", "verify");
+        await rows(`insert into pages (id, title) values (1, 'Hôtels')`);
+        const [row] = await rows(
+          `select count(*)::int as n from pages where doc @@ plainto_tsquery('folded', 'hotel')`,
+        );
+        expect(row?.["n"]).toBe(1);
+        expect(await run("push")).toContain("no changes");
+      });
+    }
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "push creates a configuration with a migration role that has no CREATE on the database",
+  async () => {
+    const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+    const migration = `search_mig_${suffix}`;
+    const app = `search_app_${suffix}`;
+    const config = `roles: { migration: { name: "${migration}" }, app: { name: "${app}" } }`;
+    const database = await createIsolatedDatabase();
+    const admin = openPostgres(database.url);
+    try {
+      await admin.unsafe(`create role ${migration} nologin`);
+      await admin.unsafe(`create role ${app} nologin`);
+      await admin.unsafe(`alter schema public owner to ${migration}`);
+      await withLoopProject(
+        database.url,
+        program({ mapping: AFTER }),
+        async (project) => {
+          for (const argv of [["generate", "init"], ["push"], ["check"], ["push"]]) {
+            const ran = await project.run(...argv);
+            expect(ran.status, `okm ${argv.join(" ")}\n${ran.out}`).toBe(0);
+          }
+        },
+        config,
+      );
+      const rows = await admin.unsafe<{ owner: string }[]>(
+        `select pg_get_userbyid(cfgowner) as owner from pg_ts_config where cfgname = 'arabic_english'`,
+      );
+      expect([...rows]).toEqual([{ owner: migration }]);
+    } finally {
+      await admin.end({ timeout: 5 });
+      await database.close();
+      const cluster = openPostgres();
+      try {
+        await cluster.unsafe(`drop role if exists ${app}`);
+        await cluster.unsafe(`drop role if exists ${migration}`);
+      } finally {
+        await cluster.end({ timeout: 5 });
+      }
+    }
+  },
+  180_000,
+);
+
+const language = searchLanguage("driver_english", {
+  copy: "arabic",
+  mapping: { asciiword: "english_stem" },
+});
+const articles = table(
+  "articles",
+  {
+    id: t.integer().primaryKey(),
+    title: t.text(),
+    doc: t.tsvector().generated((c) => toTsvector(language, c.title)),
+  },
+  { indexes: (c) => [index(c.doc).using("gin")] },
+);
+const driverApp = schema({ tables: [articles], searchLanguages: [language] });
+
+/** `testing()` creates the configuration, and a search names it by the value. */
+async function searches(pool: DriverPool | Promise<DriverPool>): Promise<void> {
+  const harness = await testing(pool, { schema: driverApp });
+  try {
+    await harness.db.articles.insert({ id: 1, title: "Licenses رخصة" });
+    for (const match of ["any-word", "natural"] as const) {
+      const rows = await harness.db.articles.find({
+        search: { for: "license", match, language },
+        limit: 5,
+      });
+      expect(rows.map((row) => row.id)).toEqual([1]);
+    }
+  } finally {
+    await harness.close();
+  }
+}
+
+test("testing() on PGlite creates the configuration and searches with the value", async () => {
+  await searches(openPglite());
+}, 60_000);
+
+const drivers = { postgresjs: openPostgresJs, pg: openPg, bun: openBun };
+
+for (const [driver, open] of Object.entries(drivers)) {
+  postgresTest(
+    gate,
+    `${driver} searches with a searchLanguage() value`,
+    async () => {
+      const database = await createIsolatedDatabase();
+      try {
+        await searches(open({ url: database.url, max: 1 }));
+      } finally {
+        await database.close();
+      }
+    },
+    60_000,
+  );
+}

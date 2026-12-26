@@ -344,6 +344,16 @@ Objects that belong to an extension (found through `pg_depend` deptype `e`) are 
 
 **Extension without a definition.** `okm ext scaffold <name>` reads the connected server's catalog (`pg_depend`, `pg_type`, `pg_proc`, `pg_operator`, `pg_settings`) and prints a starting definition that the developer owns and edits. It writes a file only when `--out` is given, and it never overwrites an existing file. The hand pack is `okmodel/pg/pgvector` (D358). The generated contrib table still omits `vector`: the CI images do not ship pgvector (D281).
 
+**Search languages.** `searchLanguage(name, { copy, mapping?, comment? })` from `okmodel/pg/search` declares a text search configuration, and `schema({ searchLanguages })` lists it (`decision:a-search-configuration-is-declared-and-readers-rebuilt`). `copy` names the shipped configuration whose mapping it starts from. `mapping` is by token of the default parser, one dictionary or a list, and `[]` leaves a token out. `toTsvector`, `matches`, `relevance`, and `search.language` take the value or a string. The plan creates it after extensions and before types and tables, and drops it last, refused while a declared object reads it. A mapping change rebuilds every stored reader. A live configuration that neither the schema nor the last snapshot declares stays.
+
+```ts no-check="declaration fragment"
+export const arabicEnglish = searchLanguage("arabic_english", {
+  copy: "arabic",
+  mapping: { asciiword: "english_stem", asciihword: "english_stem", hword_asciipart: "english_stem" },
+});
+export const app = schema({ tables: [pages], searchLanguages: [arabicEnglish] });
+```
+
 ### 4.2 Layers and the driver contract
 
 Dependencies point downward only:

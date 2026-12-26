@@ -15,6 +15,7 @@
  * never use them.
  */
 
+import { withSearchStandIns } from "../search-stand-in.js";
 import { catalog } from "../../../contracts/catalog/build.js";
 import { OkmError } from "../../../contracts/error.js";
 import {
@@ -98,6 +99,15 @@ export async function sealViews(
   source: Catalog,
   home = "public",
   typed: ReadonlySet<string> = new Set(),
+): Promise<Catalog> {
+  return withSearchStandIns(source, (catalog) => reprintViews(runner, catalog, home, typed));
+}
+
+async function reprintViews(
+  runner: CatalogQuery,
+  source: Catalog,
+  home: string,
+  typed: ReadonlySet<string>,
 ): Promise<Catalog> {
   if (!createsScratchSchema(source)) return source;
   const views = source.objects.filter(

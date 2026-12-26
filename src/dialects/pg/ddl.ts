@@ -18,6 +18,7 @@ import {
   ownedByView,
   uniqueBeforeForeignKey,
 } from "../../contracts/catalog/plan-order.js";
+import { createSearchLanguageSql } from "./search-ddl.js";
 import { refusePartitionedStorage, storageWithClause, unloggedPrefix } from "./storage.js";
 
 export { identitySequence, ownedByView, uniqueBeforeForeignKey };
@@ -28,6 +29,7 @@ import type {
   ConstraintObject,
   EventTriggerObject,
   FunctionObject,
+  SearchLanguageObject,
   IndexElement,
   IndexObject,
   MaterializedViewObject,
@@ -114,6 +116,8 @@ export function renderCatalog(source: Catalog, schema: string): readonly string[
   const statements: string[] = [];
   const ordered = creationOrder(source);
   const created = uniqueBeforeForeignKey(ordered);
+  const early = searchLanguageStatements(ordered, schema, types);
+  statements.push(...early);
   for (const object of ordered) {
     if (object.kind !== "type" || object.owner === "ignored") continue;
     const sql = createObjectSql(object, schema, schema, types);
@@ -121,6 +125,7 @@ export function renderCatalog(source: Catalog, schema: string): readonly string[
   }
   for (const object of created) {
     if (
+      (early.length > 0 && (object.kind === "extension" || object.kind === "searchLanguage")) ||
       object.kind === "type" ||
       object.kind === "function" ||
       object.kind === "trigger" ||
@@ -171,6 +176,27 @@ export function renderCatalog(source: Catalog, schema: string): readonly string[
 }
 
 /**
+ * Text search configurations, which come before the types and the tables that read them, after
+ * the extensions whose dictionaries they may map to. Empty for a catalog without one.
+ */
+function searchLanguageStatements(
+  ordered: readonly CatalogObject[],
+  schema: string,
+  types: TypeHome,
+): readonly string[] {
+  const languages = ordered.filter(
+    (object) => object.kind === "searchLanguage" && object.owner !== "ignored",
+  ) as SearchLanguageObject[];
+  if (languages.length === 0) return [];
+  const extensions = ordered.flatMap((object) => {
+    if (object.kind !== "extension" || object.owner === "ignored") return [];
+    const sql = createObjectSql(object, schema, schema, types);
+    return sql === undefined ? [] : [sql];
+  });
+  return [...extensions, ...languages.flatMap((one) => createSearchLanguageSql(one, schema))];
+}
+
+/**
  * SQL that drops one object.
  *
  * A column or constraint drop is an `ALTER TABLE`. Dropping a table does not
@@ -199,6 +225,8 @@ export function dropObjectSql(
       return `drop sequence ${qualify(schema, object.identity.name)}`;
     case "type":
       return `drop type ${qualify(schema, object.identity.name)}`;
+    case "searchLanguage":
+      return `drop text search configuration ${qualify(schema, object.identity.name)}`;
     case "extension":
       return `drop extension ${quoteIdent(object.identity.name)}`;
     case "function":

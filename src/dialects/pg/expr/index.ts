@@ -13,10 +13,12 @@
  * compares one column with another: `{ a: lt(col("b")) }`.
  */
 
+import type { TextSearchLanguage } from "../operators.js";
 import { OkmError } from "../../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../../contracts/option.js";
 import { callMark } from "../fn/call-mark.js";
 import { isColumnHandle } from "../handles.js";
+import type { ColumnHandle } from "../table.js";
 import { arrayElement } from "../quote.js";
 import { EXPR, EXPR_AS, EXPR_PRINT, isExpr, nodeOf } from "./brand.js";
 import type { Node } from "./node.js";
@@ -550,15 +552,18 @@ export function length<const A extends Text>(value: A): Expr<number, NullOf<A>, 
  *
  * The configuration is a constant, so the call is immutable.
  *
- * @param config - Text search configuration, such as `english`
- * @param value - Text to parse
+ * @param config - Text search configuration, such as `english`, or a
+ * `searchLanguage()` value
+ * @param value - Text to parse: a string, an expression, or a column handle of
+ * `generated()` and `indexes`
  * @returns A tsvector expression
  */
 export function toTsvector(
-  config: string,
-  value: string | Expr<unknown, boolean, Volatility>,
+  config: string | TextSearchLanguage,
+  value: string | Expr<unknown, boolean, Volatility> | ColumnHandle | undefined,
 ): Expr<string, boolean, "immutable"> {
-  if (config.length === 0 || config.includes("'") || config.includes("\0")) {
+  const name = typeof config === "string" ? config : config.name;
+  if (name.length === 0 || name.includes("'") || name.includes("\0")) {
     throw new OkmError("OKM1120", "toTsvector needs a text search configuration name.", {
       fix: { summary: "Pass a name such as english or simple." },
     });
@@ -566,7 +571,7 @@ export function toTsvector(
   return make({
     k: "fn",
     name: "to_tsvector",
-    args: [{ k: "lit", v: config }, lift(value)],
+    args: [{ k: "lit", v: name }, lift(value as string)],
   }) as Expr<string, boolean, "immutable">;
 }
 

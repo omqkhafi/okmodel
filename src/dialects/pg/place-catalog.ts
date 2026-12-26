@@ -587,7 +587,8 @@ function relocateIdentity(
   pinned: ReadonlySet<string>,
 ): ObjectIdentity {
   if (pinned.has(identityKey(identity))) return identity;
-  if (identity.kind === "function") {
+  // A table of the same name does not give a configuration its namespace.
+  if (identity.kind === "function" || identity.kind === "searchLanguage") {
     const moved = moveNamespace(identity.namespace, namespace);
     return moved === identity.namespace ? identity : { ...identity, namespace: moved };
   }

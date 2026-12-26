@@ -7,7 +7,7 @@
     ".": "8f8c0baa6057ba6ee870e4f2335856f8feaee8681ff240cd9640a925faa0d24f",
     "./calls": "f905a3d147632ca06c58f95f7ca3a69a9b8ce3fdb6d3c3d828e4421124677892",
     "./event": "f6ee48057cad4a4739109b9937608b68206cfc62ccc98724c4f357ff8ea3f0ec",
-    "./expr": "2f08a28b309a0b866c1f73709e3eb8cb400b3ffa4f1eb7c23fbe03d0cdcb5daa",
+    "./expr": "9e1f788c761bdf9aa31153666fd96ed68d71b07e1ff342beb12651629dc2b69b",
     "./ext": "565a61d7d4d65445185a9e7c84171988fb73ba14b5f3d711e79cd2ba1aef4a72",
     "./fn": "dcb6fd1a734b4726793ac2230c3751f174c01df130af96c49fae4f0c5dda0196",
     "./ids": "8bccd86806fc0bdf259041310ae95e0160f251bb477a717dfac5a0b8d8fa617a",
@@ -34,6 +34,7 @@
     "./pg/pgvector": "e1c76aa53726c0ba44016ca36256ae2bbaae5dc103b45c80df61ffa8bc860722",
     "./pg/postgresjs": "6c28711f445636434d4963614441d80cd6ad7446f4a2fdab4a26ef7a34a03e68",
     "./pg/range": "96fddf4fa275a27c7ac80f99fdaa35cbeb8173719455ec496d858d0e3c2b226b",
+    "./pg/search": "04efaa89a6cdee54c391aa3327a939471ceee19a06687be6e7b9284f61084766",
     "./pg/topology": "85a55b4cd8d3ac7b5d2d0ea0404bbe84d146a59407dd86df62107a861667c0c5",
     "./pg/unaccent": "0da9c3473f27c955fdddac3de4c990f9ffea4e4e9c0b9ce1097ef1e34e9d477f",
     "./pg/watch": "4d24f95fcb2a90fdf773e75c7911cf477489d5b3612094e87c7c50c311442f7a",
@@ -170,6 +171,10 @@
     "./pg/range": {
       "import": "./dist/dialects/pg/range-type.js",
       "types": "./dist/dialects/pg/range-type.d.ts"
+    },
+    "./pg/search": {
+      "import": "./dist/dialects/pg/search-language.js",
+      "types": "./dist/dialects/pg/search-language.d.ts"
     },
     "./pg/topology": {
       "import": "./dist/runtime/pg/topology.js",

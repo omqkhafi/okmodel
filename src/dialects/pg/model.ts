@@ -272,6 +272,13 @@ export type TableModel = {
    */
   readonly ns: string;
   /**
+   * The catalog namespace, set by `connect` on a table it placed elsewhere.
+   *
+   * Absent when the table is in that namespace, which is then `ns`. A catalog
+   * object that is not a table, such as a `searchLanguage()`, lives there.
+   */
+  readonly catalog?: string;
+  /**
    * Schema the table's `namespace` option names. Absent when the option is not set.
    *
    * `connect` places a managed table here instead of the catalog namespace.

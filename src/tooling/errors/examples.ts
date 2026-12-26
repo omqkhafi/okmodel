@@ -1276,16 +1276,16 @@ reported(
     const after = schema({
       tables: [table("ids", { id: t.identity({ start: 4 }) })],
     }).catalog;
-    return (planMigration({ before, after, name: "start" }).warnings ?? []).map(
-      (item) => item.code,
+    return (planMigration({ before, after, name: "start" }).warnings ?? []).flatMap(
+      (item) => item.code ?? [],
     );
   },
   () => {
     const after = schema({
       tables: [table("ids", { id: t.identity({ start: 4 }) })],
     }).catalog;
-    return (planMigration({ before: after, after, name: "start" }).warnings ?? []).map(
-      (item) => item.code,
+    return (planMigration({ before: after, after, name: "start" }).warnings ?? []).flatMap(
+      (item) => item.code ?? [],
     );
   },
 );

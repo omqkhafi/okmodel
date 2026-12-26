@@ -7,6 +7,7 @@
  * enforcement flags. Other expressions use `pg_get_expr` (D128).
  */
 
+import { SEARCH_TOKENS, searchLanguageObject } from "../../contracts/catalog/search-language.js";
 import { catalog } from "../../contracts/catalog/build.js";
 import { foldSeries, isSeriesFunction } from "./seq/engine.js";
 import { OkmError, catalogError } from "../../contracts/error.js";
@@ -56,6 +57,7 @@ import type {
   ObjectIdentity,
   ObjectRef,
   Provenance,
+  SearchMapping,
   ReferentialAction,
   TriggerEvent,
   TriggerTiming,
@@ -260,6 +262,54 @@ export type CatalogQuery = {
 
 const PROVENANCE_NAME = "database";
 
+/** One row per token and dictionary. A configuration an extension owns is left out. */
+const SEARCH_LANGUAGES = `
+  select c.cfgname as name,
+    coalesce(obj_description(c.oid, 'pg_ts_config'), '') as comment,
+    coalesce(t.alias, '') as token,
+    coalesce(case when dn.nspname = 'pg_catalog' then d.dictname::text
+      else dn.nspname || '.' || d.dictname end, '') as dictionary
+  from pg_ts_config c
+  join pg_namespace n on n.oid = c.cfgnamespace
+  left join pg_ts_config_map m on m.mapcfg = c.oid
+  left join lateral ts_token_type(c.cfgparser) t on t.tokid = m.maptokentype
+  left join pg_ts_dict d on d.oid = m.mapdict
+  left join pg_namespace dn on dn.oid = d.dictnamespace
+  where n.nspname = $1 and not exists (
+    select 1 from pg_depend p
+    where p.classid = 'pg_ts_config'::regclass and p.objid = c.oid and p.deptype = 'e')
+  order by c.cfgname, m.maptokentype, m.mapseqno
+`;
+
+function searchLanguageObjects(
+  rows: readonly Record<string, unknown>[],
+  namespace: Namespace,
+  provenance: Provenance,
+): readonly CatalogObject[] {
+  const found = new Map<string, { comment: string; mapping: Record<string, string[]> }>();
+  for (const row of rows) {
+    const name = text(row, "name");
+    let entry = found.get(name);
+    if (entry === undefined) {
+      entry = {
+        comment: text(row, "comment"),
+        mapping: Object.fromEntries(SEARCH_TOKENS.map((token) => [token, []])),
+      };
+      found.set(name, entry);
+    }
+    entry.mapping[text(row, "token")]?.push(text(row, "dictionary"));
+  }
+  return [...found].map(([name, { comment, mapping }]) =>
+    searchLanguageObject({
+      namespace,
+      name,
+      mapping: mapping as unknown as SearchMapping,
+      provenance,
+      ...(comment.length > 0 ? { comment } : {}),
+    }),
+  );
+}
+
 /**
  * Introspects one concrete schema.
  *
@@ -299,6 +349,7 @@ export async function introspectSchema(
     comments,
     ranges,
     databaseEventTriggers,
+    searchLanguages,
   ] = await Promise.all([
     runner.query(TABLES, params),
     runner.query(COLUMNS, params),
@@ -318,6 +369,7 @@ export async function introspectSchema(
     runner.query(COMMENTS, params),
     runner.query(RANGES, params),
     runner.query(EVENT_TRIGGERS, params),
+    runner.query(SEARCH_LANGUAGES, params),
   ]);
   const own: CatalogTypes = {
     objects: new Set(),
@@ -461,6 +513,7 @@ export async function introspectSchema(
       }),
     );
   }
+  objects.push(...searchLanguageObjects(searchLanguages, namespace, provenance));
   const extensionHomes = new Map<string, string>();
   for (const row of extensions) extensionHomes.set(text(row, "name"), text(row, "schema"));
   for (const row of columns) {

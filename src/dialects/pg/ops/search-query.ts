@@ -6,7 +6,7 @@
  */
 
 import { closedKeys, refuseValue } from "../../../contracts/option.js";
-import type { MatchValue, SearchMatch } from "../operators.js";
+import type { MatchValue, SearchMatch, TextSearchLanguage } from "../operators.js";
 
 /** The ways a search text is read. */
 export const MATCHES: readonly SearchMatch[] = [
@@ -21,8 +21,11 @@ export const MATCHES: readonly SearchMatch[] = [
 export type SearchOptions = {
   /** How to match. Omitted means `natural`. */
   readonly match?: SearchMatch;
-  /** Text search language, such as `english`. Omitted uses the database default. */
-  readonly language?: string;
+  /**
+   * Text search language, such as `english`, or a `searchLanguage()` value.
+   * Omitted uses the database default.
+   */
+  readonly language?: string | TextSearchLanguage;
 };
 
 /**
@@ -47,7 +50,7 @@ export function checkSearchOptions(
       'Pass match: "natural", "any-word", "all-words", "phrase", or "advanced", or leave match out.',
     );
   }
-  if (language !== undefined && typeof language !== "string") {
+  if (language !== undefined && typeof language !== "string" && !isSearchLanguage(language)) {
     refuseValue(
       where,
       "the option `language`",
@@ -55,6 +58,16 @@ export function checkSearchOptions(
       'Pass language: "english", the name of a text search configuration, or leave language out.',
     );
   }
+}
+
+/** Whether a value is what `searchLanguage()` returns. */
+export function isSearchLanguage(value: unknown): value is TextSearchLanguage {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { readonly kind?: unknown }).kind === "searchLanguage" &&
+    typeof (value as { readonly name?: unknown }).name === "string"
+  );
 }
 
 /**

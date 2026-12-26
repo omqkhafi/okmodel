@@ -22,6 +22,7 @@ import {
   operatorValue,
   type OperatorName,
 } from "../dialects/pg/operators.js";
+import { isSearchLanguage } from "../dialects/pg/ops/search-query.js";
 import { rangeMark } from "../dialects/pg/column-mark.js";
 import {
   fail,
@@ -89,12 +90,12 @@ function emitStructured(
     return;
   }
   if (name === "matches") {
-    emitMatches(column, ref, value, sink);
+    emitMatches(table, column, ref, value, sink);
     return;
   }
   if (name === "relevance") {
     if (order !== true) fail("OKM1121", `relevance on ${column.field} belongs in orderBy.`);
-    emitRelevance(column, ref, value, sink);
+    emitRelevance(table, column, ref, value, sink);
     sink.text(" desc");
     return;
   }
@@ -292,6 +293,27 @@ type BoundQuery = {
 };
 
 /**
+ * The configuration as it is sent: a string as written, a `searchLanguage()`
+ * value with the catalog schema.
+ */
+function configurationOf(
+  table: Indexed,
+  column: ColumnModel,
+  value: unknown,
+  label: string,
+): string {
+  if (typeof value === "string") {
+    assertRegconfig(value);
+    return value;
+  }
+  if (!isSearchLanguage(value)) {
+    fail("OKM1121", `${label} on ${column.field} language must be a name such as english.`);
+  }
+  const { catalog, ns } = table.model;
+  return `${quote(catalog ?? ns)}.${quote(value.name)}`;
+}
+
+/**
  * Reads the operand `matches` and `relevance` store.
  *
  * One reader, so both helpers and `search` emit the same function.
@@ -301,7 +323,7 @@ type BoundQuery = {
  * @param label - `matches` or `relevance`, for the error
  * @returns The SQL function, the language, and the text
  */
-function readMatch(column: ColumnModel, value: unknown, label: string): BoundQuery {
+function readMatch(table: Indexed, column: ColumnModel, value: unknown, label: string): BoundQuery {
   if (!isRecord(value) || typeof value.query !== "string" || value.query.length === 0) {
     fail("OKM1121", `${label} on ${column.field} needs text to look for.`);
   }
@@ -318,11 +340,8 @@ function readMatch(column: ColumnModel, value: unknown, label: string): BoundQue
   if (value.language === undefined) {
     return { fn, anyWord, language: undefined, query: value.query };
   }
-  if (typeof value.language !== "string") {
-    fail("OKM1121", `${label} on ${column.field} language must be a name such as english.`);
-  }
-  assertRegconfig(value.language);
-  return { fn, anyWord, language: value.language, query: value.query };
+  const language = configurationOf(table, column, value.language, label);
+  return { fn, anyWord, language, query: value.query };
 }
 
 /**
@@ -351,14 +370,26 @@ function emitTsquery(sink: Sink, query: BoundQuery): void {
   if (query.anyWord) sink.text("::text, ' & ', ' | ')::tsquery");
 }
 
-function emitMatches(column: ColumnModel, ref: string, value: unknown, sink: Sink): void {
+function emitMatches(
+  table: Indexed,
+  column: ColumnModel,
+  ref: string,
+  value: unknown,
+  sink: Sink,
+): void {
   assertOperatorFits(column, "matches");
   sink.text(ref);
   sink.text(" @@ ");
-  emitTsquery(sink, readMatch(column, value, "matches"));
+  emitTsquery(sink, readMatch(table, column, value, "matches"));
 }
 
-function emitRelevance(column: ColumnModel, ref: string, value: unknown, sink: Sink): void {
+function emitRelevance(
+  table: Indexed,
+  column: ColumnModel,
+  ref: string,
+  value: unknown,
+  sink: Sink,
+): void {
   assertOperatorFits(column, "relevance");
   const rank = isRecord(value) ? value.rank : undefined;
   if (rank !== undefined && rank !== "cover") {
@@ -368,7 +399,7 @@ function emitRelevance(column: ColumnModel, ref: string, value: unknown, sink: S
   sink.text(ref);
   // A scalar subquery is planned once, so a generic plan does not parse the text for each row.
   sink.text(", (select ");
-  emitTsquery(sink, readMatch(column, value, "relevance"));
+  emitTsquery(sink, readMatch(table, column, value, "relevance"));
   sink.text("))");
 }
 
@@ -776,7 +807,7 @@ function writeHeadline(table: Indexed, sink: Sink, key: string, value: unknown):
   if (!isTextColumn(column.dataType)) {
     fail("OKM1124", `headline on ${column.field} needs a text column.`);
   }
-  const match = readMatch(column, value.match, "headline");
+  const match = readMatch(table, column, value.match, "headline");
   const options = headlineOptionText(value.options);
   sink.text("ts_headline(");
   if (match.language === undefined) {

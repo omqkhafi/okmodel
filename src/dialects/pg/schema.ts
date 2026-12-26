@@ -205,6 +205,12 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
   readonly triggers?: readonly CatalogContributor[];
   /** Views and materialized views. */
   readonly views?: readonly CatalogContributor[];
+  /**
+   * Text search configurations the schema owns.
+   *
+   * `searchLanguage()` from `okmodel/pg/search`.
+   */
+  readonly searchLanguages?: readonly SearchLanguageDeclaration[];
 };
 
 /**
@@ -215,6 +221,14 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
  */
 type CatalogContributor = {
   contribute(...args: readonly unknown[]): unknown;
+};
+
+/** A `searchLanguage()` value, as `schema({ searchLanguages })` takes it. */
+type SearchLanguageDeclaration = {
+  readonly kind: "searchLanguage";
+  readonly name: string;
+  readonly since: number;
+  contribute(namespace: ReturnType<typeof staticNamespace>): CatalogObject;
 };
 
 /**
@@ -765,6 +779,7 @@ export function schema<const TTables extends readonly AnyTable[]>(
     "functions",
     "minPostgres",
     "requires",
+    "searchLanguages",
     "sequences",
     "tables",
     "session",
@@ -783,6 +798,7 @@ export function schema<const TTables extends readonly AnyTable[]>(
   requireListed("triggers", config.triggers);
   requireListed("views", config.views);
   requireListed("sequences", config.sequences);
+  requireListed("searchLanguages", config.searchLanguages);
   const casing = readCasing(config.casing);
   const names = namesFor(casing);
   const signed = config.session?.signed !== undefined;
@@ -873,6 +889,7 @@ export function schema<const TTables extends readonly AnyTable[]>(
     triggers: config.triggers,
     views: config.views,
     sequences: config.sequences,
+    searchLanguages: config.searchLanguages,
     schemaTraits,
     extra,
     foreignKeys,

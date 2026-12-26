@@ -31,12 +31,18 @@ import type {
 } from "./catalog-draft.js";
 import { compositeMark, type HeldType, rangeMark } from "./column-mark.js";
 import { clearTypeGrants, rememberTypeGrant } from "./composite-mark.js";
-import { refusePartitionExclusion, refuseTemporal } from "./floor.js";
+import {
+  parsePostgresFloor,
+  POSTGRES_FLOOR,
+  refusePartitionExclusion,
+  refuseTemporal,
+} from "./floor.js";
 import { holdGenerated } from "./generated-hold.js";
 import { definition } from "./misuse.js";
 import { declaredRlsSchemas, readEventCompiler } from "./event/slot.js";
 import { readPolicyCompiler } from "./policy-slot.js";
 import { rememberGrants } from "./role/grant-slot.js";
+import { refuseUnlistedLanguages } from "./search-slot.js";
 import { readSeriesCompiler } from "./series-slot.js";
 
 /**
@@ -70,6 +76,7 @@ export function compileCatalog(input: CatalogCompileInput): Catalog {
   }
   recordHeldTypes(input, objects);
   contributeListed(input.extensions, objects, input.names);
+  contributeSearchLanguages(input, objects);
   contributeListed(input.functions, objects, input.names, input.tables);
   input.session?.contribute({
     ...(input.tenancyKeyType !== undefined ? { tenant: input.tenancyKeyType } : {}),
@@ -160,7 +167,41 @@ export function compileCatalog(input: CatalogCompileInput): Catalog {
   }
   checkPartitions(input, objects);
   objects.push(...(firstFeature<WatchFeature>(input, "watch")?.objects(input) ?? []));
-  return catalog(objects);
+  const built = catalog(objects);
+  refuseUnlistedLanguages(built);
+  return built;
+}
+
+/** One object per `searchLanguage()` value. A `copy` the floor does not ship is refused. */
+function contributeSearchLanguages(input: CatalogCompileInput, objects: CatalogObject[]): void {
+  const listed = (input.searchLanguages ?? []) as readonly {
+    readonly kind?: unknown;
+    readonly name: string;
+    readonly since: number;
+    contribute(namespace: CatalogCompileInput["namespace"]): CatalogObject;
+  }[];
+  if (listed.length === 0) return;
+  const declared = parsePostgresFloor(input.requires?.postgres);
+  const floor = declared > 0 ? declared : POSTGRES_FLOOR;
+  for (const language of listed) {
+    if (language.kind !== "searchLanguage") {
+      refuseValue(
+        "schema()",
+        "an entry of searchLanguages",
+        language,
+        "Pass a value searchLanguage() returned.",
+      );
+    }
+    if (language.since > floor) {
+      const need = String(language.since);
+      throw new OkmError(
+        "OKM1812",
+        `Text search configuration ${language.name} copies one PostgreSQL ${need} ships. minPostgres: ${need}.`,
+        { fix: { summary: `Set minPostgres to ${need}, or copy another configuration.` } },
+      );
+    }
+    objects.push(language.contribute(input.namespace));
+  }
 }
 
 /**

@@ -432,7 +432,12 @@ async function readCatalog(
         calledSchemas,
         keepSeries: true,
       });
-      parts.push({ schema: name, objects: live.objects });
+      // A schema lists configurations of its own namespace only.
+      const objects =
+        name === base
+          ? live.objects
+          : live.objects.filter((object) => object.kind !== "searchLanguage");
+      parts.push({ schema: name, objects });
     }
     const merged = mergePulledSchemas(parts, base);
     return {
@@ -623,6 +628,7 @@ function rewriteIdentity(
     case "view":
     case "materializedView":
     case "type":
+    case "searchLanguage":
     case "defaultPrivilege":
       return { ...identity, namespace: mapNamespace(identity.namespace, selected) };
     case "column":
@@ -684,6 +690,7 @@ function schemaOf(identity: ObjectIdentity): string | undefined {
     case "materializedView":
     case "sequence":
     case "type":
+    case "searchLanguage":
     case "function":
     case "defaultPrivilege":
       return identity.namespace.form === "static" ? identity.namespace.name : undefined;

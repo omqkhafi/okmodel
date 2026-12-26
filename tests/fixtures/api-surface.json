@@ -2762,5 +2762,27 @@
       "name": "status",
       "kind": "stable"
     }
+  ],
+  "okmodel/pg/search": [
+    {
+      "name": "SearchLanguage",
+      "kind": "stable"
+    },
+    {
+      "name": "SearchLanguageOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "SearchToken",
+      "kind": "stable"
+    },
+    {
+      "name": "ShippedSearchLanguage",
+      "kind": "stable"
+    },
+    {
+      "name": "searchLanguage",
+      "kind": "stable"
+    }
   ]
 }
