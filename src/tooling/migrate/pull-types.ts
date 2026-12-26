@@ -2,75 +2,105 @@
  * Column builders for a type text the catalog stores.
  *
  * A table column, a view column, and a routine type share this mapping, so a
- * range, a multirange, a varchar, an interval, and an array keep their type.
+ * range, a multirange, a varchar, an interval, and an array keep their type. A
+ * type that holds another writes it inside, at any depth.
  */
 
+import { isComposite } from "../../contracts/catalog/composite.js";
+import { isDomain } from "../../contracts/catalog/enum.js";
 import { isRange } from "../../contracts/catalog/range.js";
-import type { Catalog } from "../../contracts/catalog/types.js";
+import type { Catalog, TypeObject } from "../../contracts/catalog/types.js";
+import { sqlTemplate } from "./sql-template.js";
 
-/** A range type the catalog holds, by its name and by its multirange name. */
-export type RangeDef = {
-  readonly name: string;
-  readonly subtype: string;
-  readonly subtypeDiff?: string;
-  readonly multirange: string;
-};
+/** The types a catalog declares, by name. A range is also under its multirange name. */
+export type PulledTypes = ReadonlyMap<string, TypeObject>;
 
 /**
- * Range types in the catalog.
+ * The types a catalog declares.
  *
  * @param source - Introspected catalog
- * @returns The definition under the range name and under the multirange name
+ * @returns Each type under its name, and each range under its multirange name too
  */
-export function rangeDefs(source: Catalog): Map<string, RangeDef> {
-  const types = new Map<string, RangeDef>();
+export function pulledTypes(source: Catalog): PulledTypes {
+  const types = new Map<string, TypeObject>();
   for (const object of source.objects) {
-    if (object.kind !== "type" || !isRange(object.definition)) continue;
-    const definition = object.definition;
-    types.set(object.identity.name, {
-      name: object.identity.name,
-      subtype: definition.subtype,
-      multirange: definition.multirange,
-      ...(definition.subtypeDiff !== undefined ? { subtypeDiff: definition.subtypeDiff } : {}),
-    });
-    types.set(definition.multirange, {
-      name: object.identity.name,
-      subtype: definition.subtype,
-      multirange: definition.multirange,
-      ...(definition.subtypeDiff !== undefined ? { subtypeDiff: definition.subtypeDiff } : {}),
-    });
+    if (object.kind !== "type") continue;
+    types.set(object.identity.name, object);
+    if (isRange(object.definition)) types.set(object.definition.multirange, object);
   }
   return types;
 }
 
 /**
- * `rangeType(...)` for a column whose type is a catalog range, its multirange, or an array of the range.
+ * The builder for a type text, with every type it holds written inside it.
+ *
+ * @param dataType - Type text from the catalog, array dimensions included
+ * @param types - {@link pulledTypes}
+ * @returns Builder source, or `undefined` when no builder covers the type or one it holds
+ */
+export function typeCall(dataType: string, types: PulledTypes): string | undefined {
+  const dims = arrayDims(dataType);
+  const scalar = dataType.slice(0, dataType.length - 2 * dims);
+  const object = types.get(scalar);
+  if (object === undefined) return builderCall(scalar, dims);
+  // A declared type is an array of one dimension at most.
+  if (dims > 1) return undefined;
+  const call = declaredCall(object, scalar, types);
+  return call === undefined || dims === 0 ? call : `${call}.array()`;
+}
+
+/**
+ * {@link typeCall} for a catalog range, its multirange, or an array of either.
  *
  * @param dataType - Type text from the catalog
- * @param ranges - {@link rangeDefs}
+ * @param types - {@link pulledTypes}
  * @returns Builder source, or `undefined` when the type is not one of those
  */
-export function rangeExpr(
-  dataType: string,
-  ranges: ReadonlyMap<string, RangeDef>,
-): string | undefined {
-  const range = ranges.get(dataType.replace(/(?:\[\])+$/, ""));
-  if (
-    range === undefined ||
-    !(dataType === range.name || dataType === range.multirange || dataType === `${range.name}[]`)
-  ) {
-    return undefined;
+export function rangeExpr(dataType: string, types: PulledTypes): string | undefined {
+  const object = types.get(dataType.replace(/(?:\[\])+$/, ""));
+  if (object === undefined || !isRange(object.definition)) return undefined;
+  return typeCall(dataType, types);
+}
+
+/** `name` is the object's own, or the multirange of a range. */
+function declaredCall(object: TypeObject, name: string, types: PulledTypes): string | undefined {
+  const definition = object.definition;
+  const own = JSON.stringify(object.identity.name);
+  if (isRange(definition)) {
+    const diff =
+      definition.subtypeDiff === undefined
+        ? ""
+        : `, subtypeDiff: ${JSON.stringify(definition.subtypeDiff)}`;
+    const multi =
+      definition.multirange === `${object.identity.name}_multirange`
+        ? ""
+        : `, multirangeName: ${JSON.stringify(definition.multirange)}`;
+    const subtype = typeCall(definition.subtype, types) ?? "t.text()";
+    const call = `rangeType(${own}, { subtype: ${subtype}${diff}${multi} })`;
+    return name === object.identity.name ? call : `${call}.multi()`;
   }
-  const diff =
-    range.subtypeDiff === undefined ? "" : `, subtypeDiff: ${JSON.stringify(range.subtypeDiff)}`;
-  const multi =
-    range.multirange === `${range.name}_multirange`
-      ? ""
-      : `, multirangeName: ${JSON.stringify(range.multirange)}`;
-  let call = `rangeType(${JSON.stringify(range.name)}, { subtype: ${builderCall(range.subtype, 0) ?? "t.text()"}${diff}${multi} })`;
-  if (dataType === range.multirange) call += ".multi()";
-  if (dataType.endsWith("[]")) call += ".array()";
-  return call;
+  const comment = object.comment === undefined ? "" : JSON.stringify(object.comment);
+  const trailing = comment === "" ? "" : `, ${comment}`;
+  if (isComposite(definition)) {
+    const parts: string[] = [];
+    for (const field of definition.fields) {
+      let call = typeCall(field.dataType, types);
+      if (call === undefined) return undefined;
+      if (field.nullable) call += ".nullable()";
+      if (field.comment !== undefined) call += `.comment(${JSON.stringify(field.comment)})`;
+      parts.push(`${jsKey(field.name)}: ${call}`);
+    }
+    const options = comment === "" ? "" : `, { comment: ${comment} }`;
+    return `composite(${own}, { ${parts.join(", ")} }${options})`;
+  }
+  if (isDomain(definition)) {
+    const base = typeCall(definition.base, types);
+    return base === undefined
+      ? undefined
+      : `t.domain(${own}, ${base}, ${sqlTemplate(definition.check)}${trailing})`;
+  }
+  const labels = definition.labels.map((label) => JSON.stringify(label)).join(", ");
+  return `t.enum(${own}, [${labels}]${trailing})`;
 }
 
 /** The calls pulled source writes that need an import, and the import each needs. */
@@ -212,4 +242,66 @@ export function arrayDims(dataType: string): number {
     end -= 2;
   }
   return dims;
+}
+
+/** Words a pulled identifier or object key may not be. */
+export const RESERVED = new Set([
+  "await",
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "debugger",
+  "default",
+  "delete",
+  "do",
+  "else",
+  "enum",
+  "export",
+  "extends",
+  "false",
+  "finally",
+  "for",
+  "function",
+  "if",
+  "implements",
+  "import",
+  "in",
+  "instanceof",
+  "interface",
+  "let",
+  "new",
+  "null",
+  "package",
+  "private",
+  "protected",
+  "public",
+  "return",
+  "static",
+  "super",
+  "switch",
+  "this",
+  "throw",
+  "true",
+  "try",
+  "typeof",
+  "var",
+  "void",
+  "while",
+  "with",
+  "yield",
+]);
+
+/**
+ * A name as an object key in pulled source.
+ *
+ * @param name - The key
+ * @returns The bare name, or the name quoted
+ */
+export function jsKey(name: string): string {
+  if (name === "__proto__") return '["__proto__"]';
+  if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) && !RESERVED.has(name)) return name;
+  return JSON.stringify(name);
 }
