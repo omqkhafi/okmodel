@@ -12,6 +12,7 @@ import { caseName, type Casing } from "../../dialects/pg/casing.js";
 import { isComposite } from "../../contracts/catalog/composite.js";
 import { isGeneratedCompositeCheck } from "../../dialects/pg/composite-mark.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
+import { isRange } from "../../contracts/catalog/range.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
 import { deterministicName } from "../../contracts/catalog/identifier.js";
 import { catalog } from "../../contracts/catalog/build.js";
@@ -41,7 +42,14 @@ import {
   type RoutinePlan,
   type RoutineVerdict,
 } from "./pull-routines.js";
-import { builderCall, builderFor, rangeDefs, rangeExpr, typeImports } from "./pull-types.js";
+import {
+  jsKey,
+  pulledTypes,
+  type PulledTypes,
+  RESERVED,
+  typeCall,
+  typeImports,
+} from "./pull-types.js";
 import { sqlTemplate } from "./sql-template.js";
 
 /** One file `okm pull` writes. */
@@ -203,55 +211,6 @@ export type PullReview = {
   readonly partitions?: ReadonlyMap<string, PartitionFacts>;
 };
 
-const RESERVED = new Set([
-  "await",
-  "break",
-  "case",
-  "catch",
-  "class",
-  "const",
-  "continue",
-  "debugger",
-  "default",
-  "delete",
-  "do",
-  "else",
-  "enum",
-  "export",
-  "extends",
-  "false",
-  "finally",
-  "for",
-  "function",
-  "if",
-  "implements",
-  "import",
-  "in",
-  "instanceof",
-  "interface",
-  "let",
-  "new",
-  "null",
-  "package",
-  "private",
-  "protected",
-  "public",
-  "return",
-  "static",
-  "super",
-  "switch",
-  "this",
-  "throw",
-  "true",
-  "try",
-  "typeof",
-  "var",
-  "void",
-  "while",
-  "with",
-  "yield",
-]);
-
 /**
  * Writes one table module per table and the schema module that imports them.
  *
@@ -284,11 +243,7 @@ export function emitPull(
   const renames: string[] = [];
   const statements = rendered(source);
   const skipped: PullSkip[] = [];
-  const enums = enumLabels(source);
-  const domains = domainDefs(source);
-  const composites = compositeDefs(source);
-  const ranges = rangeDefs(source);
-  const comments = typeComments(source);
+  const types = pulledTypes(source);
   const byParent = groupByParent(source);
   const tables = source.objects
     .filter((object): object is TableObject => object.kind === "table")
@@ -313,7 +268,7 @@ export function emitPull(
     tableExports.set(table.identity.name, exportName);
   }
 
-  const pulledColumns = pulledColumnNames(tables, byParent, enums, domains, composites, ranges);
+  const pulledColumns = pulledColumnNames(tables, byParent, types);
   const paths = pathRelations(options?.tenancy, tableExports, byParent, casing);
   for (const table of tables) {
     const exportName = tableExports.get(table.identity.name);
@@ -321,10 +276,7 @@ export function emitPull(
     const planned = planTable(
       table,
       byParent,
-      enums,
-      domains,
-      composites,
-      ranges,
+      types,
       statements,
       skipped,
       exportName,
@@ -337,7 +289,6 @@ export function emitPull(
       options?.tenancy?.globalTables.has(table.identity.name) === true,
       options?.tenancy,
       options?.bigintAs,
-      comments,
       review?.partitions?.get(table.identity.name),
       options?.inPublic?.has(table.identity.name) === true,
       paths.get(table.identity.name),
@@ -384,9 +335,9 @@ export function emitPull(
 
   const plan = review?.plan ?? planPullRoutines(source, tableExports);
   for (const item of plan.skipped) skipped.push(item);
+  const used = usedTypes(source, skipped);
   for (const object of source.objects) {
-    if (object.kind !== "type") continue;
-    if (typeIsUsed(object.identity.name, source, skipped)) continue;
+    if (object.kind !== "type" || used.has(object.identity.name)) continue;
     const label = object.identity.name;
     skipped.push(
       skip(
@@ -587,10 +538,7 @@ type ParentBag = {
 function planTable(
   table: TableObject,
   byParent: ReadonlyMap<string, ParentBag>,
-  enums: ReadonlyMap<string, readonly string[]>,
-  domains: ReadonlyMap<string, { readonly base: string; readonly check: string }>,
-  composites: ReturnType<typeof compositeDefs>,
-  ranges: ReturnType<typeof rangeDefs>,
+  types: PulledTypes,
   statements: readonly string[],
   skipped: PullSkip[],
   exportName: string,
@@ -603,7 +551,6 @@ function planTable(
   global: boolean,
   tenancy: PulledTenancy | undefined,
   bigintAs: ReadonlyMap<string, "number" | "bigint"> = new Map(),
-  typeComment: ReadonlyMap<string, string> = new Map(),
   partitionFact?: PartitionFacts,
   inPublic = false,
   path?: TablePath,
@@ -660,16 +607,12 @@ function planTable(
     const built = columnSource(
       column,
       field,
-      enums,
-      domains,
-      composites,
-      ranges,
+      types,
       casing,
       label,
       renames,
       sequences,
       bigintAs.get(label),
-      typeComment,
     );
     if (built === undefined) {
       skipped.push(
@@ -1127,10 +1070,7 @@ function identityPrimary(
 function pulledColumnNames(
   tables: readonly TableObject[],
   byParent: ReadonlyMap<string, ParentBag>,
-  enums: ReadonlyMap<string, readonly string[]>,
-  domains: ReadonlyMap<string, { readonly base: string; readonly check: string }>,
-  composites: ReturnType<typeof compositeDefs>,
-  ranges: ReturnType<typeof rangeDefs>,
+  types: PulledTypes,
 ): ReadonlyMap<string, ReadonlySet<string>> {
   const pulled = new Map<string, ReadonlySet<string>>();
   for (const table of tables) {
@@ -1146,19 +1086,7 @@ function pulledColumnNames(
         names.add(column.identity.name);
         continue;
       }
-      if (
-        columnSource(
-          column,
-          column.identity.name,
-          enums,
-          domains,
-          composites,
-          ranges,
-          undefined,
-          "",
-          [],
-        ) !== undefined
-      ) {
+      if (columnSource(column, column.identity.name, types, undefined, "", []) !== undefined) {
         names.add(column.identity.name);
       }
     }
@@ -1212,24 +1140,12 @@ function referencedColumnsPulled(
 function columnSource(
   column: ColumnObject,
   field: string,
-  enums: ReadonlyMap<string, readonly string[]>,
-  domains: ReadonlyMap<string, { readonly base: string; readonly check: string }>,
-  composites: ReadonlyMap<
-    string,
-    readonly {
-      readonly name: string;
-      readonly dataType: string;
-      readonly nullable: boolean;
-      readonly comment?: string;
-    }[]
-  >,
-  ranges: ReturnType<typeof rangeDefs>,
+  types: PulledTypes,
   casing: Casing | undefined,
   label: string,
   renames: string[],
   sequences: ReadonlyMap<string, SequenceObject> = new Map(),
   bigintAs?: "number" | "bigint",
-  typeComment: ReadonlyMap<string, string> = new Map(),
 ): string | undefined {
   if (column.definition.identity !== undefined) return undefined;
   const series = column.definition.series;
@@ -1251,32 +1167,9 @@ function columnSource(
     if (column.comment !== undefined) call += `.comment(${JSON.stringify(column.comment)})`;
     return call;
   }
-  const dataType = column.definition.dataType;
-  const scalar = dataType.replace(/(?:\[\])+$/, "");
-  const labels = enums.get(dataType);
-  const domain = domains.get(dataType);
-  const composite = composites.get(scalar);
-  let call: string | undefined;
-  const rangeCall = rangeExpr(dataType, ranges);
-  if (rangeCall !== undefined) {
-    call = rangeCall;
-  } else if (composite !== undefined) {
-    call = compositeCall(scalar, composite, composites, enums, domains, typeComment);
-    const dims = column.definition.dataType.length - scalar.length;
-    if (call !== undefined && dims === 2) call += ".array()";
-    else if (dims > 2) call = undefined;
-  } else if (labels !== undefined) {
-    const list = labels.map((label) => JSON.stringify(label)).join(", ");
-    call = `t.enum(${JSON.stringify(column.definition.dataType)}, [${list}]${typeCommentArg(typeComment.get(dataType))})`;
-  } else if (domain !== undefined) {
-    const base = builderCall(domain.base, 0);
-    if (base === undefined) return undefined;
-    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, ${sqlTemplate(domain.check)}${typeCommentArg(typeComment.get(dataType))})`;
-  } else {
-    call = builderFor(column.definition.dataType);
-    if (bigintAs !== undefined && column.definition.dataType === "bigint") {
-      call = `t.bigint({ as: ${JSON.stringify(bigintAs)} })`;
-    }
+  let call = typeCall(column.definition.dataType, types);
+  if (bigintAs !== undefined && column.definition.dataType === "bigint") {
+    call = `t.bigint({ as: ${JSON.stringify(bigintAs)} })`;
   }
   if (call === undefined) return undefined;
   call += sqlNameCall(casing, field, column.identity.name, label, renames);
@@ -1811,140 +1704,33 @@ function groupByParent(source: Catalog): Map<string, ParentBag> {
   return map;
 }
 
-function compositeDefs(source: Catalog): Map<
-  string,
-  readonly {
-    readonly name: string;
-    readonly dataType: string;
-    readonly nullable: boolean;
-    readonly comment?: string;
-  }[]
-> {
-  const types = new Map<
-    string,
-    readonly {
-      readonly name: string;
-      readonly dataType: string;
-      readonly nullable: boolean;
-      readonly comment?: string;
-    }[]
-  >();
-  for (const object of source.objects) {
-    if (object.kind !== "type" || !isComposite(object.definition)) continue;
-    types.set(object.identity.name, object.definition.fields);
-  }
-  return types;
-}
-
-function compositeCall(
-  name: string,
-  fields: readonly {
-    readonly name: string;
-    readonly dataType: string;
-    readonly nullable: boolean;
-    readonly comment?: string;
-  }[],
-  composites: ReadonlyMap<
-    string,
-    readonly {
-      readonly name: string;
-      readonly dataType: string;
-      readonly nullable: boolean;
-      readonly comment?: string;
-    }[]
-  >,
-  enums: ReadonlyMap<string, readonly string[]>,
-  domains: ReadonlyMap<string, { readonly base: string; readonly check: string }>,
-  typeComment: ReadonlyMap<string, string>,
-): string | undefined {
-  const parts: string[] = [];
-  for (const field of fields) {
-    const scalar = field.dataType.replace(/(?:\[\])+$/, "");
-    const nested = composites.get(scalar);
-    const labels = enums.get(scalar);
-    const domain = domains.get(scalar);
-    let call: string | undefined;
-    if (nested !== undefined) {
-      call = compositeCall(scalar, nested, composites, enums, domains, typeComment);
-    } else if (labels !== undefined) {
-      call = `t.enum(${JSON.stringify(scalar)}, [${labels.map((label) => JSON.stringify(label)).join(", ")}]${typeCommentArg(typeComment.get(scalar))})`;
-    } else if (domain !== undefined) {
-      const base = builderCall(domain.base, 0);
-      if (base === undefined) return undefined;
-      call = `t.domain(${JSON.stringify(scalar)}, ${base}, ${JSON.stringify(domain.check)}${typeCommentArg(typeComment.get(scalar))})`;
-    } else call = builderCall(scalar, 0);
-    if (call === undefined) return undefined;
-    const dims = field.dataType.length - scalar.length;
-    if (dims === 2) call += ".array()";
-    else if (dims > 2) return undefined;
-    if (field.nullable) call += ".nullable()";
-    if (field.comment !== undefined) call += `.comment(${JSON.stringify(field.comment)})`;
-    parts.push(`${jsKey(field.name)}: ${call}`);
-  }
-  const comment = typeComment.get(name);
-  const options = comment === undefined ? "" : `, { comment: ${JSON.stringify(comment)} }`;
-  return `composite(${JSON.stringify(name)}, { ${parts.join(", ")} }${options})`;
-}
-
 /**
- * Comments on enum, domain, and composite types, by type name.
+ * The types a pulled column names, and every type those hold.
  *
  * @param source - Introspected catalog
- * @returns The comment of each type that has one
+ * @param skipped - Columns the pulled source leaves out
  */
-function typeComments(source: Catalog): Map<string, string> {
-  const comments = new Map<string, string>();
-  for (const object of source.objects) {
-    if (object.kind === "type" && object.comment !== undefined) {
-      comments.set(object.identity.name, object.comment);
-    }
-  }
-  return comments;
-}
-
-/** The trailing comment argument of `t.enum` and `t.domain`. */
-function typeCommentArg(comment: string | undefined): string {
-  return comment === undefined ? "" : `, ${JSON.stringify(comment)}`;
-}
-
-function enumLabels(source: Catalog): Map<string, readonly string[]> {
-  const labels = new Map<string, readonly string[]>();
-  for (const object of source.objects) {
-    if (object.kind !== "type" || isDomain(object.definition) || !("labels" in object.definition)) {
-      continue;
-    }
-    labels.set(object.identity.name, object.definition.labels);
-  }
-  return labels;
-}
-
-function domainDefs(
-  source: Catalog,
-): Map<string, { readonly base: string; readonly check: string }> {
-  const domains = new Map<string, { readonly base: string; readonly check: string }>();
-  for (const object of source.objects) {
-    if (object.kind !== "type" || !isDomain(object.definition)) continue;
-    domains.set(object.identity.name, {
-      base: object.definition.base,
-      check: object.definition.check,
-    });
-  }
-  return domains;
-}
-
-function typeIsUsed(name: string, source: Catalog, skipped: readonly PullSkip[]): boolean {
+function usedTypes(source: Catalog, skipped: readonly PullSkip[]): ReadonlySet<string> {
   const skippedKeys = new Set(skipped.map((item) => item.key));
+  const types = pulledTypes(source);
+  const used = new Set<string>();
+  const use = (name: string): void => {
+    const object = types.get(name.replace(/(?:\[\])+$/, ""));
+    if (object === undefined || used.has(object.identity.name)) return;
+    used.add(object.identity.name);
+    const definition = object.definition;
+    if (isRange(definition)) use(definition.subtype);
+    else if (isDomain(definition)) use(definition.base);
+    else if (isComposite(definition)) for (const field of definition.fields) use(field.dataType);
+  };
   for (const object of source.objects) {
-    if (object.kind !== "column") continue;
-    if (skippedKeys.has(identityKey(object.identity))) continue;
-    if (object.definition.dataType === name) return true;
-    if (
-      object.dependencies.some((edge) => edge.target.kind === "type" && edge.target.name === name)
-    ) {
-      return true;
+    if (object.kind !== "column" || skippedKeys.has(identityKey(object.identity))) continue;
+    use(object.definition.dataType);
+    for (const edge of object.dependencies) {
+      if (edge.target.kind === "type") use(edge.target.name);
     }
   }
-  return false;
+  return used;
 }
 
 function rendered(source: Catalog): readonly string[] {
@@ -2207,12 +1993,6 @@ function jsIdent(sql: string): string {
   return out;
 }
 
-function jsKey(name: string): string {
-  if (name === "__proto__") return '["__proto__"]';
-  if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) && !RESERVED.has(name)) return name;
-  return JSON.stringify(name);
-}
-
 function stripNotValid(expression: string): string {
   const marker = " NOT VALID";
   return expression.endsWith(marker) ? expression.slice(0, -marker.length) : expression;
@@ -2280,14 +2060,7 @@ export function planPullRoutines(
     (object): object is TableObject =>
       object.kind === "table" && !isManagedFeedTable(object.identity.name),
   );
-  const pulled = pulledColumnNames(
-    tables,
-    groupByParent(source),
-    enumLabels(source),
-    domainDefs(source),
-    compositeDefs(source),
-    rangeDefs(source),
-  );
+  const pulled = pulledColumnNames(tables, groupByParent(source), pulledTypes(source));
   const unpulled = new Set<string>();
   for (const object of source.objects) {
     if (object.kind !== "column") continue;

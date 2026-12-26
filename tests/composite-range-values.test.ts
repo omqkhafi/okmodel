@@ -3,9 +3,10 @@
  *
  * Each column carries its codec and its catalog emitter, and the core reads them through the
  * column mark, so it imports neither module. These tests cover: each accepted form (the catalog
- * hash is that of 0.11, and the planned SQL is the one recorded when types got their schema), the
- * refusal of `t.composite` and `t.range`, the refusals the two functions already made, and two apps
- * in one process, one with the types and one without.
+ * hash is that of 0.11, and the planned SQL is the one recorded when types got their schema, except
+ * for `range domain subtype`, see `record.ts`), the refusal of `t.composite` and `t.range`, the
+ * refusals the two functions already made, and two apps in one process, one with the types and one
+ * without.
  */
 
 import { expect, test } from "bun:test";

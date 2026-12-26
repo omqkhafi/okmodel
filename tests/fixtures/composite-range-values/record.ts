@@ -4,6 +4,9 @@
  * In `hashes.json` the catalog hashes are those of 0.11, recorded there with `OKM_FORMS=old`: the
  * forms were built with `t.composite` and `t.range`. The plan hashes were recorded when types got
  * their schema, with `OKM_FORMS=new`, which builds the value forms.
+ *
+ * `range domain subtype` is the exception: both of its hashes were recorded again, because the
+ * 0.11 catalog lacked the domain the range is over, so the plan never created `pos_int`.
  */
 
 import { createHash } from "node:crypto";

@@ -1058,7 +1058,8 @@ function createTypeSql(object: TypeObject, schema: string, types: TypeHome): str
   if (isDomain(object.definition)) {
     const name = object.identity.name;
     const constraint = quoteIdent(fitIdentifier(`${name}_check`));
-    // A domain over a range carries no edge, so its base is read from the type home.
+    // The edge of a multirange base names its range, and a catalog read back from a database has no
+    // edge on a domain, so the type home is read too.
     const base = typeRef(
       object.definition.base,
       (owned) =>

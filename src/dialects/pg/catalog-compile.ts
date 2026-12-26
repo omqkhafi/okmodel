@@ -10,6 +10,7 @@ import { refuseValue } from "../../contracts/option.js";
 import type { PartitionFeature, WatchFeature } from "../../contracts/feature.js";
 import { catalog } from "../../contracts/catalog/build.js";
 import { enumType } from "../../contracts/catalog/enum-type.js";
+import { catalogError } from "../../contracts/error.js";
 import { extensionObject } from "../../contracts/catalog/extension.js";
 import { identitySequenceName } from "../../contracts/catalog/identifier.js";
 import {
@@ -28,7 +29,7 @@ import type {
   CompileTable,
   HeldCheck,
 } from "./catalog-draft.js";
-import { compositeMark, rangeMark } from "./column-mark.js";
+import { compositeMark, type HeldType, rangeMark } from "./column-mark.js";
 import { clearTypeGrants, rememberTypeGrant } from "./composite-mark.js";
 import { refusePartitionExclusion, refuseTemporal } from "./floor.js";
 import { holdGenerated } from "./generated-hold.js";
@@ -67,6 +68,7 @@ export function compileCatalog(input: CatalogCompileInput): Catalog {
     const schemaName = input.namespace.form === "static" ? input.namespace.name : "public";
     rememberTypeGrant(schemaName, name, note.grants);
   }
+  recordHeldTypes(input, objects);
   contributeListed(input.extensions, objects, input.names);
   contributeListed(input.functions, objects, input.names, input.tables);
   input.session?.contribute({
@@ -159,6 +161,67 @@ export function compileCatalog(input: CatalogCompileInput): Catalog {
   checkPartitions(input, objects);
   objects.push(...(firstFeature<WatchFeature>(input, "watch")?.objects(input) ?? []));
   return catalog(objects);
+}
+
+/**
+ * Records the types that only another type uses.
+ *
+ * It runs after every column recorded the type it names, and only adds. So a
+ * type a column already recorded keeps that column's provenance, and the hash.
+ */
+function recordHeldTypes(input: CatalogCompileInput, objects: CatalogObject[]): void {
+  const types = objects.filter((object) => object.kind === "type");
+  const recorded = types.length;
+  for (const item of input.prepared) {
+    for (const column of item.columns) {
+      declareType(column.state, item.parent, column.provenance, types);
+    }
+  }
+  objects.push(...types.slice(recorded));
+}
+
+/** Declares the types one column state holds, then its own. A declared type is left as it is. */
+function declareType(
+  state: HeldType,
+  parent: CompileTable["parent"],
+  provenance: CompileColumn["provenance"],
+  types: CatalogObject[],
+): void {
+  const composite = compositeMark(state.encode);
+  const range = rangeMark(state.encode);
+  for (const held of composite?.holds ?? range?.holds ?? []) {
+    declareType(held, parent, provenance, types);
+  }
+  state.domain?.emit?.(parent.namespace, provenance, types);
+  composite?.declare(parent.namespace, provenance, types);
+  range?.emit?.(parent, provenance, types, "", false);
+  const { enumLabels: labels, typeDependency: name } = state;
+  if (labels === undefined || name === undefined) return;
+  const previous = types.find((object) => object.kind === "type" && object.identity.name === name);
+  if (previous === undefined) {
+    types.push(
+      enumType({
+        namespace: parent.namespace,
+        name,
+        labels,
+        provenance,
+        ...(state.enumComment !== undefined ? { comment: state.enumComment } : {}),
+      }),
+    );
+    const schemaName = parent.namespace.form === "static" ? parent.namespace.name : "public";
+    rememberTypeGrant(schemaName, name, state.enumGrants);
+  } else if (
+    previous.kind === "type" &&
+    !(
+      "labels" in previous.definition &&
+      JSON.stringify(previous.definition.labels) === JSON.stringify(labels)
+    )
+  ) {
+    catalogError(
+      "OKM1020",
+      `Enum ${name} is declared with ${labels.join(", ")} on ${provenance.name} and differently on ${previous.provenance.name}. One enum has one label list.`,
+    );
+  }
 }
 
 function emitTable(input: CatalogCompileInput, item: CompileTable, objects: CatalogObject[]): void {

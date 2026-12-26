@@ -17,7 +17,9 @@ import {
 import { basename, dirname, join } from "node:path";
 
 import { catalog } from "../../contracts/catalog/build.js";
+import { isDomain } from "../../contracts/catalog/enum.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
+import { isRange } from "../../contracts/catalog/range.js";
 import {
   catalogFileText,
   catalogHash,
@@ -48,7 +50,7 @@ import { readGrants, rememberGrants } from "../../dialects/pg/role/grant-slot.js
 import { attachRoles, type RolesInput, type TableExposure } from "../../dialects/pg/role/index.js";
 import type { BuiltSchema } from "../../dialects/pg/schema.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
-import type { Catalog, PolicyObject } from "../../contracts/catalog/types.js";
+import type { Catalog, CatalogObject, PolicyObject } from "../../contracts/catalog/types.js";
 import { compareText } from "../../contracts/catalog/object.js";
 import { assertNotEnforcedDeclared, assertVirtualDeclared } from "./requirements.js";
 import { vectorSources } from "./vector-sources.js";
@@ -285,8 +287,10 @@ export async function generateProject(
  * Whether the schema changed something only the stored catalog holds.
  *
  * A partition rule (`ahead`, `keep`) and an array rank (`dims`) plan no SQL
- * when the children already exist or PostgreSQL ignores the change. With an
- * empty plan they still need a migration, because `okm_meta` records the
+ * when the children already exist or PostgreSQL ignores the change, and nor
+ * does the edge from a domain to the range it is over, which a snapshot written
+ * before the edge was recorded does not have. With an empty plan they still
+ * need a migration, because `okm_meta` records the
  * catalog hash and `connect()` compares it. Any other catalog difference with
  * an empty plan stays "no changes".
  *
@@ -298,15 +302,22 @@ function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
   const readers = new Map<string, string | undefined>();
   const rules = new Map<string, string>();
   const types = new Map<string, string>();
+  const domains = new Map<string, CatalogObject>();
+  const ranges = new Set<string>();
   for (const object of previous.objects) {
     const key = identityKey(object.identity);
     if (object.kind === "table" && object.definition.partition !== undefined) {
       rules.set(key, JSON.stringify(object.definition.partition.rule ?? null));
     } else if (object.kind === "column") {
       types.set(key, object.definition.dataType);
+    } else if (object.kind === "type" && isDomain(object.definition)) {
+      domains.set(key, object);
     } else if (object.kind === "policy") {
       readers.set(key, object.definition.reader);
     }
+  }
+  for (const object of next.objects) {
+    if (object.kind === "type" && isRange(object.definition)) ranges.add(object.identity.name);
   }
   for (const object of next.objects) {
     const key = identityKey(object.identity);
@@ -318,11 +329,24 @@ function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
     } else if (object.kind === "column") {
       const was = types.get(key);
       if (was !== undefined && was !== object.definition.dataType) return true;
+    } else if (object.kind === "type") {
+      const was = domains.get(key);
+      if (was !== undefined && gainedEdge(was, object, ranges)) return true;
     } else if (object.kind === "policy" && readers.has(key)) {
       if (readers.get(key) !== object.definition.reader) return true;
     }
   }
   return false;
+}
+
+/** Whether a domain now depends on a range it did not depend on. */
+function gainedEdge(was: CatalogObject, now: CatalogObject, ranges: ReadonlySet<string>): boolean {
+  const named = (object: CatalogObject): readonly string[] =>
+    object.dependencies.flatMap((edge) =>
+      edge.target.kind === "type" && ranges.has(edge.target.name) ? [edge.target.name] : [],
+    );
+  const before = named(was);
+  return named(now).some((name) => !before.includes(name));
 }
 
 /**

@@ -180,6 +180,8 @@ export const AREAS: readonly Area[] = [
     ],
     tests: [
       "type-order-pg",
+      "held-types",
+      "held-types-pg",
       // Recorded output of the planner: the plan goldens, and the SQL, hashes, and CLI text that
       // other tests hold.
       "composite-range-values",

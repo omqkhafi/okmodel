@@ -1787,12 +1787,13 @@ function renameRangeType(
         definition: { ...object.definition, multirange: rename.multirangeTo },
       };
     }
+    // A column, a composite that holds the range, and a domain over it each name it in an edge.
+    const dependencies = object.dependencies.map((edge) =>
+      edge.target.kind === "type" && edge.target.name === rename.from
+        ? { ...edge, target: { ...edge.target, name: rename.to } }
+        : edge,
+    );
     if (object.kind === "column") {
-      const dependencies = object.dependencies.map((edge) =>
-        edge.target.kind === "type" && edge.target.name === rename.from
-          ? { ...edge, target: { ...edge.target, name: rename.to } }
-          : edge,
-      );
       const dataType =
         object.definition.dataType === rename.from
           ? rename.to
@@ -1805,7 +1806,7 @@ function renameRangeType(
         return object;
       return { ...object, dependencies, definition: { ...object.definition, dataType } };
     }
-    return object;
+    return { ...object, dependencies };
   });
   return catalog(objects);
 }
