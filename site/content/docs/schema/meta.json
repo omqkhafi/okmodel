@@ -18,6 +18,7 @@
     "time-columns",
     "binary-json-id-columns",
     "postgres-specific-columns",
+    "search-languages",
     "---Keys and constraints---",
     "keys-and-identity",
     "references",

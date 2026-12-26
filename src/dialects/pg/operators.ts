@@ -133,11 +133,18 @@ export type Path<V extends string | number | boolean> = Tagged<"path", PathValue
  */
 export type SearchMatch = "natural" | "any-word" | "all-words" | "phrase" | "advanced";
 
+/** A `searchLanguage()` value of `okmodel/pg/search`, where a configuration is named. */
+export type TextSearchLanguage = {
+  readonly kind: "searchLanguage";
+  /** The configuration's name. */
+  readonly name: string;
+};
+
 /** Text to look for, how to match it, and the text search language when one was passed. */
 export type MatchValue = {
   readonly query: string;
   readonly match: SearchMatch;
-  readonly language: string | undefined;
+  readonly language: string | TextSearchLanguage | undefined;
   /**
    * Set only on `relevance`. `"cover"` is `ts_rank_cd`. Absent is `ts_rank`.
    */

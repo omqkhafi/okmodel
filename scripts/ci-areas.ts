@@ -557,6 +557,9 @@ export const AREAS: readonly Area[] = [
     name: "search-and-extensions",
     owns: [
       dialect("search"),
+      "src/dialects/pg/{search-language,search-slot,search-ddl,search-stand-in}.ts",
+      "src/contracts/catalog/search-language.ts",
+      migrate("search-language-plan"),
       "src/dialects/pg/ext/**",
       "src/dialects/pg/ops/{search-query,matches,headline,relevance}.ts",
       runtime("text-search"),
@@ -572,7 +575,7 @@ export const AREAS: readonly Area[] = [
       "extension*",
       "reporting-*",
     ],
-    pages: ["queries/search-and-trees.mdx", "schema/extensions.mdx"],
+    pages: ["queries/search-and-trees.mdx", "schema/extensions.mdx", "schema/search-languages.mdx"],
   },
   {
     name: "traits-and-archive",

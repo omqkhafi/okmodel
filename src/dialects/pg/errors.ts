@@ -432,7 +432,8 @@ function searchInputError(
       sqlstate,
       cause,
       fix: {
-        summary: "Use a text search configuration that exists, such as english, or omit language.",
+        summary:
+          "Use a configuration that exists, such as english, or omit language. Declare your own with searchLanguage() and list it in schema({ searchLanguages }).",
       },
     });
   }

@@ -31,6 +31,7 @@ import { isRange, rangeType } from "./range.js";
 import { extensionObject } from "./extension.js";
 import { defaultPrivilegeObject, grantObject, roleObject } from "./privilege.js";
 import { eventTriggerObject } from "./event-trigger.js";
+import { SEARCH_TOKENS, searchLanguageObject } from "./search-language.js";
 import { functionObject, retargetFunction, triggerObject } from "./routine.js";
 import { policyObject } from "./policy.js";
 import { materializedViewIndex, materializedViewObject, viewObject } from "./view.js";
@@ -64,6 +65,7 @@ import type {
   PartitionEndpoint,
   PartitionRule,
   Provenance,
+  SearchMapping,
   ExtensionObject,
   SequenceObject,
   SeriesDefinition,
@@ -445,6 +447,7 @@ function rewriteRenamedObject(
     case "type":
       return rewriteType(object, dependencies);
     case "extension":
+    case "searchLanguage":
       return retargeted(object, dependencies);
     case "function":
       return retargetFunction(object, dependencies, object.definition.body);
@@ -960,7 +963,7 @@ function rewriteTableName(
         : {}),
     });
   }
-  if (object.kind === "eventTrigger") {
+  if (object.kind === "eventTrigger" || object.kind === "searchLanguage") {
     return { ...object, dependencies: dependencies.map((target) => ({ target })) };
   }
   if (object.kind === "policy") {
@@ -1277,6 +1280,8 @@ function definitionToJson(object: CatalogObject): Json {
           object.definition,
         ),
       };
+    case "searchLanguage":
+      return { mapping: { ...object.definition.mapping } };
     case "type":
       if (isDomain(object.definition)) {
         return { base: object.definition.base, check: object.definition.check };
@@ -1489,6 +1494,8 @@ function parseBuilt(
       return parseSequence(identity, definition, owner, provenance, dependencies);
     case "type":
       return parseType(identity, definition, owner, provenance, dependencies);
+    case "searchLanguage":
+      return parseSearchLanguage(identity, definition, provenance);
     case "extension":
       return parseExtension(identity, definition, owner, provenance, dependencies);
     case "function":
@@ -2447,6 +2454,28 @@ function parseExtension(
   });
 }
 
+function parseSearchLanguage(
+  identity: ObjectIdentity,
+  definition: Record<string, unknown>,
+  provenance: Provenance,
+): CatalogObject {
+  if (identity.kind !== "searchLanguage") {
+    catalogError("OKM1020", `Search language identity is ${identity.kind}.`);
+  }
+  rejectUnknown(definition, ["mapping"], "search language");
+  const stored = requireRecord(definition.mapping, "mapping");
+  rejectUnknown(stored, SEARCH_TOKENS, "mapping");
+  const mapping = Object.fromEntries(
+    SEARCH_TOKENS.map((token) => [token, requireStrings(stored[token], token)]),
+  ) as SearchMapping;
+  return searchLanguageObject({
+    namespace: identity.namespace,
+    name: identity.name,
+    mapping,
+    provenance,
+  });
+}
+
 function parseIdentity(value: unknown): ObjectIdentity {
   const record = requireRecord(value, "identity");
   const kind = requireString(record.kind, "identity kind");
@@ -2456,6 +2485,7 @@ function parseIdentity(value: unknown): ObjectIdentity {
     case "materializedView":
     case "sequence":
     case "type":
+    case "searchLanguage":
       rejectUnknown(record, ["kind", "name", "namespace"], "identity");
       return {
         kind,
@@ -3002,6 +3032,7 @@ function isBuiltKind(kind: string): kind is Exclude<CatalogObject["kind"], "poli
     kind === "eventTrigger" ||
     kind === "view" ||
     kind === "materializedView" ||
+    kind === "searchLanguage" ||
     kind === "role" ||
     kind === "grant" ||
     kind === "defaultPrivilege" ||

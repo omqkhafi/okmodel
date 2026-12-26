@@ -10,6 +10,13 @@
  * with `-- backfill` naming the primary key (D195).
  */
 
+import {
+  rebuildSearchReaders,
+  refuseReadDrops,
+  sameSearchMapping,
+  searchLanguageNotes,
+  type SearchLanguageChange,
+} from "./search-language-plan.js";
 import { escapeRegExp } from "./escape-regexp.js";
 import { OkmError } from "../../contracts/error.js";
 import { prepareMigrationText } from "./text.js";
@@ -37,7 +44,6 @@ import {
   ownSequenceStep,
   releaseSequenceStep,
   sequenceUsers,
-  type SeriesWarning,
 } from "./series-plan.js";
 import { rlsToggleSteps } from "./policy-plan.js";
 import {
@@ -71,6 +77,7 @@ import type {
   TableObject,
   ViewColumn,
   ViewObject,
+  SearchLanguageObject,
 } from "../../contracts/catalog/types.js";
 import {
   formatBackfillHeader,
@@ -206,6 +213,9 @@ type StepAllow = {
   readonly reason: string;
 };
 
+/** One line the plan prints and does not apply. A registry warning carries its code. */
+export type PlanWarning = { readonly code?: string; readonly summary: string };
+
 /** A named plan and the class of its strictest step. */
 export type MigrationPlan = {
   readonly name: string;
@@ -222,7 +232,7 @@ export type MigrationPlan = {
    *
    * A changed sequence start is one. A migration file prints them as comments.
    */
-  readonly warnings?: readonly SeriesWarning[];
+  readonly warnings?: readonly PlanWarning[];
 };
 
 /** What the planner needs besides the two catalogs. */
@@ -463,6 +473,7 @@ export function planMigration(
     readonly after: Extract<CatalogObject, { kind: "sequence" }>;
   }[] = [];
   const storageAlters: { readonly before: TableObject; readonly after: TableObject }[] = [];
+  const languageAlters: SearchLanguageChange[] = [];
   for (const item of beforeList) {
     if (!afterBy.has(item.key)) {
       if (item.object.kind === "role") continue;
@@ -538,6 +549,12 @@ export function planMigration(
       );
     }
     if (previous.kind === "extension" && item.object.kind === "extension") continue;
+    if (previous.kind === "searchLanguage" && item.object.kind === "searchLanguage") {
+      if (!sameSearchMapping(previous, item.object)) {
+        languageAlters.push({ before: previous, after: item.object });
+      }
+      continue;
+    }
     if (previous.kind === "eventTrigger" && item.object.kind === "eventTrigger") {
       if (eventBodySame(previous, item.object)) {
         if (previous.definition.enabled !== item.object.definition.enabled) {
@@ -639,6 +656,15 @@ export function planMigration(
     createKeys.add(item.key);
   }
 
+  const searchReaders = rebuildSearchReaders(languageAlters, {
+    beforeBy,
+    afterBy,
+    dropKeys,
+    createKeys,
+    rebuilds,
+    storageReplaces,
+    postgres: request.postgres,
+  });
   // Before names are paired: an index that leaves with its column cannot be renamed.
   const rebuilt = rebuildDependents(
     rebuilds.map((change) => change.after),
@@ -822,6 +848,7 @@ export function planMigration(
     qualify,
   );
   const functionDrops: CatalogObject[] = [];
+  const languageDrops: SearchLanguageObject[] = [];
   // Columns whose drop runs after the types would.
   const columnsDroppedLate: CatalogObject[] = [];
   const replacementDrops: PlanStep[] = [];
@@ -830,7 +857,9 @@ export function planMigration(
   // old one reads wait for it.
   const rewrites = alters.filter(rewritesExpression);
   const rewritten = new Set(
-    [...rewrites, ...rebuilds].map((change) => change.after.identity.parent.name),
+    [...[...rewrites, ...rebuilds].map((change) => change.after), ...searchReaders.recomputes].map(
+      (column) => column.identity.parent.name,
+    ),
   );
   const lateColumnDrops: PlanStep[] = [];
   // A policy that is altered still calls its old functions until the alter runs. Then the
@@ -968,6 +997,10 @@ export function planMigration(
       extensionDrops.push(object);
       continue;
     }
+    if (object.kind === "searchLanguage") {
+      if (object.owner !== "ignored") languageDrops.push(object);
+      continue;
+    }
     emitDrop(object);
   }
   // What needs another goes first, and what a later statement still uses waits for the end.
@@ -1103,14 +1136,34 @@ export function planMigration(
     schema,
     qualify,
   );
+  const altersByKey = new Map(
+    languageAlters.map((change) => [identityKey(change.after.identity), change]),
+  );
   const prelude = neededFirst(
-    [...fresh.filter((object) => object.kind === "extension"), ...freshTypes, ...calledByFresh],
+    [
+      ...fresh.filter((object) => object.kind === "extension"),
+      // A new configuration, then a changed mapping: both may read a new extension's dictionary.
+      ...fresh.filter((object) => object.kind === "searchLanguage"),
+      ...languageAlters.map((change) => change.after),
+      ...freshTypes,
+      ...calledByFresh,
+    ],
     (item, other) => needs(item, other, schema, qualify),
   );
   const preludeSteps = prelude.flatMap((object) => {
     emitted.add(identityKey(object.identity));
     if (object.kind === "extension") {
       return take(dialect.lower({ op: "create-extension", object, schema }));
+    }
+    if (object.kind === "searchLanguage") {
+      const change = altersByKey.get(identityKey(object.identity));
+      return take(
+        dialect.lower(
+          change === undefined
+            ? { op: "create-search-language", object, schema }
+            : { op: "alter-search-language", ...change, schema },
+        ),
+      );
     }
     if (object.kind === "type") return take(dialect.lower({ op: "create-type", object, schema }));
     if (object.kind !== "function") return [];
@@ -1170,6 +1223,9 @@ export function planMigration(
       emitted.add(identityKey(change.after.identity));
       steps.push(...take(dialect.lower({ op: "rebuild-generated", column: change.after, schema })));
     }
+    for (const column of searchReaders.recomputes) {
+      steps.push(...take(dialect.lower({ op: "recompute-generated", column, schema })));
+    }
     steps.push(...lateColumnDrops);
   }
   const waiting: (ColumnObject | ConstraintObject)[] = [];
@@ -1177,6 +1233,7 @@ export function planMigration(
     if (
       object.kind === "type" ||
       object.kind === "extension" ||
+      object.kind === "searchLanguage" ||
       object.kind === "function" ||
       object.kind === "trigger" ||
       object.kind === "eventTrigger" ||
@@ -1240,7 +1297,7 @@ export function planMigration(
     const parent = anchoredParent(object);
     addPart(object, parent, parent !== undefined && createdTables.has(parent));
   }
-  const warnings: SeriesWarning[] = [];
+  const warnings: PlanWarning[] = [...searchLanguageNotes(languageAlters, request.after)];
   for (const change of storageAlters) {
     steps.push(
       ...take(
@@ -1409,7 +1466,7 @@ export function planMigration(
   for (const object of creationOrder(request.after)) {
     if (object.kind !== "materializedView") continue;
     const key = identityKey(object.identity);
-    if (!createKeys.has(key)) continue;
+    if (!createKeys.has(key) && !searchReaders.refreshes.has(key)) continue;
     if (object.definition.populate === "later") continue;
     assertConcurrentRefresh(object, request.after);
     steps.push(...take(dialect.lower({ op: "refresh-matview", object, schema })));
@@ -1444,6 +1501,11 @@ export function planMigration(
     ),
     ...lastDrops,
   );
+  // Last of all: Postgres refuses the drop while anything still reads the configuration.
+  refuseReadDrops(languageDrops, request.after);
+  for (const object of languageDrops) {
+    steps.push(...take(dialect.lower({ op: "drop-search-language", object, schema })));
+  }
   return {
     name: request.name ?? "migration",
     class: overall(steps),
@@ -1605,7 +1667,8 @@ function takeOptional(lowered: readonly DdlStep[]): readonly PlanStep[] {
 export function formatPlan(plan: MigrationPlan, lockText?: (step: PlanStep) => string): string {
   const lines = [`-- class: ${plan.class}`, `-- name: ${plan.name}`, ""];
   for (const warning of plan.warnings ?? []) {
-    lines.push(`-- ${warning.code}: ${warning.summary}`);
+    const code = warning.code === undefined ? "" : `${warning.code}: `;
+    lines.push(`-- ${code}${warning.summary}`);
   }
   if (plan.steps.length === 0) {
     lines.push("-- no steps");
@@ -3699,6 +3762,9 @@ function sameDefinition(
   right: CatalogObject,
   schemas: ReadonlyMap<string, readonly string[]>,
 ): boolean {
+  if (left.kind === "searchLanguage" && right.kind === "searchLanguage") {
+    return sameSearchMapping(left, right);
+  }
   if (left.kind === "materializedView" && right.kind === "materializedView") {
     return (
       stable(canonicalColumns(left.definition.columns)) ===

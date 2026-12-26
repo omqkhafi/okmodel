@@ -17,7 +17,12 @@ import {
   tag,
   type SearchMatch,
 } from "../dialects/pg/operators.js";
-import { MATCHES, searchValue, type SearchOptions } from "../dialects/pg/ops/search-query.js";
+import {
+  isSearchLanguage,
+  MATCHES,
+  searchValue,
+  type SearchOptions,
+} from "../dialects/pg/ops/search-query.js";
 import { absentTable, fail, indexes, isRecord, list, type Indexed, type ReadCall } from "./plan.js";
 
 const SEARCH_KEYS = ["for", "in", "match", "language"] as const;
@@ -55,7 +60,7 @@ type Spec = {
   readonly text: string;
   readonly column: ColumnModel;
   readonly match: SearchMatch;
-  readonly language: string | undefined;
+  readonly language: SearchOptions["language"];
 };
 
 function parseSearch(table: Indexed, search: unknown): Spec {
@@ -111,9 +116,9 @@ function isMatch(value: string): value is SearchMatch {
   return (MATCHES as readonly string[]).includes(value);
 }
 
-function languageOf(value: unknown): string | undefined {
+function languageOf(value: unknown): SearchOptions["language"] {
   if (value === undefined) return undefined;
-  if (typeof value !== "string") {
+  if (typeof value !== "string" && !isSearchLanguage(value)) {
     fail(
       "OKM1120",
       "search.language must be a text search language such as english.",
@@ -205,7 +210,7 @@ function withMatch(
   where: unknown,
   field: string,
   text: string,
-  options: { readonly match: SearchMatch; readonly language: string | undefined },
+  options: { readonly match: SearchMatch; readonly language: SearchOptions["language"] },
 ): unknown {
   const filter = { [field]: tag("matches", searchValue(text, passed(options))) };
   if (where === undefined) return filter;
@@ -220,7 +225,7 @@ function ranked(
   table: Indexed,
   field: string,
   text: string,
-  options: { readonly match: SearchMatch; readonly language: string | undefined },
+  options: { readonly match: SearchMatch; readonly language: SearchOptions["language"] },
 ): Record<string, unknown> {
   const order: Record<string, unknown> = {
     [field]: tag("relevance", searchValue(text, passed(options))),
@@ -233,7 +238,7 @@ function ranked(
 
 function passed(options: {
   readonly match: SearchMatch;
-  readonly language: string | undefined;
+  readonly language: SearchOptions["language"];
 }): SearchOptions {
   if (options.language === undefined) return { match: options.match };
   return { match: options.match, language: options.language };

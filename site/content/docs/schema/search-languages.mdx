@@ -1,0 +1,116 @@
+---
+title: "Search languages"
+description: "Declare a Postgres text search configuration in the schema."
+summary: "searchLanguage() declares a text search configuration, so the plan creates it, changes its mapping, and rebuilds what reads it."
+since: "0.12"
+status: stable
+feature: search.language
+---
+
+Text that mixes Arabic and English needs one configuration that stems each script. `searchLanguage()` from `okmodel/pg/search` declares it, and the plan creates it before the tables that read it.
+
+```ts title="search-languages.ts"
+import { toTsvector } from "okmodel/expr";
+import { index, schema, table, t } from "okmodel/pg";
+import { searchLanguage } from "okmodel/pg/search";
+import { connect } from "okmodel/pg/postgresjs";
+
+export const arabicEnglish = searchLanguage("arabic_english", { // [!code focus]
+  copy: "arabic", // [!code focus]
+  mapping: { asciiword: "english_stem", asciihword: "english_stem", hword_asciipart: "english_stem" }, // [!code focus]
+}); // [!code focus]
+
+const pages = table(
+  "pages",
+  {
+    id: t.identity(),
+    title: t.text(),
+    doc: t.tsvector().generated((c) => toTsvector(arabicEnglish, c.title)),
+  },
+  { indexes: (c) => [index(c.doc).using("gin")] },
+);
+
+export const app = schema({ tables: [pages], searchLanguages: [arabicEnglish] }); // [!code focus]
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.pages.insert({ title: "Licenses رخصة" });
+  const rows = await db.pages.find({
+    search: { for: "license", match: "any-word", language: arabicEnglish },
+    limit: 20,
+  });
+  console.log(rows.map((row) => row.title).join("\n"));
+}
+```
+
+```text title="search-languages.out"
+Licenses رخصة
+```
+
+## What it does
+
+### Declaration [feature="search.language"]
+
+```ts title="options.ts"
+import { searchLanguage } from "okmodel/pg/search";
+
+export const notes = searchLanguage("notes_language", {
+  copy: "english",
+  mapping: { word: ["unaccent", "english_stem"], email: [] },
+});
+```
+
+`searchLanguage(name, { copy, mapping, comment })` returns a value you list in `schema({ searchLanguages })`. Pass the value to `toTsvector`, and as the `language` of `search`, `matches`, and `relevance`. Each also takes a string, which is sent as written. The value is sent with the catalog schema, such as `"public"."arabic_english"`.
+
+- `name` is `[a-z_][a-z0-9_]*`. A name Postgres ships is refused, because `pg_catalog` is searched first.
+- `copy` is required. It names the shipped configuration whose mapping yours starts from. `estonian` needs `minPostgres: 18`, and `polish` and `esperanto` need 19.
+- `mapping` replaces the dictionaries of the tokens it names. A value is one dictionary or a list read in order, and `[]` leaves the token out. A dictionary may carry a schema, such as `extensions.unaccent`. Without a schema it is compared by name.
+
+The tokens are `asciiword`, `word`, `numword`, `asciihword`, `hword`, `numhword`, `hword_asciipart`, `hword_part`, `hword_numpart`, `email`, `protocol`, `url`, `host`, `url_path`, `file`, `sfloat`, `float`, `int`, `uint`, `version`, `tag`, and `entity`. A copy maps the six word tokens to the language's stemmer, and `tag`, `protocol`, and `entity` to nothing. `russian` and `hindi` read the three ASCII tokens with `english_stem`, and `simple` maps every mapped token to `simple`.
+
+<Callout type="error" title="OKM1060">
+SQL that calls `to_tsvector` with a `searchLanguage()` value the schema does not list is refused when the catalog is printed. Add the value to `schema({ searchLanguages })`.
+</Callout>
+
+### Comment on a configuration [feature="comment.searchLanguage"]
+
+```ts title="search-comment.ts"
+import { searchLanguage } from "okmodel/pg/search";
+
+export const reports = searchLanguage("reports_language", {
+  copy: "english",
+  comment: "Stems report titles", // [!code focus]
+});
+```
+
+`comment` works as it does on the other objects. The plan writes `comment on text search configuration` after it creates the configuration, a changed comment is one statement, and a removed one sets it to null. A configuration has no grants, because Postgres has none here.
+
+### Change a mapping
+
+Postgres does not rebuild stored vectors or index entries when a mapping changes. The plan alters the mapping and then computes every reader again. A reader is a stored expression that uses the quoted name as a configuration, with or without a schema: cast to `regconfig`, or passed as the configuration of `to_tsvector`, a `to_tsquery` function, or `ts_headline`. `sql` text counts. A plain text value that equals the name, such as a default or `lang = 'arabic_english'`, does not.
+
+| Reader | What the plan does |
+| --- | --- |
+| Stored generated column | Sets its expression again on Postgres 17 and later. On 15 and 16 it drops the column and adds it in one statement. |
+| Expression index | Builds it under another name, then swaps it, so a search is never without it. |
+| Check or exclusion constraint | Drops it and adds it again. |
+| Materialized view | Refreshes it. |
+
+The plan cannot know whether a `t.tsvector()` column your program fills was built with the old mapping, so it prints one line that names it.
+
+Changing `asciiword` from `simple` to `english_stem` on Postgres 17 plans this:
+
+```sql title="mapping-change.sql"
+alter text search configuration "public"."arabic_english" alter mapping for asciiword with "english_stem";
+alter table "public"."pages" alter column "doc" set expression as (to_tsvector('arabic_english'::regconfig, title));
+```
+
+The first statement takes `SHARE UPDATE EXCLUSIVE` on the configuration and locks no table. The second takes `ACCESS EXCLUSIVE` on `pages` and rewrites it, so reads and writes wait until it finishes.
+
+### Remove one
+
+Take the value out of `searchLanguages` and change what reads it in the same edit. The drop is the last step of the plan. While a declared object still reads the configuration, the plan is refused and names that object.
+
+A live configuration that neither the schema nor the last migration snapshot declares is left alone. `okm push` never drops it, and `okm check` lists it as information. `okm pull` writes a `searchLanguage()` for each one in the catalog namespace, from the shipped mapping that is closest to it.
+
+Before the first apply the server does not have the configuration yet. `okm` checks the SQL that names it with a shipped configuration in its place.

@@ -83,6 +83,8 @@ export const POSTGRES_FEATURES = {
   "comment.procedure": native("proof:comment.procedure"),
   "comment.trigger": native("proof:comment.trigger"),
   "comment.eventTrigger": native("proof:comment.eventTrigger"),
+  "search.language": native("proof:search.language"),
+  "comment.searchLanguage": native("proof:comment.searchLanguage"),
   "trigger.event": native("proof:trigger.event"),
   "trigger.referencing": native("proof:trigger.referencing"),
   "trigger.guardDdl": native("proof:trigger.guardDdl"),

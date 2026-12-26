@@ -5,6 +5,7 @@
  * A plain object is not a where value when the column type is an object.
  */
 
+import type { TextSearchLanguage } from "../dialects/pg/operators.js";
 import type { ClientFeature } from "../contracts/feature.js";
 import type { Duration } from "../contracts/option.js";
 import type { LockMode, VersionAny, WaitMode } from "./lock-mode.js";
@@ -765,8 +766,8 @@ type TextSearch<Row> =
       readonly in?: keyof Row & string;
       /** How to match. Omitted means `natural`. */
       readonly match?: SearchMatch;
-      /** Text search language, such as `english`. Omitted uses the database default. */
-      readonly language?: string;
+      /** A language such as `english`, or a `searchLanguage()` value. Omitted uses the database default. */
+      readonly language?: string | TextSearchLanguage;
     };
 
 type Related<S extends QuerySchema, T extends keyof S["~byName"], Opt> = Opt extends {

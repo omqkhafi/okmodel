@@ -879,7 +879,7 @@ function formatPushText(report: PushReport): string {
   if (report.applied.length === 0 && (report.restamped ?? []).length === 0) {
     return `target ${report.target}\nno changes\n`;
   }
-  return formatApplyText(report);
+  return `${formatApplyText(report)}${(report.notes ?? []).map((note) => `${note}\n`).join("")}`;
 }
 
 const PUSH_RLS_FIX =
@@ -931,6 +931,7 @@ type PushRequest = {
 type PushReport = ApplyReport & {
   readonly planned: readonly string[];
   readonly preview?: string;
+  readonly notes?: readonly string[];
 };
 
 /**
@@ -1005,6 +1006,8 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     });
     let planSteps: readonly PlanStep[] = [];
     let preview = "";
+    // The lines of the plan that carry no code: what it cannot know. A dry run has them already.
+    let notes: readonly string[] = [];
     let losses: readonly DataLossObject[] = [];
     try {
       const runner = catalogQuery(sql);
@@ -1067,6 +1070,9 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       refuseUnpulledDrops(unpulledDropLabels(plan.steps, live, request.unpulled, schema));
       planSteps = plan.steps;
       if (dryRun) preview = formatPlan(plan);
+      notes = (plan.warnings ?? []).flatMap((item) =>
+        item.code === undefined ? [item.summary] : [],
+      );
       losses = dataLossObjects(plan.steps, live, schema);
     } finally {
       await finishQuiet(() => sql.end({ timeout: 5 }));
@@ -1185,9 +1191,9 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       concreteSchema(request),
     );
     if (request.allowDataLoss === true && losses.length > 0) {
-      return { ...report, planned: [pushId], dropped: losses.map((item) => item.label) };
+      return { ...report, planned: [pushId], notes, dropped: losses.map((item) => item.label) };
     }
-    return { ...report, planned: [pushId] };
+    return { ...report, planned: [pushId], notes };
   } finally {
     if (locked) {
       await finishQuiet(() => unlockDatabase(driverLock(connection)));

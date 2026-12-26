@@ -84,6 +84,7 @@ export type CatalogCompileInput = {
   readonly triggers: unknown;
   readonly views: unknown;
   readonly sequences: unknown;
+  readonly searchLanguages: unknown;
   readonly schemaTraits: readonly Trait[] | undefined;
   readonly extra: { readonly gist: boolean };
   readonly foreignKeys: readonly ConstraintInput[];

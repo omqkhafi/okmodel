@@ -21,6 +21,7 @@ import type {
   ExtensionObject,
   FunctionObject,
   IndexObject,
+  SearchLanguageObject,
   SequenceObject,
   TableObject,
   MaterializedViewObject,
@@ -67,6 +68,7 @@ import {
   validatesNotNull,
   viewSql,
 } from "./ddl.js";
+import { alterSearchLanguageSql, createSearchLanguageSql } from "./search-ddl.js";
 import { privilegeSql } from "./role/sql.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 import { notNullSteps } from "./table-safe.js";
@@ -232,6 +234,8 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
         change.column,
         change.schema,
       );
+    case "recompute-generated":
+      return recomputeGenerated(change.column, change.schema);
     case "add-constraint":
       return withObjectComment(
         addConstraint(change.constraint, change.schema),
@@ -285,6 +289,20 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
       return replaceEnum(change.schema, change.name, change.labels, change.columns);
     case "alter-domain-check":
       return alterDomainCheck(change.schema, change.name, change.expression);
+    case "create-search-language":
+      return withObjectComment(
+        createSearchLanguageSql(change.object, change.schema).map((sql) =>
+          ddlStep(sql, "create-search-language", "ddl", SHARE_UPDATE),
+        ),
+        change.object,
+        change.schema,
+      );
+    case "alter-search-language":
+      return alterSearchLanguageSql(change.before, change.after, change.schema).map((sql) =>
+        ddlStep(sql, "alter-search-language", "ddl", SHARE_UPDATE),
+      );
+    case "drop-search-language":
+      return dropSearchLanguage(change.object, change.schema);
     case "create-extension":
       return createExtension(change.object, change.schema);
     case "drop-extension":
@@ -807,6 +825,8 @@ function commentTarget(object: CatalogObject, schema: string, types: TypeHome): 
       return `trigger ${quoteIdent(object.identity.name)} on ${qualify(schema, object.identity.parent.name)}`;
     case "eventTrigger":
       return `event trigger ${quoteIdent(object.identity.name)}`;
+    case "searchLanguage":
+      return `text search configuration ${qualify(schema, object.identity.name)}`;
     case "sequence":
       return `sequence ${qualify(schema, object.identity.name)}`;
     case "type":
@@ -872,6 +892,13 @@ function rebuildGenerated(
   const table = qualify(schema, column.identity.parent.name);
   const head = `alter table ${table} `;
   const sql = `${head}drop column ${quoteIdent(column.identity.name)}, ${add.slice(head.length)}`;
+  return [{ ...ddlStep(sql, "set-generated", "ddl", ACCESS), weight: "rewrite" }];
+}
+
+function recomputeGenerated(column: ColumnObject, schema: string): readonly DdlStep[] {
+  const generated = column.definition.generated;
+  if (generated === undefined) return [];
+  const sql = `alter table ${qualify(schema, column.identity.parent.name)} alter column ${quoteIdent(column.identity.name)} set expression as (${generated.expression})`;
   return [{ ...ddlStep(sql, "set-generated", "ddl", ACCESS), weight: "rewrite" }];
 }
 
@@ -1339,6 +1366,12 @@ function alterDomainCheck(schema: string, name: string, expression: string): rea
       ACCESS,
     ),
   ];
+}
+
+function dropSearchLanguage(object: SearchLanguageObject, schema: string): readonly DdlStep[] {
+  const sql = dropObjectSql(object, schema);
+  if (sql === undefined) return [];
+  return [ddlStep(sql, "drop-search-language", "ddl", SHARE_UPDATE)];
 }
 
 function createExtension(object: ExtensionObject, schema: string): readonly DdlStep[] {

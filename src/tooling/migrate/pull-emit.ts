@@ -9,6 +9,12 @@
 import { relative, dirname } from "node:path";
 
 import { caseName, type Casing } from "../../dialects/pg/casing.js";
+import {
+  sameDictionaries,
+  SEARCH_TOKENS,
+  SHIPPED_SEARCH_LANGUAGES,
+  shippedSearchMapping,
+} from "../../contracts/catalog/search-language.js";
 import { isComposite } from "../../contracts/catalog/composite.js";
 import { isGeneratedCompositeCheck } from "../../dialects/pg/composite-mark.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
@@ -34,6 +40,7 @@ import type {
   SequenceObject,
   SeriesReset,
   TableObject,
+  SearchToken,
 } from "../../contracts/catalog/types.js";
 import {
   avoidImportBinding,
@@ -371,6 +378,7 @@ export function emitPull(
       needsSession,
       sequenceCalls,
       options?.tenancy,
+      searchLanguageCalls(source),
     ),
   });
   files.sort((left, right) => compare(left.path, right.path));
@@ -1518,6 +1526,7 @@ function schemaText(
   needsSession: boolean,
   sequenceCalls: readonly string[] = [],
   tenancy?: PulledTenancy,
+  searchLanguages: readonly string[] = [],
 ): string {
   const pgNames = ["schema"];
   if (routines.views.length > 0 || routines.body.includes("t.")) pgNames.push("t");
@@ -1532,6 +1541,9 @@ function schemaText(
     lines.push(`import { ${names.join(", ")} } from "okmodel/tenancy";`);
   }
   if (extensions.length > 0) lines.push('import { extension } from "okmodel/ext";');
+  if (searchLanguages.length > 0) {
+    lines.push('import { searchLanguage } from "okmodel/pg/search";');
+  }
   for (const line of routines.imports) lines.push(line);
   const sorted = [...imports].sort((left, right) => compare(left.name, right.name));
   for (const item of sorted) {
@@ -1547,6 +1559,13 @@ function schemaText(
       : `,
   extensions: [
 ${extensions.map((call) => `    ${call},`).join("\n")}
+  ]`;
+  const searchBlock =
+    searchLanguages.length === 0
+      ? ""
+      : `,
+  searchLanguages: [
+${searchLanguages.map((call) => `    ${call},`).join("\n")}
   ]`;
   const functionBlock =
     routines.functions.length === 0
@@ -1579,7 +1598,7 @@ ${sequenceCalls.map((call) => `    ${call},`).join("\n")}
   return `${lines.join("\n")}
 ${body}
 export default schema({
-  tables: [${tables}]${tenancyBlock}${casingBlock}${extensionBlock}${functionBlock}${triggerBlock}${viewBlock}${sequenceBlock},
+  tables: [${tables}]${tenancyBlock}${casingBlock}${extensionBlock}${searchBlock}${functionBlock}${triggerBlock}${viewBlock}${sequenceBlock},
 });
 `;
 }
@@ -1627,6 +1646,39 @@ function extensionCalls(source: Catalog): string[] {
     }
     options.push(`relocatable: ${object.definition.relocatable ? "true" : "false"}`);
     calls.push(`extension(${JSON.stringify(object.identity.name)}, { ${options.join(", ")} })`);
+  }
+  calls.sort();
+  return calls;
+}
+
+/**
+ * One `searchLanguage()` per configuration, from the shipped mapping that leaves the fewest
+ * tokens to write. A name `searchLanguage()` refuses stays in the database, undeclared.
+ */
+function searchLanguageCalls(source: Catalog): string[] {
+  const shipped = Object.entries(SHIPPED_SEARCH_LANGUAGES);
+  // Copies every supported major has, so the pulled schema needs no `minPostgres` for one.
+  const copies = shipped.filter(([, since]) => since === 15).map(([name]) => name);
+  const calls: string[] = [];
+  for (const object of source.objects) {
+    if (object.kind !== "searchLanguage") continue;
+    const name = object.identity.name;
+    if (!/^[a-z_][a-z0-9_]*$/.test(name) || Object.hasOwn(SHIPPED_SEARCH_LANGUAGES, name)) continue;
+    const { mapping } = object.definition;
+    const changed = (copy: string): SearchToken[] => {
+      const base = shippedSearchMapping(copy);
+      return SEARCH_TOKENS.filter((token) => !sameDictionaries(mapping[token], base[token]));
+    };
+    const best = copies
+      .map((copy) => ({ copy, tokens: changed(copy) }))
+      .reduce((left, right) => (right.tokens.length < left.tokens.length ? right : left));
+    const options = [`copy: ${JSON.stringify(best.copy)}`];
+    if (best.tokens.length > 0) {
+      const entries = best.tokens.map((token) => `${token}: ${JSON.stringify(mapping[token])}`);
+      options.push(`mapping: { ${entries.join(", ")} }`);
+    }
+    if (object.comment !== undefined) options.push(`comment: ${JSON.stringify(object.comment)}`);
+    calls.push(`searchLanguage(${JSON.stringify(name)}, { ${options.join(", ")} })`);
   }
   calls.sort();
   return calls;

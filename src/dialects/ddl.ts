@@ -28,6 +28,7 @@ import type {
   MaterializedViewObject,
   PolicyObject,
   PartitionChild,
+  SearchLanguageObject,
   SequenceObject,
   TablePartition,
   TableObject,
@@ -287,6 +288,11 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
   "rename-attribute": /^alter type\b.*\brename attribute\b/,
   "alter-attribute": /^alter type\b.*\balter attribute\b/,
   "set-composite-column": /^alter table\b.*\balter column\b.*\btype\b/,
+  // A configuration is created, then mapped by one statement per list of dictionaries.
+  "create-search-language":
+    /^(?:create text search configuration\b|alter text search configuration\b.*\badd mapping\b)/,
+  "alter-search-language": /^alter text search configuration\b/,
+  "drop-search-language": /^drop text search configuration\b/,
   "create-extension": /^create extension\b/,
   "drop-extension": /^drop extension\b/,
   "update-extension": /^alter extension\b.*\bupdate\b/,
@@ -637,6 +643,12 @@ type LogicalOperation =
       readonly catalogs: readonly Catalog[];
     }
   | {
+      /** A stored generated column set to the expression it has, so it is computed again. */
+      readonly op: "recompute-generated";
+      readonly column: ColumnObject;
+      readonly schema: string;
+    }
+  | {
       readonly op: "create-type";
       readonly object: TypeObject;
       readonly schema: string;
@@ -780,6 +792,17 @@ type LogicalOperation =
       readonly type: string;
       readonly field: string;
       readonly text: string | null;
+    }
+  | {
+      readonly op: "create-search-language" | "drop-search-language";
+      readonly object: SearchLanguageObject;
+      readonly schema: string;
+    }
+  | {
+      readonly op: "alter-search-language";
+      readonly before: SearchLanguageObject;
+      readonly after: SearchLanguageObject;
+      readonly schema: string;
     }
   | {
       readonly op: "create-extension";

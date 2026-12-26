@@ -42,6 +42,7 @@ export function identityToJson(identity: ObjectIdentity): Json {
     case "materializedView":
     case "sequence":
     case "type":
+    case "searchLanguage":
       return namespaceIdentityJson(identity);
     case "column":
     case "index":
@@ -86,6 +87,7 @@ function plainIdentityKey(identity: ObjectIdentity): string | undefined {
     case "materializedView":
     case "sequence":
     case "type":
+    case "searchLanguage":
       return namespaceIdentityKey(identity.kind, identity.name, identity.namespace);
     case "column":
     case "index":

@@ -869,6 +869,7 @@ export const TOOLING_ONLY_STARTUP = [
   "src/dialects/pg/composite-mark.ts",
   "src/dialects/pg/composite.ts",
   "src/dialects/pg/range-type.ts",
+  "src/dialects/pg/search-slot.ts",
   "src/dialects/pg/policy-slot.ts",
   "src/dialects/pg/series-slot.ts",
   "src/dialects/pg/generated-hold.ts",

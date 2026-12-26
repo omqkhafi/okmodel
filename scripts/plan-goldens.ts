@@ -27,6 +27,7 @@ import { eventTriggerType, fn, trigger } from "../src/dialects/pg/fn/index.js";
 import { schema, sql as sqlText, t, table as defineTable } from "../src/dialects/pg/index.js";
 import { composite } from "../src/dialects/pg/composite.js";
 import { rangeType } from "../src/dialects/pg/range-type.js";
+import { searchLanguage } from "../src/dialects/pg/search-language.js";
 import { sequence as series } from "../src/dialects/pg/seq/index.js";
 import { formatPlanJson } from "../src/tooling/migrate/plan-json.js";
 import {
@@ -185,7 +186,21 @@ function coverageRequests(): readonly PlanRequest[] {
         provenance,
       }),
     ]);
+  const searching = (stem: string) =>
+    schema({
+      tables: [],
+      searchLanguages: [
+        searchLanguage("arabic_english", { copy: "arabic", mapping: { asciiword: stem } }),
+      ],
+    }).catalog;
   return [
+    { before: catalog([]), after: searching("simple"), name: "create-search-language" },
+    {
+      before: searching("simple"),
+      after: searching("english_stem"),
+      name: "alter-search-language",
+    },
+    { before: searching("simple"), after: catalog([]), name: "drop-search-language" },
     { before: touched(), after: touched({ new: "added" }), name: "replace-trigger" },
     { before: catalog([]), after: catalog([seq]), name: "create-sequence" },
     { before: catalog([seq]), after: catalog([]), name: "drop-sequence" },

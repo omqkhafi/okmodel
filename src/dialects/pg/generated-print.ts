@@ -10,6 +10,7 @@ import type { Catalog, ColumnObject, IndexObject } from "../../contracts/catalog
 import { heldIndex } from "../../contracts/catalog/held.js";
 import { heldGenerated } from "./generated-hold.js";
 import { printIndexText } from "./index-print.js";
+import { refuseUnlistedLanguages } from "./search-slot.js";
 import { quoteIdent } from "./quote.js";
 
 type GeneratedColumn = {
@@ -45,6 +46,7 @@ export function sealGenerated(catalog: Catalog): void {
       expression,
     });
   }
+  refuseUnlistedLanguages(catalog);
   refuseGeneratedShape(catalog, columns);
   refuseVirtualCatalog(catalog);
   rewriteVirtualIndexes(catalog, columns);

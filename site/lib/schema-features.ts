@@ -89,6 +89,8 @@ export const SCHEMA_FEATURE_PAGES: Readonly<Record<string, string>> = {
   "comment.policy": "schema/policies.mdx",
   "session.list": "schema/policies.mdx",
   "namespace": "schema/several-catalogs.mdx",
+  "search.language": "schema/search-languages.mdx",
+  "comment.searchLanguage": "schema/search-languages.mdx",
   "view.typed": "schema/views.mdx",
   "view.materialized": "schema/views.mdx",
   "view.security": "schema/views.mdx",

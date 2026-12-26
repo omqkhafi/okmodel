@@ -48,6 +48,7 @@ import {
 import { extensionTypeSchemas, reprintTypes } from "./reprint-types.js";
 import { castsInHome } from "../../dialects/pg/type-home.js";
 import { needs } from "./type-order.js";
+import { withSearchStandIns } from "../../dialects/pg/search-stand-in.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
@@ -226,8 +227,8 @@ function noInheritRoles(live: Catalog): ReadonlySet<string> {
 }
 
 /**
- * Drops a live comment, or a function's parallel marking, that the schema does not declare and no
- * earlier snapshot recorded.
+ * Drops a live comment, a function's parallel marking, or a text search configuration, that the
+ * schema does not declare and no earlier snapshot recorded.
  *
  * The plan then has nothing to remove. A value the snapshot recorded stays,
  * so a later plan can remove it. The returned lines are OKM2107.
@@ -247,9 +248,16 @@ export function unmanagedComments(
     (authority?.objects ?? []).map((object) => [identityKey(object.identity), object]),
   );
   const information: string[] = [];
-  const objects = live.objects.map((object) =>
-    stripUnmanaged(object, authorBy, authorityBy, information),
-  );
+  const objects = live.objects.flatMap((object) => {
+    const key = identityKey(object.identity);
+    if (object.kind === "searchLanguage" && !authorBy.has(key) && !authorityBy.has(key)) {
+      information.push(
+        `OKM2107 text search configuration ${object.identity.name} is not in the schema. okm leaves it in place.`,
+      );
+      return [];
+    }
+    return [stripUnmanaged(object, authorBy, authorityBy, information)];
+  });
   return { catalog: { ...live, objects }, information };
 }
 
@@ -476,6 +484,10 @@ function needsPending(domain: CatalogObject, source: Catalog, error: unknown): b
  * @returns A catalog whose stored expressions carry the stable server text
  */
 export async function sealStoredChecks(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+  return withSearchStandIns(source, (catalog) => reprintStored(runner, catalog));
+}
+
+async function reprintStored(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
   return sealPolicies(
     runner,
     await sealExclusions(
@@ -966,6 +978,10 @@ export async function sealTableChecks(runner: CatalogQuery, source: Catalog): Pr
  * @returns A catalog whose trigger `WHEN` text carries the server reprint
  */
 export async function sealTriggerWhens(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+  return withSearchStandIns(source, (catalog) => reprintWhens(runner, catalog));
+}
+
+async function reprintWhens(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
   const columnsByTable = tableColumns(source);
   const types = reprintTypes(source);
   const extensions = extensionTypeSchemas(source);

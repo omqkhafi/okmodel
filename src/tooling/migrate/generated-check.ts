@@ -10,6 +10,7 @@
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { sealGenerated } from "../../dialects/pg/generated-print.js";
+import { standInStatements } from "../../dialects/pg/search-stand-in.js";
 import { checkScratchOn } from "./scratch-check.js";
 import { NEEDS_DATABASE, PGLITE_FIX, type Unverified } from "./scratch-unverified.js";
 import { scratchTypes } from "./scratch-types.js";
@@ -73,7 +74,7 @@ export async function assertGeneratedImmutable(
       return `create table ${quoteIdent(`okm_g_${String(index)}`)} (${columns.join(", ")})`;
     }),
   ];
-  const verdict = await checkScratchOn(statements, url);
+  const verdict = await checkScratchOn(standInStatements(source, statements), url);
   if (!verdict.ok) {
     const noExtension =
       /^create extension\b/i.test(verdict.statement) &&

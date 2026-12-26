@@ -140,6 +140,16 @@ const bookingWindow = rangeType("booking_window", { subtype: t.timestamptz() });
 export const venues = table("venues", { id: t.identity(), window: bookingWindow });
 ```
 
+## `okmodel/pg/search`
+
+`searchLanguage()` declares a Postgres text search configuration for `schema({ searchLanguages })`, and the value names it in `toTsvector` and `language`. An app that does not call it loads none of this entry. See [Search languages](/docs/schema/search-languages).
+
+```ts title="exports-search.ts"
+import { searchLanguage } from "okmodel/pg/search";
+
+export const arabicEnglish = searchLanguage("arabic_english", { copy: "arabic" });
+```
+
 ## `okmodel/expr`
 
 Typed SQL expressions as plain data: `col`, the arithmetic, text, `cast`, `jsonText`, date and time, `caseWhen`, `now`, and `setting` helpers, `settingList`, and the `Expr`, `ImmutableExpr`, and `StableExpr` types. It prints no SQL and is not part of the application entry. See [Expressions](/docs/reference/expr).
@@ -950,6 +960,14 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 - `RangeOptions` (stable): Options on `rangeType()`.
 - `rangeType` (stable): A named range type.
+
+### `okmodel/pg/search`
+
+- `SearchLanguage` (stable): A declared text search configuration.
+- `SearchLanguageOptions` (stable): Options on searchLanguage.
+- `SearchToken` (stable): A token of the default text search parser.
+- `ShippedSearchLanguage` (stable): A text search configuration Postgres ships.
+- `searchLanguage` (stable): Declares a text search configuration.
 
 ### `okmodel/pg/topology`
 

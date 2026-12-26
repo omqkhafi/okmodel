@@ -18,6 +18,7 @@ import type {
 } from "../../contracts/catalog/types.js";
 import { createIndexSql, qualify } from "../../dialects/pg/ddl.js";
 import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
+import { standInStatements } from "../../dialects/pg/search-stand-in.js";
 import { checkScratch } from "./scratch-check.js";
 import { PGLITE_FIX, type Unverified } from "./scratch-unverified.js";
 import { scratchTypes } from "./scratch-types.js";
@@ -125,7 +126,7 @@ export async function assertIndexImmutable(catalog: Catalog): Promise<readonly U
         .join(", ")})`,
       createIndexSql(renamed(object), "public"),
     ];
-    const verdict = await checkScratch(statements);
+    const verdict = await checkScratch(standInStatements(catalog, statements));
     if (!verdict.ok) throw verdict.error;
     if (verdict.unverified === true) {
       unchecked.push({ what: `index ${object.identity.name}`, fix: PGLITE_FIX });

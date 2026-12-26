@@ -159,6 +159,7 @@ function note(used: Set<string>, object: CatalogObject): void {
   if (object.kind === "trigger" && object.definition.referencing !== undefined) {
     used.add("trigger.referencing");
   }
+  if (object.kind === "searchLanguage") used.add("search.language");
   if (object.kind === "extension") {
     used.add("extension");
     if (object.identity.name === "vector") used.add("ext.pgvector");
@@ -269,6 +270,7 @@ function noteComment(used: Set<string>, object: CatalogObject): void {
             kind === "function" ||
             kind === "trigger" ||
             kind === "eventTrigger" ||
+            kind === "searchLanguage" ||
             kind === "sequence" ||
             kind === "type" ||
             kind === "policy"
