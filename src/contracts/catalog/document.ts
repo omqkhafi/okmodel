@@ -234,13 +234,40 @@ export function catalogHash(source: Catalog): string {
  * the schema, so they are left out. A `schema()` catalog never has them, so
  * `connect()` hashes it unchanged. `okm check` still verifies them. An
  * `external` or `ignored` owner is planning state. The startup copy writes
- * it back to `managed`, which is what `schema()` stored. A catalog with
- * neither privileges nor those owners is returned as is.
+ * it back to `managed`, which is what `schema()` stored. The reporting role
+ * the config added to a policy is left out too. A catalog with none of these
+ * is returned as is.
  *
  * @param source - Catalog document
  * @returns The catalog `connect()` hashes
  */
 export function startupCatalog(source: Catalog): Catalog {
+  const model = modelCatalog(source);
+  let changed = false;
+  const objects = model.objects.map((object) => {
+    if (object.kind !== "policy" || object.definition.reader === undefined) return object;
+    changed = true;
+    const { reader, ...definition } = object.definition;
+    return {
+      ...object,
+      definition: {
+        ...definition,
+        roles: (definition.roles ?? []).filter((role) => role !== reader),
+      },
+    };
+  });
+  return changed ? { version: model.version, objects } : model;
+}
+
+/**
+ * {@link startupCatalog} with the reporting role still on its policies.
+ *
+ * A comparison with a live database needs the policy as the database holds it.
+ *
+ * @param source - Catalog document
+ * @returns The catalog without privileges, every owner `managed`
+ */
+export function modelCatalog(source: Catalog): Catalog {
   let privileges = false;
   let foreign = false;
   for (const object of source.objects) {
@@ -951,6 +978,7 @@ function rewriteTableName(
       force: object.definition.force,
       ...(object.definition.restrictive === true ? { restrictive: true as const } : {}),
       ...(object.definition.roles !== undefined ? { roles: object.definition.roles } : {}),
+      ...(object.definition.reader !== undefined ? { reader: object.definition.reader } : {}),
       ...(object.definition.check !== undefined
         ? {
             check: rewriteExpr(
@@ -1362,6 +1390,7 @@ function definitionToJson(object: CatalogObject): Json {
         force: object.definition.force,
         ...(object.definition.restrictive === true ? { restrictive: true } : {}),
         ...(object.definition.roles !== undefined ? { roles: [...object.definition.roles] } : {}),
+        ...(object.definition.reader !== undefined ? { reader: object.definition.reader } : {}),
         ...(object.definition.check !== undefined ? { check: object.definition.check } : {}),
         ...(object.definition.checkOnly === true ? { checkOnly: true } : {}),
         ...(object.definition.disabled === true ? { disabled: true } : {}),
@@ -2305,6 +2334,7 @@ function parsePolicy(record: Record<string, unknown>): CatalogObject {
       "disabled",
       "expression",
       "force",
+      "reader",
       "restrictive",
       "roles",
     ],
@@ -2331,6 +2361,9 @@ function parsePolicy(record: Record<string, unknown>): CatalogObject {
       force: requireBoolean(definition.force, "policy force"),
       ...(definition.restrictive === true ? { restrictive: true as const } : {}),
       ...(roles === undefined ? {} : { roles: requireStrings(roles, "policy roles") }),
+      ...(definition.reader === undefined
+        ? {}
+        : { reader: requireString(definition.reader, "policy reader") }),
       ...(definition.check === undefined
         ? {}
         : { check: requireString(definition.check, "policy check") }),

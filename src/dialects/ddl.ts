@@ -888,6 +888,8 @@ type LogicalOperation =
       readonly op: "alter-policy";
       readonly object: PolicyObject;
       readonly schema: string;
+      /** Only the role list moved, so the statement names `TO` alone. */
+      readonly toOnly?: true;
     }
   | {
       readonly op: "drop-policy";

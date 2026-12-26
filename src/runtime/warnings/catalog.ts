@@ -612,6 +612,20 @@ export const WARNING_RULES: readonly WarningRule[] = [
     escapeHatches: [hatch("OKM2134")],
   },
   {
+    code: "OKM2135",
+    rule: "policy-reporting-role",
+    title: "Policy skips the reporting role",
+    summary:
+      "A SELECT policy applies to app and not to roles.reporting, so the read-only client does not read the rows the app client reads. It reads more under a restrictive policy and fewer under a permissive one.",
+    fix: "Remove to from the policy, so it applies to app and to the reporting role, or name both roles in it.",
+    defaultLevel: "warn",
+    severity: "high",
+    phase: "check",
+    evidence: "static",
+    safeAlternatives: [alt("OKM2135", "Leave to out.")],
+    escapeHatches: [hatch("OKM2135")],
+  },
+  {
     code: "OKM2213",
     rule: "scratch-unverified",
     title: "Expression not checked here",
