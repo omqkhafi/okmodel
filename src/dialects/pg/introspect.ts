@@ -3354,6 +3354,8 @@ const CONSTRAINTS = `
   where n.nspname = $1
     and con.contype in ('p', 'u', 'f', 'c', 'x')
     and not exists (select 1 from pg_inherits i where i.inhrelid = rel.oid)
+    -- A key that references a partitioned table has one more row here for each of its partitions.
+    and con.conparentid = 0
 `;
 
 /** What one `pg_index` row says. {@link indexForm} reads it. `i` is the index, `idx` its relation. */

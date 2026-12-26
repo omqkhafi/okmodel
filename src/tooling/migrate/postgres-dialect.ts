@@ -15,6 +15,7 @@ import { typeChangeKeepsStorage } from "../../dialects/pg/type-change.js";
 import {
   childName,
   conversionBlockers,
+  conversionCovers,
   partitionChange,
 } from "../../dialects/pg/partition-compile.js";
 import { assertSupported } from "../capabilities/check.js";
@@ -64,5 +65,6 @@ export const postgresDialect: DdlDialect = {
   keepsStorage: typeChangeKeepsStorage,
   partitionChange,
   partitionBlockers: conversionBlockers,
+  partitionCovers: conversionCovers,
   partitionChildName: childName,
 };

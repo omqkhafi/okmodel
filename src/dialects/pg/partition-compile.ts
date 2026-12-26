@@ -15,6 +15,7 @@ import { isEscapeString, literalEnd, takeQuoted } from "../sql-scan.js";
 import { quoteLiteral } from "./quote.js";
 import type {
   Catalog,
+  ConstraintObject,
   CatalogObject,
   ObjectIdentity,
   TablePartition,
@@ -580,6 +581,93 @@ function insideChanges(
 }
 
 /**
+ * Names the constraints a conversion puts on the new parent. The plan creates none of them again.
+ *
+ * The primary key is always one: `create table` writes it. A `unique` is one when the plain table
+ * has it, changed or not. The rest is what the plain table can already hold: a check or an
+ * exclusion on its columns, and a foreign key whose columns and referenced key exist. A check is
+ * taken only when it is unchanged. The plan refuses a foreign key this leaves out, and adds
+ * anything else after the conversion.
+ *
+ * @param table - SQL table name
+ * @param after - Catalog the declaration compiled
+ * @param before - Catalog that holds the plain table
+ * @param changed - Constraints of the table whose definition differs between the two
+ * @returns Constraint names
+ */
+export function conversionCovers(
+  table: string,
+  after: Catalog,
+  before: Catalog,
+  changed: ReadonlySet<string>,
+): readonly string[] {
+  const stored = new Set<string>();
+  const held = new Set<string>();
+  for (const object of before.objects) {
+    if (object.kind === "column" && object.identity.parent.name === table) {
+      stored.add(object.identity.name);
+    }
+    if (object.kind === "constraint" && object.identity.parent.name === table) {
+      held.add(object.identity.name);
+    }
+  }
+  const names: string[] = [];
+  for (const object of after.objects) {
+    if (object.kind !== "constraint" || object.identity.parent.name !== table) continue;
+    const { constraintKind, columns, references } = object.definition;
+    const name = object.identity.name;
+    const takes =
+      constraintKind === "primaryKey"
+        ? true
+        : constraintKind === "unique"
+          ? held.has(name)
+          : constraintKind === "check"
+            ? held.has(name) && !changed.has(name)
+            : constraintKind === "exclusion"
+              ? columns.every((column) => stored.has(column))
+              : constraintKind === "foreignKey" &&
+                references !== undefined &&
+                columns.every((column) => stored.has(column)) &&
+                (pointsAtItself(object)
+                  ? keyOn(after, table, references.columns, held)
+                  : keyOn(before, references.parent.name, references.columns));
+    if (takes) names.push(name);
+  }
+  return names;
+}
+
+/** Whether a foreign key references the table that holds it. */
+export function pointsAtItself(constraint: ConstraintObject): boolean {
+  const target = constraint.definition.references?.parent;
+  const parent = constraint.identity.parent;
+  return (
+    target !== undefined &&
+    target.name === parent.name &&
+    JSON.stringify(target.namespace) === JSON.stringify(parent.namespace)
+  );
+}
+
+/**
+ * Whether a table has a primary key or `unique` on exactly these columns. `held` limits `unique` to
+ * the ones the new parent is created with.
+ */
+function keyOn(
+  catalog: Catalog,
+  table: string,
+  columns: readonly string[],
+  held?: ReadonlySet<string>,
+): boolean {
+  return catalog.objects.some((object) => {
+    if (object.kind !== "constraint" || object.identity.parent.name !== table) return false;
+    const kind = object.definition.constraintKind;
+    if (kind !== "primaryKey" && kind !== "unique") return false;
+    if (kind === "unique" && held !== undefined && !held.has(object.identity.name)) return false;
+    const own = object.definition.columns;
+    return own.length === columns.length && columns.every((column) => own.includes(column));
+  });
+}
+
+/**
  * Names views and inbound foreign keys that block conversion.
  *
  * @param table - SQL table name
@@ -592,7 +680,8 @@ export function conversionBlockers(table: string, catalog: Catalog): readonly st
     if (
       object.kind === "constraint" &&
       object.definition.constraintKind === "foreignKey" &&
-      object.definition.references?.parent.name === table
+      object.definition.references?.parent.name === table &&
+      !pointsAtItself(object)
     ) {
       blockers.push(`inbound foreign key ${object.identity.parent.name}.${object.identity.name}`);
     }

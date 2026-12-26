@@ -859,7 +859,7 @@ create table "public"."bookings" (
 
 ### Converting a plain table [feature="partition.convert"]
 
-A table that already holds rows can become a partitioned one. When a declared partition appears on a plain table, the planner converts it only when nothing inbound points at it: no foreign key, no view, no materialized view. Otherwise the plan refuses and lists the blockers. The plain table keeps its rows and becomes the first child, so no row is copied.
+A table that already holds rows can become a partitioned one. When a declared partition appears on a plain table, the planner converts it only when nothing inbound points at it: no foreign key of another table, no view, no materialized view. Otherwise the plan refuses with [OKM1932](/docs/reference/errors#okm1932) and lists the blockers. Drop them in an earlier migration, convert, then add them again. A new foreign key to the partitioned table has to reference a primary key or `unique` that holds the partition columns. The plain table keeps its rows and becomes the first child, so no row is copied.
 
 ```ts title="convert-plain-table.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -880,6 +880,16 @@ const converted = schema({ tables: [bookings] });
 ```
 
 The plan for a table that was plain renames each key the declaration keeps and creates a new partitioned parent under a temporary name. It adds the bound as a `CHECK ... NOT VALID`, validates it, attaches the old table to the parent with `ATTACH PARTITION`, creates the other children, and renames both tables so the parent takes the old name. The attach is `weight: "blocking"`. Rows that would not fit the first partition are counted before that lock, and the conversion stops with nothing locked.
+
+#### What the new parent keeps
+
+The new parent has the columns, the primary key, each `unique`, the indexes, the foreign keys, the checks, the exclusion constraints, row level security with its policies, the triggers, and the comments. So every partition, the first one and each later one, enforces the same rules.
+
+- A foreign key keeps its columns, `on delete`, `on update`, `match`, and `deferrable`. The conversion adds it to the parent before the attach, and Postgres adopts the key the first partition already has, so the stored rows are not checked again. The add takes `SHARE ROW EXCLUSIVE` on the referenced table until the conversion commits.
+- A foreign key that is new or changed in the same migration is first added to the plain table `NOT VALID` and validated while writes go on. The attach then adopts it.
+- A foreign key to the table itself cannot be adopted: it points at the old table. The conversion drops it and adds it on the parent, so the attach checks every stored row while the table is locked.
+- A new foreign key that needs a column, table, or key that the same migration creates is refused with [OKM1932](/docs/reference/errors#okm1932). Add those in one migration and `partition` in the next.
+- An exclusion constraint needs PostgreSQL 17 on a partitioned table. With `minPostgres` below 17 the schema is refused ([OKM1812](/docs/reference/errors#okm1812)). Without `minPostgres`, `okm migrate apply` on 15 or 16 refuses the conversion with OKM1932 before it locks the table.
 
 Until the conversion migration has run, the table is still plain. `okm migrate apply` with nothing pending and `okm partitions maintain` create no child of a table that is not partitioned. They stop with [OKM1520](/docs/reference/errors#okm1520) and name `okm generate`.
 

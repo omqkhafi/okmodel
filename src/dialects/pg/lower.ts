@@ -258,6 +258,7 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
           change.attach,
           change.others,
           types,
+          change.changed,
         ),
       );
     case "create-index":
