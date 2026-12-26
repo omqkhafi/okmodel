@@ -90,6 +90,7 @@ import {
   catalogQuery,
   invalidIndexReport,
   liveIntrospectOptions,
+  typedViews,
   omitUndeclaredFunctions,
   sealAuthored,
   sealStoredChecks,
@@ -823,6 +824,7 @@ export async function pushProjectResult(
     url: target.url,
     target: target.name,
     protected: target.protected,
+    typedViews: typedViews(head.built),
     protection: target.protection,
     allowProtected: flags.allowProtected,
     allowPooler: flags.allowPooler || config.allowPooler === true,
@@ -874,6 +876,8 @@ type PushRequest = {
   readonly allowPooler?: boolean;
   readonly allowBlocking?: boolean;
   readonly after: Catalog;
+  /** {@link typedViews} of the schema `after` comes from. */
+  readonly typedViews: ReadonlySet<string>;
   /** Rows the schema declares with `reference`. */
   readonly reference: readonly ReferenceTable[];
   /** Previous migration snapshot. A comment it did not record is unmanaged. */
@@ -981,7 +985,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         await sql.unsafe(createSchemaIfMissing(schema));
       }
       if (searchPath !== undefined) await sql.unsafe(`set search_path to ${searchPath}`);
-      const sealed = await sealAuthored(runner, request.after, schema);
+      const sealed = await sealAuthored(runner, request.after, schema, request.typedViews);
       const unpulled = unpulledKeys(request.unpulled);
       const { live: read, author } = omitRetired(
         await sealStoredChecks(

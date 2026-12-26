@@ -11,7 +11,7 @@ import { escapeRegExp } from "./escape-regexp.js";
 import type { LintSeverity } from "./lint-rules.js";
 import { normalizedSql, statementMayReprint } from "./lint-rules.js";
 import type { PlanStep } from "./plan.js";
-import { canonicalTypeName } from "./type-name.js";
+import { canonicalTypeName } from "../../dialects/type-name.js";
 
 /** Check-stage warning for a reprinted domain check or SQL function body. */
 export const REPRINT_CODE = "OKM1552";

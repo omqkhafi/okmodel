@@ -12,7 +12,7 @@ import { identityKey } from "../../contracts/catalog/identity.js";
 import type { CatalogObject, CompositeFieldDefinition } from "../../contracts/catalog/types.js";
 import type { LogicalChange } from "../../dialects/ddl.js";
 import { OkmError } from "../../contracts/error.js";
-import { canonicalTypeName } from "./type-name.js";
+import { canonicalTypeName } from "../../dialects/type-name.js";
 
 /** SQL that fills one new non-null attribute before its check. */
 type AttributeFill = {

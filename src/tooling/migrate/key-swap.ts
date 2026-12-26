@@ -28,7 +28,7 @@ import { ddlStep } from "../../dialects/ddl-step.js";
 import { qualify } from "../../dialects/pg/ddl.js";
 import { addKeyAction, dropKeyAction, isKey, sameKey } from "../../dialects/pg/key-swap.js";
 import type { PlanStep } from "./plan.js";
-import { canonicalTypeName } from "./type-name.js";
+import { canonicalTypeName } from "../../dialects/type-name.js";
 
 export { isKey };
 

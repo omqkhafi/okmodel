@@ -6,6 +6,8 @@
  * `timestamptz` and `timestamp with time zone` are one type. A different
  * length, precision, or type stays different. An unknown name is returned
  * as written.
+ *
+ * The planner and the view seal import this file. It does not import `dialects/pg`.
  */
 
 /**
@@ -47,6 +49,10 @@ function canonicalScalar(typeName: string): string {
   const numeric = /^(?:decimal|numeric)(\(\d+(?:,\d+)?\))?$/.exec(typeName);
   if (numeric !== null) return `numeric${numeric[1] ?? ""}`;
   switch (typeName) {
+    case "varchar":
+      return "character varying";
+    case "char":
+      return "character";
     case "int":
     case "int4":
     case "integer":
