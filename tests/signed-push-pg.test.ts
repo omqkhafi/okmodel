@@ -9,81 +9,26 @@
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
 import { quoteIdent } from "../src/dialects/pg/quote.js";
-import { connect, open } from "../src/runtime/pg/postgresjs.js";
-import { sessionSettings } from "../src/runtime/session/index.js";
-import { keyRows } from "../src/runtime/session/signed.js";
-import { rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { ensureMigrationTables } from "../src/tooling/migrate/apply.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { withLoopProject, type LoopProject } from "./closed-loop.js";
+import { kids, NEW, OLD, program, signedWith } from "./signed-project.js";
 
 const gate = await loadPostgresGate();
 
-const OLD = "old-signing-key-0123456789abcdefghij";
-const NEW = "new-signing-key-0123456789abcdefghij";
-const TENANT = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d";
 const PASSWORD = "signedpush";
 
-/** The schema file of the project. `extra` adds a column, so a push has a step. */
-function program(keys: readonly string[], extra = ""): string {
-  return `import { schema, table, t } from "okmodel/pg";
-import { rlsTenancy } from "okmodel/tenancy";
-import { sessionSettings } from "okmodel/session";
-
-const session = sessionSettings({ kind: { type: "text" } }, { signed: { keys: ${JSON.stringify(keys)} } });
-const notes = table("notes", { id: t.integer().primaryKey(), body: t.text()${extra} });
-
-export default schema({ tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }), session, tables: [notes] });
-`;
-}
-
-type Notes = {
-  readonly notes: {
-    insert(row: { id: number; body: string }): Promise<unknown>;
-    count(): Promise<number>;
-  };
-};
-
-/** Runs `body` on a scoped client that signs with `key`, the first of its list. */
-async function signedWith(
-  url: string,
-  key: string,
-  body: (scoped: Notes) => Promise<void>,
-  titled = false,
-): Promise<void> {
-  const session = sessionSettings({ kind: { type: "text" } }, { signed: { keys: [key] } });
-  const app = schema({
-    tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),
-    session,
-    // The same columns the project pushed: the client checks the stored catalog hash.
-    tables: [
-      table("notes", {
-        id: t.integer().primaryKey(),
-        body: t.text(),
-        ...(titled ? { title: t.text().nullable() } : {}),
-      }),
-    ],
-  });
-  const db = connect(open({ url, max: 1 }), { schema: app, session });
-  const root = db as unknown as {
-    with(settings: object): { for(scope: object): Notes };
-    close(): Promise<void>;
-  };
-  try {
-    await body(root.with({ kind: "user" }).for({ tenantId: TENANT }));
-  } finally {
-    await root.close();
-  }
-}
-
-/** A project whose config declares a migration role and an app role, on a database of its own. */
+/**
+ * A project whose config declares a migration role and an app role, on an empty database of its
+ * own. Push logs in as a member of the migration role that inherits nothing.
+ */
 async function withRoles(
   body: (context: {
     readonly project: LoopProject;
     readonly migration: string;
+    readonly deploy: string;
     readonly appUrl: string;
     readonly rows: (text: string) => Promise<Record<string, unknown>[]>;
     readonly push: (...flags: string[]) => Promise<string>;
@@ -102,19 +47,9 @@ async function withRoles(
       `create role ${quoteIdent(app)} login password '${PASSWORD}' nosuperuser nobypassrls`,
     );
     await admin.unsafe(`alter schema public owner to ${quoteIdent(migration)}`);
-    // The ledger belongs to the migration role, as after an earlier `okm migrate apply`. Push
-    // creates a missing ledger as the login role, which the migration role then cannot write.
-    await admin.unsafe(`set role ${quoteIdent(migration)}`);
-    await ensureMigrationTables((text) => admin.unsafe(text), "public");
-    await admin.unsafe(`grant select on okm_meta to ${quoteIdent(app)}`);
-    await admin.unsafe("reset role");
-    // Push logs in as a member that inherits nothing, so only `set role` reaches the key table.
+    // Only `set role` reaches what the migration role owns.
     await admin.unsafe(`create role ${quoteIdent(deploy)} login password '${PASSWORD}' noinherit`);
     await admin.unsafe(`grant ${quoteIdent(migration)} to ${quoteIdent(deploy)}`);
-    await admin.unsafe(`grant usage, create on schema public to ${quoteIdent(deploy)}`);
-    await admin.unsafe(
-      `grant select, insert, update on okm_meta, okm_history, okm_backfill, okm_steps to ${quoteIdent(deploy)}`,
-    );
     const as = (user: string): string => {
       const next = new URL(database.url);
       next.username = user;
@@ -128,6 +63,7 @@ async function withRoles(
         await body({
           project,
           migration,
+          deploy,
           appUrl: as(app),
           rows: async (text) => [...(await admin.unsafe(text))],
           push: async (...flags) => {
@@ -152,11 +88,6 @@ async function withRoles(
     }
   }
 }
-
-const kids = (keys: readonly string[]): string[] =>
-  keyRows(keys)
-    .map((row) => row.kid)
-    .toSorted((a, b) => a.localeCompare(b));
 
 postgresTest(
   gate,
@@ -223,6 +154,74 @@ postgresTest(
       expect(refused).toBeInstanceOf(OkmError);
       expect((refused as OkmError).kind).toBe("forbidden");
       expect(refused).toMatchObject({ fieldReason: "key" });
+    });
+  },
+  120_000,
+);
+
+const LEDGER = ["okm_backfill", "okm_history", "okm_meta", "okm_steps"];
+const owners = `select tablename, tableowner from pg_tables
+  where tablename in ('okm_backfill', 'okm_history', 'okm_meta', 'okm_steps') order by tablename`;
+const ownedBy = (role: string): { tablename: string; tableowner: string }[] =>
+  LEDGER.map((tablename) => ({ tablename, tableowner: role }));
+
+postgresTest(
+  gate,
+  "push on an empty database creates the ledger as the migration role, and a dry run creates none",
+  async () => {
+    await withRoles(async ({ migration, rows, push }) => {
+      expect(await push("--dry-run")).toContain("would apply");
+      expect(await rows(owners)).toEqual([]);
+      await push();
+      expect(await rows(owners)).toEqual(ownedBy(migration));
+      expect(await push()).toContain("no changes");
+    });
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "push hands over a ledger an earlier push created as the login role",
+  async () => {
+    await withRoles(async ({ migration, deploy, rows, push }) => {
+      // What push did before: the login created the ledger, then assumed the role.
+      await rows(`grant create on schema public to ${quoteIdent(deploy)}`);
+      await rows(`set role ${quoteIdent(deploy)}`);
+      await ensureMigrationTables((text) => rows(text), "public");
+      await rows("reset role");
+      // A dry run reads it as the login and changes no owner.
+      expect(await push("--dry-run")).toContain("would apply");
+      expect(await rows(owners)).toEqual(ownedBy(deploy));
+      await push();
+      expect(await rows(owners)).toEqual(ownedBy(migration));
+    });
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "push names the ledger table it cannot write and the statement that fixes it",
+  async () => {
+    await withRoles(async ({ project, migration, rows }) => {
+      // Owned by a role the push login is not a member of.
+      await ensureMigrationTables((text) => rows(text), "public");
+      const fix = `alter table "public"."okm_history" owner to "${migration}"`;
+      for (const flags of [[], ["--dry-run"]]) {
+        const refused = await project.run("push", ...flags);
+        expect(refused.status).not.toBe(0);
+        expect(refused.out).toContain(`"public"."okm_history" is owned by okm`);
+        expect(refused.out).toContain(fix);
+        expect(refused.out).not.toContain("permission denied");
+      }
+
+      // The statements the message gives are enough.
+      for (const table of LEDGER) {
+        await rows(`alter table "public"."${table}" owner to ${quoteIdent(migration)}`);
+      }
+      const pushed = await project.run("push");
+      expect(pushed.status, pushed.out).toBe(0);
     });
   },
   120_000,

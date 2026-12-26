@@ -69,6 +69,7 @@ import {
 import { formatPlan, planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
 import {
+  assertLedgerOwner,
   assertLedgerTables,
   grantMetaReaders,
   headUpsertSql,
@@ -515,6 +516,10 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
       },
       session,
     );
+    // With no step left, role DDL in an applied file still deferred `set role` above.
+    if (session.setRole === undefined) {
+      await prepareMigrationRole(connection, { ...request, migrations: [] }, session);
+    }
     if (request.snapshot !== undefined) {
       await insertReference(connection, request.snapshot.reference, request);
     }
@@ -787,6 +792,9 @@ async function runResolved(
  * session are written the same way, so changing only the key list and pushing
  * works.
  *
+ * With a migration role, push assumes it before it creates the schema and the
+ * ledger, as apply does.
+ *
  * `--dry-run` plans the same way, runs the same refusals that need no write,
  * and stops. It creates no schema or ledger table and re-stamps nothing.
  *
@@ -950,8 +958,15 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       request.migrationRole,
     );
     if (dryRun) {
+      // A ledger the role cannot write is read as the login, which may own it.
+      const ledger = concreteSchema(request);
+      if (await assertLedgerOwner(connection, ledger, request.migrationRole, true)) {
+        await readAsRole(connection, request.migrationRole, session);
+      }
       if (schema !== "public") await connection.execute(`set search_path to ${quoteIdent(schema)}`);
     } else {
+      // The same order as apply: the migration role creates the schema and owns the ledger.
+      await prepareMigrationRole(connection, { ...request, migrations: [] }, session);
       await enterCatalogSchema(connection, schema);
     }
     const extensionPath = extensionSchemaPath(request.after, schema);
@@ -960,6 +975,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     }
     await assertLedgerTables(connection, concreteSchema(request));
     if (!dryRun) {
+      await assertLedgerOwner(connection, concreteSchema(request), request.migrationRole);
       await ensureMigrationTables((sql) => connection.execute(sql), concreteSchema(request));
     }
     const history = await readHistory(connection, concreteSchema(request), dryRun);
@@ -981,6 +997,10 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         await sql.unsafe(createSchemaIfMissing(schema));
       }
       if (searchPath !== undefined) await sql.unsafe(`set search_path to ${searchPath}`);
+      // Planning reads the ledger and the tables, which a `noinherit` login reaches only as the role.
+      if (session.setRole !== undefined) {
+        await sql.unsafe(`set role ${quoteIdent(session.setRole)}`);
+      }
       const sealed = await sealAuthored(runner, request.after, schema);
       const unpulled = unpulledKeys(request.unpulled);
       const { live: read, author } = omitRetired(
@@ -1166,7 +1186,8 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
 /**
  * Writes the signing keys as the migration role, which owns the key table.
  *
- * A push with no steps has not assumed that role yet. An unsigned schema sends nothing.
+ * A plan that changed roles may have left the session as the login. An unsigned schema sends
+ * nothing.
  *
  * @param connection - Locked push connection
  * @param request - The push
@@ -2232,9 +2253,33 @@ async function prepareMigrationRole(
   const current = await currentUser(connection);
   const exists = await roleExists(connection, role);
   if (changes) await assertCreateRole(connection, current);
+  // Push assumed the role for its ledger before the plan was known.
+  if (changes && session.setRole !== undefined) {
+    await connection.execute("reset role");
+    delete session.setRole;
+    return;
+  }
   // Defer SET ROLE while the plan still creates or alters roles; otherwise a
   // managed migration role (NOCREATEROLE) would refuse later CREATE ROLE steps.
   if (exists && current !== role && !changes) await assumeRole(connection, role, session);
+}
+
+/**
+ * Lets a dry run read what the migration role owns. It takes the role only when the login
+ * already may, because {@link assumeRole} can grant.
+ */
+async function readAsRole(
+  connection: DriverConnection,
+  role: string | undefined,
+  session: { setRole?: string },
+): Promise<void> {
+  if (role === undefined || !(await roleExists(connection, role))) return;
+  try {
+    await connection.execute(`set role ${quoteIdent(role)}`);
+    session.setRole = role;
+  } catch {
+    // The reads below report what the login cannot see.
+  }
 }
 
 function wireTrue(value: string | null | undefined): boolean {

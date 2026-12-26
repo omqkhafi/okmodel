@@ -106,8 +106,8 @@ export function otherMetaReaders(
 /**
  * Grants `SELECT` on `okm_meta` to the app role and the other managed roles.
  *
- * No other privilege. When the session has `SET ROLE`, the grant runs as the session user
- * and the role is restored. A second apply grants the same privilege again. The app role
+ * No other privilege. When the session has `SET ROLE`, the grant runs as that role if it may
+ * grant, and otherwise as the session user, after which the role is restored. A second apply grants the same privilege again. The app role
  * has to exist. The others are skipped until they exist, because a reporting role is
  * created outside the plan.
  *
@@ -125,9 +125,19 @@ export async function grantMetaReaders(
   schema: string,
 ): Promise<void> {
   if (role === undefined) return;
-  const previous = session.setRole;
-  if (previous !== undefined) await connection.execute("reset role");
   const meta = ledgerTables(schema).meta;
+  // A `noinherit` login cannot grant on a table the migration role owns.
+  const owns =
+    session.setRole !== undefined &&
+    wireTrue(
+      (
+        await connection.execute("select has_table_privilege($1, 'select with grant option')", [
+          meta,
+        ])
+      ).rows[0]?.[0],
+    );
+  const previous = owns ? undefined : session.setRole;
+  if (previous !== undefined) await connection.execute("reset role");
   await connection.execute(`grant select on ${meta} to ${quoteIdent(role)}`);
   for (const other of others ?? []) {
     const found = await connection.execute("select 1 from pg_roles where rolname = $1", [other]);
@@ -136,6 +146,72 @@ export async function grantMetaReaders(
     }
   }
   if (previous !== undefined) await connection.execute(`set role ${quoteIdent(previous)}`);
+}
+
+/**
+ * Makes sure the migration role can write the ledger tables that exist.
+ *
+ * An earlier `okm push` created them as the login role. When that role may hand a
+ * table over, the owner is changed. Otherwise the error names the table and the
+ * statement. A table the role can already write keeps its owner. A dry run changes
+ * nothing, and throws only when the login cannot read the table either.
+ *
+ * @param connection - Push connection
+ * @param schema - Catalog schema
+ * @param role - Migration role. Omitted when the config names none
+ * @param dryRun - Read only
+ * @returns `false` when a dry run has to read the ledger as the login
+ */
+export async function assertLedgerOwner(
+  connection: DriverConnection,
+  schema: string,
+  role: string | undefined,
+  dryRun = false,
+): Promise<boolean> {
+  if (role === undefined) return true;
+  // `okm_steps` is the one table apply deletes from.
+  const found = await connection.execute(
+    `select c.relname, pg_get_userbyid(c.relowner), has_table_privilege(c.oid, 'select')::text
+from pg_class c
+join pg_namespace n on n.oid = c.relnamespace
+join pg_roles r on r.rolname = $2
+where n.nspname = $1
+  and c.relname in ('okm_meta', 'okm_history', 'okm_backfill', 'okm_steps')
+  and not (has_table_privilege(r.oid, c.oid, 'select') and has_table_privilege(r.oid, c.oid, 'insert')
+    and has_table_privilege(r.oid, c.oid, 'update')
+    and (c.relname <> 'okm_steps' or has_table_privilege(r.oid, c.oid, 'delete')))
+order by c.relname`,
+    [schema, role],
+  );
+  if (found.rows.length === 0) return true;
+  if (dryRun && found.rows.every((row) => textCell(row[2]) === "true")) return false;
+  const tables = found.rows.map((row) => ({
+    name: qualify(schema, textCell(row[0])),
+    owner: textCell(row[1]),
+  }));
+  const fixes = tables.map((table) => `alter table ${table.name} owner to ${quoteIdent(role)}`);
+  const named = tables.map((table) => `${table.name} is owned by ${table.owner}`).join(", ");
+  const refused = (cause?: unknown): OkmError =>
+    new OkmError(
+      "forbidden",
+      `The migration role ${role} cannot write the migration ledger: ${named}.`,
+      {
+        ...(cause !== undefined ? { cause } : {}),
+        fix: { summary: `As the owner or a superuser, run: ${fixes.join("; ")};` },
+      },
+    );
+  if (dryRun) throw refused();
+  const assumed = (await connection.execute("select current_user")).rows[0]?.[0] === role;
+  if (assumed) await connection.execute("reset role");
+  try {
+    // One block, so a refusal changes no owner.
+    await connection.execute(`do $okm$ begin ${fixes.join("; ")}; end $okm$`);
+  } catch (error) {
+    throw refused(error);
+  } finally {
+    if (assumed) await connection.execute(`set role ${quoteIdent(role)}`);
+  }
+  return true;
 }
 
 /**
@@ -252,6 +328,10 @@ export async function assertLedgerTables(
     const columns = relation.columns === "" ? [] : relation.columns.split("\u001f");
     refuseForeignLedger(relation.schema, ledger.name, relation.relkind, columns);
   }
+}
+
+function wireTrue(value: WireValue | undefined): boolean {
+  return value === "t" || value === "true";
 }
 
 function textCell(value: WireValue | undefined): string {

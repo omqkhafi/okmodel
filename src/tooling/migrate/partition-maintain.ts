@@ -628,7 +628,12 @@ async function runStatements(
   }
 }
 
-function managedTables(catalog: Catalog): readonly TableObject[] {
+/**
+ * The partitioned tables whose children okm creates.
+ *
+ * @param catalog - Declared catalog
+ */
+export function managedTables(catalog: Catalog): readonly TableObject[] {
   return catalog.objects.filter(
     (object): object is TableObject =>
       object.kind === "table" &&

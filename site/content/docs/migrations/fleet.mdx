@@ -17,7 +17,7 @@ export const app = schema({
 });
 ```
 
-`fleet` on the config lists the databases. `okm migrate apply --fleet` plans that checkout and applies it. A database that is already current is skipped. Run the command again to retry the ones that are still behind.
+`fleet` on the config lists the databases. `okm migrate apply --fleet` plans that checkout and applies it. A database that is already current gets no migration, and is skipped when there is [nothing else to write](#a-database-with-nothing-pending) on it. Run the command again to retry the ones that are still behind.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
@@ -53,6 +53,24 @@ error OKM1895: No fleet is configured.
 Set fleet.targets in okmodel.config.ts.
 Details: okm help OKM1895
 ```
+
+## A database with nothing pending
+
+`okm migrate apply` has work to do that no migration carries. The fleet does the same work on a `current` database, through the same path, when the project has any of these:
+
+| In the project | What apply writes |
+| --- | --- |
+| A [signed session](/docs/operate/session-settings#signed-context) | The keys the schema lists, into `okm_session_keys`, as the migration role. |
+| [Required rows](/docs/schema/required-rows) | Each row whose key is missing. |
+| `roles` in the config | `SELECT` on `okm_meta` for the app role and the other managed roles. |
+| A partitioned table whose children okm creates | The missing partitions. |
+| `external` in the config | The catalog hash in `okm_meta`, when another catalog moved it. |
+
+A project with none of these opens no second connection for a current database, and sends it only the status read.
+
+For a signed schema, the line of such a database reads `current, wrote signing keys`, and the run ends with `wrote signing keys: acme`. `status --fleet` and `plan --fleet` write nothing and name the same databases: `apply writes the signing keys: acme`. So a change to the key list alone reaches every database with `okm migrate apply --fleet`.
+
+The same applies to a current database that is `protected`: required rows are allowed there, and a catalog hash re-stamp needs `--allow-protected`, as with `--target`.
 
 ## Canary and groups [feature="migrate.fleet.canary"]
 
