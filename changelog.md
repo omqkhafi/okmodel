@@ -14,6 +14,91 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+## v0.12.4 — 2026-12-28
+
+This patch release fixes migrations across namespaces, partitions, roles, and generated columns, so that a clean project shows no difference; adds search that finds rows with any of the words, and text search configurations declared in the schema; and verifies a signed session once per call on a read. Some upgrades need a migration or a step by hand: read the upgrade notes first. No floor moves: Bun 1.5.0, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.3. Known limits: with a `noinherit` login, `okm generate` on a partitioned table and `okm check` with a view still need more rights. That is planned for 0.12.5.
+
+### 💥 Breaking Changes
+
+- Upgrade: a schema with signed sessions gets one `expand` migration that replaces its context functions. Run `okm generate` and apply it before the new application version starts (#985).
+- Upgrade: a database kept with `okm push` rebuilds, once, each index with an expression that 0.12.3 built without part of its declaration: a column key, an operator class, an order, `with`, or `where`, on btree indexes as well as GIN and the others. Run `okm push` once. An index built by `okm migrate apply` is not rebuilt (#974).
+- Upgrade: with `roles.reporting`, a policy with no `to` that covers SELECT now applies to that role too, and the next migration has one `alter policy` for each. Run `okm generate` and apply it. Such a policy also binds `unscoped()` on the read-only client, so write `to: "app"` for a console that must see every row, and the reporting role needs `select` on each table a policy's subquery reads (#1002).
+- Upgrade: a schema with a domain over a range, its multirange, or an array of either gets one migration with no SQL, because the range is now in the catalog. Run `okm generate` and apply it before the new application version starts (#1001).
+- Upgrade: a table that an earlier version converted to a partitioned one has its foreign keys, checks, and exclusion constraints on the first partition only. The upgrade does not add them and `okm generate` reports no changes. Run `okm check`, which prints an `alter table` for each one, and run those statements yourself, each on its own and in the order printed. A foreign key is added to each partition `not valid`, validated while writes go on, and then added to the table; a check is validated while writes go on; an exclusion constraint is built while the table is locked (#1005, #1009).
+- Upgrade: to rotate a signed-session key, run `okm migrate apply` before you deploy the application that adds the key, and after the deploy that drops one. The documented order was the reverse and broke a live app (#967).
+- Upgrade: with `roles.reporting`, a generated `tsvector` whose source columns that role can read gets one `grant` in the next migration (#979).
+- Upgrade: with `auditDdl()`, `object_identity` is now nullable and the next migration drops its `not null` (#983). With `guardDdl` or `enableRls`, run `okm generate` and apply the migration to update an existing database (#988).
+- `compositeTenancy()` now enforces `unscoped: false`: `unscoped()` on such a table, and `adhoc()` on such a schema, are OKM1703, where the option was ignored and the call read and wrote every tenant (#993).
+
+### ✨ Added
+
+- `search`, `matches`, and `relevance` take `match: "any-word"`, which finds rows with at least one of the words. Every ranked search now parses the query once per statement instead of once per row on a generic plan (#973).
+- `searchLanguage()` from `okmodel/pg/search` declares a Postgres text search configuration in `schema({ searchLanguages })`. A change to its mapping rebuilds the generated columns, indexes, constraints, and materialized views that read it, and `okm check`, `okm pull`, and `okm migrate verify` know it (#1007).
+- `testing()` runs a schema with row security and a signed session with no setup, as a role that owns nothing, and takes `with`, the caller to act as. `connect()`, `createClient()`, and `testing()` use `schema({ session })` when no `session` is passed (#980).
+- `adhoc()` runs on a column or composite tenancy when the read-only client is `unscoped(reason)`; the root client and `for()` are still OKM1702 (#987).
+- `fn()` takes `parallel: "safe" | "restricted"` (#985).
+- `okm check` warns OKM2134 when the reporting role cannot search a generated `tsvector` (#979), and OKM2135 on a SELECT policy that applies to `app` and not to that role (#1002).
+
+### 🐛 Fixed
+
+#### Namespaces
+
+- A `sequence().column()` on a table with `namespace` is created in that schema, so `okm migrate apply` and `okm push` work, and a moved table keeps its sequences. Counter series work there too (#975).
+- A trigger calls its function in the function's own namespace, so a table and its trigger function can be in different ones, and `check`, `migrate verify`, and `pull` read it (#976).
+- `testing()` creates a table with its own `namespace` in that schema, and `close()` drops it, series counters included (#982).
+- A change to an existing table with a `namespace` runs against that schema, not `public`, and a `without overlaps` primary key added to an existing table keeps the overlap rule. A key that an earlier version added without it is not repaired: `okm check` keeps reporting it (#992).
+- A table with a `namespace` can use enum, domain, composite, range, and multirange types, capitalised or not: each statement names the type with its own schema (#994).
+- A view, materialized view, or `BEGIN ATOMIC` function can read a table in another schema: `generate` no longer fails with "relation does not exist", and `migrate verify` no longer reports OKM1547 for it (#999).
+
+#### Partitions
+
+- A table keyed only by `id` converts to a partitioned table, the rows stay, and each `unique` covers the whole table, not only the first partition (#981).
+- A conversion puts foreign keys, checks, and exclusion constraints on the partitioned parent, so every partition enforces them, and a table with a foreign key to itself can be converted. An exclusion constraint there needs PostgreSQL 17; on 15 and 16 the conversion is refused with OKM1932 before it locks the table (#1005).
+- A `unique`, a primary key, and a foreign key can be added or changed on a table that is already partitioned: each is built on every partition first, and the table then adopts it. Before, `okm migrate apply` and `okm push` failed on the `unique` and the primary key on every major, and on the foreign key on PostgreSQL 15 to 17 (#1009).
+
+#### Roles and signed sessions
+
+- `okm push` writes the signing keys of a signed session, so scoped statements work after a push; before, every one was refused (#970).
+- A policy can use `includes()` on a `text[]` handle of a signed session, or on a `call()` with an array result; `okm migrate apply` failed. A `call()` without an array result builder is now OKM1120 (#971).
+- Search on the read-only client works with a generated `tsvector`, where it was always `forbidden`, and a column that a migration drops and adds keeps its grants (#979).
+- A `noinherit` login can run `migrate apply`, `migrate status`, and a fleet again after the first run, `okm push` creates the schema and the ledger as `roles.migration`, and `okm migrate apply --fleet` writes signing keys, required rows, grants, and partitions on databases with nothing pending (#1004).
+- A signed session refuses a malformed context with reason `signature`, not `key`, and an operator on the caller's `search_path` can no longer blank a claim of a valid one (#985).
+
+#### Differences on a clean project
+
+- `okm check` and `okm push` no longer rebuild an expression index on every run, and `okm push` no longer drops a column key, operator class, order, `with`, or `where` from one (#974).
+- `migrate verify` passes on a function or trigger condition that names its schema in quotes, `check` and `push` no longer revoke a `USAGE` held only through `PUBLIC`, `brin`, `spgist`, and `hash` indexes with a non-default operator class are not rebuilt, and `find` and `aggregate` views with time, `varchar`, `numeric`, or `sum` columns no longer fail with OKM1020 (#1003).
+
+#### Keys, types, and generated columns
+
+- Changing a primary key or `unique` keeps the old key until the new index is built; before, the table had no key for the whole build (#991).
+- A migration creates a type before a statement that names it and drops it after the last one that needs it, and a column can change from one enum, composite, or range to another (#997).
+- A new expression on a stored generated column is not a dropped column: on PostgreSQL 15 and 16 it needs no `--ack OKM1512` or `--allow-data-loss` and keeps the unique and check constraints, and on 17 and 18 `push` and `check` set it in place (#1006).
+- A range, domain, enum, or composite used only by another type is created, and `okm pull` writes it inside that type (#1001).
+
+#### Extensions and row level security
+
+- `okm migrate apply` works when an admin installed a declared extension first. An installed one in another schema or version that the migration role cannot change is OKM1814 before anything runs (#978).
+- Removing a table with row level security writes a migration that applies, and a plan that renames a table no longer forgets the row security of the others (#986).
+
+#### Event triggers
+
+- `auditDdl()` records `GRANT`, `REVOKE`, and `ALTER DEFAULT PRIVILEGES` instead of failing them (#983).
+- `guardDdl` with `Guard.roles` and `schemas` refuses a non-member's drops, grants, and revokes there, and `enableRls` covers tables made inside `CREATE SCHEMA`, moved in with `SET SCHEMA`, or renamed in with their schema (#988).
+
+#### Runtime
+
+- A failed `adhoc()` that the caller catches no longer stops a Node process with an unhandled rejection, nor does a cancelled Neon WebSocket `batch()` leave one (#977).
+- `compositeTenancy()` no longer repeats a tenant key that a `unique` or `primaryKey` already names (#993).
+- `testing()` on PGlite takes a schema with a generated column written with an `okmodel/expr` helper, and `describe()` writes that column's SQL (#995).
+
+### ⚡ Performance
+
+- A large read on postgres.js holds less memory: 200,000 rows of 1 KB with 10 columns grow the process by 427 MB instead of 839 MB on Bun, and by 352 MB instead of 781 MB on Node (#984).
+- A signed session verifies its context once on a point read instead of twice, and queries under its policies can use parallel workers; a point read went from 0.89 ms to 0.83 ms (#985).
+- The first call of a `connect()` client on postgres.js takes one connection and no extra round trip: over a link with 10 ms each way, a first `find` went from 141 ms to 118 ms, and from 141 ms to 117 ms on a table with an enum column (#990).
+- `with().for()` is 51% to 85% faster across 5 to 60 tables, and signing a session context 60% to 79% faster. `db.table()` with a name such as `"toString"` now throws OKM1120 (#996).
+
 ## v0.12.3 — 2026-12-23
 
 This release adds signed session context, a read-only client with `adhoc()`, a `namespace` option per table, and tenants on every feed change; named watches run behind poolers and on PGlite, a scoped read takes one round trip on postgres.js, node-postgres, and Neon WebSocket, and several isolation and correctness bugs are fixed, the 0.12.2 known limits included. It has breaking changes and needs a migration on upgrade. One floor moves: Bun 1.5.0 is the minimum (was 1.4.4). Node, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.2.
