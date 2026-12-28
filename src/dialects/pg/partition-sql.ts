@@ -4,10 +4,12 @@
  * A new parent uses `partition of`. A live parent uses a standalone table, a
  * validated check, and `attach partition`. Conversion does that to the existing
  * table inside one transaction, after it builds the index of each primary key or
- * `unique` the declaration changes. This module is not on the query path.
+ * `unique` the declaration changes. A key or foreign key added to a table that is already
+ * partitioned is built on each partition first, then added to the parent, which adopts what the
+ * partitions have. This module is not on the query path.
  */
 
-import { identitySequenceName } from "../../contracts/catalog/identifier.js";
+import { fitIdentifier, identitySequenceName } from "../../contracts/catalog/identifier.js";
 import { OkmError } from "../../contracts/error.js";
 import type {
   Catalog,
@@ -443,6 +445,182 @@ export function conversionStatements(
     });
   }
   return steps;
+}
+
+/**
+ * A primary key, `unique`, or foreign key for a table that is already partitioned.
+ *
+ * PostgreSQL builds no index concurrently on a partitioned table, takes over none with
+ * `using index` there, and on 15 to 17 takes no `not valid` foreign key there. So each leaf
+ * partition gets the object first, then each level above it gets the plain `add constraint`,
+ * which adopts what is below. A partition the declaration does not list is built by that
+ * statement, under its lock. A table whose partitions another tool owns has no names to work
+ * on: the parent statement does all of it, and is marked `blocking`.
+ *
+ * `build` is the concurrent indexes of a key, which run while an old key stands. `adopt` is
+ * everything after them, and all of a foreign key.
+ *
+ * @param table - Declared partitioned table
+ * @param constraint - Declared primary key, `unique`, or foreign key
+ * @param schema - Concrete schema of the table
+ * @param stage - `build` or `adopt`
+ * @param swap - An old key stands during the builds, so each index takes a temporary name
+ * @returns The statements. Empty for a `build` that has no index to make
+ */
+export function partitionConstraintStatements(
+  table: TableObject,
+  constraint: ConstraintObject,
+  schema: string,
+  stage: "build" | "adopt",
+  swap: boolean,
+): readonly PartitionStatement[] {
+  const { name } = constraint.identity;
+  const foreign = constraint.definition.constraintKind === "foreignKey";
+  const written = createObjectSql(constraint, schema);
+  if (written === undefined) return [];
+  const { leaves, levels } = partitionLevels(table);
+  // `not enforced` checks no row, and has no `not valid` form.
+  const scans = constraint.definition.enforced !== false;
+  const managed = leaves.length > 0 && scans;
+  const parent = qualify(schema, constraint.identity.parent.name);
+  const referenced = constraint.definition.references?.parent.name;
+  const lock = !foreign
+    ? ACCESS
+    : `${SHARE_ROW} on ${parent}; ${SHARE_ROW} on ${referenced ?? "the referenced table"}`;
+  const buildName = (leaf: string): string =>
+    swap ? fitIdentifier(`${leaf}_${name}_okmnew`) : partName(leaf, name);
+  if (stage === "build") {
+    if (foreign || !managed) return [];
+    return leaves.map((leaf) => ({
+      sql: keyIndexSql(onPartition(constraint, leaf), schema, buildName(leaf)),
+      kind: "create-index" as const,
+      lock: SHARE_UPDATE,
+      transactional: false,
+    }));
+  }
+  /** The plain `add constraint` on one level, under `as`. */
+  const add = (on: string, as: string): string =>
+    written.replace(
+      `${parent} add constraint ${quoteIdent(name)}`,
+      `${qualify(schema, on)} add constraint ${quoteIdent(as)}`,
+    );
+  const steps: PartitionStatement[] = [];
+  if (managed && foreign) {
+    for (const leaf of leaves) {
+      let sql = add(leaf, partName(leaf, name));
+      // 0.12.3 converted a table and left its foreign keys on the first partition alone, under
+      // this name. It goes in the same statement, so the partition keeps one foreign key.
+      const held = leaf === firstPlain(table);
+      if (held) {
+        const drop = `drop constraint if exists ${quoteIdent(renamed(leaf, name))}`;
+        sql = sql.replace(" add constraint ", ` ${drop}, add constraint `);
+      }
+      steps.push({
+        sql: `${sql} not valid`,
+        kind: "add-constraint",
+        lock: held ? ACCESS : lock,
+      });
+    }
+    // Each is its own committed step, so no lock of the adds is held while rows are read.
+    for (const leaf of leaves) {
+      steps.push({
+        sql: `alter table ${qualify(schema, leaf)} validate constraint ${quoteIdent(partName(leaf, name))}`,
+        kind: "validate-constraint",
+        lock: SHARE_UPDATE,
+        transactional: false,
+      });
+    }
+  }
+  if (managed && !foreign) {
+    for (const leaf of leaves) {
+      const action = addKeyAction(constraint, partName(leaf, name), buildName(leaf));
+      steps.push({
+        sql: `alter table ${qualify(schema, leaf)} ${action}`,
+        kind: "add-constraint",
+        lock: ACCESS,
+      });
+    }
+  }
+  if (managed) {
+    for (const level of levels) {
+      steps.push({ sql: add(level, partName(level, name)), kind: "add-constraint", lock });
+    }
+  }
+  steps.push({
+    sql: written,
+    kind: "add-constraint",
+    lock,
+    ...(!managed && scans ? { weight: "blocking" as const } : {}),
+  });
+  if (constraint.comment !== undefined) {
+    steps.push({
+      sql: `comment on constraint ${quoteIdent(name)} on ${parent} is ${quoteLiteral(constraint.comment)}`,
+      kind: "comment",
+      lock: SHARE_UPDATE,
+    });
+  }
+  return steps;
+}
+
+/**
+ * Leaf partitions, and the sub-partitioned tables above them, of a table OKM manages.
+ *
+ * OKM declares one level of sub-partitions, so every entry of `levels` is under the parent.
+ */
+function partitionLevels(table: TableObject): {
+  readonly leaves: readonly string[];
+  readonly levels: readonly string[];
+} {
+  const partition = table.definition.partition;
+  const leaves: string[] = [];
+  const levels: string[] = [];
+  if (partition !== undefined && partition.ownership !== "external") {
+    for (const child of partition.children ?? []) {
+      const own = childName(table.identity.name, child.suffix);
+      if (child.sub === undefined) {
+        leaves.push(own);
+        continue;
+      }
+      levels.push(own);
+      for (const grandchild of child.sub.children ?? []) {
+        leaves.push(childName(own, grandchild.suffix));
+      }
+    }
+  }
+  return { leaves, levels };
+}
+
+/**
+ * Each leaf partition of a declared table, with the name a foreign key of the table takes there.
+ *
+ * @param table - Declared table
+ * @param name - The foreign key on the parent
+ * @returns Partition and name pairs. Empty for a table OKM does not manage partitions of
+ */
+export function partitionForeignKeyNames(
+  table: TableObject,
+  name: string,
+): readonly (readonly [string, string])[] {
+  return partitionLevels(table).leaves.map((leaf) => [leaf, partName(leaf, name)] as const);
+}
+
+/** The partition a conversion attaches the plain table as. */
+function firstPlain(table: TableObject): string | undefined {
+  const child = table.definition.partition?.children?.find((item) => item.sub === undefined);
+  return child === undefined ? undefined : childName(table.identity.name, child.suffix);
+}
+
+/** The name of a parent's key or foreign key on one partition. Two long names stay apart. */
+function partName(partition: string, name: string): string {
+  return fitIdentifier(`${partition}_${name}`);
+}
+
+function onPartition(constraint: ConstraintObject, partition: string): ConstraintObject {
+  const { identity } = constraint;
+  return {
+    ...constraint,
+    identity: { ...identity, parent: { ...identity.parent, name: partition } },
+  };
 }
 
 /**

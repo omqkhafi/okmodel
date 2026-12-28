@@ -42,6 +42,7 @@ import {
   conversionStatements,
   liveAttachStatements,
   newChildStatements,
+  partitionConstraintStatements,
   partitionedIndexStatements,
   type PartitionStatement,
 } from "./partition-sql.js";
@@ -263,6 +264,16 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
           change.others,
           types,
           change.changed,
+        ),
+      );
+    case "partition-constraint":
+      return statementsOf(
+        partitionConstraintStatements(
+          change.table,
+          change.constraint,
+          change.schema,
+          change.stage,
+          change.swap,
         ),
       );
     case "create-index":

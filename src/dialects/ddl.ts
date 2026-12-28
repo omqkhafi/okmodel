@@ -622,6 +622,17 @@ type LogicalOperation =
       readonly changed: ReadonlySet<string>;
     }
   | {
+      /** A key or foreign key for a table that is already partitioned. */
+      readonly op: "partition-constraint";
+      readonly schema: string;
+      readonly table: TableObject;
+      readonly constraint: ConstraintObject;
+      /** `build` makes a key's indexes while an old key stands. `adopt` is the rest. */
+      readonly stage: "build" | "adopt";
+      /** An old key stands during the builds. */
+      readonly swap: boolean;
+    }
+  | {
       readonly op: "drop-index";
       readonly index: IndexObject;
       readonly schema: string;

@@ -744,6 +744,19 @@ A new child of a live parent is a standalone table (`LIKE` the parent `INCLUDING
 
 A parent index is `CREATE INDEX ON ONLY`, a concurrent index on each child, then `ALTER INDEX ... ATTACH PARTITION`. The parent index stays invalid until every child is attached.
 
+#### Keys and foreign keys on a partitioned table
+
+A `unique`, a primary key, and a foreign key can be added or changed on a table that is already partitioned. PostgreSQL builds no index concurrently on a partitioned table, and 15 to 17 take no `NOT VALID` foreign key there, so the plan works on each partition first and then on the parent, which adopts what the partitions have. The steps are the same on every major. A sub-partitioned table goes from the leaves up.
+
+- A new `unique`: `create unique index concurrently` on each partition, then in one transaction `add constraint ... using index` on each and `add constraint` on the parent.
+- A changed `unique` or `primaryKey`: the new indexes are built while the old key stands. One transaction then drops the old constraint on the parent and adds the new one on each partition and on the parent. A foreign key that reads the old key is dropped before the swap and added after it.
+- A new or changed foreign key: `add constraint ... not valid` on each partition, `validate constraint` on each as its own committed step, then `add constraint` on the parent, which checks no row again. `okm generate` asks for `--ack OKM1532`.
+- A table that 0.12.3 or earlier converted holds its foreign keys on the first partition only. `okm check` prints the statements that put each one on the parent, and they leave one foreign key on each partition.
+- A partition that the database has and the declaration does not list, such as one `okm partitions maintain` made, gets the key or the foreign key from the parent statement. That statement holds its lock while it builds the index or checks the rows of that partition.
+- With `children: "external"` no partition has a known name, so the parent statement does all the work under its lock. A unique or primary key blocks reads and writes while it builds, and a foreign key blocks writes while it checks the rows. The step is `weight: "blocking"`, so over 100,000 rows `okm migrate apply` and `okm push` need `--allow-blocking`.
+
+An `okm migrate apply` that stops resumes at the step it stopped on, and the old key stands until the swap commits. A partition that the declaration lists and the database no longer has, for example one that `retain` detached, fails `okm migrate apply` at the step that names it.
+
 Changing the hash `modulus`, the key, or the key's type is a refusal. The message names the recipe. OKM does not drop the table to do it.
 
 ### Maintain partitions [feature="partition.maintain"]
