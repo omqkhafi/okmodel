@@ -37,6 +37,7 @@ import {
   childName,
   conversionCovers,
   pointsAtItself,
+  relationConstraint,
 } from "./partition-compile.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 
@@ -465,6 +466,8 @@ export function conversionStatements(
  * @param schema - Concrete schema of the table
  * @param stage - `build` or `adopt`
  * @param swap - An old key stands during the builds, so each index takes a temporary name
+ * @param held - Foreign keys that stand on a relation by themselves, as {@link relationConstraint}
+ *   keys. A push that stopped left them, and the statement that adds one drops it first
  * @returns The statements. Empty for a `build` that has no index to make
  */
 export function partitionConstraintStatements(
@@ -473,6 +476,7 @@ export function partitionConstraintStatements(
   schema: string,
   stage: "build" | "adopt",
   swap: boolean,
+  held?: ReadonlySet<string>,
 ): readonly PartitionStatement[] {
   const { name } = constraint.identity;
   const foreign = constraint.definition.constraintKind === "foreignKey";
@@ -507,18 +511,19 @@ export function partitionConstraintStatements(
   const steps: PartitionStatement[] = [];
   if (managed && foreign) {
     for (const leaf of leaves) {
-      let sql = add(leaf, partName(leaf, name));
-      // 0.12.3 converted a table and left its foreign keys on the first partition alone, under
-      // this name. It goes in the same statement, so the partition keeps one foreign key.
-      const held = leaf === firstPlain(table);
-      if (held) {
-        const drop = `drop constraint if exists ${quoteIdent(renamed(leaf, name))}`;
-        sql = sql.replace(" add constraint ", ` ${drop}, add constraint `);
-      }
+      const own = partName(leaf, name);
+      // Two things are on a partition before the parent has the key: what a push that stopped
+      // left, and what 0.12.3 left on the first partition of a table it converted. Each goes in
+      // the statement that adds the new one, so the partition keeps one foreign key.
+      const drops = new Set<string>();
+      if (leaf === firstPlain(table)) drops.add(renamed(leaf, name));
+      if (held?.has(relationConstraint(schema, leaf, own)) === true) drops.add(own);
+      const actions = [...drops].map((old) => `drop constraint if exists ${quoteIdent(old)}, `);
+      const sql = add(leaf, own).replace(" add constraint ", ` ${actions.join("")}add constraint `);
       steps.push({
         sql: `${sql} not valid`,
         kind: "add-constraint",
-        lock: held ? ACCESS : lock,
+        lock: drops.size > 0 ? ACCESS : lock,
       });
     }
     // Each is its own committed step, so no lock of the adds is held while rows are read.

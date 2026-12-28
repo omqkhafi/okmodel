@@ -631,6 +631,8 @@ type LogicalOperation =
       readonly stage: "build" | "adopt";
       /** An old key stands during the builds. */
       readonly swap: boolean;
+      /** Foreign keys that stand on a relation by themselves. */
+      readonly held?: ReadonlySet<string>;
     }
   | {
       readonly op: "drop-index";

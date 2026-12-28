@@ -1742,3 +1742,8 @@ function quoteIdent(name: string): string {
 function refuse(message: string, fix: string): never {
   throw new OkmError("OKM1932", message, { kind: "invalid", fix: { summary: fix } });
 }
+
+/** One constraint of one relation, as a set key. */
+export function relationConstraint(schema: string, relation: string, name: string): string {
+  return JSON.stringify([schema, relation, name]);
+}

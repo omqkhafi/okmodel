@@ -305,6 +305,82 @@ postgresTest(
 
 postgresTest(
   gate,
+  "a push that stops on a row in the second partition finishes on the next run",
+  async () => {
+    await withBase({}, "push", async (project, url) => {
+      await seedRows(url, [
+        `insert into events (id, "occurredAt", kind, email, "userId") values (999, '2026-02-10Z', 'a', 'bad', 99)`,
+      ]);
+      project.write(source({ references: "" }));
+      // The one drop is the first partition's, for the shape 0.12.3 left.
+      const plan = await ok(project, "push", "--dry-run");
+      expect(plan.match(/drop constraint/g)).toHaveLength(1);
+      expect(plan).toContain(`"events_jan" drop constraint if exists`);
+      const stopped = await project.run("push");
+      expect(stopped.status).not.toBe(0);
+      expect(stopped.out).toContain("events_feb_a_events_userId_fkey");
+      // The first partition is validated, the others are not, and the parent has none.
+      const halfway = (await parts(url, "public")).foreign;
+      expect(of(halfway, "events_jan")).toEqual(["events_jan_events_userId_fkey none true a"]);
+      expect(of(halfway, "events_feb_a")).toEqual(["events_feb_a_events_userId_fkey none false a"]);
+      await seedRows(url, [`delete from events where id = 999`]);
+      await ok(project, "push");
+      await expectAdopted(url, "public", [], "a", { keys: 1 });
+      await closed(project, "push");
+    });
+  },
+  360_000,
+);
+
+postgresTest(
+  gate,
+  "a new unique and foreign key apply after retain detached a partition",
+  async () => {
+    const month = (offset: number) => {
+      const now = new Date();
+      return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1))
+        .toISOString()
+        .slice(0, 10);
+    };
+    const logs = (keys: boolean) => `import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
+
+const users = table("users", { id: t.integer().primaryKey() });
+
+const logs = table(
+  "logs",
+  { id: t.integer(), at: t.timestamptz(), userId: t.integer()${keys ? `.references("users")` : ""} },
+  {
+    primaryKey: ["id", "at"],
+    ${keys ? `unique: { logs_user_key: ["userId", "at", "id"] },` : ""}
+    partition: partition({ by: "range", key: "at", width: "month", timeZone: "UTC", origin: "${month(-6)}", ahead: 1, retain: { for: "3 months", then: "detach" } }),
+  },
+);
+
+export default schema({ tables: [users, logs] });
+`;
+    const database = await createIsolatedDatabase();
+    try {
+      await withLoopProject(database.url, logs(false), async (project) => {
+        await ok(project, "generate", "init");
+        await ok(project, "migrate", "apply");
+        await seedRows(database.url, [
+          `insert into users (id) values (1)`,
+          `insert into logs (id, at, "userId") values (1, '${month(-6)}T12:00:00Z', 1), (2, now(), 1)`,
+        ]);
+        expect(await ok(project, "partitions", "maintain", "logs")).toContain("detach partition");
+        await change(project, "apply", logs(true), [FOREIGN_ACK]);
+        await closed(project, "apply");
+      });
+    } finally {
+      await database.close();
+    }
+  },
+  360_000,
+);
+
+postgresTest(
+  gate,
   "a table whose partitions another tool owns takes the plain statement on the parent, marked blocking",
   async () => {
     const external = (keys: boolean) => `import { schema, table, t } from "okmodel/pg";

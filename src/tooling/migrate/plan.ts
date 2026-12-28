@@ -312,6 +312,11 @@ export type PlanRequest = {
    * keeps its values and does not need one.
    */
   readonly columnFills?: readonly ColumnFill[];
+  /**
+   * Foreign keys the database holds on a relation that no parent's key covers. `okm push` reads
+   * them, and the plan drops the ones a partition's new foreign key would collide with.
+   */
+  readonly heldForeignKeys?: ReadonlySet<string>;
 };
 
 /** One column removed and one column added on the same table. */
@@ -1200,7 +1205,15 @@ export function planMigration(
     swap: boolean,
   ): readonly PlanStep[] =>
     takeOptional(
-      dialect.lower({ op: "partition-constraint", schema, table, constraint, stage, swap }),
+      dialect.lower({
+        op: "partition-constraint",
+        schema,
+        table,
+        constraint,
+        stage,
+        swap,
+        ...(request.heldForeignKeys !== undefined ? { held: request.heldForeignKeys } : {}),
+      }),
     ).map((item) => (item.weight === undefined ? { ...item, safeRewrite: true as const } : item));
   const addPart = (
     object: ColumnObject | ConstraintObject,

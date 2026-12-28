@@ -755,7 +755,9 @@ A `unique`, a primary key, and a foreign key can be added or changed on a table 
 - A partition that the database has and the declaration does not list, such as one `okm partitions maintain` made, gets the key or the foreign key from the parent statement. That statement holds its lock while it builds the index or checks the rows of that partition.
 - With `children: "external"` no partition has a known name, so the parent statement does all the work under its lock. A unique or primary key blocks reads and writes while it builds, and a foreign key blocks writes while it checks the rows. The step is `weight: "blocking"`, so over 100,000 rows `okm migrate apply` and `okm push` need `--allow-blocking`.
 
-An `okm migrate apply` that stops resumes at the step it stopped on, and the old key stands until the swap commits. A partition that the declaration lists and the database no longer has, for example one that `retain` detached, fails `okm migrate apply` at the step that names it.
+An `okm migrate apply` that stops resumes at the step it stopped on, and an `okm push` that stops can be run again. In both, the old key stands until the swap commits.
+
+A partition that the declaration lists and the database no longer has, because `retain` dropped it (`then: "drop"`) or someone dropped or renamed it by hand, fails `okm migrate apply` at the step that names it. With `then: "detach"` the table is still there, so a new `unique` or foreign key applies to it too. The detached table keeps what it got, so a later change to that `unique` or foreign key fails `okm migrate apply` with `already exists`.
 
 Changing the hash `modulus`, the key, or the key's type is a refusal. The message names the recipe. OKM does not drop the table to do it.
 
