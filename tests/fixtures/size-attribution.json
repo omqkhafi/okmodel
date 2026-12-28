@@ -4,13 +4,13 @@
       "id": "runtime",
       "entry": "src/contracts/index.ts",
       "kind": "runtime",
-      "minBytes": 5665,
-      "gzipBytes": 2173,
+      "minBytes": 5908,
+      "gzipBytes": 2274,
       "modules": [
         {
           "path": "src/contracts/error.ts",
-          "minBytes": 5665,
-          "gzipBytes": 2173
+          "minBytes": 5908,
+          "gzipBytes": 2274
         }
       ]
     },
@@ -18,173 +18,203 @@
       "id": "app",
       "entry": "scripts/app-startup.ts",
       "kind": "startup",
-      "minBytes": 93163,
-      "gzipBytes": 31416,
+      "minBytes": 137843,
+      "gzipBytes": 45257,
       "modules": [
         {
           "path": "scripts/app-startup.ts",
-          "minBytes": 861,
-          "gzipBytes": 290
+          "minBytes": 877,
+          "gzipBytes": 288
         },
         {
           "path": "src/adapters/capabilities.ts",
           "minBytes": 163,
-          "gzipBytes": 55
+          "gzipBytes": 54
         },
         {
           "path": "src/adapters/failure.ts",
-          "minBytes": 330,
-          "gzipBytes": 111
+          "minBytes": 305,
+          "gzipBytes": 100
         },
         {
           "path": "src/adapters/pg/call.ts",
-          "minBytes": 604,
-          "gzipBytes": 204
+          "minBytes": 1037,
+          "gzipBytes": 341
         },
         {
           "path": "src/adapters/pg/idle-ms.ts",
-          "minBytes": 31,
-          "gzipBytes": 10
+          "minBytes": 186,
+          "gzipBytes": 61
         },
         {
           "path": "src/adapters/pg/postgresjs.ts",
-          "minBytes": 5120,
-          "gzipBytes": 1727
+          "minBytes": 6158,
+          "gzipBytes": 2022
         },
         {
           "path": "src/adapters/pg/result.ts",
-          "minBytes": 1142,
-          "gzipBytes": 385
+          "minBytes": 1129,
+          "gzipBytes": 371
+        },
+        {
+          "path": "src/adapters/pg/search-path.ts",
+          "minBytes": 136,
+          "gzipBytes": 45
+        },
+        {
+          "path": "src/contracts/catalog/action.ts",
+          "minBytes": 123,
+          "gzipBytes": 40
         },
         {
           "path": "src/contracts/catalog/enum.ts",
           "minBytes": 110,
-          "gzipBytes": 37
+          "gzipBytes": 36
         },
         {
           "path": "src/contracts/catalog/identifier.ts",
-          "minBytes": 1735,
-          "gzipBytes": 585
+          "minBytes": 1740,
+          "gzipBytes": 571
         },
         {
           "path": "src/contracts/catalog/identity.ts",
           "minBytes": 62,
-          "gzipBytes": 21
+          "gzipBytes": 20
         },
         {
           "path": "src/contracts/catalog/words.ts",
           "minBytes": 805,
-          "gzipBytes": 271
+          "gzipBytes": 264
         },
         {
           "path": "src/contracts/error.ts",
-          "minBytes": 5357,
-          "gzipBytes": 1806
+          "minBytes": 6108,
+          "gzipBytes": 2005
         },
         {
           "path": "src/contracts/generator.ts",
           "minBytes": 332,
-          "gzipBytes": 112
+          "gzipBytes": 109
         },
         {
           "path": "src/contracts/location.ts",
           "minBytes": 435,
-          "gzipBytes": 147
+          "gzipBytes": 143
         },
         {
           "path": "src/contracts/nearest.ts",
           "minBytes": 906,
-          "gzipBytes": 306
+          "gzipBytes": 297
+        },
+        {
+          "path": "src/contracts/option.ts",
+          "minBytes": 2631,
+          "gzipBytes": 864
         },
         {
           "path": "src/contracts/utf8.ts",
           "minBytes": 604,
-          "gzipBytes": 204
+          "gzipBytes": 198
         },
         {
           "path": "src/dialects/pg/array-literal.ts",
-          "minBytes": 1847,
-          "gzipBytes": 623
+          "minBytes": 1910,
+          "gzipBytes": 627
         },
         {
           "path": "src/dialects/pg/bool.ts",
-          "minBytes": 404,
-          "gzipBytes": 136
+          "minBytes": 400,
+          "gzipBytes": 131
         },
         {
           "path": "src/dialects/pg/casing.ts",
-          "minBytes": 1036,
-          "gzipBytes": 349
+          "minBytes": 1035,
+          "gzipBytes": 340
         },
         {
           "path": "src/dialects/pg/catalog-load.ts",
           "minBytes": 940,
-          "gzipBytes": 317
+          "gzipBytes": 309
         },
         {
           "path": "src/dialects/pg/catalog-require.js",
           "minBytes": 644,
-          "gzipBytes": 217
+          "gzipBytes": 211
         },
         {
           "path": "src/dialects/pg/column-mark.ts",
           "minBytes": 125,
-          "gzipBytes": 42
+          "gzipBytes": 41
         },
         {
           "path": "src/dialects/pg/column.ts",
-          "minBytes": 5537,
-          "gzipBytes": 1867
+          "minBytes": 10481,
+          "gzipBytes": 3441
         },
         {
           "path": "src/dialects/pg/constraint-index.ts",
-          "minBytes": 1500,
-          "gzipBytes": 506
+          "minBytes": 1633,
+          "gzipBytes": 536
         },
         {
           "path": "src/dialects/pg/decimal.ts",
-          "minBytes": 990,
-          "gzipBytes": 334
+          "minBytes": 1551,
+          "gzipBytes": 509
+        },
+        {
+          "path": "src/dialects/pg/expr/brand.ts",
+          "minBytes": 95,
+          "gzipBytes": 31
         },
         {
           "path": "src/dialects/pg/filters.ts",
-          "minBytes": 684,
-          "gzipBytes": 231
+          "minBytes": 743,
+          "gzipBytes": 244
         },
         {
           "path": "src/dialects/pg/finite.ts",
           "minBytes": 168,
-          "gzipBytes": 57
+          "gzipBytes": 55
         },
         {
           "path": "src/dialects/pg/floor.ts",
-          "minBytes": 590,
-          "gzipBytes": 199
+          "minBytes": 616,
+          "gzipBytes": 202
+        },
+        {
+          "path": "src/dialects/pg/handles.ts",
+          "minBytes": 492,
+          "gzipBytes": 162
         },
         {
           "path": "src/dialects/pg/integer.ts",
-          "minBytes": 519,
-          "gzipBytes": 175
+          "minBytes": 570,
+          "gzipBytes": 187
         },
         {
           "path": "src/dialects/pg/json.ts",
           "minBytes": 487,
-          "gzipBytes": 164
+          "gzipBytes": 160
         },
         {
           "path": "src/dialects/pg/keys.ts",
-          "minBytes": 1021,
-          "gzipBytes": 344
+          "minBytes": 1873,
+          "gzipBytes": 615
         },
         {
           "path": "src/dialects/pg/misuse.ts",
-          "minBytes": 281,
-          "gzipBytes": 95
+          "minBytes": 1153,
+          "gzipBytes": 379
+        },
+        {
+          "path": "src/dialects/pg/namespace.ts",
+          "minBytes": 458,
+          "gzipBytes": 150
         },
         {
           "path": "src/dialects/pg/operators.ts",
           "minBytes": 190,
-          "gzipBytes": 64
+          "gzipBytes": 62
         },
         {
           "path": "src/dialects/pg/ops/eq.ts",
@@ -193,73 +223,108 @@
         },
         {
           "path": "src/dialects/pg/quote.ts",
-          "minBytes": 282,
-          "gzipBytes": 95
+          "minBytes": 437,
+          "gzipBytes": 144
         },
         {
           "path": "src/dialects/pg/relations.ts",
           "minBytes": 169,
-          "gzipBytes": 57
+          "gzipBytes": 56
         },
         {
           "path": "src/dialects/pg/schema.ts",
-          "minBytes": 22458,
-          "gzipBytes": 7573
+          "minBytes": 26992,
+          "gzipBytes": 8862
         },
         {
           "path": "src/dialects/pg/series-counter.ts",
-          "minBytes": 253,
-          "gzipBytes": 85
+          "minBytes": 365,
+          "gzipBytes": 120
         },
         {
-          "path": "src/dialects/pg/table.ts",
-          "minBytes": 2061,
-          "gzipBytes": 695
-        },
-        {
-          "path": "src/dialects/pg/tenancy.ts",
-          "minBytes": 195,
+          "path": "src/dialects/pg/sql-text.ts",
+          "minBytes": 201,
           "gzipBytes": 66
         },
         {
+          "path": "src/dialects/pg/storage.ts",
+          "minBytes": 3822,
+          "gzipBytes": 1255
+        },
+        {
+          "path": "src/dialects/pg/strict-handles.ts",
+          "minBytes": 447,
+          "gzipBytes": 147
+        },
+        {
+          "path": "src/dialects/pg/table.ts",
+          "minBytes": 3398,
+          "gzipBytes": 1116
+        },
+        {
+          "path": "src/dialects/pg/tenancy.ts",
+          "minBytes": 261,
+          "gzipBytes": 86
+        },
+        {
           "path": "src/dialects/pg/text.ts",
-          "minBytes": 125,
-          "gzipBytes": 42
+          "minBytes": 126,
+          "gzipBytes": 41
         },
         {
           "path": "src/dialects/pg/time.ts",
-          "minBytes": 1751,
-          "gzipBytes": 591
+          "minBytes": 1935,
+          "gzipBytes": 635
         },
         {
           "path": "src/runtime/artifact-file.ts",
           "minBytes": 279,
-          "gzipBytes": 94
+          "gzipBytes": 92
         },
         {
           "path": "src/runtime/client.ts",
-          "minBytes": 11162,
-          "gzipBytes": 3764
+          "minBytes": 16267,
+          "gzipBytes": 5341
+        },
+        {
+          "path": "src/runtime/connect-options.ts",
+          "minBytes": 9719,
+          "gzipBytes": 3191
+        },
+        {
+          "path": "src/runtime/hookm.ts",
+          "minBytes": 123,
+          "gzipBytes": 40
         },
         {
           "path": "src/runtime/namespace.ts",
-          "minBytes": 520,
-          "gzipBytes": 175
+          "minBytes": 911,
+          "gzipBytes": 299
         },
         {
           "path": "src/runtime/pg/postgresjs.ts",
-          "minBytes": 435,
-          "gzipBytes": 147
+          "minBytes": 712,
+          "gzipBytes": 234
+        },
+        {
+          "path": "src/runtime/place.ts",
+          "minBytes": 1000,
+          "gzipBytes": 328
         },
         {
           "path": "src/runtime/plan.ts",
-          "minBytes": 17813,
-          "gzipBytes": 6007
+          "minBytes": 19914,
+          "gzipBytes": 6538
         },
         {
           "path": "src/runtime/safety-hook.ts",
           "minBytes": 67,
-          "gzipBytes": 23
+          "gzipBytes": 22
+        },
+        {
+          "path": "src/runtime/tx-outcome.ts",
+          "minBytes": 1254,
+          "gzipBytes": 412
         }
       ]
     },
@@ -267,113 +332,153 @@
       "id": "connect:src/runtime/pg/postgresjs.ts",
       "entry": "src/runtime/pg/postgresjs.ts",
       "kind": "startup",
-      "minBytes": 47298,
-      "gzipBytes": 16792,
+      "minBytes": 72955,
+      "gzipBytes": 25224,
       "modules": [
         {
           "path": "src/adapters/capabilities.ts",
-          "minBytes": 220,
-          "gzipBytes": 78
+          "minBytes": 162,
+          "gzipBytes": 56
         },
         {
           "path": "src/adapters/error.ts",
-          "minBytes": 776,
-          "gzipBytes": 276
+          "minBytes": 778,
+          "gzipBytes": 269
         },
         {
           "path": "src/adapters/failure.ts",
-          "minBytes": 329,
-          "gzipBytes": 117
+          "minBytes": 305,
+          "gzipBytes": 105
         },
         {
           "path": "src/adapters/pg/call.ts",
-          "minBytes": 603,
-          "gzipBytes": 214
+          "minBytes": 1037,
+          "gzipBytes": 359
         },
         {
           "path": "src/adapters/pg/idle-ms.ts",
-          "minBytes": 31,
-          "gzipBytes": 11
+          "minBytes": 185,
+          "gzipBytes": 64
         },
         {
           "path": "src/adapters/pg/postgresjs.ts",
-          "minBytes": 5119,
-          "gzipBytes": 1817
+          "minBytes": 6157,
+          "gzipBytes": 2129
         },
         {
           "path": "src/adapters/pg/result.ts",
-          "minBytes": 1142,
-          "gzipBytes": 405
+          "minBytes": 1129,
+          "gzipBytes": 390
+        },
+        {
+          "path": "src/adapters/pg/search-path.ts",
+          "minBytes": 136,
+          "gzipBytes": 47
         },
         {
           "path": "src/contracts/catalog/identifier.ts",
           "minBytes": 768,
-          "gzipBytes": 273
+          "gzipBytes": 266
         },
         {
           "path": "src/contracts/catalog/words.ts",
           "minBytes": 805,
-          "gzipBytes": 286
+          "gzipBytes": 278
         },
         {
           "path": "src/contracts/error.ts",
-          "minBytes": 5357,
-          "gzipBytes": 1902
+          "minBytes": 6109,
+          "gzipBytes": 2112
         },
         {
           "path": "src/contracts/nearest.ts",
           "minBytes": 906,
-          "gzipBytes": 322
+          "gzipBytes": 313
+        },
+        {
+          "path": "src/contracts/option.ts",
+          "minBytes": 2629,
+          "gzipBytes": 909
         },
         {
           "path": "src/contracts/utf8.ts",
           "minBytes": 451,
-          "gzipBytes": 160
+          "gzipBytes": 156
         },
         {
           "path": "src/dialects/pg/column-mark.ts",
-          "minBytes": 125,
+          "minBytes": 126,
           "gzipBytes": 44
+        },
+        {
+          "path": "src/dialects/pg/expr/brand.ts",
+          "minBytes": 95,
+          "gzipBytes": 33
+        },
+        {
+          "path": "src/dialects/pg/misuse.ts",
+          "minBytes": 472,
+          "gzipBytes": 163
         },
         {
           "path": "src/dialects/pg/operators.ts",
           "minBytes": 150,
-          "gzipBytes": 53
+          "gzipBytes": 52
         },
         {
           "path": "src/dialects/pg/quote.ts",
-          "minBytes": 232,
-          "gzipBytes": 82
+          "minBytes": 326,
+          "gzipBytes": 113
         },
         {
           "path": "src/runtime/artifact-file.ts",
           "minBytes": 279,
-          "gzipBytes": 99
+          "gzipBytes": 96
         },
         {
           "path": "src/runtime/client.ts",
-          "minBytes": 11134,
-          "gzipBytes": 3953
+          "minBytes": 16242,
+          "gzipBytes": 5616
+        },
+        {
+          "path": "src/runtime/connect-options.ts",
+          "minBytes": 9707,
+          "gzipBytes": 3356
+        },
+        {
+          "path": "src/runtime/hookm.ts",
+          "minBytes": 123,
+          "gzipBytes": 42
         },
         {
           "path": "src/runtime/namespace.ts",
-          "minBytes": 520,
-          "gzipBytes": 185
+          "minBytes": 911,
+          "gzipBytes": 315
         },
         {
           "path": "src/runtime/pg/postgresjs.ts",
-          "minBytes": 542,
-          "gzipBytes": 192
+          "minBytes": 804,
+          "gzipBytes": 278
+        },
+        {
+          "path": "src/runtime/place.ts",
+          "minBytes": 1000,
+          "gzipBytes": 346
         },
         {
           "path": "src/runtime/plan.ts",
-          "minBytes": 17742,
-          "gzipBytes": 6299
+          "minBytes": 19842,
+          "gzipBytes": 6860
         },
         {
           "path": "src/runtime/safety-hook.ts",
           "minBytes": 67,
-          "gzipBytes": 24
+          "gzipBytes": 23
+        },
+        {
+          "path": "src/runtime/tx-outcome.ts",
+          "minBytes": 1254,
+          "gzipBytes": 434
         }
       ]
     },
@@ -381,28 +486,23 @@
       "id": "connect:src/runtime/pg/pglite.ts",
       "entry": "src/runtime/pg/pglite.ts",
       "kind": "startup",
-      "minBytes": 45460,
-      "gzipBytes": 15952,
+      "minBytes": 65419,
+      "gzipBytes": 22532,
       "modules": [
         {
           "path": "src/adapters/capabilities.ts",
-          "minBytes": 220,
-          "gzipBytes": 77
-        },
-        {
-          "path": "src/adapters/error.ts",
-          "minBytes": 776,
-          "gzipBytes": 272
+          "minBytes": 163,
+          "gzipBytes": 56
         },
         {
           "path": "src/adapters/failure.ts",
-          "minBytes": 340,
-          "gzipBytes": 119
+          "minBytes": 290,
+          "gzipBytes": 100
         },
         {
           "path": "src/adapters/pg/call.ts",
-          "minBytes": 600,
-          "gzipBytes": 211
+          "minBytes": 616,
+          "gzipBytes": 212
         },
         {
           "path": "src/adapters/pg/no-inflight-timeout.ts",
@@ -411,83 +511,123 @@
         },
         {
           "path": "src/adapters/pg/pglite.ts",
-          "minBytes": 3502,
-          "gzipBytes": 1229
+          "minBytes": 4133,
+          "gzipBytes": 1424
         },
         {
           "path": "src/adapters/pg/result.ts",
-          "minBytes": 1142,
-          "gzipBytes": 401
+          "minBytes": 1129,
+          "gzipBytes": 389
+        },
+        {
+          "path": "src/adapters/pg/search-path.ts",
+          "minBytes": 136,
+          "gzipBytes": 47
         },
         {
           "path": "src/contracts/catalog/identifier.ts",
           "minBytes": 768,
-          "gzipBytes": 270
+          "gzipBytes": 265
         },
         {
           "path": "src/contracts/catalog/words.ts",
           "minBytes": 805,
-          "gzipBytes": 282
+          "gzipBytes": 277
         },
         {
           "path": "src/contracts/error.ts",
-          "minBytes": 5357,
-          "gzipBytes": 1880
+          "minBytes": 6109,
+          "gzipBytes": 2104
         },
         {
           "path": "src/contracts/nearest.ts",
           "minBytes": 906,
-          "gzipBytes": 318
+          "gzipBytes": 312
+        },
+        {
+          "path": "src/contracts/option.ts",
+          "minBytes": 2629,
+          "gzipBytes": 905
         },
         {
           "path": "src/contracts/utf8.ts",
           "minBytes": 451,
-          "gzipBytes": 158
+          "gzipBytes": 155
         },
         {
           "path": "src/dialects/pg/column-mark.ts",
-          "minBytes": 125,
-          "gzipBytes": 44
+          "minBytes": 126,
+          "gzipBytes": 43
+        },
+        {
+          "path": "src/dialects/pg/expr/brand.ts",
+          "minBytes": 95,
+          "gzipBytes": 33
+        },
+        {
+          "path": "src/dialects/pg/misuse.ts",
+          "minBytes": 472,
+          "gzipBytes": 163
         },
         {
           "path": "src/dialects/pg/operators.ts",
           "minBytes": 150,
-          "gzipBytes": 53
+          "gzipBytes": 52
         },
         {
           "path": "src/dialects/pg/quote.ts",
-          "minBytes": 232,
-          "gzipBytes": 81
+          "minBytes": 326,
+          "gzipBytes": 112
         },
         {
           "path": "src/runtime/artifact-file.ts",
           "minBytes": 279,
-          "gzipBytes": 98
+          "gzipBytes": 96
         },
         {
           "path": "src/runtime/client.ts",
-          "minBytes": 10912,
-          "gzipBytes": 3829
+          "minBytes": 16186,
+          "gzipBytes": 5575
+        },
+        {
+          "path": "src/runtime/connect-options.ts",
+          "minBytes": 6004,
+          "gzipBytes": 2068
+        },
+        {
+          "path": "src/runtime/hookm.ts",
+          "minBytes": 123,
+          "gzipBytes": 42
         },
         {
           "path": "src/runtime/namespace.ts",
-          "minBytes": 520,
-          "gzipBytes": 182
+          "minBytes": 911,
+          "gzipBytes": 314
         },
         {
           "path": "src/runtime/pg/pglite.ts",
-          "minBytes": 501,
-          "gzipBytes": 176
+          "minBytes": 394,
+          "gzipBytes": 136
+        },
+        {
+          "path": "src/runtime/place.ts",
+          "minBytes": 1000,
+          "gzipBytes": 344
         },
         {
           "path": "src/runtime/plan.ts",
-          "minBytes": 17752,
-          "gzipBytes": 6229
+          "minBytes": 19842,
+          "gzipBytes": 6834
         },
         {
           "path": "src/runtime/safety-hook.ts",
           "minBytes": 67,
-          "gzipBytes": 24
+          "gzipBytes": 23
+        },
+        {
+          "path": "src/runtime/tx-outcome.ts",
+          "minBytes": 1254,
+          "gzipBytes": 432
         }
       ]
     },
@@ -495,133 +635,173 @@
       "id": "connect:src/runtime/pg/pg.ts",
       "entry": "src/runtime/pg/pg.ts",
       "kind": "startup",
-      "minBytes": 48013,
-      "gzipBytes": 16996,
+      "minBytes": 73009,
+      "gzipBytes": 25204,
       "modules": [
         {
-          "path": "src/adapters/capabilities.ts",
-          "minBytes": 220,
-          "gzipBytes": 78
+          "path": "(unattributed)",
+          "minBytes": 52,
+          "gzipBytes": 18
         },
         {
-          "path": "src/adapters/error.ts",
-          "minBytes": 776,
-          "gzipBytes": 275
+          "path": "src/adapters/capabilities.ts",
+          "minBytes": 162,
+          "gzipBytes": 56
         },
         {
           "path": "src/adapters/failure.ts",
-          "minBytes": 323,
-          "gzipBytes": 114
+          "minBytes": 297,
+          "gzipBytes": 103
         },
         {
           "path": "src/adapters/pg/call.ts",
-          "minBytes": 601,
-          "gzipBytes": 213
+          "minBytes": 1032,
+          "gzipBytes": 356
         },
         {
           "path": "src/adapters/pg/idle-ms.ts",
-          "minBytes": 31,
-          "gzipBytes": 11
+          "minBytes": 185,
+          "gzipBytes": 64
         },
         {
           "path": "src/adapters/pg/nodepostgres.ts",
-          "minBytes": 3553,
-          "gzipBytes": 1258
+          "minBytes": 4013,
+          "gzipBytes": 1385
         },
         {
           "path": "src/adapters/pg/result.ts",
-          "minBytes": 1142,
-          "gzipBytes": 404
+          "minBytes": 1129,
+          "gzipBytes": 390
         },
         {
           "path": "src/adapters/pg/search-path.ts",
-          "minBytes": 69,
-          "gzipBytes": 24
+          "minBytes": 201,
+          "gzipBytes": 69
         },
         {
           "path": "src/adapters/pg/session.ts",
-          "minBytes": 1690,
-          "gzipBytes": 598
+          "minBytes": 1822,
+          "gzipBytes": 629
+        },
+        {
+          "path": "src/adapters/pg/startup-client.ts",
+          "minBytes": 264,
+          "gzipBytes": 91
         },
         {
           "path": "src/contracts/catalog/identifier.ts",
           "minBytes": 768,
-          "gzipBytes": 272
+          "gzipBytes": 265
         },
         {
           "path": "src/contracts/catalog/words.ts",
           "minBytes": 805,
-          "gzipBytes": 285
+          "gzipBytes": 278
         },
         {
           "path": "src/contracts/error.ts",
-          "minBytes": 5357,
-          "gzipBytes": 1896
+          "minBytes": 6109,
+          "gzipBytes": 2109
         },
         {
           "path": "src/contracts/nearest.ts",
           "minBytes": 906,
-          "gzipBytes": 321
+          "gzipBytes": 313
+        },
+        {
+          "path": "src/contracts/option.ts",
+          "minBytes": 2629,
+          "gzipBytes": 908
         },
         {
           "path": "src/contracts/utf8.ts",
           "minBytes": 451,
-          "gzipBytes": 160
+          "gzipBytes": 156
         },
         {
           "path": "src/dialects/pg/column-mark.ts",
-          "minBytes": 125,
+          "minBytes": 126,
           "gzipBytes": 44
+        },
+        {
+          "path": "src/dialects/pg/expr/brand.ts",
+          "minBytes": 95,
+          "gzipBytes": 33
+        },
+        {
+          "path": "src/dialects/pg/misuse.ts",
+          "minBytes": 472,
+          "gzipBytes": 163
         },
         {
           "path": "src/dialects/pg/operators.ts",
           "minBytes": 150,
-          "gzipBytes": 53
+          "gzipBytes": 52
         },
         {
           "path": "src/dialects/pg/quote.ts",
-          "minBytes": 232,
-          "gzipBytes": 82
+          "minBytes": 326,
+          "gzipBytes": 113
         },
         {
           "path": "src/runtime/artifact-file.ts",
           "minBytes": 279,
-          "gzipBytes": 99
+          "gzipBytes": 96
         },
         {
           "path": "src/runtime/client.ts",
-          "minBytes": 11088,
-          "gzipBytes": 3925
+          "minBytes": 16242,
+          "gzipBytes": 5607
+        },
+        {
+          "path": "src/runtime/connect-options.ts",
+          "minBytes": 9711,
+          "gzipBytes": 3352
+        },
+        {
+          "path": "src/runtime/hookm.ts",
+          "minBytes": 123,
+          "gzipBytes": 42
         },
         {
           "path": "src/runtime/listen-pg.ts",
-          "minBytes": 581,
-          "gzipBytes": 206
+          "minBytes": 715,
+          "gzipBytes": 247
         },
         {
           "path": "src/runtime/listen-socket.ts",
-          "minBytes": 51,
-          "gzipBytes": 18
+          "minBytes": 227,
+          "gzipBytes": 78
         },
         {
           "path": "src/runtime/namespace.ts",
-          "minBytes": 520,
-          "gzipBytes": 184
+          "minBytes": 911,
+          "gzipBytes": 314
         },
         {
           "path": "src/runtime/pg/pg.ts",
-          "minBytes": 481,
-          "gzipBytes": 170
+          "minBytes": 638,
+          "gzipBytes": 220
+        },
+        {
+          "path": "src/runtime/place.ts",
+          "minBytes": 1000,
+          "gzipBytes": 345
         },
         {
           "path": "src/runtime/plan.ts",
-          "minBytes": 17747,
-          "gzipBytes": 6282
+          "minBytes": 19848,
+          "gzipBytes": 6852
         },
         {
           "path": "src/runtime/safety-hook.ts",
           "minBytes": 67,
-          "gzipBytes": 24
+          "gzipBytes": 23
+        },
+        {
+          "path": "src/runtime/tx-outcome.ts",
+          "minBytes": 1254,
+          "gzipBytes": 433
         }
       ]
     },
@@ -629,123 +809,163 @@
       "id": "connect:src/runtime/pg/bun.ts",
       "entry": "src/runtime/pg/bun.ts",
       "kind": "startup",
-      "minBytes": 46597,
-      "gzipBytes": 16466,
+      "minBytes": 71336,
+      "gzipBytes": 24459,
       "modules": [
         {
           "path": "src/adapters/capabilities.ts",
-          "minBytes": 138,
-          "gzipBytes": 49
-        },
-        {
-          "path": "src/adapters/error.ts",
-          "minBytes": 776,
-          "gzipBytes": 274
+          "minBytes": 162,
+          "gzipBytes": 56
         },
         {
           "path": "src/adapters/failure.ts",
-          "minBytes": 345,
-          "gzipBytes": 122
+          "minBytes": 246,
+          "gzipBytes": 84
+        },
+        {
+          "path": "src/adapters/pg/bun-close.ts",
+          "minBytes": 188,
+          "gzipBytes": 64
+        },
+        {
+          "path": "src/adapters/pg/bun-floor.ts",
+          "minBytes": 481,
+          "gzipBytes": 165
         },
         {
           "path": "src/adapters/pg/bunsql.ts",
-          "minBytes": 2845,
-          "gzipBytes": 1005
+          "minBytes": 2987,
+          "gzipBytes": 1024
         },
         {
           "path": "src/adapters/pg/call.ts",
-          "minBytes": 603,
-          "gzipBytes": 213
+          "minBytes": 704,
+          "gzipBytes": 241
         },
         {
           "path": "src/adapters/pg/idle-ms.ts",
-          "minBytes": 31,
-          "gzipBytes": 11
-        },
-        {
-          "path": "src/adapters/pg/no-inflight-timeout.ts",
-          "minBytes": 56,
-          "gzipBytes": 20
+          "minBytes": 185,
+          "gzipBytes": 63
         },
         {
           "path": "src/adapters/pg/result.ts",
-          "minBytes": 1142,
-          "gzipBytes": 404
+          "minBytes": 1129,
+          "gzipBytes": 387
+        },
+        {
+          "path": "src/adapters/pg/search-path.ts",
+          "minBytes": 136,
+          "gzipBytes": 47
         },
         {
           "path": "src/adapters/pg/session.ts",
-          "minBytes": 1691,
-          "gzipBytes": 598
+          "minBytes": 1822,
+          "gzipBytes": 625
         },
         {
           "path": "src/contracts/catalog/identifier.ts",
           "minBytes": 768,
-          "gzipBytes": 271
+          "gzipBytes": 263
         },
         {
           "path": "src/contracts/catalog/words.ts",
           "minBytes": 805,
-          "gzipBytes": 284
+          "gzipBytes": 276
         },
         {
           "path": "src/contracts/error.ts",
-          "minBytes": 5357,
-          "gzipBytes": 1893
+          "minBytes": 6109,
+          "gzipBytes": 2095
         },
         {
           "path": "src/contracts/nearest.ts",
           "minBytes": 906,
-          "gzipBytes": 320
+          "gzipBytes": 311
+        },
+        {
+          "path": "src/contracts/option.ts",
+          "minBytes": 2629,
+          "gzipBytes": 901
         },
         {
           "path": "src/contracts/utf8.ts",
           "minBytes": 451,
-          "gzipBytes": 159
+          "gzipBytes": 155
         },
         {
           "path": "src/dialects/pg/column-mark.ts",
-          "minBytes": 125,
-          "gzipBytes": 44
+          "minBytes": 126,
+          "gzipBytes": 43
+        },
+        {
+          "path": "src/dialects/pg/expr/brand.ts",
+          "minBytes": 95,
+          "gzipBytes": 33
+        },
+        {
+          "path": "src/dialects/pg/misuse.ts",
+          "minBytes": 472,
+          "gzipBytes": 162
         },
         {
           "path": "src/dialects/pg/operators.ts",
           "minBytes": 150,
-          "gzipBytes": 53
+          "gzipBytes": 51
         },
         {
           "path": "src/dialects/pg/quote.ts",
-          "minBytes": 232,
-          "gzipBytes": 82
+          "minBytes": 326,
+          "gzipBytes": 112
         },
         {
           "path": "src/runtime/artifact-file.ts",
           "minBytes": 279,
-          "gzipBytes": 99
+          "gzipBytes": 96
         },
         {
           "path": "src/runtime/client.ts",
-          "minBytes": 11044,
-          "gzipBytes": 3903
+          "minBytes": 16245,
+          "gzipBytes": 5570
+        },
+        {
+          "path": "src/runtime/connect-options.ts",
+          "minBytes": 9711,
+          "gzipBytes": 3330
+        },
+        {
+          "path": "src/runtime/hookm.ts",
+          "minBytes": 123,
+          "gzipBytes": 42
         },
         {
           "path": "src/runtime/namespace.ts",
-          "minBytes": 520,
-          "gzipBytes": 184
+          "minBytes": 911,
+          "gzipBytes": 312
         },
         {
           "path": "src/runtime/pg/bun.ts",
-          "minBytes": 519,
-          "gzipBytes": 183
+          "minBytes": 1027,
+          "gzipBytes": 352
+        },
+        {
+          "path": "src/runtime/place.ts",
+          "minBytes": 1000,
+          "gzipBytes": 343
         },
         {
           "path": "src/runtime/plan.ts",
-          "minBytes": 17747,
-          "gzipBytes": 6271
+          "minBytes": 19842,
+          "gzipBytes": 6803
         },
         {
           "path": "src/runtime/safety-hook.ts",
           "minBytes": 67,
-          "gzipBytes": 24
+          "gzipBytes": 23
+        },
+        {
+          "path": "src/runtime/tx-outcome.ts",
+          "minBytes": 1254,
+          "gzipBytes": 430
         }
       ]
     },
@@ -753,48 +973,43 @@
       "id": "connect:src/runtime/pg/neon.ts",
       "entry": "src/runtime/pg/neon.ts",
       "kind": "startup",
-      "minBytes": 47278,
-      "gzipBytes": 16578,
+      "minBytes": 70098,
+      "gzipBytes": 24013,
       "modules": [
         {
           "path": "src/adapters/capabilities.ts",
-          "minBytes": 209,
-          "gzipBytes": 73
-        },
-        {
-          "path": "src/adapters/error.ts",
-          "minBytes": 776,
-          "gzipBytes": 272
+          "minBytes": 152,
+          "gzipBytes": 52
         },
         {
           "path": "src/adapters/failure.ts",
-          "minBytes": 398,
-          "gzipBytes": 140
+          "minBytes": 346,
+          "gzipBytes": 119
         },
         {
           "path": "src/adapters/pg/call.ts",
-          "minBytes": 602,
-          "gzipBytes": 211
+          "minBytes": 1034,
+          "gzipBytes": 354
         },
         {
           "path": "src/adapters/pg/idle-ms.ts",
-          "minBytes": 31,
-          "gzipBytes": 11
+          "minBytes": 185,
+          "gzipBytes": 63
         },
         {
           "path": "src/adapters/pg/neon.ts",
-          "minBytes": 2516,
-          "gzipBytes": 882
+          "minBytes": 3208,
+          "gzipBytes": 1099
         },
         {
           "path": "src/adapters/pg/no-inflight-timeout.ts",
           "minBytes": 56,
-          "gzipBytes": 20
+          "gzipBytes": 19
         },
         {
           "path": "src/adapters/pg/result.ts",
-          "minBytes": 1142,
-          "gzipBytes": 401
+          "minBytes": 1129,
+          "gzipBytes": 387
         },
         {
           "path": "src/adapters/pg/search-path.ts",
@@ -803,78 +1018,118 @@
         },
         {
           "path": "src/adapters/pg/session.ts",
-          "minBytes": 1691,
-          "gzipBytes": 593
+          "minBytes": 1822,
+          "gzipBytes": 624
+        },
+        {
+          "path": "src/adapters/pg/startup-client.ts",
+          "minBytes": 267,
+          "gzipBytes": 91
         },
         {
           "path": "src/contracts/catalog/identifier.ts",
           "minBytes": 768,
-          "gzipBytes": 269
+          "gzipBytes": 263
         },
         {
           "path": "src/contracts/catalog/words.ts",
           "minBytes": 805,
-          "gzipBytes": 282
+          "gzipBytes": 276
         },
         {
           "path": "src/contracts/error.ts",
-          "minBytes": 5357,
-          "gzipBytes": 1878
+          "minBytes": 6109,
+          "gzipBytes": 2093
         },
         {
           "path": "src/contracts/nearest.ts",
           "minBytes": 906,
-          "gzipBytes": 318
+          "gzipBytes": 310
+        },
+        {
+          "path": "src/contracts/option.ts",
+          "minBytes": 2627,
+          "gzipBytes": 900
         },
         {
           "path": "src/contracts/utf8.ts",
           "minBytes": 451,
-          "gzipBytes": 158
+          "gzipBytes": 154
         },
         {
           "path": "src/dialects/pg/column-mark.ts",
-          "minBytes": 125,
-          "gzipBytes": 44
+          "minBytes": 126,
+          "gzipBytes": 43
+        },
+        {
+          "path": "src/dialects/pg/expr/brand.ts",
+          "minBytes": 95,
+          "gzipBytes": 33
+        },
+        {
+          "path": "src/dialects/pg/misuse.ts",
+          "minBytes": 472,
+          "gzipBytes": 162
         },
         {
           "path": "src/dialects/pg/operators.ts",
           "minBytes": 150,
-          "gzipBytes": 53
+          "gzipBytes": 51
         },
         {
           "path": "src/dialects/pg/quote.ts",
-          "minBytes": 232,
-          "gzipBytes": 81
+          "minBytes": 326,
+          "gzipBytes": 112
         },
         {
           "path": "src/runtime/artifact-file.ts",
           "minBytes": 279,
-          "gzipBytes": 98
+          "gzipBytes": 96
         },
         {
           "path": "src/runtime/client.ts",
-          "minBytes": 10912,
-          "gzipBytes": 3826
+          "minBytes": 16197,
+          "gzipBytes": 5548
+        },
+        {
+          "path": "src/runtime/connect-options.ts",
+          "minBytes": 6226,
+          "gzipBytes": 2133
+        },
+        {
+          "path": "src/runtime/hookm.ts",
+          "minBytes": 123,
+          "gzipBytes": 42
         },
         {
           "path": "src/runtime/namespace.ts",
-          "minBytes": 520,
-          "gzipBytes": 182
+          "minBytes": 908,
+          "gzipBytes": 311
         },
         {
           "path": "src/runtime/pg/neon.ts",
-          "minBytes": 1469,
-          "gzipBytes": 515
+          "minBytes": 3075,
+          "gzipBytes": 1053
+        },
+        {
+          "path": "src/runtime/place.ts",
+          "minBytes": 1000,
+          "gzipBytes": 343
         },
         {
           "path": "src/runtime/plan.ts",
-          "minBytes": 17747,
-          "gzipBytes": 6223
+          "minBytes": 19866,
+          "gzipBytes": 6805
         },
         {
           "path": "src/runtime/safety-hook.ts",
           "minBytes": 67,
-          "gzipBytes": 24
+          "gzipBytes": 23
+        },
+        {
+          "path": "src/runtime/tx-outcome.ts",
+          "minBytes": 1254,
+          "gzipBytes": 430
         }
       ]
     },
@@ -882,68 +1137,103 @@
       "id": "adapter:src/adapters/pg/postgresjs.ts",
       "entry": "src/adapters/pg/postgresjs.ts",
       "kind": "incremental",
-      "minBytes": 17509,
-      "gzipBytes": 6514,
+      "minBytes": 26967,
+      "gzipBytes": 9979,
       "modules": [
         {
           "path": "src/adapters/capabilities.ts",
-          "minBytes": 236,
-          "gzipBytes": 88
+          "minBytes": 178,
+          "gzipBytes": 66
         },
         {
           "path": "src/adapters/error.ts",
           "minBytes": 1236,
-          "gzipBytes": 460
+          "gzipBytes": 457
         },
         {
           "path": "src/adapters/failure.ts",
-          "minBytes": 336,
-          "gzipBytes": 125
+          "minBytes": 308,
+          "gzipBytes": 114
         },
         {
           "path": "src/adapters/lazy-errors.ts",
-          "minBytes": 982,
-          "gzipBytes": 365
+          "minBytes": 1382,
+          "gzipBytes": 511
         },
         {
           "path": "src/adapters/pg/batch.ts",
-          "minBytes": 950,
-          "gzipBytes": 353
+          "minBytes": 1020,
+          "gzipBytes": 378
         },
         {
           "path": "src/adapters/pg/call.ts",
-          "minBytes": 615,
-          "gzipBytes": 229
+          "minBytes": 1062,
+          "gzipBytes": 393
         },
         {
           "path": "src/adapters/pg/idle-ms.ts",
-          "minBytes": 31,
-          "gzipBytes": 12
+          "minBytes": 207,
+          "gzipBytes": 77
+        },
+        {
+          "path": "src/adapters/pg/named-gate.ts",
+          "minBytes": 2122,
+          "gzipBytes": 785
+        },
+        {
+          "path": "src/adapters/pg/outcome.ts",
+          "minBytes": 152,
+          "gzipBytes": 56
         },
         {
           "path": "src/adapters/pg/postgres-extra.ts",
-          "minBytes": 5248,
-          "gzipBytes": 1952
+          "minBytes": 6036,
+          "gzipBytes": 2234
         },
         {
           "path": "src/adapters/pg/postgresjs.ts",
-          "minBytes": 5153,
-          "gzipBytes": 1917
+          "minBytes": 6188,
+          "gzipBytes": 2290
+        },
+        {
+          "path": "src/adapters/pg/reserved.ts",
+          "minBytes": 788,
+          "gzipBytes": 292
         },
         {
           "path": "src/adapters/pg/result.ts",
-          "minBytes": 1157,
-          "gzipBytes": 430
+          "minBytes": 1147,
+          "gzipBytes": 424
+        },
+        {
+          "path": "src/adapters/pg/search-path.ts",
+          "minBytes": 155,
+          "gzipBytes": 57
         },
         {
           "path": "src/adapters/pg/watch.ts",
-          "minBytes": 531,
-          "gzipBytes": 198
+          "minBytes": 600,
+          "gzipBytes": 222
+        },
+        {
+          "path": "src/contracts/closed-client.ts",
+          "minBytes": 77,
+          "gzipBytes": 29
         },
         {
           "path": "src/contracts/connection.ts",
-          "minBytes": 1034,
-          "gzipBytes": 385
+          "minBytes": 1062,
+          "gzipBytes": 393
+        },
+        {
+          "path": "src/contracts/nearest.ts",
+          "minBytes": 906,
+          "gzipBytes": 335
+        },
+        {
+          "path": "src/contracts/option.ts",
+          "minBytes": 2341,
+          "gzipBytes": 866
         }
       ]
     },
@@ -951,78 +1241,98 @@
       "id": "adapter:src/adapters/pg/pglite.ts",
       "entry": "src/adapters/pg/pglite.ts",
       "kind": "incremental",
-      "minBytes": 12936,
-      "gzipBytes": 4838,
+      "minBytes": 16964,
+      "gzipBytes": 6277,
       "modules": [
         {
           "path": "src/adapters/capabilities.ts",
-          "minBytes": 219,
-          "gzipBytes": 82
+          "minBytes": 161,
+          "gzipBytes": 60
         },
         {
           "path": "src/adapters/error.ts",
-          "minBytes": 1236,
-          "gzipBytes": 462
+          "minBytes": 1237,
+          "gzipBytes": 458
         },
         {
           "path": "src/adapters/failure.ts",
-          "minBytes": 411,
-          "gzipBytes": 154
+          "minBytes": 354,
+          "gzipBytes": 131
         },
         {
           "path": "src/adapters/lazy-errors.ts",
-          "minBytes": 982,
-          "gzipBytes": 367
+          "minBytes": 1380,
+          "gzipBytes": 511
         },
         {
           "path": "src/adapters/pg/batch.ts",
-          "minBytes": 950,
-          "gzipBytes": 355
+          "minBytes": 1018,
+          "gzipBytes": 377
         },
         {
           "path": "src/adapters/pg/call.ts",
-          "minBytes": 600,
-          "gzipBytes": 224
+          "minBytes": 623,
+          "gzipBytes": 230
         },
         {
           "path": "src/adapters/pg/no-inflight-timeout.ts",
           "minBytes": 55,
-          "gzipBytes": 21
+          "gzipBytes": 20
         },
         {
           "path": "src/adapters/pg/pglite-boot.ts",
-          "minBytes": 559,
-          "gzipBytes": 209
+          "minBytes": 826,
+          "gzipBytes": 306
+        },
+        {
+          "path": "src/adapters/pg/pglite-pgvector.ts",
+          "minBytes": 456,
+          "gzipBytes": 169
+        },
+        {
+          "path": "src/adapters/pg/pglite-template.ts",
+          "minBytes": 825,
+          "gzipBytes": 305
         },
         {
           "path": "src/adapters/pg/pglite-wire.ts",
-          "minBytes": 1248,
-          "gzipBytes": 467
+          "minBytes": 1352,
+          "gzipBytes": 500
         },
         {
           "path": "src/adapters/pg/pglite.ts",
-          "minBytes": 3444,
-          "gzipBytes": 1288
+          "minBytes": 4162,
+          "gzipBytes": 1540
         },
         {
           "path": "src/adapters/pg/reserved.ts",
-          "minBytes": 531,
-          "gzipBytes": 199
+          "minBytes": 1516,
+          "gzipBytes": 561
         },
         {
           "path": "src/adapters/pg/result.ts",
-          "minBytes": 1142,
-          "gzipBytes": 427
+          "minBytes": 1129,
+          "gzipBytes": 418
+        },
+        {
+          "path": "src/adapters/pg/search-path.ts",
+          "minBytes": 135,
+          "gzipBytes": 50
         },
         {
           "path": "src/adapters/pg/watch.ts",
-          "minBytes": 531,
-          "gzipBytes": 199
+          "minBytes": 600,
+          "gzipBytes": 222
+        },
+        {
+          "path": "src/contracts/closed-client.ts",
+          "minBytes": 77,
+          "gzipBytes": 28
         },
         {
           "path": "src/contracts/connection.ts",
-          "minBytes": 1028,
-          "gzipBytes": 384
+          "minBytes": 1058,
+          "gzipBytes": 391
         }
       ]
     }
