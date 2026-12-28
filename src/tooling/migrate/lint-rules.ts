@@ -6,6 +6,7 @@
 
 import { isDomain } from "../../contracts/catalog/enum.js";
 import type {
+  TableObject,
   Catalog,
   ColumnObject,
   ConstraintObject,
@@ -28,6 +29,7 @@ import {
   relationAt,
   UNREADABLE_ALTER_TABLE,
 } from "../../dialects/sql-scan.js";
+import { partitionForeignKeyNames } from "../../dialects/pg/partition-sql.js";
 import { typeChangeKeepsStorage } from "../../dialects/pg/type-change.js";
 import { canonicalTypeName } from "../../dialects/type-name.js";
 
@@ -1107,7 +1109,41 @@ function checkWithoutNotValid(input: StepInput): boolean {
 }
 
 function foreignKeyWithoutNotValid(input: StepInput): boolean {
-  return addedConstraint(input, "foreign key") && !/\bnot valid\b/.test(keywordSql(input.step.sql));
+  return (
+    addedConstraint(input, "foreign key") &&
+    !/\bnot valid\b/.test(keywordSql(input.step.sql)) &&
+    !partitionsValidated(input)
+  );
+}
+
+/**
+ * Whether every partition already has this foreign key validated, so the parent adopts it and
+ * reads no row.
+ */
+function partitionsValidated(input: StepInput): boolean {
+  const text = normalizedSql(input.step.sql);
+  const added = addConstraintNamed(text);
+  const target = lastName(alterTableTarget(text));
+  if (added === undefined || target === undefined) return false;
+  const name = lastName(added.name) ?? "";
+  const table = input.after.objects.find(
+    (object): object is TableObject => object.kind === "table" && object.identity.name === target,
+  );
+  if (table === undefined) return false;
+  const parts = partitionForeignKeyNames(table, name);
+  return (
+    parts.length > 0 &&
+    parts.every(([partition, own]) =>
+      input.earlier.some((step) => {
+        const validated = validateConstraint(normalizedSql(step.sql));
+        return (
+          validated !== undefined &&
+          lastName(validated.table) === partition &&
+          lastName(validated.name) === own
+        );
+      }),
+    )
+  );
 }
 
 function validatingCheck(input: StepInput): boolean {
@@ -1704,6 +1740,18 @@ function validatingForeignKey(input: StepInput): boolean {
   return foreignKeyWithoutNotValid(input);
 }
 
+/** What the earlier step that added the constraint `name` added. A check when no step says. */
+function addedKind(earlier: readonly PlanStep[], name: string): "check" | "foreignKey" {
+  const added = earlier.some((step) => {
+    const text = normalizedSql(step.sql);
+    return (
+      /\bforeign key\b/.test(text) &&
+      [`add constraint "${name}" `, `add constraint ${name} `].some((head) => text.includes(head))
+    );
+  });
+  return added ? "foreignKey" : "check";
+}
+
 function addedConstraint(input: StepInput, kind: "check" | "foreign key"): boolean {
   if (!tableExists(input)) return false;
   const text = normalizedSql(input.step.sql);
@@ -1720,7 +1768,8 @@ function validates(input: StepInput, kind: "check" | "foreignKey"): boolean {
     const name = lastName(token);
     if (name === undefined) return kind === "check";
     const constraint = findConstraint(input.after, name);
-    if (constraint === undefined) return kind === "check";
+    // A partition's foreign key has a name of its own, which only the step that adds it says.
+    if (constraint === undefined) return kind === addedKind(input.earlier, name);
     return constraint.definition.constraintKind === kind;
   }
   if (kind === "check" && domainValidates(text)) return true;

@@ -46,8 +46,16 @@ export type KeySwaps = {
   readonly keyColumns: ReadonlySet<string>;
   /** Whether a foreign key the plan adds waits until the swap has run. */
   waits(object: CatalogObject): boolean;
-  /** One `alter table` for each table whose keys swap. */
-  statements(schemaOf: (table: string) => string): readonly PlanStep[];
+  /**
+   * One `alter table` for each table whose keys swap.
+   *
+   * `adopt` answers for a key of a table that is already partitioned: its statements follow the
+   * drop, in the same transaction, and no `using index` names the parent.
+   */
+  statements(
+    schemaOf: (table: string) => string,
+    adopt: (next: ConstraintObject) => readonly PlanStep[] | undefined,
+  ): readonly PlanStep[];
 };
 
 type Input = {
@@ -212,26 +220,28 @@ export function planKeySwaps(input: Input): KeySwaps {
         foreignKeys.has(identityKey(object.identity))
       );
     },
-    statements(schemaOf) {
-      return [...swaps.values()].map((swap) => {
+    statements(schemaOf, adopt) {
+      return [...swaps.values()].flatMap((swap) => {
         const name = swap.old[0]?.identity.parent.name ?? "";
-        const actions = [
-          ...swap.old.map((old) => dropKeyAction(old.identity.name)),
-          ...swap.next.map((next) =>
-            addKeyAction(
-              next,
-              next.identity.name,
-              built.get(identityKey(next.identity)) ?? next.identity.name,
-            ),
-          ),
-        ];
+        const actions = swap.old.map((old) => dropKeyAction(old.identity.name));
+        const after: PlanStep[] = [];
+        for (const next of swap.next) {
+          const partitioned = adopt(next);
+          if (partitioned !== undefined) {
+            after.push(...partitioned);
+            continue;
+          }
+          const index = built.get(identityKey(next.identity)) ?? next.identity.name;
+          actions.push(addKeyAction(next, next.identity.name, index));
+        }
         // The step drops a constraint, so it keeps the class of a drop.
-        return ddlStep(
+        const dropped = ddlStep(
           `alter table ${qualify(schemaOf(name), name)} ${actions.join(", ")}`,
           "drop-constraint",
           "ddl",
           "ACCESS EXCLUSIVE",
         );
+        return [dropped, ...after];
       });
     },
   };

@@ -39,7 +39,7 @@ import { indexBody, qualify, typeRef } from "./ddl.js";
 import { visibleExtensionType } from "../extension-type.js";
 import { qualifyDefaults } from "./sequence-home.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
-import { parseBound } from "./partition-compile.js";
+import { parseBound, relationConstraint } from "./partition-compile.js";
 import type { PartitionChild, TablePartition } from "../../contracts/catalog/types.js";
 import { withUnvalidatedNotNull } from "../../contracts/catalog/not-null.js";
 import { unvalidatedNotNullSql } from "./not-null.js";
@@ -261,6 +261,36 @@ export type CatalogQuery = {
 };
 
 const PROVENANCE_NAME = "database";
+
+/**
+ * The foreign keys that stand on a relation by themselves, adopted by no parent's key.
+ *
+ * The catalog leaves out what a partition holds, so `okm push` reads this beside it: a push that
+ * stopped can have committed foreign keys on partitions.
+ *
+ * @param runner - Catalog query
+ * @param schemas - Schemas to read
+ * @returns {@link relationConstraint} keys
+ */
+export async function readHeldForeignKeys(
+  runner: CatalogQuery,
+  schemas: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const rows = await runner.query(
+    `select n.nspname as schema, c.relname as relation, k.conname as name
+     from pg_constraint k
+     join pg_class c on c.oid = k.conrelid
+     join pg_namespace n on n.oid = c.relnamespace
+     where k.contype = 'f' and k.conparentid = 0
+       and n.nspname in (${schemas.map((_, index) => `$${String(index + 1)}`).join(", ")})`,
+    schemas,
+  );
+  return new Set(
+    rows.map((row) =>
+      relationConstraint(String(row["schema"]), String(row["relation"]), String(row["name"])),
+    ),
+  );
+}
 
 /** One row per token and dictionary. A configuration an extension owns is left out. */
 const SEARCH_LANGUAGES = `

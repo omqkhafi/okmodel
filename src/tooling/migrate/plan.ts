@@ -312,6 +312,11 @@ export type PlanRequest = {
    * keeps its values and does not need one.
    */
   readonly columnFills?: readonly ColumnFill[];
+  /**
+   * Foreign keys the database holds on a relation that no parent's key covers. `okm push` reads
+   * them, and the plan drops the ones a partition's new foreign key would collide with.
+   */
+  readonly heldForeignKeys?: ReadonlySet<string>;
 };
 
 /** One column removed and one column added on the same table. */
@@ -1180,6 +1185,36 @@ export function planMigration(
   });
   steps.splice(named === -1 ? steps.length : named, 0, ...preludeSteps);
   const converted = new Set(converts.map((change) => change.table.identity.name));
+  // The declared table, when a key or foreign key is for a table that is already partitioned.
+  const partitionedTable = (object: ConstraintObject): TableObject | undefined => {
+    const name = object.identity.parent.name;
+    const { constraintKind, withoutOverlaps } = object.definition;
+    if (constraintKind === "check" || constraintKind === "exclusion") return undefined;
+    if (withoutOverlaps === true || converted.has(name)) return undefined;
+    const live = findTable(renamed, name);
+    const next = findTable(request.after, name);
+    if (live === undefined || next === undefined) return undefined;
+    return (live.definition.partition ?? next.definition.partition) === undefined
+      ? undefined
+      : next;
+  };
+  const partitionPart = (
+    table: TableObject,
+    constraint: ConstraintObject,
+    stage: "build" | "adopt",
+    swap: boolean,
+  ): readonly PlanStep[] =>
+    takeOptional(
+      dialect.lower({
+        op: "partition-constraint",
+        schema,
+        table,
+        constraint,
+        stage,
+        swap,
+        ...(request.heldForeignKeys !== undefined ? { held: request.heldForeignKeys } : {}),
+      }),
+    ).map((item) => (item.weight === undefined ? { ...item, safeRewrite: true as const } : item));
   const addPart = (
     object: ColumnObject | ConstraintObject,
     parent: string | undefined,
@@ -1190,6 +1225,15 @@ export function planMigration(
       object.kind === "constraint" &&
       object.definition.constraintKind === "unique" &&
       converted.has(object.identity.parent.name);
+    const partitioned =
+      !tableIsNew && object.kind === "constraint" ? partitionedTable(object) : undefined;
+    if (partitioned !== undefined && object.kind === "constraint") {
+      // A swapped key adopts in the swap's transaction, after every build.
+      const swap = swaps.built.has(identityKey(object.identity));
+      steps.push(...partitionPart(partitioned, object, "build", swap));
+      if (!swap) steps.push(...partitionPart(partitioned, object, "adopt", swap));
+      return;
+    }
     if (!tableIsNew && !partitionedKey && parent !== undefined && hasTable(renamed, parent)) {
       const temp = swaps.built.get(identityKey(object.identity));
       const safe =
@@ -1289,7 +1333,12 @@ export function planMigration(
   }
   steps.push(
     ...keyForeignDrops,
-    ...takeOptional(swaps.statements(homeOf)),
+    ...takeOptional(
+      swaps.statements(homeOf, (next) => {
+        const table = partitionedTable(next);
+        return table === undefined ? undefined : partitionPart(table, next, "adopt", true);
+      }),
+    ),
     ...keyLoosens,
     ...keyColumnDrops,
   );

@@ -81,7 +81,7 @@ type Candidate = {
 const NAME = '(?:"(?:[^"]|"")+"|[A-Za-z_][\\w$]*)';
 const QNAME = `${NAME}(?:\\s*\\.\\s*${NAME})?`;
 const ADD = new RegExp(
-  `^alter\\s+table\\s+(?:only\\s+)?(${QNAME})\\s+add\\s+constraint\\s+(${NAME})\\s+`,
+  `^alter\\s+table\\s+(?:only\\s+)?(${QNAME})\\s+(?:drop\\s+constraint\\s+if\\s+exists\\s+${NAME}\\s*,\\s*)?add\\s+constraint\\s+(${NAME})\\s+`,
   "i",
 );
 const VALIDATE = new RegExp(
