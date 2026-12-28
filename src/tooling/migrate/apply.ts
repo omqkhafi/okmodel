@@ -128,7 +128,13 @@ import postgres from "postgres";
 import { refuseGeneratedRows } from "./generated-probe.js";
 import { refuseBlocking, weightedSteps } from "./weight.js";
 import { syncSessionKeys, type SessionKeyRow } from "./session-keys.js";
-import { headTenancyRecord, writeTenancyRecord, type TenancyRecord } from "./tenancy-record.js";
+import { namesakeNotice, omitNamesakes } from "./namesakes.js";
+import {
+  headTenancyRecord,
+  readDeclaredTables,
+  writeTenancyRecord,
+  type TenancyRecord,
+} from "./tenancy-record.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
 let partitionMaintainModule: Promise<typeof import("./partition-maintain.js")> | undefined;
@@ -873,13 +879,14 @@ export async function pushProjectResult(
 }
 
 function formatPushText(report: PushReport): string {
+  const notes = (report.notes ?? []).map((note) => `${note}\n`).join("");
   if (report.preview !== undefined) {
-    return `target ${report.target}\nwould apply ${report.planned.join(" ")}\n\n${report.preview}`;
+    return `target ${report.target}\nwould apply ${report.planned.join(" ")}\n\n${report.preview}${notes}`;
   }
   if (report.applied.length === 0 && (report.restamped ?? []).length === 0) {
-    return `target ${report.target}\nno changes\n`;
+    return `target ${report.target}\nno changes\n${notes}`;
   }
-  return `${formatApplyText(report)}${(report.notes ?? []).map((note) => `${note}\n`).join("")}`;
+  return `${formatApplyText(report)}${notes}`;
 }
 
 const PUSH_RLS_FIX =
@@ -1009,6 +1016,8 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     // The lines of the plan that carry no code: what it cannot know. A dry run has them already.
     let notes: readonly string[] = [];
     let losses: readonly DataLossObject[] = [];
+    // Tables of a declared name in another schema, which the plan does not see.
+    let namesakes: readonly string[] = [];
     try {
       const runner = catalogQuery(sql);
       if (schema !== "public" && !dryRun) {
@@ -1021,21 +1030,26 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         sealAuthored(runner, request.after, schema, request.typedViews),
       );
       const unpulled = unpulledKeys(request.unpulled);
+      const found = await introspectNamespaces(
+        runner,
+        schema,
+        schema,
+        {
+          ...liveIntrospectOptions(request.roles, sealed),
+          ...(unpulled.size > 0 ? { omit: unpulled } : {}),
+          refuseReserved: true,
+        },
+        outsideSchemas(sealed, schema),
+      );
+      const namesakeFree = omitNamesakes(
+        found,
+        sealed,
+        await readDeclaredTables((text) => sql.unsafe(text), concreteSchema(request)),
+        request.renames,
+      );
+      namesakes = namesakeFree.left;
       const { live: read, author } = omitRetired(
-        await sealStoredChecks(
-          runner,
-          await introspectNamespaces(
-            runner,
-            schema,
-            schema,
-            {
-              ...liveIntrospectOptions(request.roles, sealed),
-              ...(unpulled.size > 0 ? { omit: unpulled } : {}),
-              refuseReserved: true,
-            },
-            outsideSchemas(sealed, schema),
-          ),
-        ),
+        await sealStoredChecks(runner, namesakeFree.live),
         sealed,
         await readRetired((text) => sql.unsafe(text), catalogNamespaces(sealed, schema)),
       );
@@ -1072,15 +1086,16 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       refuseUnpulledDrops(unpulledDropLabels(plan.steps, live, request.unpulled, schema));
       planSteps = plan.steps;
       if (dryRun) preview = formatPlan(plan);
-      notes = (plan.warnings ?? []).flatMap((item) =>
-        item.code === undefined ? [item.summary] : [],
-      );
+      notes = [
+        ...namesakes.map(namesakeNotice),
+        ...(plan.warnings ?? []).flatMap((item) => (item.code === undefined ? [item.summary] : [])),
+      ];
       losses = dataLossObjects(plan.steps, live, schema);
     } finally {
       await finishQuiet(() => sql.end({ timeout: 5 }));
     }
     if (planSteps.length === 0) {
-      if (dryRun) return { target: request.target, applied: [], planned: [] };
+      if (dryRun) return { target: request.target, applied: [], planned: [], notes };
       await insertReference(connection, request.reference, request);
       await recordTenancy(connection, schema, request.tenancy);
       const stamped = await restampHeadHash(
@@ -1099,9 +1114,9 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         concreteSchema(request),
       );
       if (stamped.length === 0) {
-        return { target: request.target, applied: [], planned: [] };
+        return { target: request.target, applied: [], planned: [], notes };
       }
-      return { target: request.target, applied: [], planned: [], restamped: stamped };
+      return { target: request.target, applied: [], planned: [], restamped: stamped, notes };
     }
     const migration: StoredMigration = {
       id: pushId,
@@ -1117,7 +1132,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         request.allowBlocking === true,
       );
       if (request.allowDataLoss !== true) await assertNoDataLoss(connection, schema, losses);
-      return { target: request.target, applied: [], planned: [pushId], preview };
+      return { target: request.target, applied: [], planned: [pushId], preview, notes };
     }
     await prepareMigrationRole(
       connection,

@@ -52,7 +52,8 @@ import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 import { headTenancy, loadConfig } from "./project.js";
 import { baselineMark } from "./snapshot.js";
-import { writeTenancyRecord } from "./tenancy-record.js";
+import { omitNamesakes } from "./namesakes.js";
+import { readDeclaredTables, writeTenancyRecord } from "./tenancy-record.js";
 
 /** One object present in the database and absent from the model. */
 export type BaselineUnmanaged = {
@@ -308,7 +309,7 @@ export async function compareLive(
       runner,
       await sealStoredChecks(runner, await sealViews(runner, model, namespace)),
     );
-    const live = omitManagedObjects(
+    const found = omitNamesakes(
       await introspectNamespaces(
         runner,
         namespace,
@@ -316,7 +317,10 @@ export async function compareLive(
         liveIntrospectOptions(roles, model),
         outsideSchemas(model, namespace),
       ),
+      model,
+      await readDeclaredTables((text) => sql.unsafe(text), namespace),
     );
+    const live = omitManagedObjects(found.live);
     const modelKeys = new Set(authorOnServer.objects.map((object) => identityKey(object.identity)));
     const unmanagedObjects = live.objects.filter((object) => {
       const key = identityKey(object.identity);
@@ -342,16 +346,17 @@ export async function compareLive(
       schema: namespace,
       placed: true,
     });
-    const unmanaged = unmanagedObjects
-      .map((object) => ({
+    const unmanaged = [
+      ...found.left.map((name) => ({ kind: "table" as const, name: `table ${name}` })),
+      ...unmanagedObjects.map((object) => ({
         kind: object.kind,
         name: identityLabel(object.identity),
-      }))
-      .sort((left, right) =>
-        left.kind === right.kind
-          ? left.name.localeCompare(right.name)
-          : left.kind.localeCompare(right.kind),
-      );
+      })),
+    ].sort((left, right) =>
+      left.kind === right.kind
+        ? left.name.localeCompare(right.name)
+        : left.kind.localeCompare(right.kind),
+    );
     const planned =
       plan.steps.length === 0
         ? []

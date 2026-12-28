@@ -275,7 +275,7 @@ export const WARNING_RULES: readonly WarningRule[] = [
     rule: "unmanaged-comment",
     title: "Unmanaged comment",
     summary:
-      "The database has a comment, a function's parallel marking, or a text search configuration that the schema does not declare. OKM leaves it in place. okm pull writes a comment or a marking into the schema.",
+      "The database has a comment, a function's parallel marking, or a text search configuration that the schema does not declare, or a table with the name of a declared table in another namespace. OKM leaves it in place. okm pull writes a comment or a marking into the schema.",
     fix: "okm pull writes it into the schema, or the schema declares it. Declare a configuration with searchLanguage().",
     defaultLevel: "hint",
     severity: "low",

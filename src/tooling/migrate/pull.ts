@@ -24,6 +24,7 @@ import {
   type IntrospectSkip,
 } from "../../dialects/pg/introspect.js";
 import { catalog } from "../../contracts/catalog/build.js";
+import { CATALOG_VERSION } from "../../contracts/catalog/types.js";
 import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
 import type {
   Catalog,
@@ -41,6 +42,7 @@ import { finishQuiet, sessionFailure } from "./lost.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
 import { qualify } from "../../dialects/pg/ddl.js";
 import { quoteLiteral } from "../../dialects/pg/quote.js";
+import { omitNamesakes } from "./namesakes.js";
 import { catalogNamespaces } from "./namespaces.js";
 import { assertTargetPolicy, listTargets, selectTarget } from "./policy.js";
 import {
@@ -117,11 +119,11 @@ export async function pullProject(
     refusePooler(await resolvePooler(target.url, allowPooler), allowPooler);
     const query = queryOf(sql);
     const base = catalogNamespace(config);
-    const read = await readCatalog(
-      sql,
-      flags.schemas.length > 0 ? flags.schemas : await defaultSchemas(cwd, config, query),
-      base,
-    );
+    const chosen =
+      flags.schemas.length > 0
+        ? { schemas: flags.schemas }
+        : await defaultSchemas(cwd, config, query);
+    const read = await readCatalog(sql, chosen.schemas, base, chosen.declared);
     // Tenancy is written back as `tenancy`, so the files declare tables without its key.
     const stored = await readTenancyRecord((text) => sql.unsafe(text), base);
     const reading = recognizeTenancy(
@@ -362,16 +364,20 @@ const OWNED_SCHEMAS = `
   order by 1, 2
 `;
 
-/** The namespaces `okm pull` reads when `--namespace` names none. */
+/**
+ * The namespaces `okm pull` reads when `--namespace` names none, and the catalog of the schema
+ * they come from when it loaded.
+ */
 async function defaultSchemas(
   cwd: string,
   config: MigrateConfig,
   query: CatalogQuery,
-): Promise<readonly string[]> {
+): Promise<{ readonly schemas: readonly string[]; readonly declared?: Catalog }> {
   const base = catalogNamespace(config);
   if (existsSync(projectPath(cwd, config.schema))) {
     try {
-      return catalogNamespaces((await loadBuiltSchema(cwd, config)).catalog, base);
+      const declared = (await loadBuiltSchema(cwd, config)).catalog;
+      return { schemas: catalogNamespaces(declared, base), declared };
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       cliNotice(
@@ -382,7 +388,7 @@ async function defaultSchemas(
   const rows = await query.query(
     OWNED_SCHEMAS.replaceAll("$1", quoteLiteral(qualify(base, "okm_meta"))),
   );
-  return [base, ...distinctlyNamed(rows, base)];
+  return { schemas: [base, ...distinctlyNamed(rows, base)] };
 }
 
 /**
@@ -410,6 +416,7 @@ async function readCatalog(
   sql: Sql,
   requested: readonly string[],
   base: string,
+  declared: Catalog | undefined,
 ): Promise<{
   readonly inPublic: ReadonlySet<string>;
   readonly catalog: Catalog;
@@ -439,13 +446,39 @@ async function readCatalog(
           : live.objects.filter((object) => object.kind !== "searchLanguage");
       parts.push({ schema: name, objects });
     }
-    const merged = mergePulledSchemas(parts, base);
+    // A table of a declared name in another schema is not the schema's table, and `schema()`
+    // has room for one. Named with `--namespace`, both are asked for, and the merge refuses.
+    const namesakes =
+      declared === undefined
+        ? undefined
+        : omitNamesakes(
+            { version: CATALOG_VERSION, objects: parts.flatMap((part) => part.objects) },
+            declared,
+            () => true,
+          );
+    const held = new Set(namesakes?.live.objects);
+    const merged = mergePulledSchemas(
+      namesakes === undefined
+        ? parts
+        : parts.map((part) => ({
+            ...part,
+            objects: part.objects.filter((item) => held.has(item)),
+          })),
+      base,
+    );
     return {
       inPublic: merged.inPublic,
       catalog: omitManagedObjects(foldSeries(merged.catalog)),
       schemas: chosen,
       outside: [
         ...merged.outside,
+        ...(namesakes?.left ?? []).map((label) => ({
+          key: label,
+          kind: "table",
+          label,
+          reason: "the schema declares a table of this name in another namespace",
+          sql: "",
+        })),
         ...[...reserved, ...notPulled].map((item) => ({ ...item, sql: "" })),
       ],
     };

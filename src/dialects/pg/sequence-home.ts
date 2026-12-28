@@ -66,19 +66,22 @@ export function qualifyDefaults(
   objects: readonly CatalogObject[],
   base: string,
 ): readonly CatalogObject[] {
-  const homes = new Map<string, string>();
+  // A database can hold one name in several schemas, each owned by its own table.
+  const homes = new Map<string, Set<string>>();
   for (const object of objects) {
     if (object.kind === "sequence" && object.identity.namespace.form === "static") {
-      homes.set(object.identity.name, object.identity.namespace.name);
+      const held = homes.get(object.identity.name) ?? new Set<string>();
+      homes.set(object.identity.name, held.add(object.identity.namespace.name));
     }
   }
   let changed = false;
   const next = objects.map((object) => {
     if (object.kind !== "column" || object.owner === "external") return object;
     const name = nextvalName(object.definition.defaultExpression);
-    const home = name === undefined ? undefined : homes.get(name);
+    const held = name === undefined ? undefined : homes.get(name);
     const parent = object.identity.parent.namespace;
-    if (name === undefined || home === undefined || parent.form !== "static") return object;
+    if (name === undefined || held === undefined || parent.form !== "static") return object;
+    const home = held.has(parent.name) ? parent.name : [...held].at(-1)!;
     const bare = home === base && parent.name === base;
     const column = withDefault(object, nextvalDefault(name, bare ? undefined : home));
     if (column !== object) changed = true;
