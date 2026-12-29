@@ -9,6 +9,7 @@ import { catalogHash, parseCatalog, startupCatalog } from "../../contracts/catal
 import { OkmError } from "../../contracts/error.js";
 import { declaredTablesOf, type DeclaredTables } from "./ledger.js";
 import { parsePlan, type MigrationPlan, type PlanStep } from "./plan.js";
+import { recordedOwners, replayOwners, withOwners, type Owners } from "./sequence-owners.js";
 import { assertMigrationSteps, prepareMigrationText } from "./text.js";
 
 /** One migration the applier can run and resume. */
@@ -121,6 +122,24 @@ export function readMigrationPlan(path: string): MigrationPlan {
 }
 
 /**
+ * One migration's catalog snapshot, with the owner of every sequence. A snapshot
+ * written without them gets what the statements up to it did.
+ *
+ * @param directory - Migrations directory
+ * @param id - Migration id
+ */
+export function readSnapshot(directory: string, id: string): ReturnType<typeof parseCatalog> {
+  const stored = parseCatalog(readFileSync(join(directory, `${id}.catalog.json`), "utf8"));
+  if (recordedOwners(stored) !== undefined) return stored;
+  const owners: Owners = new Map();
+  for (const file of readdirSync(directory).sort()) {
+    if (!file.endsWith(".sql") || file.slice(0, -".sql".length) > id) continue;
+    replayOwners(owners, readMigrationPlan(join(directory, file)).steps);
+  }
+  return withOwners(stored, owners);
+}
+
+/**
  * Loads the last migration's catalog, which is the head snapshot.
  *
  * @param directory - Migrations directory
@@ -139,7 +158,7 @@ export function loadHeadSnapshot(directory: string):
   return {
     id: last.id,
     catalogHash: last.catalogHash,
-    catalog: parseCatalog(readFileSync(join(directory, `${last.id}.catalog.json`), "utf8")),
+    catalog: readSnapshot(directory, last.id),
   };
 }
 

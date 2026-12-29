@@ -631,6 +631,11 @@ export type SequenceDefinition = {
   readonly min?: string;
   readonly max?: string;
   readonly cache?: string;
+  /**
+   * The column that owns the sequence, or `"none"`. A migration snapshot and a
+   * catalog read from a database record it. A schema does not, and no hash covers it.
+   */
+  readonly ownedBy?: { readonly table: string; readonly column: string } | "none";
 };
 
 /** Shared fields on every catalog object. */

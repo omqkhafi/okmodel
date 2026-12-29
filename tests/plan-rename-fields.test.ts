@@ -201,6 +201,7 @@ function fixture({ table, column }: Names): readonly CatalogObject[] {
         min: "1",
         max: "9",
         cache: "2",
+        ownedBy: { table, column },
       },
     } satisfies Of<"sequence">,
     view: {
