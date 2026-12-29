@@ -33,10 +33,11 @@ export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code
 | Equal catalog hashes | Returns without reading `okm_history`. |
 | Ahead by expand migrations | The drift check returns. The client opens when the floor passes. |
 | Ahead by a contract migration, or behind | OKM1520 |
+| The hashes differ, and the role cannot read `okm_history` | OKM1825 |
 | Below 15, and the schema names no `minPostgres` | OKM1803 |
 | Below the schema `minPostgres` | OKM1802 |
 
-With `roles` configured, `okm migrate apply` grants `SELECT` on `okm_meta` to the app role and to every other managed role that exists, such as `reporting`, and no other privilege on it. `connect()` as one of those roles can then read the hash. Without that grant it fails with `42501 permission denied for table okm_meta`. `okm_meta` is read in the namespace `defineConfig` placed. `public` uses the unqualified name. `okm build` writes `.okm/namespace` for any other schema, and `connect` reads that file from `catalogDir` or `.okm`. A missing file keeps the `public` query. A runtime with no file system, such as a Worker or another edge runtime, reads no file, so it opens in `public` and runs no namespace check. Pass `searchPath: '"identity"'`, the schema name in double quotes, to start in the namespace.
+With `roles` configured, `okm migrate apply` grants `SELECT` on `okm_meta` to the app role and to every other managed role that exists, such as `reporting`, and no other privilege on it. It also grants `SELECT` on four columns of `okm_history`: `migration_id`, `step_index`, `class`, and `catalog_hash`. `connect()` as one of those roles can then read the hash, and [the migrations since the app was built](#hash-drift-and-the-migration-verdict) when the hash differs. Without the first grant it fails with `42501 permission denied for table okm_meta`. `okm_meta` is read in the namespace `defineConfig` placed. `public` uses the unqualified name. `okm build` writes `.okm/namespace` for any other schema, and `connect` reads that file from `catalogDir` or `.okm`. A missing file keeps the `public` query. A runtime with no file system, such as a Worker or another edge runtime, reads no file, so it opens in `public` and runs no namespace check. Pass `searchPath: '"identity"'`, the schema name in double quotes, to start in the namespace.
 
 ### The `schema` option
 
@@ -75,7 +76,7 @@ Until 0.12.4 a database kept the configured names in its hash, and `connect` wit
 
 After the upgrade, run `okm generate` and `okm migrate apply` before the new application version starts. The migration has no SQL. It moves the hash in `okm_meta`.
 
-`connect` reads `okm_history` when the hashes differ, and `okm migrate apply` grants the app role `okm_meta` only. A client of the earlier version that starts after the apply, signed in as a role that cannot read `okm_history`, is OKM1520, as after any migration. Grant that role `select` on `okm_history`, or deploy the new version with the apply.
+A client of the earlier version that starts after the apply reads `okm_history`, because the hashes differ. `okm migrate apply` grants the roles in the config [the columns it reads](#the-history-grant).
 
 ### Server check: PostgreSQL only
 
@@ -234,7 +235,7 @@ Any other verdict is OKM1520. The id is the migration id from `okm_history`.
 | behind | `The database is behind the app at migration provisioned@0001_init: the app's catalog belongs to a migration that is not applied or not on disk.` |
 | behind, no id | `The database is behind the app.` |
 
-The migration in the `behind` message is the last one applied, not one to apply. The fix is `okm migrate apply` when a migration is pending. `okm generate` writes `.okm/catalog.hash` before apply, and a generated file that was deleted leaves that hash behind, so the other fix is `okm build`. A failed read of `okm_history` uses `The database is behind the app.` A schema catalog hash that differs is this comparison.
+The migration in the `behind` message is the last one applied, not one to apply. The fix is `okm migrate apply` when a migration is pending. `okm generate` writes `.okm/catalog.hash` before apply, and a generated file that was deleted leaves that hash behind, so the other fix is `okm build`. A failed read of `okm_history` uses `The database is behind the app.`, except a missing [grant](#the-history-grant). A schema catalog hash that differs is this comparison.
 
 The program applies the notes schema, then opens a second client whose schema also has an `authors` table the database does not have. `catalogDir` points at a directory with no `catalog.hash`, so the code's hash is the schema's own catalog, and it differs from the database hash.
 
@@ -267,6 +268,23 @@ export async function drift(url: string) {
 the applied schema connects
 OKM1520 The database is behind the app at migration provisioned@0001_init: the app's catalog belongs to a migration that is not applied or not on disk.
 ```
+
+### The history grant
+
+An app that is already deployed restarts after a later migration, and its hash differs from the database. As a role that cannot read `okm_history`, that is OKM1825, kind `forbidden`:
+
+`The connected role lacks SELECT (migration_id, step_index, class, catalog_hash) on "public"."okm_history", so connect() cannot read which migrations ran after this app was built.`
+
+`okm migrate apply` and `okm push` grant those columns to the app role and the other managed roles in `roles`, also when nothing is pending. 0.12.4 and earlier granted `okm_meta` only, and the error was OKM1520. A database one of those versions migrated gets the grant from the next `okm migrate apply` with a later version.
+
+A project with no `roles` in the config grants both tables itself, as their owner:
+
+```sql title="reader-grants.sql"
+GRANT SELECT ON okm_meta TO my_app;
+GRANT SELECT (migration_id, step_index, class, catalog_hash) ON okm_history TO my_app;
+```
+
+`okm check`, `okm generate`, and `okm pull` do not report these grants.
 
 ### Wait for the check: `connected`
 

@@ -11,7 +11,8 @@ import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { ledgerTables } from "./ledger.js";
 
-const MANAGED_TABLES: ReadonlySet<string> = new Set([
+/** The four ledger tables, by name. */
+export const MANAGED_TABLES: ReadonlySet<string> = new Set([
   "okm_meta",
   "okm_history",
   "okm_backfill",

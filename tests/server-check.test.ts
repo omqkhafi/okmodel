@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { OkmError } from "../src/contracts/error.js";
+import { HISTORY_COLUMNS } from "../src/runtime/compat-words.js";
 import { recordedNamespace, startupSearchPath } from "../src/runtime/namespace.js";
 import { historySql, versionQuery, versionSql } from "../src/runtime/server-check.js";
 import { buildProject } from "../src/tooling/migrate/project.js";
@@ -124,4 +125,13 @@ test("the startup query quotes the relation as a literal, and the inner statemen
   expect(slashed).toContain(
     String.raw`query_to_xml(E'select catalog_hash from "a\\b".okm_meta where id = ''head''', true, false, '')`,
   );
+});
+
+test("the history query reads only the columns apply grants", () => {
+  const granted = new Set(HISTORY_COLUMNS.split(", "));
+  const read = historySql("public")
+    .replaceAll(/'[^']*'|"public"\.okm_history/g, "")
+    .match(/[a-z]+(?:_[a-z]+)*/g)
+    ?.filter((word) => !["select", "from", "order", "by", "regexp_replace"].includes(word));
+  expect(new Set(read)).toEqual(granted);
 });
