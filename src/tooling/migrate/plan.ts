@@ -427,6 +427,7 @@ export function planMigration(
   const replacements = request.replacements ?? [];
   assertNoChains(replacements);
   const renamed = applyRenames(request.before, renames);
+  assertSeriesKeepNames(request.before, renamed);
   const extensionSchemas = extensionSchemaIndex(renamed, request.after);
   const beforeList = index(renamed);
   const afterList = index(request.after);
@@ -1537,7 +1538,7 @@ export function planMigration(
     const home = homeOf(replace.after.identity.parent.name);
     steps.push(...storageReplaceSteps(replace.before, replace.after, home, dialect));
   }
-  steps.push(...commentDiffSteps(beforeBy, afterBy, createKeys, schema, dialect));
+  steps.push(...commentDiffSteps(beforeBy, afterBy, keptNames, createKeys, schema, dialect));
   steps.push(
     ...contractSwaps(
       picklists,
@@ -1928,6 +1929,33 @@ export function staleRenames(
     }
   }
   return messages;
+}
+
+/**
+ * Refuses a rename that changes a name a counter series holds.
+ *
+ * The counter table, its functions, and its trigger are written with the table and column
+ * names, and the plan does not rewrite them: inserts would fail after the rename.
+ *
+ * @throws OkmError OKM2122 when the rename reaches a series
+ */
+function assertSeriesKeepNames(before: Catalog, renamed: Catalog): void {
+  if (before === renamed) return;
+  const held = (object: ColumnObject): string =>
+    stable([object.identity.parent.name, object.identity.name, object.definition.series]);
+  const kept = new Set<string>();
+  for (const object of renamed.objects) {
+    if (object.kind === "column" && object.definition.series !== undefined) kept.add(held(object));
+  }
+  for (const object of before.objects) {
+    if (object.kind !== "column" || object.definition.series === undefined) continue;
+    if (kept.has(held(object))) continue;
+    throw new OkmError(
+      "OKM2122",
+      `Series ${object.definition.series.name} is written with the names of ${object.identity.parent.name}.${object.identity.name}, so a rename cannot change them.`,
+      { fix: { summary: "Keep the table and column names, or add a new series instead." } },
+    );
+  }
 }
 
 function applyRenames(source: Catalog, renames: readonly DeclaredRename[]): Catalog {
@@ -3724,17 +3752,20 @@ function viewColumnCommentSteps(
 function commentDiffSteps(
   beforeBy: ReadonlyMap<string, CatalogObject>,
   afterBy: ReadonlyMap<string, CatalogObject>,
+  keptNames: readonly { readonly from: CatalogObject; readonly to: CatalogObject }[],
   createKeys: ReadonlySet<string>,
   schema: string,
   dialect: DdlDialect,
 ): PlanStep[] {
+  // Postgres keeps the comment on an index or constraint the plan renames, under the new name.
+  const renamedFrom = new Map(keptNames.map((pair) => [identityKey(pair.to.identity), pair.from]));
   const createdTables = new Set<string>();
   for (const [key, object] of afterBy) {
     if (object.kind === "table" && createKeys.has(key)) createdTables.add(object.identity.name);
   }
   const steps: PlanStep[] = [];
   for (const [key, after] of afterBy) {
-    const before = beforeBy.get(key);
+    const before = renamedFrom.get(key) ?? beforeBy.get(key);
     if (before === undefined) continue;
     const covered =
       createKeys.has(key) ||
