@@ -29,7 +29,7 @@ import { driverUrl } from "./driver-url.js";
 import { applyDirect } from "./apply.js";
 import { catalogNamespace } from "./export.js";
 import { catalogNamespaces } from "./namespaces.js";
-import { loadMigrations, type StoredMigration } from "./files.js";
+import { loadMigrations, snapshotByHash, type StoredMigration } from "./files.js";
 import {
   FLEET_CANARY,
   FLEET_PARALLEL,
@@ -717,10 +717,13 @@ async function isDrifted(
       CONNECT_SECONDS,
       // The catalog schema. Read off the catalog, a table with `namespace` could answer for it.
       loaded.namespace,
+      undefined,
+      (hash) => snapshotByHash(loaded.directory, hash),
     );
     return false;
   } catch (error) {
-    if (OkmError.from(error).code === "OKM1520") return true;
+    const code = OkmError.from(error).code;
+    if (code === "OKM1520" || code === "OKM1827") return true;
     throw error;
   }
 }

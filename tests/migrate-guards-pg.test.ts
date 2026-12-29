@@ -12,13 +12,14 @@ import { OkmError } from "../src/contracts/error.js";
 import { partition } from "../src/dialects/pg/partition.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { createFileDatabase } from "../packages/harness/src/postgres.js";
+import { createFileDatabase, createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import { applyTarget, ensureMigrationTables } from "../src/tooling/migrate/apply.js";
 import type { MigrateConfig } from "../src/tooling/migrate/config.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import { actedClass } from "../src/tooling/migrate/acted-class.js";
 import { parsePlan, type PlanStep } from "../src/tooling/migrate/plan.js";
+import { lockDatabase } from "../src/tooling/migrate/database-lock.js";
 import { maintainPartitions } from "../src/tooling/migrate/partition-maintain.js";
 import { checkProject } from "../src/tooling/migrate/project.js";
 import { applyRoles } from "../src/tooling/migrate/roles-cmd.js";
@@ -593,6 +594,33 @@ postgresTest(
     });
   },
   40_000,
+);
+
+postgresTest(
+  gate,
+  "OKM1522 does not name a command that holds the lock of another database",
+  async () => {
+    const elsewhere = await createIsolatedDatabase();
+    const holder = postgres(driverUrl(elsewhere.url, "okm roles apply"), { max: 1 });
+    const here = postgres(url, { max: 1 });
+    try {
+      await holder.unsafe("select pg_try_advisory_lock(hashtext($1))", ["okm"]);
+      // The lock reads as taken and nothing in this database holds it, which is also what a
+      // writer sees when the holder here releases between the two statements.
+      const refused = await catchError(() =>
+        lockDatabase(async (text, params) =>
+          text.includes("pg_try_advisory_lock") ? [[false]] : here.unsafe(text, [...params]),
+        ),
+      );
+      expect(codeOf(refused)).toBe("OKM1522");
+      expect(messageOf(refused)).toContain("Another command holds the apply lock");
+    } finally {
+      await here.end({ timeout: 5 });
+      await holder.end({ timeout: 5 });
+      await elsewhere.close();
+    }
+  },
+  20_000,
 );
 
 postgresTest(

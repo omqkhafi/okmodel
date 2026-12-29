@@ -129,6 +129,12 @@ const allowDataLoss: FlagSpec = {
   hint: "Drop columns and tables that hold rows. This invocation only. No short form.",
 };
 
+const allowTableMove: FlagSpec = {
+  name: "allow-table-move",
+  type: "boolean",
+  hint: "Move a table that nothing shows OKModel declared into the schema a namespace names. This invocation only. No short form.",
+};
+
 const adminEnv: FlagSpec = {
   name: "admin-env",
   type: "string",
@@ -589,7 +595,15 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 0,
     usesDatabase: true,
     ownOut: false,
-    flags: [target, dryRun, allowProtected, allowPooler, allowBlocking, allowDataLoss],
+    flags: [
+      target,
+      dryRun,
+      allowProtected,
+      allowPooler,
+      allowBlocking,
+      allowDataLoss,
+      allowTableMove,
+    ],
   }),
   spec({
     id: "pull",

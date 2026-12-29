@@ -40,6 +40,8 @@ export type ParsedCli = {
   readonly allowBlocking: boolean;
   /** `okm push --allow-data-loss`. Not read from the environment. */
   readonly allowDataLoss: boolean;
+  /** `okm push --allow-table-move`. Not read from the environment. */
+  readonly allowTableMove: boolean;
   readonly dryRun: boolean;
   readonly provision: boolean;
   readonly replace: readonly string[];
@@ -221,7 +223,8 @@ export function commandId(argv: readonly string[]): string | null {
 /**
  * Parses one invocation.
  *
- * `--allow-protected`, `--allow-pooler`, `--allow-data-loss`, and `--replace`
+ * `--allow-protected`, `--allow-pooler`, `--allow-data-loss`,
+ * `--allow-table-move`, and `--replace`
  * are not read from the environment. `-f` is not a short form.
  *
  * @param argv - Arguments after the program name
@@ -357,6 +360,7 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     allowPooler: values["allow-pooler"] === true,
     allowBlocking: values["allow-blocking"] === true,
     allowDataLoss: values["allow-data-loss"] === true,
+    allowTableMove: values["allow-table-move"] === true,
     dryRun: values["dry-run"] === true,
     provision: values.provision === true,
     replace: stringList(values.replace),
@@ -473,6 +477,7 @@ function blank(flags: { readonly help: boolean; readonly json: boolean }): Parse
     allowPooler: false,
     allowBlocking: false,
     allowDataLoss: false,
+    allowTableMove: false,
     dryRun: false,
     provision: false,
     replace: [],

@@ -128,6 +128,7 @@ import { alterSequence, assertSeries } from "../../dialects/pg/seq/engine.js";
 import { sequenceFindings } from "../migrate/series-doctor.js";
 import { testingObjectConflict } from "../testing/conflict.js";
 import { refuseDataLoss } from "../migrate/data-loss.js";
+import { refuseUnprovenMoves } from "../migrate/namesakes.js";
 import { ledgerRequiredColumns, refuseForeignLedger } from "../migrate/ledger.js";
 import { refuseUnpulledDrops } from "../migrate/unpulled.js";
 import { parseCli } from "../cli/parse.js";
@@ -3275,6 +3276,16 @@ thrown(
   },
   () => {
     refuseUnpulledDrops([]);
+  },
+);
+
+thrown(
+  "OKM1827",
+  () => {
+    refuseUnprovenMoves([{ from: "public.notes", to: "app.notes" }]);
+  },
+  () => {
+    refuseUnprovenMoves([]);
   },
 );
 

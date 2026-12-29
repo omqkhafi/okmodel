@@ -68,7 +68,7 @@ import {
   renderExport,
 } from "./export.js";
 import { strictestClass } from "./classify.js";
-import { assertKnownClasses, loadMigrations } from "./files.js";
+import { assertKnownClasses, loadMigrations, snapshotByHash } from "./files.js";
 import { declaredPlacement, placeCatalog } from "../../dialects/pg/place-catalog.js";
 import type { ApplyRefusalRecord } from "./status.js";
 import { stepTables } from "./weight.js";
@@ -1028,6 +1028,7 @@ async function checkOpenedProject(
     undefined,
     catalogNamespace(opened.config),
     typedViews(opened.built),
+    (hash) => snapshotByHash(directory, hash),
   );
   // PostgreSQL 15 reads the role attribute on every inheritance. From 16 each grant has its own option.
   if (major < 16 && drift.noInherit.size > 0) {

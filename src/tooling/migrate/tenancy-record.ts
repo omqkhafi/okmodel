@@ -225,7 +225,8 @@ export async function readTenancyRecord(
 
 /** Whether two records say the same thing. */
 export function sameTenancyRecord(left: TenancyRecord, right: TenancyRecord): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
+  const said = (record: TenancyRecord): string => JSON.stringify([record.version, record.tenancy]);
+  return said(left) === said(right);
 }
 
 function parseRecord(text: string): TenancyRecord | undefined {

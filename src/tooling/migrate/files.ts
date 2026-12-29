@@ -7,6 +7,7 @@ import { join } from "node:path";
 
 import { catalogHash, parseCatalog, startupCatalog } from "../../contracts/catalog/document.js";
 import { OkmError } from "../../contracts/error.js";
+import { declaredTablesOf, type DeclaredTables } from "./ledger.js";
 import { parsePlan, type MigrationPlan, type PlanStep } from "./plan.js";
 import { assertMigrationSteps, prepareMigrationText } from "./text.js";
 
@@ -21,6 +22,8 @@ export type StoredMigration = {
    * {@link StoredMigration.catalogHash}.
    */
   readonly legacyHash?: string;
+  /** The tables the snapshot declares, recorded when the migration finishes. */
+  readonly tables?: DeclaredTables;
   readonly steps: readonly PlanStep[];
 };
 
@@ -53,10 +56,11 @@ export function loadMigrations(directory: string): readonly StoredMigration[] {
     const steps = plan.steps.length === 0 ? [CATALOG_ONLY_STEP] : plan.steps;
     const startup = startupCatalog(stored);
     const hash = catalogHash(startup);
+    const tables = declaredTablesOf(stored);
     migrations.push(
       startup === stored
-        ? { id, catalogHash: hash, steps }
-        : { id, catalogHash: hash, legacyHash: catalogHash(stored), steps },
+        ? { id, catalogHash: hash, tables, steps }
+        : { id, catalogHash: hash, legacyHash: catalogHash(stored), tables, steps },
     );
   }
   return migrations;
@@ -137,4 +141,23 @@ export function loadHeadSnapshot(directory: string):
     catalogHash: last.catalogHash,
     catalog: parseCatalog(readFileSync(join(directory, `${last.id}.catalog.json`), "utf8")),
   };
+}
+
+/**
+ * The migration snapshot with a catalog hash, which shows what a ledger at that hash declared.
+ *
+ * @param directory - Migrations directory. Missing means there are none
+ * @param hash - A catalog hash, such as the one in the head row
+ */
+export function snapshotByHash(
+  directory: string,
+  hash: string,
+): ReturnType<typeof parseCatalog> | undefined {
+  if (!existsSync(directory)) return undefined;
+  for (const file of readdirSync(directory)) {
+    if (!file.endsWith(".catalog.json")) continue;
+    const stored = parseCatalog(readFileSync(join(directory, file), "utf8"));
+    if (catalogHash(startupCatalog(stored)) === hash || catalogHash(stored) === hash) return stored;
+  }
+  return undefined;
 }

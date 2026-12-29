@@ -28,7 +28,7 @@ import { postgresStepEngine } from "./pg-probe.js";
 import { headTenancy, loadConfig } from "./project.js";
 import type { PlanStep } from "./plan.js";
 import { writeTenancyRecord, type TenancyRecord } from "./tenancy-record.js";
-import { ledgerExists, ledgerTables } from "./ledger.js";
+import { ledgerExists, ledgerTables, type DeclaredTables } from "./ledger.js";
 import { postgresStepJournal } from "./step-journal.js";
 import { stepId, stepSqlHash, type CommittedStep } from "./step-engine.js";
 
@@ -112,6 +112,7 @@ export async function resolveProject(
     planStep,
     catalogHash: migration.catalogHash,
     finishes: parsed.stepIndex === migration.steps.length - 1,
+    ...(migration.tables === undefined ? {} : { tables: migration.tables }),
     directory,
     migrations,
     ...(config.roles !== undefined ? { roles: config.roles } : {}),
@@ -158,6 +159,7 @@ async function resolveOnTarget(input: {
   readonly planStep: PlanStep;
   readonly catalogHash: string;
   readonly finishes: boolean;
+  readonly tables?: DeclaredTables;
   readonly action: "applied" | "retry";
   readonly acceptUnverified: boolean;
   readonly directory: string;
@@ -287,6 +289,7 @@ function committed(input: {
   readonly planStep: PlanStep;
   readonly catalogHash: string;
   readonly finishes: boolean;
+  readonly tables?: DeclaredTables;
 }): CommittedStep {
   return {
     migrationId: input.migrationId,
@@ -297,6 +300,7 @@ function committed(input: {
     stepClass: input.planStep.class,
     catalogHash: input.catalogHash,
     finishes: input.finishes,
+    ...(input.tables === undefined ? {} : { tables: input.tables }),
   };
 }
 

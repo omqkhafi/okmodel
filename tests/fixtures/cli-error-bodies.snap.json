@@ -1620,6 +1620,22 @@
     "docs": "docs/errors/OKM1826.md"
   },
   {
+    "code": "OKM1827",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "okm push would move a table into the schema a namespace option names, and nothing shows that OKModel declared it where it is. The ledger predates the record of declared tables, and no migration snapshot has the ledger's head hash.",
+    "fix": "If the table is okm's, pass --allow-table-move to okm push. If it is not, rename it, or give the declared table another sqlName.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1827.md",
+    "escapeHatches": [
+      {
+        "name": "--allow-table-move",
+        "requiresHumanReason": false,
+        "docs": "docs/errors/OKM1827.md#escape"
+      }
+    ]
+  },
+  {
     "code": "OKM1830",
     "kind": "invalid",
     "category": "input",
@@ -2253,7 +2269,7 @@
     "code": "OKM2107",
     "kind": "invalid",
     "category": "input",
-    "summary": "The database has a comment, a function's parallel marking, or a text search configuration that the schema does not declare. OKM leaves it in place. okm pull writes a comment or a marking into the schema.",
+    "summary": "The database has a comment, a function's parallel marking, or a text search configuration that the schema does not declare, or a table with the name of a declared table in another namespace. OKM leaves it in place. okm pull writes a comment or a marking into the schema.",
     "fix": "okm pull writes it into the schema, or the schema declares it. Declare a configuration with searchLanguage().",
     "retryable": false,
     "safeAlternatives": [

@@ -5,8 +5,13 @@
  * `okm_backfill`, or `okm_steps` in place. A later read of a ledger column
  * then fails as a raw database error. Apply and push check the catalog
  * schema before any step.
+ *
+ * `okm_meta` also holds what okm declared, in the row `tables`: every declared table with its
+ * schema, which tells a table that moves from another one of its name
+ * (`decision:a-namesake-table-in-another-schema-is-left-in-place`).
  */
 
+import type { Catalog } from "../../contracts/catalog/types.js";
 import type { DriverConnection, WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { qualify } from "../../dialects/pg/ddl.js";
@@ -83,6 +88,106 @@ export function ledgerTables(schema: string): {
 export function headUpsertSql(meta: string): string {
   return `insert into ${meta} (id, catalog_hash, migration_id) values ('head', $1, $2)
        on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`;
+}
+
+/** The `okm_meta` id of the declared tables. */
+const TABLES_ID = "tables";
+
+/** Each declared table as `[schema, table]`, in name order. */
+export type DeclaredTables = readonly (readonly [string, string])[];
+
+/**
+ * The tables a catalog declares, with their schemas.
+ *
+ * @param source - A built schema's catalog, or a migration's snapshot
+ */
+export function declaredTablesOf(source: Catalog): DeclaredTables {
+  return source.objects
+    .flatMap((object) =>
+      object.kind === "table" && object.identity.namespace.form === "static"
+        ? [[object.identity.namespace.name, object.identity.name] as const]
+        : [],
+    )
+    .sort(([a, b], [c, d]) => (a === c ? (b < d ? -1 : 1) : a < c ? -1 : 1));
+}
+
+/** Runs one statement with parameters on the writer's connection. */
+type Execute = (sql: string, params: readonly string[]) => Promise<unknown>;
+
+/**
+ * Writes the `tables` row. A row that already holds the same text is left as it is.
+ *
+ * @param execute - Runs one statement
+ * @param meta - The qualified `okm_meta` name from {@link ledgerTables}
+ * @param tables - What is declared
+ */
+export async function writeDeclaredTables(
+  execute: Execute,
+  meta: string,
+  tables: DeclaredTables,
+): Promise<void> {
+  await execute(
+    `insert into ${meta} as held (id, catalog_hash, migration_id) values ('${TABLES_ID}', $1, '${TABLES_ID}')
+       on conflict (id) do update set catalog_hash = excluded.catalog_hash where held.catalog_hash is distinct from excluded.catalog_hash`,
+    [JSON.stringify(tables)],
+  );
+}
+
+/**
+ * Records a migration as the head: the head row, and the tables its snapshot declares.
+ *
+ * @param execute - Runs one statement, in the transaction that records the history row
+ * @param meta - The qualified `okm_meta` name from {@link ledgerTables}
+ * @param head - The migration. `tables` is absent only for a migration built without a snapshot
+ */
+export async function recordHead(
+  execute: Execute,
+  meta: string,
+  head: {
+    readonly catalogHash: string;
+    readonly migrationId: string;
+    readonly tables?: DeclaredTables;
+  },
+): Promise<void> {
+  await execute(headUpsertSql(meta), [head.catalogHash, head.migrationId]);
+  if (head.tables !== undefined) await writeDeclaredTables(execute, meta, head.tables);
+}
+
+/**
+ * Whether okm has declared a table in a schema on this database.
+ *
+ * The `tables` row answers. A ledger written before the row existed is answered by the snapshot
+ * whose hash is the ledger's head. With neither, the answer is `undefined`. A database with no
+ * ledger holds nothing okm declared.
+ *
+ * @param rows - Runs one query and returns its rows as objects
+ * @param schema - Catalog schema that holds `okm_meta`
+ * @param snapshot - The project's catalog snapshot with that hash, when it has one
+ */
+export async function readDeclaredTables(
+  rows: (sql: string) => Promise<readonly Record<string, unknown>[]>,
+  schema: string,
+  snapshot?: (catalogHash: string) => Catalog | undefined,
+): Promise<(schema: string, table: string) => boolean | undefined> {
+  const meta = ledgerTables(schema).meta;
+  const present = await rows(`select to_regclass(${quoteLiteral(meta)})::text as reg`);
+  if (present[0]?.["reg"] == null) return () => false;
+  const found = await rows(
+    `select id, catalog_hash as value from ${meta} where id in ('head', '${TABLES_ID}')`,
+  );
+  const value = (id: string): unknown => found.find((row) => row["id"] === id)?.["value"];
+  const stored = value(TABLES_ID);
+  let tables: DeclaredTables;
+  if (typeof stored === "string") tables = JSON.parse(stored) as DeclaredTables;
+  else {
+    const head = value("head");
+    if (typeof head !== "string") return () => false;
+    const proof = snapshot?.(head);
+    if (proof === undefined) return () => undefined;
+    tables = declaredTablesOf(proof);
+  }
+  const names = new Set(tables.map((item) => item.join(".")));
+  return (home, table) => names.has(`${home}.${table}`);
 }
 
 /**

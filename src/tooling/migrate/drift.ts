@@ -63,6 +63,8 @@ import { omitRetired, readRetired } from "./retired.js";
 import { withoutUnpulled } from "./unpulled.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { driverUrl } from "./driver-url.js";
+import { readDeclaredTables } from "./ledger.js";
+import { namesakeNotice, omitNamesakes, refuseUnprovenMoves } from "./namesakes.js";
 import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
@@ -91,6 +93,8 @@ export type AuthorDrift = {
  * @param connectTimeoutSeconds - Seconds to wait for the first connection. Default 5
  * @param namespace - The catalog schema, `defineConfig({ namespace })`. Omitted reads it off the first managed table
  * @param typed - {@link typedViews} of the schema. Empty when `author` is a snapshot
+ * @param snapshot - The project's snapshot with a catalog hash, for a ledger with no record of its
+ * tables
  * @returns The comments left alone, whether the database was compared, and the `NOINHERIT` roles
  */
 export async function assertAuthorDrift(
@@ -103,6 +107,7 @@ export async function assertAuthorDrift(
   connectTimeoutSeconds = 5,
   namespace?: string,
   typed?: ReadonlySet<string>,
+  snapshot?: (catalogHash: string) => Catalog | undefined,
 ): Promise<AuthorDrift> {
   const skipped = unpulled ?? NO_UNPULLED;
   refusePooler(await resolvePooler(url, allowPooler), allowPooler);
@@ -149,14 +154,21 @@ export async function assertAuthorDrift(
       const read = await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
       return { information: [], compared: false, noInherit: noInheritRoles(read) };
     }
-    // Retired partitions are ledger rows. The scratch work below stays with the login.
-    const retired = await asLedgerReader(
+    // Retired partitions and declared tables are ledger rows. The scratch work below stays with
+    // the login.
+    const [retired, wasDeclared] = await asLedgerReader(
       (text) => sql.unsafe(text),
       roles?.migration.name,
-      () => readRetired((text) => sql.unsafe(text), namespaces),
+      async () =>
+        [
+          await readRetired((text) => sql.unsafe(text), namespaces),
+          await readDeclaredTables((text) => sql.unsafe(text), schema, snapshot),
+        ] as const,
     );
-    const read = await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
-    const noInherit = noInheritRoles(read);
+    const found = await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
+    const noInherit = noInheritRoles(found);
+    const { live: read, left, unproven } = omitNamesakes(found, author, wasDeclared);
+    refuseUnprovenMoves(unproven);
     const omitted = omitRetired(
       await sealStoredChecks(runner, read),
       await sealAuthored(runner, author, schema, typed),
@@ -195,7 +207,8 @@ export async function assertAuthorDrift(
       if (postgres >= 17) plan = planMigration({ ...compared, postgres });
     }
     if (invalid.length === 0 && plan.steps.length === 0) {
-      return { information: comments.information, compared: true, noInherit };
+      const information = [...left.map(namesakeNotice), ...comments.information];
+      return { information, compared: true, noInherit };
     }
     const weaker = unvalidatedNotNull(live, authorOnServer);
     const sqlText = plan.steps.map((step) => step.sql).join("\n");

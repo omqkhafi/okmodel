@@ -1259,6 +1259,7 @@ function invokeOf(parsed: ParsedCli): InvokeFlags {
     allowPooler: parsed.allowPooler,
     allowBlocking: parsed.allowBlocking,
     allowDataLoss: parsed.allowDataLoss,
+    allowTableMove: parsed.allowTableMove,
     ...(parsed.lockTimeoutMs !== undefined ? { lockTimeoutMs: parsed.lockTimeoutMs } : {}),
     ...(parsed.statementTimeoutMs !== undefined
       ? { statementTimeoutMs: parsed.statementTimeoutMs }

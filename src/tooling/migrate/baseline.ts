@@ -26,10 +26,13 @@ import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { createSchemaIfMissing, ensureMigrationTables, enterCatalogSchema } from "./apply.js";
 import {
   grantMetaReaders,
-  headUpsertSql,
   ledgerExists,
   ledgerTables,
   otherMetaReaders,
+  declaredTablesOf,
+  readDeclaredTables,
+  recordHead,
+  writeDeclaredTables,
 } from "./ledger.js";
 import { driverLock, LOCK_COMMAND, lockDatabase, unlockDatabase } from "./database-lock.js";
 import { driverUrl } from "./driver-url.js";
@@ -52,6 +55,7 @@ import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 import { headTenancy, loadConfig } from "./project.js";
 import { baselineMark } from "./snapshot.js";
+import { omitNamesakes } from "./namesakes.js";
 import { writeTenancyRecord } from "./tenancy-record.js";
 
 /** One object present in the database and absent from the model. */
@@ -143,8 +147,15 @@ export async function runBaseline(
     if (existing !== undefined) {
       if (existing.migrationId === mark && existing.catalogHash === catalogHash) {
         const unmanaged = await listUnmanaged(url, model, namespace, config.roles);
-        if (flags.dryRun !== true && tenancy !== undefined) {
-          await writeTenancyRecord(recorder(connection), namespace, tenancy);
+        if (flags.dryRun !== true) {
+          await writeDeclaredTables(
+            recorder(connection),
+            ledgerTables(namespace).meta,
+            declaredTablesOf(head.catalog),
+          );
+          if (tenancy !== undefined) {
+            await writeTenancyRecord(recorder(connection), namespace, tenancy);
+          }
         }
         return {
           target: target.name,
@@ -201,7 +212,11 @@ export async function runBaseline(
         `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)`,
         [mark, catalogHash],
       );
-      await connection.execute(headUpsertSql(ledger.meta), [catalogHash, mark]);
+      await recordHead(recorder(connection), ledger.meta, {
+        catalogHash,
+        migrationId: mark,
+        tables: declaredTablesOf(head.catalog),
+      });
       if (tenancy !== undefined) {
         await writeTenancyRecord(recorder(connection), namespace, tenancy);
       }
@@ -308,7 +323,7 @@ export async function compareLive(
       runner,
       await sealStoredChecks(runner, await sealViews(runner, model, namespace)),
     );
-    const live = omitManagedObjects(
+    const found = omitNamesakes(
       await introspectNamespaces(
         runner,
         namespace,
@@ -316,7 +331,10 @@ export async function compareLive(
         liveIntrospectOptions(roles, model),
         outsideSchemas(model, namespace),
       ),
+      model,
+      await readDeclaredTables((text) => sql.unsafe(text), namespace),
     );
+    const live = omitManagedObjects(found.live);
     const modelKeys = new Set(authorOnServer.objects.map((object) => identityKey(object.identity)));
     const unmanagedObjects = live.objects.filter((object) => {
       const key = identityKey(object.identity);
@@ -342,16 +360,17 @@ export async function compareLive(
       schema: namespace,
       placed: true,
     });
-    const unmanaged = unmanagedObjects
-      .map((object) => ({
+    const unmanaged = [
+      ...found.left.map((name) => ({ kind: "table" as const, name: `table ${name}` })),
+      ...unmanagedObjects.map((object) => ({
         kind: object.kind,
         name: identityLabel(object.identity),
-      }))
-      .sort((left, right) =>
-        left.kind === right.kind
-          ? left.name.localeCompare(right.name)
-          : left.kind.localeCompare(right.kind),
-      );
+      })),
+    ].sort((left, right) =>
+      left.kind === right.kind
+        ? left.name.localeCompare(right.name)
+        : left.kind.localeCompare(right.kind),
+    );
     const planned =
       plan.steps.length === 0
         ? []
