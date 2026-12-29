@@ -18,6 +18,7 @@ import { qualifiedIdent, quoteLiteral } from "../dialects/pg/quote.js";
 import { parseKeep } from "../dialects/pg/watch-keep.js";
 import { markRel, pathLinks } from "../dialects/pg/watch-path.js";
 import type { Session } from "./client.js";
+import { ownPool } from "./tx.js";
 import type { FeedChange, FeedResync } from "./types.js";
 import {
   deliverBatch,
@@ -43,6 +44,8 @@ export type FeedDelivery = {
   readonly owner: object;
   readonly token: string | undefined;
   readonly stopped: () => boolean;
+  /** Whether a function of the caller has run in this pass. */
+  readonly ran: () => boolean;
   /** Ends the subscription: `run()` rejects with `reason`. */
   readonly end: (reason: OkmError) => void;
   /** Nothing announced this pass: it writes nothing when there is nothing to deliver. */
@@ -90,11 +93,57 @@ let nextPoolId = 1;
 /**
  * Delivers one feed pass, or returns when another process holds the name.
  *
+ * A pass that cannot start, and would not on the next try either, ends the subscription before
+ * the error leaves here: a refusal of the library, or a missing right on a feed table, with no
+ * function of the caller run yet. Anything else is tried again at the next wake.
+ *
  * @param input - Subscription, handler, and scope token
  * @returns False when this pass did not hold the name to the end, so the WAL gate must not
  *   skip the next one: a standby has to keep asking for the name
  */
 export async function deliverFeed(input: FeedDelivery): Promise<boolean> {
+  try {
+    return await feedPass(input);
+  } catch (error) {
+    const reason = input.ran() ? undefined : refusalOf(error, input);
+    if (reason === undefined) throw error;
+    input.end(reason);
+    throw reason;
+  }
+}
+
+/**
+ * The reason a pass that failed like this never starts, or `undefined` when a later one may.
+ *
+ * A library code is a refusal unless its category says it is passing: a lost connection, a
+ * timeout, or a lost reply. A database error that is not mapped yet is one of the feed's own
+ * statements, and only a missing right on a feed table ends it.
+ */
+function refusalOf(error: unknown, input: FeedDelivery): OkmError | undefined {
+  if (error instanceof OkmError) {
+    const passing = error.category === "transient" || error.kind === "outcome_unknown";
+    return error.code.startsWith("OKM") && !passing ? error : undefined;
+  }
+  const driver = error as { readonly sqlstate?: unknown; readonly message?: unknown } | null;
+  if (driver?.sqlstate !== "42501") return undefined;
+  const table = /\bokm_(changes|cursors|feed_floor|feed_leases)\b/.exec(
+    String(driver.message),
+  )?.[0];
+  if (table === undefined) return undefined;
+  return new OkmError(
+    "forbidden",
+    `watch feed ${input.table}/${input.call.name} cannot start: the connected role lacks a right on ${table}.`,
+    {
+      kind: "forbidden",
+      table,
+      sqlstate: "42501",
+      cause: error,
+      fix: { summary: `Run okm roles apply, which grants the app role its rights on ${table}.` },
+    },
+  );
+}
+
+async function feedPass(input: FeedDelivery): Promise<boolean> {
   const model = input.session.schema.model[input.table];
   const declared = model?.watch?.feed?.keep;
   if (declared === undefined) {
@@ -113,11 +162,12 @@ export async function deliverFeed(input: FeedDelivery): Promise<boolean> {
   const rel = model?.sql ?? input.table;
   const name = input.call.name;
   const feed = feedOf(model?.ns ?? "public");
-  const pool = input.session.pool;
-  const key = leaseKey(pool, rel, name);
+  const key = leaseKey(input.session.pool, rel, name);
   // Two subscriptions of one name on one pool: the second is a standby with no statement.
   const slot = leases.get(key);
   if (slot !== undefined && slot.owner !== input.owner) return false;
+  // Every statement of the pass on the feed's tables goes through this pool.
+  const pool = ownPool(input.session.pool, [], input.table);
   // A lease write moves the WAL, and every other floor run on the database would see it.
   if (input.floor && !(await pending(pool, feed, rel, name, input.token))) return true;
   const holder = slot?.holder ?? crypto.randomUUID();
@@ -176,7 +226,13 @@ export async function releaseFeed(
     return;
   }
   leases.delete(key);
-  await deleteLease(session.pool, feedOf(model?.ns ?? "public"), rel, name, slot.holder);
+  await deleteLease(
+    ownPool(session.pool, [], table),
+    feedOf(model?.ns ?? "public"),
+    rel,
+    name,
+    slot.holder,
+  );
 }
 
 /**
@@ -457,7 +513,7 @@ async function pass(
   keepMs: number,
 ): Promise<void> {
   if (input.stopped()) return;
-  const pool = input.session.pool;
+  const pool = ownPool(input.session.pool, [], input.table);
   const { rel, name } = held;
   const env: Env = {
     session: input.session,
@@ -552,7 +608,7 @@ async function deliver(
   const env = { session: input.session, table: input.table, end: input.end };
   if (!input.call.transactional) {
     if (!(await run({ ...env, client: undefined }))) return false;
-    return advance(input.session.pool, feed, held, from, to);
+    return advance(ownPool(input.session.pool, [], input.table), feed, held, from, to);
   }
   const { tx } = await (transactionModule ??= import("./transaction.js"));
   const refused = new Error("The feed lease is lost.");
@@ -560,7 +616,7 @@ async function deliver(
     return (await tx(input.session, [
       async (client: object) => {
         if (!(await run({ ...env, client }))) return false;
-        const pool = connectionPool(client, input.table);
+        const pool = ownPool(connectionPool(client, input.table), [], input.table);
         if (!(await advance(pool, feed, held, from, to))) throw refused;
         return true;
       },
@@ -796,7 +852,7 @@ function publish(row: Stored): FeedChange {
   };
 }
 
-function connectionPool(client: object, table: string): Pool {
+function connectionPool(client: object, table: string): DriverPool {
   const api = (client as Record<string, unknown>)[table];
   if (typeof api !== "object" || api === null) {
     throw new OkmError("OKM1121", `watch feed cannot find ${table} on the handler transaction.`, {
@@ -809,7 +865,7 @@ function connectionPool(client: object, table: string): Pool {
       kind: "invalid",
     });
   }
-  const session = lane[0] as { readonly pool?: Pool } | undefined;
+  const session = lane[0] as { readonly pool?: DriverPool } | undefined;
   if (session?.pool === undefined) {
     throw new OkmError("OKM1121", "watch feed cannot use the handler transaction.", {
       kind: "invalid",

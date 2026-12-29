@@ -128,6 +128,8 @@ create table "public"."plans" (
 
 `for()` takes the key type's value, a uuid string for a `uuid` key. `unscoped()` needs a reason, which `inspect()` records. Use it for a support tool or a migration script, not for request handling.
 
+Under [`rlsTenancy()`](#row-level-security) `unscoped()` writes less than the table says: it reads every tenant, writes `global()` tables, and writes no tenant table.
+
 ### Column tenancy [feature="tenancy.column"]
 
 `columnTenancy({ key, type })` adds one guarded column to every table that does not opt out and makes it part of the primary key, so a row id only has to be unique inside one tenant. Every call through `db.for(...)` adds the tenant filter to the statement. Use it when the application is the only door to the database: the filter lives in okmodel, so a client that bypasses okmodel is not stopped, and the migration emits no policies.
@@ -376,7 +378,15 @@ create policy "notes_tenant" on "public"."notes" as permissive for all using ("t
 create policy "notes_unscoped_select" on "public"."notes" as permissive for select using (( SELECT current_setting('app.unscoped'::text, true) AS current_setting) = 'on'::text);
 ```
 
-The migration creates two policies on `notes`: `notes_tenant` for the tenant set in the transaction setting `app.tenant`, and `notes_unscoped_select` for reads when `app.unscoped` is set. Every view is created `security_invoker` unless it is declared with `{ definer: reason }`. A view that exposes the key is read through those policies. `unscoped()` can read and cannot write. A key list and `via()` are refused.
+The migration creates two policies on `notes`: `notes_tenant` for the tenant set in the transaction setting `app.tenant`, and `notes_unscoped_select` for reads when `app.unscoped` is set. Every view is created `security_invoker` unless it is declared with `{ definer: reason }`. A view that exposes the key is read through those policies. A key list and `via()` are refused.
+
+On `unscoped()` the rules for a write are these, inside a `tx()` and outside:
+
+- A typed read reads every tenant.
+- A typed write to a `global()` table is allowed, as on the root client.
+- A typed write to a tenant table is [OKM1701](/docs/reference/errors#okm1701), and the message names the table. Nothing is sent. This holds when the tenant table is nested in a write to a global table, or reached by its `archive` cascade. A cascade that a foreign key runs in the database is not planned by the client, so it is not checked, as on the root client.
+- Raw text that writes is OKM1701 on every table, a global one too: the client cannot tell which tables it touches, and a policy makes an update of a tenant table change no rows without an error.
+- A [named watch](/docs/queries/watch#tenants) works. Its lease and cursor rows are written in the feed tables, which hold no tenant rows.
 
 A partitioned table keeps the policies on the parent. Its [children](/docs/schema/partitions#keys-grants-and-conflicts) carry no RLS, so a grant on a child exposes every tenant's rows in that child. Grant only on the parent.
 
@@ -664,7 +674,7 @@ These are thrown by `schema()`, before any connection.
 | [OKM1701](/docs/reference/errors#okm1701) | The root client reaches a tenant table, for example through an `include` from a global table. | `Table notes is tenant-scoped. Call for({ tenantId }).` |
 | [OKM1701](/docs/reference/errors#okm1701) | `for()` gets no key, or a value that is not the key type. | `for() needs { tenantId } as a uuid.` |
 | [OKM1210](/docs/reference/errors#okm1210) | `for()` gets a string that is not a uuid. | `uuid nope must be 8-4-4-4-12 hexadecimal digits, for example 01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d.` |
-| [OKM1701](/docs/reference/errors#okm1701) | A write through `unscoped()` under `rlsTenancy()`. | `unscoped() cannot write under row-level security.` |
+| [OKM1701](/docs/reference/errors#okm1701) | A write to a tenant table, or raw text that writes, through `unscoped()` under `rlsTenancy()`. | `unscoped() cannot write notes under row-level security: it is a tenant table.` / `unscoped() cannot write under row-level security.` |
 | [OKM1190](/docs/reference/errors#okm1190) | An insert names the key. | `Field notes.tenantId is the tenant key. The scope sets it. Input cannot.` |
 | [OKM1704](/docs/reference/errors#okm1704) | An update or a `where` names the key. | `Field notes.tenantId is the tenant key. An update cannot change it.` / `Field notes.tenantId is the tenant key. A filter cannot set it.` |
 | [OKM1705](/docs/reference/errors#okm1705) | A `via()` insert names a parent in another tenant. | `Insert on tasks did not find a parent in this tenant.` |

@@ -580,11 +580,16 @@ function openSubscription(
         if (parsed.feed !== undefined && table !== undefined) {
           counts.queries += 1;
           const { deliverFeed } = await (watchFeedModule ??= import("./watch-feed.js"));
+          let ran = false;
           const completed = await deliverFeed({
             floor: quiet,
             session,
             table,
-            call: countedCall(parsed.feed, handled),
+            call: countedCall(parsed.feed, (fn) => {
+              ran = true;
+              return handled(fn);
+            }),
+            ran: () => ran,
             owner: own,
             token,
             stopped: () => stopped,
@@ -603,7 +608,9 @@ function openSubscription(
         if (abandoned || error === UNDELIVERED) return;
         counts.errors += 1;
         stampSite(error, site);
-        if (error instanceof OkmError && (error.code === "OKM1101" || error.code === "OKM1121")) {
+        // A feed pass that ended the subscription itself still tells `onError`, once.
+        const ending = error instanceof OkmError && error !== fatal;
+        if (ending && (error.code === "OKM1101" || error.code === "OKM1121")) {
           fatal = error;
           void stop();
           return;

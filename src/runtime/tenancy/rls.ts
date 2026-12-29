@@ -42,6 +42,7 @@ import {
   sessionKeyFacts,
   sessionKeyJoin,
 } from "../session/key-guard.js";
+import { refuseClosed } from "./closed.js";
 import { columnTenancy } from "./index.js";
 import { RlsRoleError } from "./role-error.js";
 import { assertTenantKeyType, type TenantKeyType } from "./key-type.js";
@@ -435,8 +436,30 @@ function arm(ctx: SchemaHookCtx, key: string, state: RlsState): (() => Promise<v
     () => verify(inner),
     session.role,
     session.signer,
+    "unscoped" in session.scope ? (writes, feed) => vetUnscoped(state, writes, feed) : undefined,
   );
   return check;
+}
+
+/**
+ * What an `unscoped()` client may write past its text check: a `global()` table, and the feed of
+ * a table it may read. See decision:unscoped-under-rls-writes-the-feed-and-global-tables.
+ */
+function vetUnscoped(state: RlsState, writes: readonly string[], feed: string | undefined): void {
+  if (feed !== undefined && state.closed.has(feed)) refuseClosed(feed);
+  const table = writes.find((name) => state.tenant.has(name));
+  if (table === undefined) return;
+  throw new OkmError(
+    "OKM1701",
+    `unscoped() cannot write ${table} under row-level security: it is a tenant table.`,
+    {
+      table,
+      fix: {
+        summary:
+          "Cross-tenant writes belong to the migration role. Use for() to write as one tenant.",
+      },
+    },
+  );
 }
 
 function isSession(value: object | undefined): value is HookSession {

@@ -39,12 +39,21 @@ export function closedTables(): {
     },
     refuse(table, scope) {
       if (scope === undefined || !("unscoped" in scope) || !closed.has(table)) return;
-      refuseHatch(
-        `Table ${table} is declared unscoped: false, so unscoped() cannot read or write it.`,
-        "Use for({ ... }) to read this table as one tenant.",
-        { hatch: "unscoped" },
-        table,
-      );
+      refuseClosed(table);
     },
   };
+}
+
+/**
+ * The refusal of `unscoped()` on a table that is `unscoped: false`.
+ *
+ * @param table - Model name of the table
+ */
+export function refuseClosed(table: string): never {
+  refuseHatch(
+    `Table ${table} is declared unscoped: false, so unscoped() cannot read or write it.`,
+    "Use for({ ... }) to read this table as one tenant.",
+    { hatch: "unscoped" },
+    table,
+  );
 }

@@ -27,7 +27,7 @@ import {
 import { requireFilter } from "./predicate.js";
 import { stack } from "./preset-stack.js";
 import { runSafety, safetyInstalled } from "./safety-hook.js";
-import { expectCount, runWrite, settingNames, writeCall, type RunHost } from "./tx.js";
+import { expectCount, ownPool, runWrite, settingNames, writeCall, type RunHost } from "./tx.js";
 import { statementObserve, tenantFromScope, type PreparedWrite } from "./write.js";
 import type { QueryCarrier } from "./observe-types.js";
 
@@ -87,13 +87,15 @@ export async function executeArchive(
     scope,
     host.settings,
   );
+  const pool = ownPool(host.pool, prepared.writes);
+  const send = pool === host.pool ? host : { ...host, pool };
   const watching = host.o !== undefined || host.q !== undefined;
   if (host.q !== undefined && wantsQueryParams(host.q)) {
     const { rememberSecrets } = await (host.q as QueryCarrier)["~query"]();
     rememberSecrets(prepared.statements, host.schema, scope, input);
   }
   const observe = statementObserve(watching, prepared);
-  const results = await runWrite(host, prepared.statements, prepared.options, undefined, observe);
+  const results = await runWrite(send, prepared.statements, prepared.options, undefined, observe);
   const decode = (): { readonly count: number; readonly archiveId?: string } =>
     prepared.finish(results) as { readonly count: number; readonly archiveId?: string };
   if (host.q === undefined) return decode();
@@ -140,6 +142,7 @@ export function prepareArchive(
   return {
     statements: [{ text: planned.text, params: planned.params }],
     options: planned.call,
+    writes: [table, ...(schema.model[table]?.archive?.cascade ?? []).map((child) => child.table)],
     observe: {
       table,
       op,

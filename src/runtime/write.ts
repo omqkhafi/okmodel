@@ -50,6 +50,7 @@ import { stack } from "./preset-stack.js";
 import { refuseUndefined, requireFilter } from "./predicate.js";
 import { fieldSealed, sealingTrait, touchFields } from "./trait-read.js";
 import {
+  ownPool,
   expectCount,
   runWrite,
   settingNames,
@@ -111,6 +112,8 @@ export type WriteHost = RunHost & {
 export type PreparedWrite = {
   readonly statements: readonly Statement[];
   readonly options: ExecuteOptions | undefined;
+  /** Model names of the tables the statements change, a cascade included. */
+  readonly writes: readonly string[];
   /** Columns the statement returns, in order. Absent on a restore. */
   readonly outputs?: Outputs;
   /**
@@ -238,6 +241,8 @@ export async function executeWrite(
     const prepared = await prepareWrite(host, op, table, input, options, mods, scope);
     if (plan !== undefined) return prepared;
     if (prepared.statements.length === 0) return prepared.finish([]);
+    const pool = ownPool(host.pool, prepared.writes);
+    const send = pool === host.pool ? host : { ...host, pool };
     const meta = host.o !== undefined || host.q !== undefined;
     const querying = host.q !== undefined;
     if (querying && wantsQueryParams(host.q)) {
@@ -246,7 +251,7 @@ export async function executeWrite(
     }
     const observe = statementObserve(meta, prepared);
     const results = await runWrite(
-      host,
+      send,
       prepared.statements,
       host.n === undefined || host.tx !== undefined
         ? prepared.options
@@ -267,7 +272,7 @@ export async function executeWrite(
             withStatementReturning(prepared.observe as WriteObserveMeta, statement.text),
           )
         : undefined;
-    const extra = await runWrite(host, more, prepared.options, undefined, followObserve);
+    const extra = await runWrite(send, more, prepared.options, undefined, followObserve);
     return await finishQuery(host, querying, [results, extra], () =>
       prepared.finish(results.concat(extra)),
     );
@@ -350,6 +355,7 @@ async function prepareWrite(
     return {
       statements: shaped?.statements ?? planned.statements,
       options: writeCall(isRecord(options) ? options : {}, `${op}()`),
+      writes: [table],
       outputs: planned.outputs,
       observe,
       ...(shaped === undefined ? {} : { observeStatements: shaped.metas }),

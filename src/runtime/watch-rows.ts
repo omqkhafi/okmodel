@@ -14,7 +14,7 @@
  */
 
 import { OkmError } from "../contracts/error.js";
-import { tag } from "../dialects/pg/operators.js";
+import { libraryKey, tag } from "../dialects/pg/operators.js";
 import { runRead, type Session } from "./client.js";
 import type { FeedChange, FeedResync, FeedTenant } from "./types.js";
 
@@ -88,8 +88,10 @@ type Prepared = {
 type Shape = {
   /** The primary-key fields: what a key and a row are matched on. */
   readonly fields: readonly string[];
-  /** The fields a `where` may name. A scoped client leaves out the tenant key: the scope sets it. */
+  /** The fields a `where` names. A scoped client leaves out the tenant key: the scope sets it. */
   readonly seek: readonly string[];
+  /** The tenant key fields among `seek`. An unscoped client filters on them itself. */
+  readonly own: readonly string[];
   readonly times: ReadonlySet<string>;
   readonly max: number;
 };
@@ -205,7 +207,7 @@ export async function scanSnapshot(
   for (;;) {
     if (stop()) return false;
     const rows = (await read({
-      where: after === undefined ? call.where : withWhere(call.where, past(shape.seek, after)),
+      where: after === undefined ? call.where : withWhere(call.where, past(shape, after)),
       select: [...new Set([...shape.fields, ...tenants.select])],
       ...(tenants.include === undefined ? {} : { include: tenants.include }),
       orderBy: order,
@@ -406,7 +408,7 @@ async function readKeys(
         call.where,
         tag(
           "or",
-          chunk.map((wanted) => keyOf(shape.seek, wanted.key)),
+          chunk.map((wanted) => seekOf(shape, wanted.key)),
         ),
       ),
       ...(asked === undefined ? {} : { select: asked }),
@@ -440,17 +442,27 @@ function shapeOf(env: Env): Shape {
     if (/^(timestamp|date$)/.test(column.dataType)) times.add(column.field);
   }
   const scope = env.session.scope;
+  const scoped = scope !== undefined && !("unscoped" in scope);
   // A `via()` table has no tenant column: its `watch.tenant` names the path's end.
   const column = env.session.schema.tenancy?.isPath?.(env.table) !== true;
-  const tenant =
-    column && scope !== undefined && !("unscoped" in scope) ? (model?.watch?.tenant ?? []) : [];
+  const tenant = column ? (model?.watch?.tenant ?? []) : [];
   const fields = model?.primary ?? [];
   return {
     fields,
-    seek: fields.filter((field) => !tenant.includes(field)),
+    seek: scoped ? fields.filter((field) => !tenant.includes(field)) : fields,
+    own: scoped ? [] : fields.filter((field) => tenant.includes(field)),
     times,
     max: env.session.l?.max ?? CHUNK,
   };
+}
+
+/** The `where` that names one key. */
+function seekOf(shape: Shape, row: Row): Key {
+  const key: Record<string, unknown> = { ...keyOf(shape.seek, row) };
+  for (const field of shape.own) {
+    if (field in key) key[field] = libraryKey(tag("eq", key[field]));
+  }
+  return key;
 }
 
 function keyOf(fields: readonly string[], row: Row): Key {
@@ -460,13 +472,16 @@ function keyOf(fields: readonly string[], row: Row): Key {
 }
 
 /** The rows after `key` in primary-key order: `a > a0 or (a = a0 and b > b0) or ...`. */
-function past(fields: readonly string[], key: Key): unknown {
+function past(shape: Shape, key: Key): unknown {
   return tag(
     "or",
-    fields.map((field, at) => {
-      const branch: Record<string, unknown> = {};
-      for (const head of fields.slice(0, at)) branch[head] = key[head];
-      branch[field] = tag("gt", key[field]);
+    shape.seek.map((field, at) => {
+      const branch: Record<string, unknown> = seekOf(
+        { ...shape, seek: shape.seek.slice(0, at) },
+        key,
+      );
+      const after = tag("gt", key[field]);
+      branch[field] = shape.own.includes(field) ? libraryKey(after) : after;
       return branch;
     }),
   );

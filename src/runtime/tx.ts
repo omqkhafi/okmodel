@@ -76,6 +76,30 @@ export function settingNames(
   return names;
 }
 
+/** Set by `wrapPool` on an `unscoped()` pool under row-level security. */
+const OWN = Symbol.for("okmodel.pool.own");
+
+/** Checks what is written, and gives the pool that sends it. */
+export type OwnWrites = (writes: readonly string[], feed?: string) => DriverPool;
+
+/**
+ * The pool for a write the library built: a typed write, or a change feed's own rows.
+ *
+ * An `unscoped()` client under `rlsTenancy()` refuses a statement that writes by its text. These
+ * writes go past that check, after the tables they name are checked. Every other pool is returned
+ * as it is.
+ *
+ * @param pool - The client's pool
+ * @param writes - Model names of the tables a typed write changes. Empty for the feed's own tables
+ * @param feed - Model name of the table whose feed this is
+ * @returns The pool to send the write on
+ * @throws OkmError OKM1701 for a tenant table, OKM1703 for a feed of an `unscoped: false` table
+ */
+export function ownPool(pool: DriverPool, writes: readonly string[], feed?: string): DriverPool {
+  const own = (pool as { readonly [OWN]?: OwnWrites })[OWN];
+  return own === undefined ? pool : own(writes, feed);
+}
+
 /**
  * Runs write statements as one atomic unit.
  *

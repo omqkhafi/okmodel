@@ -25,7 +25,7 @@ import {
   type CallScope,
   type Indexed,
 } from "./plan.js";
-import { runWrite, type RunHost } from "./tx.js";
+import { ownPool, runWrite, type RunHost } from "./tx.js";
 import type { QueryCarrier } from "./observe-types.js";
 
 type Host = RunHost & {
@@ -164,6 +164,9 @@ export async function move(
   await host.connected;
   const table = indexes(host.schema).get(tableName);
   if (table === undefined) absentTable(host.schema, tableName);
+  // Checked before the rows are read: a refused move sends nothing.
+  const pool = ownPool(host.pool, [tableName]);
+  const send = pool === host.pool ? host : { ...host, pool };
   const group = groupField(table);
   if (!sortable(table)) {
     fail(
@@ -194,7 +197,7 @@ export async function move(
   const statements = withRowFilters(host.scope, view, () =>
     moveStatements(host.schema, table, key, id, anchor.id, moved, anchor.side, group),
   );
-  const results = await runWrite(host, statements, callOptions(host));
+  const results = await runWrite(send, statements, callOptions(host));
   const finish = (): { readonly position: number } => readMove(results, tableName, id, anchor.id);
   if (host.q === undefined) return finish();
   const { finishObserved } = await (host.q as QueryCarrier)["~query"]();
