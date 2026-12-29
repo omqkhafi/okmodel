@@ -7,6 +7,7 @@
  */
 
 import { catalog } from "../../contracts/catalog/build.js";
+import { structureOf } from "../../contracts/catalog/document.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import { identityKey, identityLabel } from "../../contracts/catalog/identity.js";
 import type {
@@ -323,7 +324,7 @@ export function snapshotDifference(left: Catalog, right: Catalog): string | unde
   const forward = diffSteps(provided, replayed);
   const backward = diffSteps(replayed, provided);
   const sql = forward[0] ?? backward[0];
-  const object = firstObject(provided, replayed);
+  const object = firstObject(structureOf(provided), structureOf(replayed));
   return sql === undefined ? object : `${object}\n${sql}`;
 }
 

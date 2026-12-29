@@ -236,9 +236,20 @@ export function catalogHash(source: Catalog): string {
   }
   const cached = serializedHash.get(source);
   if (cached !== undefined) return cached;
-  const hash = sha256(serializeCatalog(withoutUses(withoutSequenceOwners(source))));
+  const hash = sha256(serializeCatalog(structureOf(source)));
   serializedHash.set(source, hash);
   return hash;
+}
+
+/**
+ * The catalog without what orders a plan or records a link the schema does not declare: `uses`,
+ * and the owner of a sequence. The hash and every whole-catalog comparison read this one.
+ *
+ * @param source - Catalog document
+ * @returns `source` when it holds neither
+ */
+export function structureOf(source: Catalog): Catalog {
+  return withoutUses(withoutSequenceOwners(source));
 }
 
 /**

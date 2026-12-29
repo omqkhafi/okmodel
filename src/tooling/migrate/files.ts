@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { catalogHash, parseCatalog, startupCatalog } from "../../contracts/catalog/document.js";
+import { catalogHash, parseCatalog, startupHash } from "../../contracts/catalog/document.js";
 import { OkmError } from "../../contracts/error.js";
 import { declaredTablesOf, type DeclaredTables } from "./ledger.js";
 import { parsePlan, type MigrationPlan, type PlanStep } from "./plan.js";
@@ -19,8 +19,8 @@ export type StoredMigration = {
   /**
    * The hash written before D208, which counted roles and grants.
    *
-   * Set only when the catalog has them. Apply moves a stored copy of it to
-   * {@link StoredMigration.catalogHash}.
+   * Set only when it is another hash than {@link StoredMigration.catalogHash}. Apply moves a
+   * stored copy of it to that one, which is a history repair.
    */
   readonly legacyHash?: string;
   /** The tables the snapshot declares, recorded when the migration finishes. */
@@ -55,14 +55,17 @@ export function loadMigrations(directory: string): readonly StoredMigration[] {
     const plan = readMigrationPlan(join(directory, file));
     const stored = parseCatalog(readFileSync(catalogPath, "utf8"));
     const steps = plan.steps.length === 0 ? [CATALOG_ONLY_STEP] : plan.steps;
-    const startup = startupCatalog(stored);
-    const hash = catalogHash(startup);
+    const hash = startupHash(stored);
+    // The two catalogs can be two objects with one hash: `uses` is in neither hash.
+    const legacyHash = catalogHash(stored);
     const tables = declaredTablesOf(stored);
-    migrations.push(
-      startup === stored
-        ? { id, catalogHash: hash, tables, steps }
-        : { id, catalogHash: hash, legacyHash: catalogHash(stored), tables, steps },
-    );
+    migrations.push({
+      id,
+      catalogHash: hash,
+      ...(legacyHash === hash ? {} : { legacyHash }),
+      tables,
+      steps,
+    });
   }
   return migrations;
 }
@@ -176,7 +179,7 @@ export function snapshotByHash(
   for (const file of readdirSync(directory)) {
     if (!file.endsWith(".catalog.json")) continue;
     const stored = parseCatalog(readFileSync(join(directory, file), "utf8"));
-    if (catalogHash(startupCatalog(stored)) === hash || catalogHash(stored) === hash) return stored;
+    if (startupHash(stored) === hash || catalogHash(stored) === hash) return stored;
   }
   return undefined;
 }

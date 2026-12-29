@@ -3,15 +3,21 @@
  */
 
 import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { catalog } from "../src/contracts/catalog/build.js";
-import { catalogHash } from "../src/contracts/catalog/document.js";
+import { catalogHash, serializeCatalog, startupHash } from "../src/contracts/catalog/document.js";
 import type { Catalog, CatalogObject } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
 import { schema, sql, t, table } from "../src/dialects/pg/index.js";
 import { view } from "../src/dialects/pg/view/index.js";
-import { planMigration } from "../src/tooling/migrate/plan.js";
+import { catalogsEqual } from "../src/tooling/migrate/equal.js";
+import { loadMigrations, type StoredMigration } from "../src/tooling/migrate/files.js";
+import { formatPlan, planMigration } from "../src/tooling/migrate/plan.js";
+import { snapshotDifference } from "../src/tooling/migrate/snapshot.js";
 import { built, CASES, CIRCLE } from "./call-order-programs.js";
 
 function plan(before: Catalog, after: Catalog): string {
@@ -65,14 +71,65 @@ test("a circle that cannot be split is refused and names both objects", async ()
   expect(error.message).toContain("function near");
 });
 
-test("the links are not part of the catalog hash", async () => {
-  const linked: Catalog = (await built(CASES["a default"]!.source)).catalog;
-  expect(linked.objects.some((object) => object.uses !== undefined)).toBe(true);
-  const objects = linked.objects.map((object): CatalogObject => {
+/** The catalog without its links, which 0.12.4 did not record. */
+function withoutLinks(source: Catalog): Catalog {
+  const objects = source.objects.map((object): CatalogObject => {
     const { uses: _uses, ...rest } = object;
     return rest as CatalogObject;
   });
-  expect(catalogHash({ version: linked.version, objects })).toBe(catalogHash(linked));
+  return { version: source.version, objects };
+}
+
+/** What `apply` reads from a folder that holds one migration with this snapshot. */
+function loaded(snapshot: Catalog): StoredMigration {
+  const directory = mkdtempSync(join(tmpdir(), "okm-links-"));
+  try {
+    const steps = planMigration({ before: EMPTY, after: snapshot, name: "a" });
+    writeFileSync(join(directory, "0001_a.sql"), formatPlan(steps));
+    writeFileSync(join(directory, "0001_a.catalog.json"), serializeCatalog(snapshot));
+    return loadMigrations(directory)[0]!;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test("the links alone are not a difference, in a hash or in a comparison", async () => {
+  const linked: Catalog = (await built(CASES["a default"]!.source)).catalog;
+  expect(linked.objects.some((object) => object.uses !== undefined)).toBe(true);
+  const bare = withoutLinks(linked);
+  expect(catalogHash(bare)).toBe(catalogHash(linked));
+  expect(startupHash(bare)).toBe(startupHash(linked));
+  expect(catalogsEqual(bare, linked)).toBe(true);
+  expect(snapshotDifference(bare, linked)).toBeUndefined();
+});
+
+test("a real difference is named, not an object that differs in its links", async () => {
+  const linked: Catalog = (await built(CASES["a default"]!.source)).catalog;
+  const bare = withoutLinks(linked);
+  // The table comes after the column that holds the link.
+  const objects = bare.objects
+    .toSorted((a, b) => Number(a.kind === "table") - Number(b.kind === "table"))
+    .map((object) => (object.kind === "table" ? { ...object, comment: "changed" } : object));
+  const difference = snapshotDifference({ version: bare.version, objects }, linked);
+  expect(difference).toStartWith("table ");
+});
+
+test("a snapshot has a hash to repair only when the two hashes differ", async () => {
+  const linked: Catalog = (await built(CASES["a default"]!.source)).catalog;
+  expect(loaded(linked).legacyHash).toBeUndefined();
+  expect(loaded(linked).catalogHash).toBe(loaded(withoutLinks(linked)).catalogHash);
+
+  // An external table is hashed as managed at startup, and was not before D208.
+  const external = {
+    version: linked.version,
+    objects: linked.objects.map((object) =>
+      object.kind === "function" ? object : { ...object, owner: "external" as const },
+    ),
+  };
+  const migration = loaded(external);
+  expect(migration.catalogHash).toBe(catalogHash(linked));
+  expect(migration.legacyHash).toBe(catalogHash(external));
+  expect(migration.legacyHash).not.toBe(migration.catalogHash);
 });
 
 test("a function nothing uses stays after the tables", async () => {
