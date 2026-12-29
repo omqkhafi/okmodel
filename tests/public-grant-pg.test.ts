@@ -368,6 +368,15 @@ postgresTest(
           )
         ).stderr,
       ).toContain('grants a privilege on function "public"."up"(text) to PUBLIC');
+      // PostgreSQL reads the quoted name as PUBLIC too.
+      const quoted = await applyHandWritten(
+        project,
+        "opened_quoted",
+        'grant execute on function "public"."up"(text) to "public"',
+      );
+      expect(quoted.code).not.toBe(0);
+      expect(quoted.stderr).toContain("OKM1850");
+      await expectClosed(project);
       expect(
         (
           await applyHandWritten(

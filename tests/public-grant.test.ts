@@ -129,6 +129,82 @@ test("a default privilege may take EXECUTE from PUBLIC, and may not give it", ()
   );
 });
 
+test.each([
+  ["quoted", 'grant select on t to "public"'],
+  ["quoted, no space", 'grant select on "t"to"public"'],
+  ["upper case", "GRANT SELECT ON t TO PUBLIC"],
+  ["last in a list", "grant select on t to app, public"],
+  ["first in a list, quoted", 'grant select on t to "public", app with grant option'],
+  ["between two roles", 'grant select on t to "a, b", "public" , app'],
+  ["after group", "grant select on t to group public"],
+  ["after group in a list", 'grant select on t to group app, group "public"'],
+  ["after a comment", 'grant select on t to /* all */ "public"'],
+  ["on a schema named public", 'grant usage on schema public to "public"'],
+  ["as a default privilege", 'alter default privileges grant select on tables to "public"'],
+  [
+    "as a default privilege of a role",
+    'alter default privileges for role "o" in schema "public" grant select on tables to app, "public"',
+  ],
+  ["inside create schema", 'create schema s create table t (id int) grant select on t to "public"'],
+  ["in a second statement", 'select 1; grant select on t to "public"'],
+  ["in a do block", 'do $$ begin if true then grant select on t to "public"; end if; end $$'],
+  [
+    "in a string a do block runs",
+    "do $$ begin execute 'grant select on ' || 't' || ' to public'; end $$",
+  ],
+])("a grant to PUBLIC is OKM1850: %s", (_, statement) => {
+  expect(last(statement)).toMatch(/^This statement grants a privilege on .+ to PUBLIC\./);
+});
+
+test.each([
+  ["quoted", 'revoke select on t from "public"'],
+  ["in a list", "revoke select on t from app, public"],
+  ["after group", 'revoke select on t from group "public" cascade'],
+  ["the grant option", 'revoke grant option for select on t from "public"'],
+])("a revoke from PUBLIC is OKM1850: %s", (_, statement) => {
+  expect(last(statement)).toBe(
+    "This statement revokes a privilege on t from PUBLIC. It needs --allow-protected.",
+  );
+});
+
+test.each([
+  ["a role named PUBLIC in quotes", 'grant select on t to "PUBLIC"'],
+  ["a revoke from that role", 'revoke select on t from "PUBLIC"'],
+  ["a longer role name", 'grant select on t to public_reader, "public reader"'],
+  ["a schema named public", "grant usage on schema public to app"],
+  ["a table in it", 'grant select on "public"."t" to app'],
+  ["a revoke on a table in it", 'revoke select on "public"."t" from app'],
+  ["a table named public", "grant select on public to app"],
+  ["a name that holds the words", 'grant select on "x to public" to app'],
+  ["a line comment", "grant select on t to app -- not to public"],
+  ["a block comment", "grant select on t to app /* , public */"],
+  ["a string", "comment on table t is 'grant select on t to public'"],
+  ["a string beside a grant", "grant select on t to app; select 'to public'"],
+  ["a query on the schema", 'grant select on t to app; select * from public.t, "public"."u"'],
+  [
+    "a default privilege in it",
+    "alter default privileges in schema public grant select on tables to app",
+  ],
+])("%s is no change to PUBLIC", (_, statement) => {
+  expect(last(statement)).toBeUndefined();
+});
+
+test('a revoke from "public" follows the rule of the bare word', () => {
+  const quoted = (statement: string): string => statement.replace(/public$/, '"public"');
+  expect(last('create table "public"."okm_ctr_doc_no" (id int)', quoted(REVOKE))).toBeUndefined();
+  expect(last(quoted(REVOKE))).toContain("revokes a privilege on");
+  expect(last(create("public.up", ""), quoted(revoke("public.up", "")))).toBeUndefined();
+  expect(last(create("public.up", ""), quoted(revoke("public.old", "")))).toContain(
+    "revokes a privilege on function public.old() from PUBLIC",
+  );
+  expect(
+    last('alter default privileges revoke execute on functions from "public"'),
+  ).toBeUndefined();
+  expect(last(create("public.up", ""), `${revoke("public.up", "")}, app`)).toContain(
+    "revokes a privilege on",
+  );
+});
+
 test("--allow-protected passes any PUBLIC statement", () => {
   expect(refused(() => assertPublicGrant(REVOKE, true))).toBeUndefined();
 });
