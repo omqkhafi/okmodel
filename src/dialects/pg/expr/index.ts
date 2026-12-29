@@ -11,6 +11,11 @@
  * or `setting()` is then a compile error. Comparisons are the `where`
  * operators (`eq`, `lt`, `between`, `or`, `not`), and a column operand
  * compares one column with another: `{ a: lt(col("b")) }`.
+ *
+ * A helper that reads a value of the row also takes the column handle of a
+ * table callback, such as `c.title`, which follows a rename where `col()` names
+ * the SQL column. A handle does not know its TypeScript type, so it counts as
+ * immutable, not null, and fitting any type. Postgres judges the column.
  */
 
 import type { TextSearchLanguage } from "../operators.js";
@@ -20,7 +25,7 @@ import { callMark } from "../fn/call-mark.js";
 import { isColumnHandle } from "../handles.js";
 import type { ColumnHandle } from "../table.js";
 import { arrayElement } from "../quote.js";
-import { EXPR, EXPR_AS, EXPR_PRINT, isExpr, nodeOf } from "./brand.js";
+import { EXPR, EXPR_AS, EXPR_PRINT, isExpr } from "./brand.js";
 import type { Node } from "./node.js";
 import { printNode } from "./print.js";
 
@@ -67,7 +72,7 @@ export type StableExpr<T = unknown, N extends boolean = boolean> = Expr<
   "immutable" | "stable"
 >;
 
-type Operand = Expr | string | number | bigint | boolean | null;
+type Operand = Expr | ColumnHandle | string | number | bigint | boolean | null;
 /** A column handle. `name` is the SQL name. */
 type Named = { readonly name: string };
 
@@ -234,15 +239,15 @@ export function col<T = unknown, N extends boolean = false>(name: string): Expr<
  * Prints `(expr)."name"`. Indexes, checks, and generated columns use this.
  * `db.*` names the same field as `"home.city"`.
  *
- * @param expr - Composite expression, usually a column
+ * @param expr - Composite expression, usually a column, or its handle
  * @param name - Field name
  * @returns An immutable expression of the field
  */
 export function field<T = unknown, N extends boolean = boolean>(
-  expr: Expr<unknown, N, "immutable">,
+  expr: Expr<unknown, N, "immutable"> | ColumnHandle,
   name: string,
 ): Expr<T, N, "immutable"> {
-  return make({ k: "field", e: expr[EXPR], name });
+  return make({ k: "field", e: lift(expr), name });
 }
 
 function binary(op: "+" | "-" | "*" | "/" | "%", a: unknown, b: unknown): Expr {
@@ -324,17 +329,18 @@ export function mod<const A extends Num, const B extends Num>(
 /** Reads the parts of `and()` or `or()`: a non-empty array of where objects and boolean expressions. */
 function partsOf(
   name: "and" | "or",
-  parts: readonly (Cond | Expr<boolean>)[],
+  parts: readonly (Cond | Expr<boolean> | ColumnHandle)[],
 ): readonly (Cond | Node)[] {
   const fix = `Pass an array with at least one part: ${name}([a, b]).`;
   if (!Array.isArray(parts) || parts.length === 0) {
     refuseValue(`${name}()`, "its parts", parts, fix);
   }
-  return parts.map((part) => (isExpr(part) ? part[EXPR] : part));
+  return parts.map((part) => (isExpr(part) || isNamed(part) ? lift(part) : part));
 }
 
 /**
- * Every part holds. A part is a where object or a boolean expression.
+ * Every part holds. A part is a where object, a boolean expression, or the
+ * handle of a boolean column.
  *
  * Operands inside a where object are not tracked by the type, so Postgres is
  * the judge of those (see `checkScratch`).
@@ -342,10 +348,10 @@ function partsOf(
  * `okmodel/pg` also exports an `and` operator for where objects. This one is
  * `okmodel/expr`'s and takes boolean expressions too.
  *
- * @param parts - Where objects and boolean expressions. At least one
+ * @param parts - Where objects, boolean expressions, and boolean column handles. At least one
  * @returns A boolean expression
  */
-export function and<const P extends readonly (Cond | Expr<boolean>)[]>(
+export function and<const P extends readonly (Cond | Expr<boolean> | ColumnHandle)[]>(
   parts: P,
 ): Expr<boolean, false, Worst<VolOf<P[number]>>> {
   return make({ k: "and", parts: partsOf("and", parts) });
@@ -360,10 +366,10 @@ export function and<const P extends readonly (Cond | Expr<boolean>)[]>(
  * hold an expression member; this one can, so use it in a policy `using` or
  * `check`, an index predicate, or a generated column.
  *
- * @param parts - Where objects and boolean expressions. At least one
+ * @param parts - Where objects, boolean expressions, and boolean column handles. At least one
  * @returns A boolean expression
  */
-export function or<const P extends readonly (Cond | Expr<boolean>)[]>(
+export function or<const P extends readonly (Cond | Expr<boolean> | ColumnHandle)[]>(
   parts: P,
 ): Expr<boolean, false, Worst<VolOf<P[number]>>> {
   return make({ k: "or", parts: partsOf("or", parts) });
@@ -506,13 +512,14 @@ export function isEmpty(): never {
 /**
  * `range_agg`. An aggregate, so it is not immutable and cannot sit in an exclusion.
  *
- * `col("during")` is accepted. The column still has to be a range in SQL.
+ * `col("during")` and a column handle are accepted. The column still has to be a
+ * range in SQL.
  *
- * @param value - Range column or expression
+ * @param value - Range column handle or expression
  * @returns The aggregate expression
  */
 export function rangeAgg(
-  value: Expr<unknown, boolean, Volatility>,
+  value: Expr<unknown, boolean, Volatility> | ColumnHandle,
 ): Expr<unknown, boolean, "volatile"> {
   return make({ k: "fn", name: "range_agg", args: [lift(value)] }) as Expr<
     unknown,
@@ -580,18 +587,18 @@ export function toTsvector(
  *
  * The weight is a constant `A`, `B`, `C`, or `D`, so the call is immutable.
  *
- * @param value - A tsvector expression
+ * @param value - A tsvector expression or column handle
  * @param weight - Weight letter
  * @returns The weighted vector
  */
 export function setweight(
-  value: Expr<unknown, boolean, Volatility> | Expr<string, boolean, Volatility>,
+  value: Expr<unknown, boolean, Volatility> | ColumnHandle,
   weight: "A" | "B" | "C" | "D",
 ): Expr<string, boolean, "immutable"> {
   return make({
     k: "fn",
     name: "setweight",
-    args: [nodeOf(value), { k: "lit", v: weight }],
+    args: [lift(value), { k: "lit", v: weight }],
   }) as Expr<string, boolean, "immutable">;
 }
 
@@ -628,7 +635,7 @@ export function coalesce<const A extends Operand, const B extends Operand>(
 /**
  * Null when the operands are equal, otherwise `a`.
  *
- * The result can be null.
+ * The result can be null. When `a` is a column handle, the type is `b`'s.
  *
  * @param a - Value to keep
  * @param b - Value that clears `a` when they are equal
@@ -637,7 +644,7 @@ export function coalesce<const A extends Operand, const B extends Operand>(
 export function nullif<const A extends Operand, const B extends Operand>(
   a: A,
   b: B,
-): Expr<TypeOf<A>, true, Worst<VolOf<A> | VolOf<B>>> {
+): Expr<A extends ColumnHandle ? TypeOf<B> : TypeOf<A>, true, Worst<VolOf<A> | VolOf<B>>> {
   return make({ k: "fn", name: "nullif", args: [lift(a), lift(b)] });
 }
 
@@ -670,30 +677,37 @@ export function cast<const A extends Operand, const To extends CastTo>(
 /**
  * `jsonb ->> 'key'`: one key of a jsonb document as text. Null when the key is missing.
  *
- * @param value - A jsonb operand
+ * @param value - A jsonb expression or column handle
  * @param key - Key name
  * @returns A nullable text expression
  */
-export function jsonText<const A extends Expr>(
+export function jsonText<const A extends Expr | ColumnHandle>(
   value: A,
   key: string,
 ): Expr<string, true, Worst<VolOf<A>>> {
   return make({ k: "json", e: lift(value), key });
 }
 
-type ExtractVol<A> = TypeOf<A> extends Timestamptz ? "stable" : never;
+/** `never` is the type of a handle, or of an expression built from handles only. */
+type ExtractVol<A> = [TypeOf<A>] extends [never]
+  ? never
+  : TypeOf<A> extends Timestamptz
+    ? "stable"
+    : never;
 
 /**
  * `extract(field from e)`.
  *
  * Reading a part of a `timestamptz` depends on the session time zone, so it is
- * stable. On a `timestamp` or a `date` it is immutable.
+ * stable. On a `timestamp` or a `date` it is immutable. A column handle counts
+ * as immutable, and Postgres refuses a generated column or an index on a part
+ * of a `timestamptz`.
  *
  * @param field - Part to read
- * @param value - A timestamp or date operand
+ * @param value - A timestamp or date expression, or a column handle
  * @returns A numeric expression
  */
-export function extract<const A extends Expr<TimeLike, boolean, Volatility>>(
+export function extract<const A extends Expr<TimeLike, boolean, Volatility> | ColumnHandle>(
   field: ExtractField,
   value: A,
 ): Expr<number, NullOf<A>, Worst<VolOf<A> | ExtractVol<A>>> {
@@ -708,11 +722,11 @@ export function extract<const A extends Expr<TimeLike, boolean, Volatility>>(
 /**
  * `e AT TIME ZONE 'zone'`: the wall-clock time in a fixed zone. Immutable.
  *
- * @param value - A `timestamptz` operand
+ * @param value - A `timestamptz` expression or column handle
  * @param zone - A zone name such as `UTC`, fixed in the expression
  * @returns A `timestamp` expression
  */
-export function atTimeZone<const A extends Expr<Timestamptz, boolean, Volatility>>(
+export function atTimeZone<const A extends Expr<Timestamptz, boolean, Volatility> | ColumnHandle>(
   value: A,
   zone: string,
 ): Expr<Timestamp, NullOf<A>, Worst<VolOf<A>>> {
@@ -724,8 +738,6 @@ export function atTimeZone<const A extends Expr<Timestamptz, boolean, Volatility
   return make({ k: "tz", e: lift(value), zone });
 }
 
-type Arm = Expr | string | number | bigint | boolean | null;
-
 /**
  * `case when <where> then <value> ... else <otherwise> end`.
  *
@@ -733,7 +745,10 @@ type Arm = Expr | string | number | bigint | boolean | null;
  * @param otherwise - Value when no branch matches
  * @returns A typed expression. It is null-able when any arm is
  */
-export function caseWhen<const B extends readonly (readonly [Cond, Arm])[], const E extends Arm>(
+export function caseWhen<
+  const B extends readonly (readonly [Cond, Operand])[],
+  const E extends Operand,
+>(
   branches: B,
   otherwise: E,
 ): Expr<
@@ -888,13 +903,13 @@ function arrayType(builder: unknown): string | undefined {
  * {@link call} with an array result builder print the cast outside the
  * subselect, which is the form PostgreSQL accepts.
  *
- * @param list - The array
+ * @param list - The array, or the handle of an array column
  * @param value - The element
  * @returns The comparison
  */
 export function includes<
-  const L extends Expr<readonly (string | null)[], boolean, Volatility>,
-  const V extends Expr<string, boolean, Volatility> | string,
+  const L extends Expr<readonly (string | null)[], boolean, Volatility> | ColumnHandle,
+  const V extends Expr<string, boolean, Volatility> | ColumnHandle | string,
 >(list: L, value: V): Expr<boolean, Any<NullOf<L> | NullOf<V>>, Worst<VolOf<L> | VolOf<V>>> {
   let node = lift(list);
   if (node.k === "call") {
