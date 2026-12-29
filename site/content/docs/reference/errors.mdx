@@ -461,7 +461,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1847" />[`OKM1847`](#okm1847) | `invalid` | A step holds a lock that blocks readers and writers while it runs, or rewrites the table, and the table has more than 100,000 estimated rows. | `docs/errors/OKM1847.md` |
 | <a id="okm1848" />[`OKM1848`](#okm1848) | `invalid` | Postgres refused a statement or expression in a scratch database. | `docs/errors/OKM1848.md` |
 | <a id="okm1849" />[`OKM1849`](#okm1849) | `timeout` | A tx() callback made no database call for longer than timeouts.idleInTransaction, so the transaction was rolled back. The callback was waiting on something that is not the database. | `docs/errors/OKM1849.md` |
-| <a id="okm1850" />[`OKM1850`](#okm1850) | `forbidden` | The operation is blocked on a protected target. | `docs/errors/OKM1850.md` |
+| <a id="okm1850" />[`OKM1850`](#okm1850) | `forbidden` | The operation is blocked on a protected target, or a statement changes what PUBLIC holds. | `docs/errors/OKM1850.md` |
 | <a id="okm1851" />[`OKM1851`](#okm1851) | `forbidden` | Provisioning was asked to fill a target that already has objects. | `docs/errors/OKM1851.md` |
 | <a id="okm1852" />[`OKM1852`](#okm1852) | `invalid` | Targets that resolve to the same database disagree about protection, or tenants of one schema-per-tenant database do. | `docs/errors/OKM1852.md` |
 | <a id="okm1853" />[`OKM1853`](#okm1853) | `invalid` | Several targets are configured and the command was not given --target. | `docs/errors/OKM1853.md` |

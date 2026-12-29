@@ -1224,8 +1224,9 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
   {
     code: "OKM1850",
     title: "Protected target",
-    summary: "The operation is blocked on a protected target.",
-    fix: "Use a read-only command or an expand migration.",
+    summary:
+      "The operation is blocked on a protected target, or a statement changes what PUBLIC holds.",
+    fix: "Use a read-only command or an expand migration. Remove a grant to PUBLIC, or a revoke from PUBLIC on an object the migration does not make.",
     escapeHatches: [hatch("OKM1850", "--allow-protected")],
   },
   {

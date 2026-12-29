@@ -160,6 +160,8 @@ export type ApplyUnit = {
   readonly tables?: DeclaredTables;
   readonly transactional: boolean;
   readonly steps: readonly IndexedStep[];
+  /** Every step of the migration, including the ones already applied. */
+  readonly migrationSteps: readonly IndexedStep[];
 };
 
 /** What {@link applyTarget} needs. The URL is resolved by the caller. */
@@ -377,12 +379,10 @@ export function applyUnits(
   migration: StoredMigration,
   done: ReadonlySet<string>,
 ): readonly ApplyUnit[] {
-  const pending: IndexedStep[] = [];
-  for (let index = 0; index < migration.steps.length; index += 1) {
-    if (done.has(`${migration.id}:${String(index)}`)) continue;
-    const step = migration.steps[index];
-    if (step !== undefined) pending.push({ index, step });
-  }
+  const migrationSteps = migration.steps.map((step, index) => ({ index, step }));
+  const pending = migrationSteps.filter(
+    (item) => !done.has(`${migration.id}:${String(item.index)}`),
+  );
   const units: ApplyUnit[] = [];
   let batch: IndexedStep[] = [];
   const tables = migration.tables === undefined ? {} : { tables: migration.tables };
@@ -396,6 +396,7 @@ export function applyUnits(
       finishes: last !== undefined && last.index === migration.steps.length - 1,
       transactional: true,
       steps: batch,
+      migrationSteps,
     });
     batch = [];
   };
@@ -416,6 +417,7 @@ export function applyUnits(
       finishes: item.index === migration.steps.length - 1,
       transactional: false,
       steps: [item],
+      migrationSteps,
     });
   }
   flush();
