@@ -56,7 +56,7 @@ import { assertSnapshots } from "./export.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
 import { configDuration } from "./config.js";
 import { loadBuiltSchema, loadConfig, projectHead } from "./project.js";
-import { loadHeadSnapshot, loadMigrations } from "./files.js";
+import { loadHeadSnapshot, loadMigrations, snapshotByHash } from "./files.js";
 import { readReference, referenceInserts, type ReferenceTable } from "./reference.js";
 import { expandProvisioned, installSnapshot, provisionMark } from "./snapshot.js";
 import { omitRetired, readRetired } from "./retired.js";
@@ -78,6 +78,11 @@ import {
   ledgerExists,
   ledgerTables,
   otherMetaReaders,
+  declaredTablesOf,
+  readDeclaredTables,
+  recordHead,
+  writeDeclaredTables,
+  type DeclaredTables,
 } from "./ledger.js";
 import {
   readUnpulled,
@@ -128,13 +133,8 @@ import postgres from "postgres";
 import { refuseGeneratedRows } from "./generated-probe.js";
 import { refuseBlocking, weightedSteps } from "./weight.js";
 import { syncSessionKeys, type SessionKeyRow } from "./session-keys.js";
-import { namesakeNotice, omitNamesakes } from "./namesakes.js";
-import {
-  headTenancyRecord,
-  readDeclaredTables,
-  writeTenancyRecord,
-  type TenancyRecord,
-} from "./tenancy-record.js";
+import { namesakeNotice, omitNamesakes, refuseUnprovenMoves } from "./namesakes.js";
+import { headTenancyRecord, writeTenancyRecord, type TenancyRecord } from "./tenancy-record.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
 let partitionMaintainModule: Promise<typeof import("./partition-maintain.js")> | undefined;
@@ -154,6 +154,8 @@ export type ApplyUnit = {
   readonly catalogHash: string;
   /** True when this unit is the last step of its migration. */
   readonly finishes: boolean;
+  /** The tables the migration's snapshot declares, recorded when it finishes. */
+  readonly tables?: DeclaredTables;
   readonly transactional: boolean;
   readonly steps: readonly IndexedStep[];
 };
@@ -381,12 +383,14 @@ export function applyUnits(
   }
   const units: ApplyUnit[] = [];
   let batch: IndexedStep[] = [];
+  const tables = migration.tables === undefined ? {} : { tables: migration.tables };
   const flush = (): void => {
     if (batch.length === 0) return;
     const last = batch.at(-1);
     units.push({
       migrationId: migration.id,
       catalogHash: migration.catalogHash,
+      ...tables,
       finishes: last !== undefined && last.index === migration.steps.length - 1,
       transactional: true,
       steps: batch,
@@ -406,6 +410,7 @@ export function applyUnits(
     units.push({
       migrationId: migration.id,
       catalogHash: migration.catalogHash,
+      ...tables,
       finishes: item.index === migration.steps.length - 1,
       transactional: false,
       steps: [item],
@@ -859,6 +864,8 @@ export async function pushProjectResult(
     commentAuthority: head.previous,
     renames: head.renames,
     tenancy: head.tenancy,
+    headSnapshot: (hash) => snapshotByHash(joinMigrations(cwd, config.migrations), hash),
+    allowTableMove: flags.allowTableMove === true,
     ...(head.sessionKeys !== undefined ? { sessionKeys: head.sessionKeys } : {}),
     catalogHash,
     ...(config.roles !== undefined
@@ -925,6 +932,10 @@ type PushRequest = {
   readonly dryRun?: boolean;
   /** The tenancy to record in `okm_meta` when the push succeeds, for `okm pull`. */
   readonly tenancy?: TenancyRecord;
+  /** The snapshot with the ledger's head hash, for a ledger with no record of its tables. */
+  readonly headSnapshot: (catalogHash: string) => Catalog | undefined;
+  /** When true, a table nothing shows okm declared is moved. */
+  readonly allowTableMove?: boolean;
   /** Keys of a signed session, as on {@link ApplyRequest}. Unset for a schema that is not signed. */
   readonly sessionKeys?: readonly SessionKeyRow[];
 };
@@ -1044,9 +1055,14 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       const namesakeFree = omitNamesakes(
         found,
         sealed,
-        await readDeclaredTables((text) => sql.unsafe(text), concreteSchema(request)),
+        await readDeclaredTables(
+          (text) => sql.unsafe(text),
+          concreteSchema(request),
+          request.headSnapshot,
+        ),
         request.renames,
       );
+      if (request.allowTableMove !== true) refuseUnprovenMoves(namesakeFree.unproven);
       namesakes = namesakeFree.left;
       const { live: read, author } = omitRetired(
         await sealStoredChecks(runner, namesakeFree.live),
@@ -1098,6 +1114,11 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       if (dryRun) return { target: request.target, applied: [], planned: [], notes };
       await insertReference(connection, request.reference, request);
       await recordTenancy(connection, schema, request.tenancy);
+      await writeDeclaredTables(
+        (sql, params) => connection.execute(sql, [...params]),
+        ledgerTables(concreteSchema(request)).meta,
+        declaredTablesOf(request.after),
+      );
       const stamped = await restampHeadHash(
         connection,
         request,
@@ -1121,6 +1142,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
     const migration: StoredMigration = {
       id: pushId,
       catalogHash: request.catalogHash,
+      tables: declaredTablesOf(request.after),
       steps: planSteps,
     };
     const units = applyUnits(migration, new Set());
@@ -2001,7 +2023,11 @@ async function provisionEmpty(
         `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)`,
         [mark, snapshot.catalogHash],
       );
-      await connection.execute(headUpsertSql(ledger.meta), [snapshot.catalogHash, mark]);
+      await recordHead((sql, params) => connection.execute(sql, [...params]), ledger.meta, {
+        catalogHash: snapshot.catalogHash,
+        migrationId: mark,
+        tables: declaredTablesOf(snapshot.catalog),
+      });
       await recordTenancy(connection, schema, request.tenancy);
       await connection.execute("commit");
     } catch (error) {

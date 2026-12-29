@@ -8,24 +8,17 @@
  * without tenancy too, so a missing row means a database migrated before the row existed.
  *
  * The record names tables and columns by their SQL names and is not part of the catalog hash.
- *
- * The same writers keep a second row, id `tables`: every declared table with its schema, which
- * tells a table that moves from another one of its name
- * (`decision:a-namesake-table-in-another-schema-is-left-in-place`).
  */
 
 import { startupHash } from "../../contracts/catalog/document.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { BuiltSchema } from "../../dialects/pg/schema.js";
 import { qualify } from "../../dialects/pg/ddl.js";
-import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { ledgerTables } from "./ledger.js";
 
 /** The `okm_meta` id of the record. */
 const RECORD_ID = "tenancy";
-
-/** The `okm_meta` id of the declared tables. */
-const TABLES_ID = "tables";
 
 /** One step of a `via()` path: `child.local` points at `parent.remote`. SQL names. */
 export type RecordedStep = {
@@ -54,8 +47,6 @@ export type TenancyRecord = {
     /** The reason each `global()` view gave, by SQL view name. Absent when no view has one. */
     readonly views?: Readonly<Record<string, string>>;
   } | null;
-  /** Each declared table as `[schema, table]`, for the `tables` row. */
-  readonly declared?: readonly (readonly [string, string])[];
 };
 
 /**
@@ -83,12 +74,12 @@ function byName([left]: readonly [string, unknown], [right]: readonly [string, u
 }
 
 /**
- * The tenancy part of {@link tenancyRecordOf}.
+ * The record a built schema declares.
  *
  * @param built - The schema `schema()` returned
  * @returns The record, with tables in name order so the same schema gives the same text
  */
-function tenancyOf(built: BuiltSchema<readonly AnyTable[]>): TenancyRecord {
+export function tenancyRecordOf(built: BuiltSchema<readonly AnyTable[]>): TenancyRecord {
   const tenancy = built.tenancy;
   if (tenancy === undefined) return { version: 1, tenancy: null };
   const fields = tenancy.keys ?? [tenancy.key];
@@ -151,22 +142,6 @@ function tenancyOf(built: BuiltSchema<readonly AnyTable[]>): TenancyRecord {
 }
 
 /**
- * The record a built schema declares, with its tables and their schemas.
- *
- * @param built - The schema `schema()` returned
- */
-export function tenancyRecordOf(built: BuiltSchema<readonly AnyTable[]>): TenancyRecord {
-  const declared = built.catalog.objects
-    .flatMap((object) =>
-      object.kind === "table" && object.identity.namespace.form === "static"
-        ? [[object.identity.namespace.name, object.identity.name] as const]
-        : [],
-    )
-    .sort(([a, b], [c, d]) => (a === c ? (b < d ? -1 : 1) : a < c ? -1 : 1));
-  return { ...tenancyOf(built), declared };
-}
-
-/**
  * The record to write for a database at the head snapshot.
  *
  * A schema edited and not yet generated is not what the database holds. With `external`
@@ -199,48 +174,11 @@ export async function writeTenancyRecord(
   schema: string,
   record: TenancyRecord,
 ): Promise<void> {
-  const { declared, ...tenancy } = record;
-  const rows: readonly (readonly [string, unknown])[] = [
-    [RECORD_ID, tenancy],
-    ...(declared === undefined ? [] : [[TABLES_ID, declared] as const]),
-  ];
-  for (const [id, value] of rows) {
-    await execute(
-      `insert into ${ledgerTables(schema).meta} as held (id, catalog_hash, migration_id) values ('${id}', $1, '${id}')
+  await execute(
+    `insert into ${ledgerTables(schema).meta} as held (id, catalog_hash, migration_id) values ('${RECORD_ID}', $1, '${RECORD_ID}')
        on conflict (id) do update set catalog_hash = excluded.catalog_hash where held.catalog_hash is distinct from excluded.catalog_hash`,
-      [JSON.stringify(value)],
-    );
-  }
-}
-
-/**
- * Whether okm has declared a table in a schema on this database, from the `tables` row.
- *
- * A database with no ledger holds nothing okm declared. A ledger written before the row existed
- * cannot say, and a table there counts as declared, so a move still moves.
- *
- * @param rows - Runs one query and returns its rows as objects
- * @param schema - Catalog schema that holds `okm_meta`
- */
-export async function readDeclaredTables(
-  rows: (sql: string) => Promise<readonly Record<string, unknown>[]>,
-  schema: string,
-): Promise<(schema: string, table: string) => boolean> {
-  const meta = ledgerTables(schema).meta;
-  const present = await rows(`select to_regclass(${quoteLiteral(meta)})::text as reg`);
-  if (present[0]?.["reg"] == null) return () => false;
-  const found = await rows(
-    `select id, catalog_hash as value from ${meta} where id in ('head', '${TABLES_ID}')`,
+    [JSON.stringify(record)],
   );
-  const stored = found.find((row) => row["id"] === TABLES_ID)?.["value"];
-  if (typeof stored !== "string") {
-    const migrated = found.length > 0;
-    return () => migrated;
-  }
-  const names = new Set(
-    (JSON.parse(stored) as readonly (readonly [string, string])[]).map((item) => item.join(".")),
-  );
-  return (home, table) => names.has(`${home}.${table}`);
 }
 
 /**

@@ -277,6 +277,8 @@ Push runs no migration lint, with one exception. A plan that would weaken row-le
 
 A plan that drops columns and tables that hold rows is OKM1898. The check is `select 1 from <table> limit 1` inside the push transaction, before any statement. The refusal names every object and `--allow-data-loss`. That flag applies the plan and prints `dropped <object>` for each one. An empty table, a rename, an added object, and a dropped constraint are applied. Dropping an empty column or table without the flag applies and prints nothing extra. A drop that `.okm/pull.json` already lists stays OKM1897. A reserved column or index name that the record does not list is OKM1122, the same error `okm check` reports. A ledger name that already belongs to another table is OKM1899, before any step. The message names the schema and the table.
 
+A plan that moves a table into the schema a `namespace` option names is OKM1827 when nothing shows that OKM declared the table where it is: the ledger has no record of its tables, and no snapshot in the migrations directory has the ledger's head hash. Push stops before it changes anything, `--dry-run` stops the same way, and the message names each table and its schema. Run `okm push --allow-table-move` when the table is OKM's. The rows move with it, and the next push needs no flag. When it is not, rename it, or give the declared table another `sqlName`. See [Which table moves](/docs/schema/several-catalogs#tables-in-another-namespace).
+
 A protected target is OKM1850 until `--allow-protected`. Lock and statement timeouts stay 1000 and 30000 milliseconds. The config and the flags are not applied. A pooler host is refused until [allowPooler](/docs/reference/config#pooler) or `--allow-pooler`.
 
 ```sh title="push.sh"

@@ -38,7 +38,7 @@ import {
   type PolicyOperation,
   type ProtectionMatch,
 } from "./policy.js";
-import { headUpsertSql, ledgerTables } from "./ledger.js";
+import { ledgerTables, recordHead, type DeclaredTables } from "./ledger.js";
 import { postgresStepJournal } from "./step-journal.js";
 import {
   isDataFailure,
@@ -79,6 +79,7 @@ export type RunnableUnit = {
   readonly catalogHash: string;
   /** True when this unit is the last step of its migration. */
   readonly finishes: boolean;
+  readonly tables?: DeclaredTables;
   readonly transactional: boolean;
   readonly steps: readonly RunnableStep[];
 };
@@ -536,6 +537,7 @@ function committedOf(unit: RunnableUnit, item: RunnableStep): CommittedStep {
     stepClass: actedClass(item.step),
     catalogHash: unit.catalogHash,
     finishes: unit.finishes,
+    ...(unit.tables === undefined ? {} : { tables: unit.tables }),
   };
 }
 
@@ -907,7 +909,7 @@ async function writeMeta(
   ledger: Ledger,
   unit: RunnableUnit,
 ): Promise<void> {
-  await connection.execute(headUpsertSql(ledger.meta), [unit.catalogHash, unit.migrationId]);
+  await recordHead((sql, params) => connection.execute(sql, [...params]), ledger.meta, unit);
 }
 
 type Ledger = ReturnType<typeof ledgerTables>;

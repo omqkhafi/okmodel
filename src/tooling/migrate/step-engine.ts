@@ -9,6 +9,7 @@
  * Transactional steps and backfills never reach this module.
  */
 
+import { type DeclaredTables } from "./ledger.js";
 import { sha256 } from "../../contracts/sha256.js";
 import { OkmError } from "../../contracts/error.js";
 import { errorDoc } from "../errors/registry.js";
@@ -48,6 +49,8 @@ export type CommittedStep = {
   readonly catalogHash: string;
   /** True when recording this step should move `okm_meta`. */
   readonly finishes: boolean;
+  /** The tables the migration declares, recorded with `okm_meta`. */
+  readonly tables?: DeclaredTables;
 };
 
 /**

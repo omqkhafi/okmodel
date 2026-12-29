@@ -10,29 +10,42 @@
 import type { DeclaredRename } from "../../contracts/catalog/rename.js";
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
+import { OkmError } from "../../contracts/error.js";
+
+/** One table that would move, though nothing shows okm declared it. */
+export type UnprovenMove = {
+  /** `schema.table` in the database. */
+  readonly from: string;
+  /** `schema.table` the schema declares. */
+  readonly to: string;
+};
 
 /** The catalog without its namesakes, and those as `schema.table`, in name order. */
 export type Namesakes = {
   readonly live: Catalog;
   readonly left: readonly string[];
+  /** Tables kept in `live`, so a plan would move them, with no proof they are okm's. */
+  readonly unproven: readonly UnprovenMove[];
 };
 
 /**
  * Takes the namesakes out of a catalog read from a database.
  *
  * A table recorded as declared in its schema is the one a `namespace` change moves, so it stays
- * while the schema it moves to has no table of that name.
+ * while the schema it moves to has no table of that name. One that nothing can answer for stays
+ * too, and is listed in `unproven`, which the caller refuses or was told to move.
  *
  * @param live - Catalog read from the database, each table in its own schema
  * @param declared - Catalog the schema declares
- * @param wasDeclared - Whether okm has declared the table in that schema on this database
+ * @param wasDeclared - Whether okm has declared the table in that schema on this database, or
+ * `undefined` when nothing records it
  * @param renames - Declared renames
  * @returns `live` itself when it holds no namesake
  */
 export function omitNamesakes(
   live: Catalog,
   declared: Catalog,
-  wasDeclared: (schema: string, name: string) => boolean,
+  wasDeclared: (schema: string, name: string) => boolean | undefined,
   renames: readonly DeclaredRename[] = [],
 ): Namesakes {
   const homes = new Map<string, Set<string>>();
@@ -45,6 +58,7 @@ export function omitNamesakes(
   for (const rename of renames) if (rename.kind === "table") renamedTo.set(rename.from, rename.to);
   const present = new Set(tablesOf(live).map(([schema, name]) => `${schema}.${name}`));
   const left = new Set<string>();
+  const unproven: UnprovenMove[] = [];
   for (const [schema, name] of tablesOf(live)) {
     const next = renamedTo.get(name) ?? name;
     const declaredIn = homes.get(next);
@@ -52,11 +66,38 @@ export function omitNamesakes(
     const taken = [...declaredIn].some(
       (other) => present.has(`${other}.${next}`) || present.has(`${other}.${name}`),
     );
-    if (!taken && wasDeclared(schema, name)) continue;
-    left.add(`${schema}.${name}`);
+    const held = taken ? false : wasDeclared(schema, name);
+    if (held === false) left.add(`${schema}.${name}`);
+    if (held !== undefined) continue;
+    for (const home of declaredIn) {
+      unproven.push({ from: `${schema}.${name}`, to: `${home}.${next}` });
+    }
   }
-  if (left.size === 0) return { live, left: [] };
-  return { live: without(live, declared, left), left: [...left].sort() };
+  if (left.size === 0) return { live, left: [], unproven };
+  return { live: without(live, declared, left), left: [...left].sort(), unproven };
+}
+
+/**
+ * Refuses to move a table that nothing shows okm declared (OKM1827).
+ *
+ * @param unproven - What {@link omitNamesakes} could not answer for
+ */
+export function refuseUnprovenMoves(unproven: readonly UnprovenMove[]): void {
+  if (unproven.length === 0) return;
+  const moves = unproven
+    .map(({ from, to }) => `table ${from} would move to ${to}`)
+    .sort()
+    .join(", ");
+  throw new OkmError(
+    "OKM1827",
+    `Nothing shows that OKModel declared these tables: ${moves}. If a table is okm's, run okm push --allow-table-move. If it is not, rename it, or give the declared table another sqlName.`,
+    {
+      fix: {
+        summary:
+          "Pass --allow-table-move to okm push to move it, or rename it, or give the declared table another sqlName.",
+      },
+    },
+  );
 }
 
 /** The line that reports one table {@link omitNamesakes} left out. */

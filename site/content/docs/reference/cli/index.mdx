@@ -187,6 +187,7 @@ The table is generated from the command spec. A command parses the flags in its 
 | `--allow-data-loss` | `push` |
 | `--allow-pooler` | `check`, `doctor`, `ext list`, `ext scaffold`, `ext test`, `ext verify`, `migrate apply`, `migrate baseline`, `migrate resolve`, `migrate verify`, `pull`, `push`, `raw sync`, `seed` |
 | `--allow-protected` | `call`, `migrate apply`, `migrate baseline`, `migrate resolve`, `partitions maintain`, `push`, `seed` |
+| `--allow-table-move` | `push` |
 | `--allow-unverified` | `migrate resolve` |
 | `--allow-weak-password` | `roles apply`, `roles set-password` |
 | `--arg <value>` | `call` |
@@ -240,7 +241,7 @@ The table is generated from the command spec. A command parses the flags in its 
 
 `--allow-protected` lifts protection on one target for one invocation. It does not skip the fleet contract-order gate. That gate is `--allow-contract-gap` on `okm migrate apply --fleet`. Neither flag is read from the environment. Blocked work is [Protection](/docs/reference/config-database#protected-targets).
 
-`--allow-pooler` is the same opt-in as [allowPooler](/docs/reference/config#pooler). On `doctor --production` it marks a pooler URL as a fail instead of a warning, and changes no connection. `--allow-blocking` runs a `blocking` or `rewrite` step on a table of over 100,000 rows. See [Large tables](/docs/migrations/waiting-for-locks#large-tables). `--allow-data-loss` on `push` drops columns and tables that hold rows.
+`--allow-pooler` is the same opt-in as [allowPooler](/docs/reference/config#pooler). On `doctor --production` it marks a pooler URL as a fail instead of a warning, and changes no connection. `--allow-blocking` runs a `blocking` or `rewrite` step on a table of over 100,000 rows. See [Large tables](/docs/migrations/waiting-for-locks#large-tables). `--allow-data-loss` on `push` drops columns and tables that hold rows. `--allow-table-move` on `push` moves a table that nothing shows OKM declared into the schema a `namespace` option names.
 
 `--lock-timeout` and `--statement-timeout` override [timeouts](/docs/reference/config#timeouts) on `migrate apply` and `migrate verify`. `--lock-wait` is how long a blocked step keeps retrying. `okm check` and `okm push` do not accept those flags.
 
@@ -257,5 +258,5 @@ error OKM1853: --target needs a name.
 Pass --target <name>.
 Details: okm help OKM1853
 ```
- `--lock-timeout`, `--lock-wait`, and `--statement-timeout` need a duration such as `500`, `30s`, or `2m`. The message names the flag. `--allow-protected`, `--allow-pooler`, `--allow-blocking`, `--allow-data-loss`, and `--replace` have no short form and are not read from the environment. `-f` is not a flag. Only boolean shorts combine (`-vn`). `-h` is help. `-V` is version. `-v` is verbose.
+ `--lock-timeout`, `--lock-wait`, and `--statement-timeout` need a duration such as `500`, `30s`, or `2m`. The message names the flag. `--allow-protected`, `--allow-pooler`, `--allow-blocking`, `--allow-data-loss`, `--allow-table-move`, and `--replace` have no short form and are not read from the environment. `-f` is not a flag. Only boolean shorts combine (`-vn`). `-h` is help. `-V` is version. `-v` is verbose.
 

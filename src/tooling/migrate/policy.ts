@@ -43,6 +43,8 @@ export type InvokeFlags = {
   readonly allowPooler: boolean;
   /** `--allow-blocking` on `okm migrate apply` and `okm push`. Other commands leave this unset. */
   readonly allowBlocking?: boolean;
+  /** `okm push --allow-table-move`. Other commands leave this unset. */
+  readonly allowTableMove?: boolean;
   /** `okm push --allow-data-loss`. Other commands leave this unset. */
   readonly allowDataLoss?: boolean;
   /** `okm push --dry-run`. Other commands leave this unset. */

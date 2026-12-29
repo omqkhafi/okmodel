@@ -26,10 +26,13 @@ import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { createSchemaIfMissing, ensureMigrationTables, enterCatalogSchema } from "./apply.js";
 import {
   grantMetaReaders,
-  headUpsertSql,
   ledgerExists,
   ledgerTables,
   otherMetaReaders,
+  declaredTablesOf,
+  readDeclaredTables,
+  recordHead,
+  writeDeclaredTables,
 } from "./ledger.js";
 import { driverLock, LOCK_COMMAND, lockDatabase, unlockDatabase } from "./database-lock.js";
 import { driverUrl } from "./driver-url.js";
@@ -53,7 +56,7 @@ import { resolvePooler } from "./pooler-probe.js";
 import { headTenancy, loadConfig } from "./project.js";
 import { baselineMark } from "./snapshot.js";
 import { omitNamesakes } from "./namesakes.js";
-import { readDeclaredTables, writeTenancyRecord } from "./tenancy-record.js";
+import { writeTenancyRecord } from "./tenancy-record.js";
 
 /** One object present in the database and absent from the model. */
 export type BaselineUnmanaged = {
@@ -144,8 +147,15 @@ export async function runBaseline(
     if (existing !== undefined) {
       if (existing.migrationId === mark && existing.catalogHash === catalogHash) {
         const unmanaged = await listUnmanaged(url, model, namespace, config.roles);
-        if (flags.dryRun !== true && tenancy !== undefined) {
-          await writeTenancyRecord(recorder(connection), namespace, tenancy);
+        if (flags.dryRun !== true) {
+          await writeDeclaredTables(
+            recorder(connection),
+            ledgerTables(namespace).meta,
+            declaredTablesOf(head.catalog),
+          );
+          if (tenancy !== undefined) {
+            await writeTenancyRecord(recorder(connection), namespace, tenancy);
+          }
         }
         return {
           target: target.name,
@@ -202,7 +212,11 @@ export async function runBaseline(
         `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)`,
         [mark, catalogHash],
       );
-      await connection.execute(headUpsertSql(ledger.meta), [catalogHash, mark]);
+      await recordHead(recorder(connection), ledger.meta, {
+        catalogHash,
+        migrationId: mark,
+        tables: declaredTablesOf(head.catalog),
+      });
       if (tenancy !== undefined) {
         await writeTenancyRecord(recorder(connection), namespace, tenancy);
       }

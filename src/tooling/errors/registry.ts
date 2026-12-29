@@ -1142,6 +1142,15 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.12",
   },
   {
+    code: "OKM1827",
+    title: "Table may not be okm's",
+    summary:
+      "okm push would move a table into the schema a namespace option names, and nothing shows that OKModel declared it where it is. The ledger predates the record of declared tables, and no migration snapshot has the ledger's head hash.",
+    fix: "If the table is okm's, pass --allow-table-move to okm push. If it is not, rename it, or give the declared table another sqlName.",
+    escapeHatches: [hatch("OKM1827", "--allow-table-move")],
+    since: "0.12",
+  },
+  {
     code: "OKM1830",
     title: "Lock outside transaction",
     summary: "find was called with a row lock outside tx().",

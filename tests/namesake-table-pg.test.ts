@@ -4,7 +4,8 @@
  *
  * The namesake holds an index, a constraint, a trigger, a policy, a foreign key, a sequence, a
  * comment, and a grant under the names the declared table uses. Every command answers, and
- * nothing of it changes. A table the schema moves is still moved.
+ * nothing of it changes. A table the schema moves is still moved: the applied migrations or the
+ * last push say which one that is, and with neither, push stops.
  */
 
 import { expect } from "bun:test";
@@ -222,40 +223,153 @@ for (const sameColumns of [true, false]) {
   );
 }
 
-function moving(namespace: string): string {
+/** `other`, `runs` once it is declared, and `extra` once it is. */
+function growing(runs: "none" | "public" | "oke", extra = false): string {
+  const table = (name: string, options = ""): string =>
+    `const ${name} = table("${name}", { id: t.integer().primaryKey() }${options});\n`;
+  const names = ["other", ...(runs === "none" ? [] : ["runs"]), ...(extra ? ["extra"] : [])];
   return `import { schema, t, table } from "okmodel/pg";
 
-const c = table("c", { id: t.integer().primaryKey() }, { ${namespace} });
-
-export default schema({ tables: [c] });
+${table("other")}${runs === "none" ? "" : table("runs", runs === "oke" ? `, { namespace: "oke" }` : "")}${extra ? table("extra") : ""}
+export default schema({ tables: [${names.join(", ")}] });
 `;
 }
 
-for (const record of ["with", "without"] as const) {
+const LEDGER = "public.okm_meta, public.okm_history, public.okm_backfill, public.okm_steps";
+
+const declaredRow = (url: string): Promise<readonly string[]> =>
+  rows(url, "select catalog_hash from public.okm_meta where id = 'tables'");
+
+/** `runs` and its row are in `home`, and nowhere else. */
+async function expectRunsIn(url: string, home: "public" | "oke"): Promise<void> {
+  const gone = home === "public" ? "oke" : "public";
+  expect(await rows(url, `select id from ${home}.runs`)).toEqual(["1"]);
+  expect(await rows(url, `select to_regclass('${gone}.runs')::text`)).toEqual([""]);
+}
+
+/** Moves `runs` to `oke` by its namespace, with no flag, and finds its row there. */
+async function moveRuns(project: LoopProject, url: string): Promise<void> {
+  await seedRows(url, ["insert into public.runs values (1)"]);
+  project.write(growing("oke"));
+  await ok(project, "push");
+  await expectRunsIn(url, "oke");
+}
+
+postgresTest(
+  gate,
+  "push still moves a table it pushed",
+  async () => {
+    await withDatabase(growing("public"), async (project, url) => {
+      await ok(project, "push");
+      await moveRuns(project, url);
+      expect(await declaredRow(url)).toEqual(['[["oke","runs"],["public","other"]]']);
+    });
+  },
+  120_000,
+);
+
+for (const how of ["apply", "fleet apply", "baseline"] as const) {
   postgresTest(
     gate,
-    `push still moves a table it declared, ${record} the record of declared tables`,
+    `${how} with the schema file ahead records the tables of the head migration`,
     async () => {
-      await withDatabase(moving(""), async (project, url) => {
-        await ok(project, "push");
-        await seedRows(url, ["insert into public.c values (1)"]);
-        // A ledger an earlier version wrote has no `tables` row.
-        if (record === "without") {
-          await seedRows(url, ["delete from public.okm_meta where id = 'tables'"]);
-        }
-        project.write(moving(`namespace: "app"`));
-
-        expect(await ok(project, "push", "--dry-run")).toContain(
-          'alter table "public"."c" set schema "app"',
+      const database = await createIsolatedDatabase();
+      const url = database.url;
+      const config = `fleet: { targets: { a00: { url: ${JSON.stringify(url)} } } }`;
+      const apply = how === "fleet apply" ? ["--fleet"] : [];
+      try {
+        await withLoopProject(
+          url,
+          growing("none"),
+          async (project) => {
+            await ok(project, "generate", "a");
+            await ok(project, "migrate", "apply", ...apply);
+            project.write(growing("public"));
+            await ok(project, "generate", "b");
+            if (how === "baseline") {
+              // The database has what `b` declares, and no ledger.
+              await ok(project, "migrate", "apply");
+              await seedRows(url, [`drop table ${LEDGER}`]);
+              project.write(growing("public", true));
+              await ok(project, "migrate", "baseline");
+            } else {
+              project.write(growing("public", true));
+              await ok(project, "migrate", "apply", ...apply);
+            }
+            expect(await declaredRow(url)).toEqual(['[["public","other"],["public","runs"]]']);
+            await moveRuns(project, url);
+          },
+          config,
         );
-        await ok(project, "push");
-        await ok(project, "check");
+      } finally {
+        await database.close();
+      }
+    },
+    180_000,
+  );
+}
 
-        expect(await rows(url, "select id from app.c")).toEqual(["1"]);
-        expect(await rows(url, "select to_regclass('public.c')::text")).toEqual([""]);
-        expect(await rows(url, "select catalog_hash from okm_meta where id = 'tables'")).toEqual([
-          '[["app","c"]]',
+postgresTest(
+  gate,
+  "with no record of its tables and no snapshot, push stops before it moves one",
+  async () => {
+    await withDatabase(growing("none"), async (project, url) => {
+      await ok(project, "push");
+      await seedRows(url, [
+        "create table public.runs (id integer primary key)",
+        "insert into public.runs values (1)",
+        "delete from public.okm_meta where id = 'tables'",
+      ]);
+      project.write(growing("oke"));
+      const ledger = (): Promise<readonly string[]> =>
+        rows(url, "select m::text from public.okm_meta m order by id");
+      const before = await ledger();
+
+      for (const argv of [["push"], ["push", "--dry-run"], ["check"]]) {
+        const refused = await project.run(...argv);
+        expect(refused.status, refused.out).not.toBe(0);
+        expect(refused.out).toContain("OKM1827");
+        expect(refused.out).toContain("table public.runs would move to oke.runs");
+        expect(refused.out).toContain("--allow-table-move");
+        expect(refused.out).toContain("sqlName");
+      }
+      await expectRunsIn(url, "public");
+      expect(await rows(url, "select to_regnamespace('oke')::text")).toEqual([""]);
+      expect(await ledger()).toEqual(before);
+
+      await ok(project, "push", "--allow-table-move");
+      await expectRunsIn(url, "oke");
+      expect(await ok(project, "push")).toContain("no changes");
+      await ok(project, "check");
+    });
+  },
+  120_000,
+);
+
+for (const snapshot of ["declares", "does not declare"] as const) {
+  postgresTest(
+    gate,
+    `with no record of its tables, a head snapshot that ${snapshot} the table answers`,
+    async () => {
+      const declares = snapshot === "declares";
+      await withDatabase(growing(declares ? "public" : "none"), async (project, url) => {
+        await ok(project, "generate", "init");
+        await ok(project, "migrate", "apply");
+        if (!declares) await seedRows(url, ["create table public.runs (id integer primary key)"]);
+        await seedRows(url, [
+          "insert into public.runs values (1)",
+          "delete from public.okm_meta where id = 'tables'",
         ]);
+        project.write(growing("oke"));
+
+        const pushed = await ok(project, "push");
+        if (declares) {
+          await expectRunsIn(url, "oke");
+          return;
+        }
+        expect(pushed).toContain("OKM2107 table public.runs is not in the schema.");
+        expect(await rows(url, "select id from public.runs")).toEqual(["1"]);
+        expect(await rows(url, "select to_regclass('oke.runs')::text")).toEqual(["oke.runs"]);
       });
     },
     120_000,

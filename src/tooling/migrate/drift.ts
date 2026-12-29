@@ -63,9 +63,9 @@ import { omitRetired, readRetired } from "./retired.js";
 import { withoutUnpulled } from "./unpulled.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { driverUrl } from "./driver-url.js";
-import { namesakeNotice, omitNamesakes } from "./namesakes.js";
+import { readDeclaredTables } from "./ledger.js";
+import { namesakeNotice, omitNamesakes, refuseUnprovenMoves } from "./namesakes.js";
 import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
-import { readDeclaredTables } from "./tenancy-record.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 
@@ -93,6 +93,8 @@ export type AuthorDrift = {
  * @param connectTimeoutSeconds - Seconds to wait for the first connection. Default 5
  * @param namespace - The catalog schema, `defineConfig({ namespace })`. Omitted reads it off the first managed table
  * @param typed - {@link typedViews} of the schema. Empty when `author` is a snapshot
+ * @param snapshot - The project's snapshot with a catalog hash, for a ledger with no record of its
+ * tables
  * @returns The comments left alone, whether the database was compared, and the `NOINHERIT` roles
  */
 export async function assertAuthorDrift(
@@ -105,6 +107,7 @@ export async function assertAuthorDrift(
   connectTimeoutSeconds = 5,
   namespace?: string,
   typed?: ReadonlySet<string>,
+  snapshot?: (catalogHash: string) => Catalog | undefined,
 ): Promise<AuthorDrift> {
   const skipped = unpulled ?? NO_UNPULLED;
   refusePooler(await resolvePooler(url, allowPooler), allowPooler);
@@ -159,12 +162,13 @@ export async function assertAuthorDrift(
       async () =>
         [
           await readRetired((text) => sql.unsafe(text), namespaces),
-          await readDeclaredTables((text) => sql.unsafe(text), schema),
+          await readDeclaredTables((text) => sql.unsafe(text), schema, snapshot),
         ] as const,
     );
     const found = await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
     const noInherit = noInheritRoles(found);
-    const { live: read, left } = omitNamesakes(found, author, wasDeclared);
+    const { live: read, left, unproven } = omitNamesakes(found, author, wasDeclared);
+    refuseUnprovenMoves(unproven);
     const omitted = omitRetired(
       await sealStoredChecks(runner, read),
       await sealAuthored(runner, author, schema, typed),
