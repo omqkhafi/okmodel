@@ -3640,6 +3640,15 @@ function commentLookup(
   }
 }
 
+/** One index with `pg_index.indisvalid = false`. */
+export type InvalidIndex = {
+  readonly schema: string;
+  readonly name: string;
+  readonly unique: boolean;
+  /** The index of a partitioned table, which `drop index concurrently` refuses. */
+  readonly partitioned: boolean;
+};
+
 /**
  * Indexes whose build did not finish.
  *
@@ -3648,22 +3657,28 @@ function commentLookup(
  * check, push, and baseline compare.
  *
  * @param runner - Database connection
- * @param schema - Concrete schema name
- * @returns Quoted `schema.name` values, in name order
+ * @param schemas - Concrete schema names
+ * @returns The indexes, in schema and name order
  */
-export async function invalidIndexNames(
+export async function invalidIndexes(
   runner: CatalogQuery,
   schemas: readonly string[],
-): Promise<readonly string[]> {
+): Promise<readonly InvalidIndex[]> {
   const rows = await runner.query(
-    `select n.nspname as schema, c.relname as name
+    `select n.nspname as schema, c.relname as name,
+       i.indisunique::text as is_unique, (c.relkind = 'I')::text as partitioned
      from pg_index i
      join pg_class c on c.oid = i.indexrelid
      join pg_namespace n on n.oid = c.relnamespace
      where n.nspname in (${schemas.map(quoteLiteral).join(", ")}) and not i.indisvalid
      order by n.nspname, c.relname`,
   );
-  return rows.map((row) => `${quoteIdent(text(row, "schema"))}.${quoteIdent(text(row, "name"))}`);
+  return rows.map((row) => ({
+    schema: text(row, "schema"),
+    name: text(row, "name"),
+    unique: text(row, "is_unique") === "true",
+    partitioned: text(row, "partitioned") === "true",
+  }));
 }
 
 const DOMAINS = `

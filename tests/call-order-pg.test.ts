@@ -67,7 +67,7 @@ async function settle(project: LoopProject, source: string, name: string): Promi
   }
   const [file] = migrations(project).filter((item) => !before.includes(item));
   if (file === undefined) throw new Error("generate wrote no migration");
-  await must(project, "migrate", "apply", "--allow-protected");
+  await must(project, "migrate", "apply");
   await must(project, "check");
   await must(project, "migrate", "verify");
   return readFileSync(join(project.dir, "migrations", file), "utf8");
@@ -128,7 +128,7 @@ for (const [title, { source, order }] of Object.entries(CASES)) {
       await inProject(source, async (project, url) => {
         const push = async (next: string): Promise<void> => {
           project.write(HEAD + next);
-          await must(project, "push", "--allow-protected", "--allow-data-loss");
+          await must(project, "push", "--allow-data-loss");
         };
         await push(source);
         await push(source);

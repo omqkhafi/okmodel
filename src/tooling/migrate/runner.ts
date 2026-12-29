@@ -34,6 +34,7 @@ import { assertSchemasCreatable } from "./schema-right.js";
 import { ensureSetOption } from "./set-option.js";
 import { migrationJournalGrants } from "./managed.js";
 import { postgresStepEngine } from "./pg-probe.js";
+import { assertPublicGrant, madeBefore } from "./public-grant.js";
 import {
   assertTargetPolicy,
   policySubject,
@@ -84,6 +85,8 @@ export type RunnableUnit = {
   readonly tables?: DeclaredTables;
   readonly transactional: boolean;
   readonly steps: readonly RunnableStep[];
+  /** Every step of the migration, including the ones already applied. */
+  readonly migrationSteps?: readonly RunnableStep[];
 };
 
 /** What one committed backfill batch recorded. */
@@ -558,7 +561,7 @@ function committedOf(unit: RunnableUnit, item: RunnableStep): CommittedStep {
  * @param item - The step
  * @param run - Role and schema for this target
  * @param session - Role already assumed
- * @param unit - The steps that commit together, for the tables an earlier step created
+ * @param unit - The steps that commit together, and the whole migration they belong to
  */
 async function executePlanStep(
   connection: DriverConnection,
@@ -583,7 +586,11 @@ async function executePlanStep(
   if (created === undefined) {
     const ensure = ensureExtensionSchemaSql(item.step.sql, run.schema ?? "public");
     if (ensure !== undefined) await connection.execute(runnableSql(ensure));
-    assertPublicGrant(item.step.sql, run.policy.allowProtected === true, createdBefore(unit, item));
+    assertPublicGrant(
+      item.step.sql,
+      run.policy.allowProtected === true,
+      madeBefore(unit.migrationSteps ?? unit.steps, item.index),
+    );
     await guardExclusion(connection, item.step.sql);
     await connection.execute(runnableSql(item.step.sql));
     await assertRevokeLanded(connection, item.step.sql);
@@ -1301,68 +1308,6 @@ function assertUnitPolicy(policy: RunPolicy, unit: RunnableUnit): void {
     }),
     operation,
     policy.allowProtected === true,
-  );
-}
-
-const NAME = String.raw`(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_$]*)`;
-const QUALIFIED = String.raw`(${NAME}(?:\.${NAME})?)`;
-const CREATE_TABLE = new RegExp(
-  String.raw`^\s*create\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?${QUALIFIED}`,
-  "i",
-);
-const REVOKE_ON_TABLE = new RegExp(
-  String.raw`^\s*revoke\s+[^;]*?\bon\s+(?:table\s+)?${QUALIFIED}\s+from\s+public\s*;?\s*$`,
-  "i",
-);
-
-/** A table name as one comparable string, without quotes or case. */
-function tableKey(name: string): string {
-  return name.replaceAll('"', "").toLowerCase();
-}
-
-/**
- * Tables that steps earlier in the same migration created.
- *
- * A migration that makes a table may take PUBLIC off it, because nothing could
- * have been granted there before. The revoke of a table that already exists is
- * still a PUBLIC change and needs `--allow-protected`.
- */
-export function createdBefore(unit: RunnableUnit, item: RunnableStep): ReadonlySet<string> {
-  const made = new Set<string>();
-  for (const earlier of unit.steps) {
-    if (earlier.index >= item.index) continue;
-    const name = CREATE_TABLE.exec(earlier.step.sql)?.[1];
-    if (name !== undefined) made.add(tableKey(name));
-  }
-  return made;
-}
-
-/**
- * Refuses a statement that grants or revokes PUBLIC unless the run allows protected changes.
- *
- * @param sql - One plan statement
- * @param allowProtected - `--allow-protected` was passed
- * @param created - Tables an earlier step of the same migration created
- * @throws OkmError OKM1850
- */
-export function assertPublicGrant(
-  sql: string,
-  allowProtected: boolean,
-  created: ReadonlySet<string> = new Set(),
-): void {
-  if (allowProtected) return;
-  if (!/\b(grant|revoke)\b/i.test(sql)) return;
-  if (!/\b(to|from)\s+public\b/i.test(sql)) return;
-  // CONNECT on a table is not a privilege. The server rejects it, and that
-  // error text contains CONNECT, which must stay a database error.
-  if (/\bgrant\s+connect\s+on\s+table\b/i.test(sql)) return;
-  if (/\brevoke\b/i.test(sql) && /\bokm_refresh_[a-z0-9_]+"?\s*\(/i.test(sql)) return;
-  const revoked = REVOKE_ON_TABLE.exec(sql)?.[1];
-  if (revoked !== undefined && created.has(tableKey(revoked))) return;
-  throw new OkmError(
-    "OKM1850",
-    "This statement grants or revokes PUBLIC. It needs --allow-protected.",
-    { fix: { summary: "Pass --allow-protected, or remove the public grant." } },
   );
 }
 

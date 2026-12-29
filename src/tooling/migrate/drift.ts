@@ -25,13 +25,12 @@ import type {
 } from "../../contracts/catalog/types.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
 import { routineSchema } from "../../dialects/pg/ddl.js";
-import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
-import { asLedgerReader, ledgerTables } from "./ledger.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
+import { asLedgerReader } from "./ledger.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import type { CatalogObject, FunctionObject } from "../../contracts/catalog/types.js";
 import {
   introspectNamespaces,
-  invalidIndexNames,
   reprintCheck,
   reprintDomainCheck,
   reprintGenerated,
@@ -65,6 +64,7 @@ import { finishQuiet, sessionFailure } from "./lost.js";
 import { driverUrl } from "./driver-url.js";
 import { readDeclaredTables } from "./ledger.js";
 import { namesakeNotice, omitNamesakes, refuseUnprovenMoves } from "./namesakes.js";
+import { invalidIndexRepair, invalidIndexReport } from "./invalid-index.js";
 import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
@@ -206,21 +206,21 @@ export async function assertAuthorDrift(
       const postgres = Math.floor(Number(version[0]?.v ?? "0") / 10_000);
       if (postgres >= 17) plan = planMigration({ ...compared, postgres });
     }
-    if (invalid.length === 0 && plan.steps.length === 0) {
+    if (invalid.indexes.length === 0 && plan.steps.length === 0) {
       const information = [...left.map(namesakeNotice), ...comments.information];
       return { information, compared: true, noInherit };
     }
     const weaker = unvalidatedNotNull(live, authorOnServer);
-    const sqlText = plan.steps.map((step) => step.sql).join("\n");
+    const statements = plan.steps.map((step) => step.sql);
+    const repair = invalid.indexes.length > 0 ? invalidIndexRepair(invalid, statements) : undefined;
+    const lines = [...(repair?.lines ?? []), ...calls, statements.join("\n")];
     throw new OkmError(
       "OKM1520",
-      `The database differs from the schema.\n${[...invalid, ...calls, sqlText].filter((line) => line.length > 0).join("\n")}${weaker}`,
+      `The database differs from the schema.\n${lines.filter((line) => line.length > 0).join("\n")}${weaker}`,
       {
         fix: {
           summary:
-            invalid.length > 0
-              ? "Drop the INVALID index with DROP INDEX CONCURRENTLY, then run apply again."
-              : "Change the schema or the database so okm check reports no difference.",
+            repair?.fix ?? "Change the schema or the database so okm check reports no difference.",
         },
       },
     );
@@ -336,44 +336,6 @@ function stripParallel(
     `OKM2107 function ${object.identity.name} is parallel ${parallel}, which the schema does not state. okm pull writes it.`,
   );
   return { ...object, definition };
-}
-
-/**
- * Lines for indexes a killed concurrent build left behind, and started steps.
- *
- * An invalid index is omitted from the catalog, so a plan would otherwise
- * try to create it again. The lines name the index and any `okm_steps` row
- * still in `started`.
- *
- * @param runner - Database connection
- * @param namespaces - Concrete schemas the live catalog was read from. The first holds the ledger
- * @returns Empty when every index is valid
- */
-export async function invalidIndexReport(
-  runner: CatalogQuery,
-  namespaces: readonly [string, ...string[]],
-): Promise<readonly string[]> {
-  const names = await invalidIndexNames(runner, namespaces);
-  if (names.length === 0) return [];
-  const lines = names.map((name) => `Index ${name} is INVALID (pg_index.indisvalid is false).`);
-  const table = ledgerTables(namespaces[0]).steps;
-  const present = await runner.query(`select to_regclass(${quoteLiteral(table)})::text as reg`);
-  if (present[0]?.["reg"] == null) return lines;
-  const steps = await runner.query(
-    `select migration_id, step_index::text as step_index
-     from ${table}
-     where state = 'started'
-     order by migration_id, step_index`,
-  );
-  for (const row of steps) {
-    const id = row["migration_id"];
-    const index = row["step_index"];
-    if (typeof id !== "string" || (typeof index !== "string" && typeof index !== "number")) {
-      continue;
-    }
-    lines.push(`okm_steps ${id} step ${String(index)} is started.`);
-  }
-  return lines;
 }
 
 /**

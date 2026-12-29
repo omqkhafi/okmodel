@@ -142,7 +142,7 @@ export const AREAS: readonly Area[] = [
       "src/dialects/pg/role/**",
       dialect("policy,policy-compile,policy-slot,forbidden"),
       migrate(
-        "roles-cli,roles-cmd,roles-schema,policy,policy-plan,policy-rules,protect,protected-store,access-cmd,purpose-url,set-option,sandbox",
+        "roles-cli,roles-cmd,roles-schema,policy,policy-plan,policy-rules,protect,protected-store,access-cmd,purpose-url,set-option,sandbox,public-grant",
       ),
     ],
     tests: [
@@ -155,6 +155,7 @@ export const AREAS: readonly Area[] = [
       "grants-*",
       "audit-grant-pg",
       "public-grant",
+      "public-grant-pg",
       "protected-policy",
       "protection",
       "access*",
@@ -237,7 +238,7 @@ export const AREAS: readonly Area[] = [
         "column,column-mark,constraint-index,index-print,exclusion,not-null,enum,casing,quote,text,keys,raw-key,type-home,introspect",
       ),
       migrate(
-        "index-rules,index-form,check-value,reprint,reprint-types,exclusion-probe,opclass-extensions,vector-sources,reference,lint-rules,pg-probe,filter-scan",
+        "index-rules,index-form,check-value,reprint,reprint-types,exclusion-probe,opclass-extensions,vector-sources,reference,lint-rules,pg-probe,invalid-index,filter-scan",
       ),
       "src/runtime/{encode-column,numeric-type}.ts",
     ],
@@ -253,6 +254,7 @@ export const AREAS: readonly Area[] = [
       "path-index-pg",
       "adopt-index-pg",
       "operator-indexes-pg",
+      "invalid-index",
       "invalid-index-check-pg",
       "cic-failure-pg",
       "exclusion-*",

@@ -29,6 +29,7 @@ import { createsScratchSchema } from "../../dialects/pg/view/scratch.js";
 import { changesRole } from "../../dialects/pg/role/sql.js";
 import { introspectNamespaces, readHeldForeignKeys } from "../../dialects/pg/introspect.js";
 import { withLiveUses } from "./live-uses.js";
+import { invalidIndexRepair, invalidIndexReport } from "./invalid-index.js";
 import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
 import { batchSizeField } from "./backfill.js";
 import {
@@ -99,7 +100,6 @@ import { assertSchemasCreatable, mayCreate, schemaNotCreatable } from "./schema-
 import type { StepBoundary } from "./step-engine.js";
 import {
   catalogQuery,
-  invalidIndexReport,
   liveIntrospectOptions,
   typedViews,
   omitUndeclaredFunctions,
@@ -161,6 +161,8 @@ export type ApplyUnit = {
   readonly tables?: DeclaredTables;
   readonly transactional: boolean;
   readonly steps: readonly IndexedStep[];
+  /** Every step of the migration, including the ones already applied. */
+  readonly migrationSteps: readonly IndexedStep[];
 };
 
 /** What {@link applyTarget} needs. The URL is resolved by the caller. */
@@ -378,12 +380,10 @@ export function applyUnits(
   migration: StoredMigration,
   done: ReadonlySet<string>,
 ): readonly ApplyUnit[] {
-  const pending: IndexedStep[] = [];
-  for (let index = 0; index < migration.steps.length; index += 1) {
-    if (done.has(`${migration.id}:${String(index)}`)) continue;
-    const step = migration.steps[index];
-    if (step !== undefined) pending.push({ index, step });
-  }
+  const migrationSteps = migration.steps.map((step, index) => ({ index, step }));
+  const pending = migrationSteps.filter(
+    (item) => !done.has(`${migration.id}:${String(item.index)}`),
+  );
   const units: ApplyUnit[] = [];
   let batch: IndexedStep[] = [];
   const tables = migration.tables === undefined ? {} : { tables: migration.tables };
@@ -397,6 +397,7 @@ export function applyUnits(
       finishes: last !== undefined && last.index === migration.steps.length - 1,
       transactional: true,
       steps: batch,
+      migrationSteps,
     });
     batch = [];
   };
@@ -417,6 +418,7 @@ export function applyUnits(
       finishes: item.index === migration.steps.length - 1,
       transactional: false,
       steps: [item],
+      migrationSteps,
     });
   }
   flush();
@@ -1074,12 +1076,9 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       );
       const { live } = omitUndeclaredFunctions(read, author, request.commentAuthority, schema);
       const invalid = await invalidIndexReport(runner, catalogNamespaces(sealed, schema));
-      if (invalid.length > 0) {
-        throw new OkmError("OKM1520", invalid.join("\n"), {
-          fix: {
-            summary: "Drop the INVALID index with DROP INDEX CONCURRENTLY, then run apply again.",
-          },
-        });
+      if (invalid.indexes.length > 0) {
+        const { lines, fix } = invalidIndexRepair(invalid, "push");
+        throw new OkmError("OKM1520", lines.join("\n"), { fix: { summary: fix } });
       }
       const heldForeignKeys = await readHeldForeignKeys(runner, catalogNamespaces(sealed, schema));
       const input = {

@@ -446,7 +446,15 @@ When a table and a function need each other, the plan creates the table without 
 
 ### Function security
 
-`security` is `"invoker"` or `"definer"`, and omitted is `"invoker"`. A definer runs with its owner's privileges, so it needs `searchPath` to keep a caller from putting their own schema first. Each schema in that list, split on commas, is an identifier. A security definer's plan also runs `revoke execute ... from public`, as the plan below shows. Push refuses that statement as [OKM1850](/docs/reference/errors#okm1850) unless you pass `--allow-protected`.
+`security` is `"invoker"` or `"definer"`, and omitted is `"invoker"`. A definer runs with its owner's privileges, so it needs `searchPath` to keep a caller from putting their own schema first. Each schema in that list, split on commas, is an identifier. PostgreSQL lets `PUBLIC` run every new function, so a security definer's plan also runs `revoke execute ... from public`, as the plan below shows. That revoke needs no flag: `push`, `migrate apply`, and `fleet apply` accept it because an earlier step of the same migration created or replaced that routine.
+
+Every other change to `PUBLIC` is [OKM1850](/docs/reference/errors#okm1850) until you pass `--allow-protected`, on any target:
+
+- A grant to `PUBLIC`, also on a routine the migration made.
+- A revoke from `PUBLIC` on a table or a routine that the migration did not make. The routine is matched by schema, name, and argument types, so another overload is another routine. Write the schema, and spell the types as the `create` does.
+- A revoke that shares its step with another statement, or names more than one object.
+
+`alter default privileges ... revoke execute on functions from public` needs no flag, because it covers only functions created later. A protected target still refuses what its protection refuses.
 
 ```ts title="security.ts"
 import { fn } from "okmodel/fn";
@@ -683,4 +691,4 @@ Creating a function is step kind `create-function`, class expand, lock ACCESS EX
 - [OKM1026](/docs/reference/errors#okm1026): A function and the object that calls it need each other, and no part of the table can wait.
 - [OKM1023](/docs/reference/errors#okm1023): The same function name and the same argument types twice is OKM1023.
 - [OKM1823](/docs/reference/errors#okm1823): A security definer function with no `searchPath` is OKM1823.
-- [OKM1850](/docs/reference/errors#okm1850): Push refuses the definer's `revoke execute ... from public` as OKM1850 unless you pass `--allow-protected`.
+- [OKM1850](/docs/reference/errors#okm1850): A grant to `PUBLIC`, or a revoke from `PUBLIC` on an object the migration did not make, is OKM1850 unless you pass `--allow-protected`.

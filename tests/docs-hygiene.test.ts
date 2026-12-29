@@ -2,7 +2,7 @@
  * Public docs: classification, front matter, fences, hidden characters, pack size.
  */
 
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,8 +13,11 @@ import {
   classificationProblems,
   committedDocVersion,
   docClass,
+  DOC_META,
   ensurePackedDocs,
+  generatePackedDocs,
   restorePackedDocs,
+  SITE_DOC_SOURCES,
   stampDocText,
   stampPackedDocs,
 } from "../scripts/docs-pack.js";
@@ -146,5 +149,44 @@ test("stamp rewrites okmVersion in a copy and restore puts the bytes back", () =
   } finally {
     restorePackedDocs(dir);
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** `since` in the front matter of one file. */
+function sinceOf(path: string): string | undefined {
+  return /^since: "([^"]+)"$/m.exec(readFileSync(path, "utf8").split("\n---\n")[0] ?? "")?.[1];
+}
+
+test("every packed page carries the since of its source", () => {
+  for (const [packed, page] of Object.entries(SITE_DOC_SOURCES)) {
+    const source = sinceOf(join(root, "site/content/docs", page));
+    expect(source, page).toBeDefined();
+    expect(sinceOf(join(root, "docs", packed)), packed).toBe(source);
+  }
+  for (const [packed, since] of Object.entries(DOC_META)) {
+    expect(sinceOf(join(root, "docs", packed)), packed).toBe(since);
+  }
+  // Partitions and policies shipped in v0.11.0.
+  expect(sinceOf(join(root, "docs/partitions.md"))).toBe("0.11");
+  expect(sinceOf(join(root, "docs/policies.md"))).toBe("0.11");
+});
+
+test("a handbook page with no since fails the generator", () => {
+  const copy = mkdtempSync(join(tmpdir(), "okm-docs-since-"));
+  try {
+    for (const name of ["package.json", "site/content/docs", "src"]) {
+      cpSync(join(root, name), join(copy, name), { recursive: true });
+    }
+    // The generator writes to the first and reads test titles from the others. No title is needed here.
+    for (const name of ["docs", "tests", "packages/harness"]) {
+      mkdirSync(join(copy, name), { recursive: true });
+    }
+    const page = join(copy, "site/content/docs/schema/partitions.mdx");
+    writeFileSync(page, readFileSync(page, "utf8").replace(/^since: .*\n/m, ""));
+    expect(generatePackedDocs(copy)).toContain(
+      "docs-pack: site page schema/partitions.mdx for partitions.md has no since",
+    );
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
   }
 });

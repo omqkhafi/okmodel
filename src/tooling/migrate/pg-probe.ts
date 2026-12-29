@@ -351,9 +351,8 @@ async function cleanupStep(
   if (step.kind !== "create-index") return;
   const parsed = parseCreateIndex(step.sql);
   if (parsed === undefined) {
-    const message =
-      "Index cleanup could not read the index name. Drop the INVALID index with DROP INDEX CONCURRENTLY, then run apply again.";
-    throw new PartialCleanupError(` ${message}`, INDEX_REPAIR_FIX, undefined, message);
+    const message = "Index cleanup could not read the index name in this step.";
+    throw new PartialCleanupError(` ${message}`, UNREAD_INDEX_FIX, undefined, message);
   }
   const quoted = quoteIdent(parsed.name);
   const repair = indexRepair(quoted, qualifiedName(parsed.schema, parsed.name));
@@ -436,7 +435,13 @@ type IndexShape = {
   readonly defined: boolean;
 };
 
-function parseCreateIndex(sql: string): IndexShape | undefined {
+/**
+ * Reads a `CREATE INDEX` statement.
+ *
+ * @param sql - One statement
+ * @returns Its shape, or `undefined` when the parser cannot read it
+ */
+export function parseCreateIndex(sql: string): IndexShape | undefined {
   const text = sql.trim().replace(/;\s*$/, "");
   let cursor = keyword(text, 0, "create");
   if (cursor === undefined) return undefined;
@@ -741,6 +746,15 @@ function qualifiedName(schema: string | undefined, name: string): string {
  * statement. The fix points at it and does not repeat it.
  */
 const INDEX_REPAIR_FIX = "Run the drop above, then run apply again.";
+
+/**
+ * The fix line when the statement does not give up its index name.
+ *
+ * The probe cannot read the name either, so the next apply stops at OKM1553
+ * until a person marks the step.
+ */
+const UNREAD_INDEX_FIX =
+  "Run okm check, which names every INVALID index and the statement that drops it. After the drop, mark this step with okm migrate resolve <step> retry, using the id okm migrate status prints, and run okm migrate apply.";
 
 /**
  * The one instruction when the INVALID index could not be dropped.
