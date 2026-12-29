@@ -112,8 +112,9 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
   {
     code: "OKM1026",
     title: "Dependency cycle",
-    summary: "The catalog dependency graph contains a cycle, so objects cannot be ordered.",
-    fix: "Break the cycle. The error is raised while ordering the catalog.",
+    summary:
+      "The catalog dependency graph contains a cycle, so objects cannot be ordered. A plan also refuses two objects that need each other and cannot be created in parts.",
+    fix: "Break the cycle. For a plan, remove one of the two links the message names.",
   },
   {
     code: "OKM1027",

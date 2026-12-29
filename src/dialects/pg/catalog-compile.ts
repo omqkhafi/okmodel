@@ -37,7 +37,9 @@ import {
   refusePartitionExclusion,
   refuseTemporal,
 } from "./floor.js";
+import { noteSources, sourcesOf } from "./fn/call-mark.js";
 import { holdGenerated } from "./generated-hold.js";
+import { linkUses } from "./links.js";
 import { definition } from "./misuse.js";
 import { declaredRlsSchemas, readEventCompiler } from "./event/slot.js";
 import { readPolicyCompiler } from "./policy-slot.js";
@@ -167,7 +169,7 @@ export function compileCatalog(input: CatalogCompileInput): Catalog {
   }
   checkPartitions(input, objects);
   objects.push(...(firstFeature<WatchFeature>(input, "watch")?.objects(input) ?? []));
-  const built = catalog(objects);
+  const built = catalog(linkUses(objects));
   refuseUnlistedLanguages(built);
   return built;
 }
@@ -285,9 +287,13 @@ function emitTable(input: CatalogCompileInput, item: CompileTable, objects: Cata
   );
   for (const column of item.columns) emitColumn(input, item, column, objects);
   if (item.primaryKey !== undefined) objects.push(constraint(item.primaryKey));
-  for (const exclusion of item.exclusions) objects.push(constraint(exclusion));
+  for (const exclusion of item.exclusions) {
+    objects.push(noteSources(constraint(exclusion), sourcesOf(exclusion)));
+  }
   for (const unique of item.namedUniques) objects.push(constraint(unique));
-  for (const index of item.indexes) objects.push(catalogIndex(index));
+  for (const index of item.indexes) {
+    objects.push(noteSources(catalogIndex(index), sourcesOf(index)));
+  }
   for (const check of item.checks) emitCheck(objects, check);
 }
 
@@ -360,7 +366,7 @@ function emitColumn(
   column: CompileColumn,
   objects: CatalogObject[],
 ): void {
-  bindGenerated(column, item);
+  const generated = bindGenerated(column, item);
   const identity = column.state.identity;
   const draft = column.state.seriesDraft;
   if (identity !== undefined) {
@@ -413,6 +419,7 @@ function emitColumn(
       objects,
       finish: (dependencies) =>
         pushCompiled(objects, column, {
+          generated,
           parent: item.parent,
           name: column.sqlName,
           provenance: column.provenance,
@@ -422,6 +429,7 @@ function emitColumn(
     return;
   }
   pushCompiled(objects, column, {
+    generated,
     parent: item.parent,
     name: column.sqlName,
     provenance: column.provenance,
@@ -429,31 +437,32 @@ function emitColumn(
 }
 
 function emitCheck(objects: CatalogObject[], check: HeldCheck): void {
-  const made = constraint(check.input);
+  const made = noteSources(constraint(check.input), sourcesOf(check.input));
   if (check.enforced === false) (made as { enforced?: false }).enforced = false;
   objects.push(made);
 }
 
-function bindGenerated(column: CompileColumn, item: CompileTable): void {
+/** Stores the text of a generated expression, and returns what the author's callback gave. */
+function bindGenerated(column: CompileColumn, item: CompileTable): unknown {
   const generated = column.state.generated;
-  if (
-    generated === undefined ||
-    generated.build === undefined ||
-    generated.expression !== undefined
-  ) {
-    return;
+  if (generated?.build === undefined) return undefined;
+  // The column state may be shared with a schema that already bound it.
+  const value = generated.build(item.handles);
+  if (generated.expression === undefined) {
+    (generated as { expression: string }).expression = holdGenerated(
+      value,
+      (field) => item.byField.get(field)?.sqlName ?? field,
+    );
   }
-  (generated as { expression: string }).expression = holdGenerated(
-    generated.build,
-    item.handles,
-    (field) => item.byField.get(field)?.sqlName ?? field,
-  );
+  return value;
 }
 
 function pushCompiled(
   objects: CatalogObject[],
   column: CompileColumn,
   spec: {
+    /** What the callback of `.generated()` returned. */
+    readonly generated?: unknown;
     readonly parent: CompileTable["parent"];
     readonly name: string;
     readonly provenance: CompileColumn["provenance"];
@@ -461,7 +470,7 @@ function pushCompiled(
   },
 ): void {
   const compiled = compileColumn(column, spec);
-  objects.push(compiled.column);
+  objects.push(noteSources(compiled.column, [column.state.defaultFrom, spec.generated]));
   if (compiled.check !== undefined) objects.push(compiled.check);
   if (compiled.unique !== undefined) objects.push(compiled.unique);
   column.state.domain?.emit?.(spec.parent.namespace, spec.provenance, objects);

@@ -172,11 +172,11 @@ export const AREAS: readonly Area[] = [
     name: "planner",
     owns: [
       migrate(
-        "plan,plan-json,composite-plan,range-plan,key-swap,generated-swap,generated-rebuild,generated-check,generated-probe,classify,acted-class,safe,adopt-step,equal,snapshot,schema-facts,schema-rules,sql-template,sql-lex,values,expr-sql,data-check,data-probe,data-splice,data-questions,data-loss,row-violations,type-order,sequence-owners,optional-read,plural,escape-regexp,text,fingerprint,allows,confirm-allow,procedure-rules,event-check,requirements,server-requirements,weight,weight-rate",
+        "plan,plan-json,composite-plan,range-plan,key-swap,generated-swap,generated-rebuild,generated-check,generated-probe,classify,acted-class,safe,adopt-step,equal,snapshot,schema-facts,schema-rules,sql-template,sql-lex,values,expr-sql,data-check,data-probe,data-splice,data-questions,data-loss,row-violations,type-order,sequence-owners,optional-read,plural,escape-regexp,text,fingerprint,allows,confirm-allow,procedure-rules,event-check,use-order,live-uses,scratch-functions,names-identifier,requirements,server-requirements,weight,weight-rate",
       ),
       "src/dialects/{ddl,ddl-step,step-class,sql-scan,extension-type,type-name}.ts",
       dialect(
-        "ddl,emit,compile,catalog-arm,catalog-compile,catalog-draft,catalog-load,place-catalog,generated-hold,generated-print,key-swap,type-change,table-safe,sql-text,external,storage,sequence-home",
+        "ddl,emit,compile,catalog-arm,catalog-compile,catalog-draft,catalog-load,place-catalog,generated-hold,generated-print,key-swap,type-change,table-safe,sql-text,external,storage,sequence-home,links,part-text",
       ),
       "src/dialects/pg/catalog-require.d.ts",
       "src/contracts/catalog/{build,document,plan-order,rewrite,rename,privilege,identity}.ts",
@@ -184,6 +184,8 @@ export const AREAS: readonly Area[] = [
     ],
     tests: [
       "type-order-pg",
+      "call-order",
+      "call-order-pg",
       "held-types",
       "held-types-pg",
       // Recorded output of the planner: the plan goldens, and the SQL, hashes, and CLI text that

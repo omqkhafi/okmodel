@@ -12,6 +12,7 @@ import { quoteIdent } from "../../dialects/pg/quote.js";
 import { sealGenerated } from "../../dialects/pg/generated-print.js";
 import { standInStatements } from "../../dialects/pg/search-stand-in.js";
 import { checkScratchOn } from "./scratch-check.js";
+import { calledFunctions, scratchFunctions } from "./scratch-functions.js";
 import { NEEDS_DATABASE, PGLITE_FIX, type Unverified } from "./scratch-unverified.js";
 import { scratchTypes } from "./scratch-types.js";
 
@@ -52,23 +53,35 @@ export async function assertGeneratedImmutable(
     tables.push({ label: `${parent}.${object.identity.name}`, columns });
   }
   if (tables.length === 0) return [];
+  const functions = calledFunctions(
+    source,
+    tables.flatMap((table) => table.columns.flatMap((column) => column.expression ?? [])),
+  );
   const used = scratchTypes(
     source,
-    tables.flatMap((table) => table.columns.map((column) => column.type)),
+    [
+      ...tables.flatMap((table) => table.columns.map((column) => column.type)),
+      ...functions.flatMap((item) => [
+        ...item.definition.arguments.map((argument) => argument.type),
+        item.definition.returns,
+      ]),
+    ],
     url,
   );
   const skipped = (fix: string): readonly Unverified[] =>
     tables.map((table) => ({ what: `generated column ${table.label}`, fix }));
   if (used.needsDatabase) return skipped(NEEDS_DATABASE);
+  const called = scratchFunctions(functions, used.type);
   const statements = [
     ...used.statements,
+    ...called.statements,
     ...tables.map((table, index) => {
       const columns = table.columns.map(
         (column) =>
           `${quoteIdent(column.name)} ${used.type(column.type)}${
             column.expression === undefined
               ? ""
-              : ` generated always as (${column.expression}) stored`
+              : ` generated always as (${called.aim(column.expression)}) stored`
           }`,
       );
       return `create table ${quoteIdent(`okm_g_${String(index)}`)} (${columns.join(", ")})`;

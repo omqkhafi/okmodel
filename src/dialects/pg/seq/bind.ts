@@ -121,8 +121,7 @@ function seriesRecord(
     draft.when === undefined
       ? undefined
       : holdGenerated(
-          draft.when as (columns: Readonly<Record<string, { readonly name: string }>>) => unknown,
-          handles as Readonly<Record<string, import("../table.js").ColumnHandle>>,
+          (draft.when as (columns: typeof handles) => unknown)(handles),
           (field) => columns.get(field)?.sqlName ?? field,
         );
   return {

@@ -446,6 +446,30 @@ function needsPending(domain: CatalogObject, source: Catalog, error: unknown): b
 }
 
 /**
+ * Reprints one expression, or keeps the author's text when it calls a function that the catalog
+ * declares and the server does not have yet. The migration that adds the expression adds the
+ * function too, and the plan still reports both.
+ */
+async function reprintUnlessPending<T>(
+  object: CatalogObject,
+  source: Catalog,
+  reprint: () => Promise<T>,
+  author: T,
+): Promise<T> {
+  try {
+    return await reprint();
+  } catch (error) {
+    const missing = (error as { code?: unknown } | null)?.code === "42883";
+    const called = new Set(object.uses?.map((edge) => identityKey(edge.target)));
+    const declared = source.objects.some(
+      (item) => item.kind === "function" && called.has(identityKey(item.identity)),
+    );
+    if (missing && declared) return author;
+    throw error;
+  }
+}
+
+/**
  * Reprints table and domain checks, generated columns, and btree index
  * expressions to the text Postgres stores.
  *
@@ -673,13 +697,19 @@ export async function sealExclusions(runner: CatalogQuery, source: Catalog): Pro
     const columns = columnsByParent.get(object.identity.parent.name) ?? [];
     const first = columns[0];
     const reprint = async (expression: string, predicate?: string): Promise<ReprintedIndex> =>
-      reprintIndex(
-        runner,
-        expression,
-        columns,
-        types,
-        { unique: false, ...(predicate !== undefined ? { predicate } : {}) },
-        extensions,
+      reprintUnlessPending(
+        object,
+        source,
+        () =>
+          reprintIndex(
+            runner,
+            expression,
+            columns,
+            types,
+            { unique: false, ...(predicate !== undefined ? { predicate } : {}) },
+            extensions,
+          ),
+        { expression, predicate: predicate ?? "" } as ReprintedIndex,
       );
     const elements: ExclusionElement[] = [];
     for (const element of exclusion) {
@@ -746,19 +776,25 @@ export async function sealIndexExpressions(
     const columns = columnsByParent.get(object.identity.parent.name) ?? [];
     let next: typeof definition;
     try {
-      if (definition.expression !== undefined) {
-        next = await reprintDeclaredIndex(runner, definition, columns, types, extensions);
-      } else {
-        const { predicate } = await reprintIndex(
-          runner,
-          definition.columns[0] !== undefined ? quoteIdent(definition.columns[0]) : "true",
-          columns,
-          types,
-          { unique: definition.unique, predicate: definition.predicate as string },
-          extensions,
-        );
-        next = predicate.length > 0 ? { ...definition, predicate } : definition;
-      }
+      next = await reprintUnlessPending(
+        object,
+        source,
+        async () => {
+          if (definition.expression !== undefined) {
+            return reprintDeclaredIndex(runner, definition, columns, types, extensions);
+          }
+          const { predicate } = await reprintIndex(
+            runner,
+            definition.columns[0] !== undefined ? quoteIdent(definition.columns[0]) : "true",
+            columns,
+            types,
+            { unique: definition.unique, predicate: definition.predicate as string },
+            extensions,
+          );
+          return predicate.length > 0 ? { ...definition, predicate } : definition;
+        },
+        definition,
+      );
     } catch (error) {
       // A pending index names an access method or operator class the migration
       // has not installed yet. Keep the author text so check still reports the drift.
@@ -828,13 +864,13 @@ export async function sealGeneratedColumns(
     const siblings = (columnsByTable.get(parent) ?? []).filter(
       (column) => column.name !== object.identity.name,
     );
-    const reprinted = await reprintGenerated(
-      runner,
-      object.definition.generated.expression,
-      { name: object.identity.name, dataType: object.definition.dataType },
-      siblings,
-      types,
-      extensions,
+    const author = object.definition.generated.expression;
+    const own = { name: object.identity.name, dataType: object.definition.dataType };
+    const reprinted = await reprintUnlessPending(
+      object,
+      source,
+      () => reprintGenerated(runner, author, own, siblings, types, extensions),
+      author,
     );
     if (reprinted === object.definition.generated.expression) {
       objects.push(object);
@@ -920,12 +956,12 @@ export async function sealTableChecks(runner: CatalogQuery, source: Catalog): Pr
       continue;
     }
     const parent = object.identity.parent.name;
-    const reprinted = await reprintCheck(
-      runner,
-      object.definition.expression,
-      columnsByTable.get(parent) ?? [],
-      types,
-      extensions,
+    const author = object.definition.expression;
+    const reprinted = await reprintUnlessPending(
+      object,
+      source,
+      () => reprintCheck(runner, author, columnsByTable.get(parent) ?? [], types, extensions),
+      author,
     );
     if (reprinted === object.definition.expression) {
       objects.push(object);

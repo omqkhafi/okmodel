@@ -983,6 +983,7 @@ export function index(...args: readonly unknown[]): IndexChain {
   if (isColumnHandle(first)) {
     const handles: IndexKey[] = [];
     let expression: string | undefined;
+    const uses: unknown[] = [];
     for (const arg of args) {
       if (isColumnHandle(arg)) {
         if (expression !== undefined) definition("index() takes columns, then one expression.");
@@ -999,6 +1000,7 @@ export function index(...args: readonly unknown[]): IndexChain {
       }
       if (expression !== undefined) definition("index() takes one expression.");
       expression = printIndexText(arg, fieldSql, fieldSql, "An index sql key");
+      uses.push(arg);
     }
     const marked = handles.some(
       (handle) =>
@@ -1006,7 +1008,7 @@ export function index(...args: readonly unknown[]): IndexChain {
     );
     return buildIndex({
       columns: handles.map((handle) => handle.name),
-      ...(expression !== undefined ? { expression } : {}),
+      ...(expression !== undefined ? { expression, uses } : {}),
       ...(marked ? { elements: handles.map(elementFrom) } : {}),
     });
   }
@@ -1014,6 +1016,7 @@ export function index(...args: readonly unknown[]): IndexChain {
   return buildIndex({
     columns: [],
     expression: printIndexText(first, fieldSql, fieldSql, "An index sql key"),
+    uses: [first],
   });
 }
 
@@ -1033,6 +1036,7 @@ type IndexBuild = {
   readonly tenantScoped?: boolean;
   readonly sqlName?: string;
   readonly nameKey?: string;
+  readonly uses?: readonly unknown[];
 };
 
 /**
@@ -1063,6 +1067,7 @@ type IndexData = {
   readonly tenantScoped?: boolean;
   readonly sqlName?: string;
   readonly nameKey?: string;
+  readonly uses?: readonly unknown[];
 };
 
 function indexData(input: IndexBuild): IndexData {
@@ -1081,6 +1086,7 @@ function indexData(input: IndexBuild): IndexData {
     ...(input.tenantScoped === true ? { tenantScoped: true } : {}),
     ...(input.sqlName !== undefined ? { sqlName: input.sqlName } : {}),
     ...(input.nameKey !== undefined ? { nameKey: input.nameKey } : {}),
+    ...(input.uses !== undefined ? { uses: input.uses } : {}),
   };
 }
 
@@ -1101,6 +1107,7 @@ function chain(state: IndexData): IndexChain {
     ...(state.tenantScoped === true ? { tenantScoped: true } : {}),
     ...(state.sqlName !== undefined ? { sqlName: state.sqlName } : {}),
     ...(state.nameKey !== undefined ? { nameKey: state.nameKey } : {}),
+    ...(state.uses !== undefined ? { uses: state.uses } : {}),
     unique(options?: { readonly nullsNotDistinct?: boolean }) {
       if (options !== undefined) {
         closedKeys("index().unique()", options, ["nullsNotDistinct"]);
@@ -1141,6 +1148,7 @@ function chain(state: IndexData): IndexChain {
       return chain({
         ...state,
         predicate: printIndexText(predicate, fieldSql, fieldSql, "An index where"),
+        uses: [...(state.uses ?? []), predicate],
       });
     },
     using<const Next extends string>(method: Next, ...extra: readonly unknown[]) {

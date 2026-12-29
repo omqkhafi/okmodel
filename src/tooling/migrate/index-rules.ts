@@ -13,13 +13,14 @@ import type {
   Catalog,
   CatalogObject,
   ColumnObject,
-  FunctionObject,
   IndexObject,
 } from "../../contracts/catalog/types.js";
 import { createIndexSql, qualify } from "../../dialects/pg/ddl.js";
-import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { standInStatements } from "../../dialects/pg/search-stand-in.js";
 import { checkScratch } from "./scratch-check.js";
+import { namesIdentifier } from "./names-identifier.js";
+import { calledFunctions, scratchFunctions } from "./scratch-functions.js";
 import { PGLITE_FIX, type Unverified } from "./scratch-unverified.js";
 import { scratchTypes } from "./scratch-types.js";
 
@@ -99,32 +100,38 @@ const EXTENSION_TYPE =
  */
 export async function assertIndexImmutable(catalog: Catalog): Promise<readonly Unverified[]> {
   const unchecked: Unverified[] = [];
-  const functions = catalog.objects.filter(
-    (object): object is FunctionObject => object.kind === "function",
-  );
   for (const object of catalog.objects) {
     if (object.kind !== "index") continue;
     if (!scratchIndex(object)) continue;
     const columns = indexColumns(catalog, object);
+    const functions = calledFunctions(catalog, [indexText(object)]);
     const used = scratchTypes(
       catalog,
-      [...columns.map((column) => column.definition.dataType), ...typesNamed(catalog, object)],
+      [
+        ...columns.map((column) => column.definition.dataType),
+        ...typesNamed(catalog, object),
+        ...functions.flatMap((item) => [
+          ...item.definition.arguments.map((argument) => argument.type),
+          item.definition.returns,
+        ]),
+      ],
       undefined,
     );
     if (used.needsDatabase) {
       unchecked.push({ what: `index ${object.identity.name}`, fix: EXTENSION_TYPE });
       continue;
     }
+    const called = scratchFunctions(functions, used.type);
     const statements = [
-      ...functions.filter((fn) => mentioned(object, fn.identity.name)).map(functionSql),
       ...used.statements,
+      ...called.statements,
       `create table ${qualify("public", "okm_scratch")} (${columns
         .map(
           (column) =>
             `${quoteIdent(column.identity.name)} ${used.type(column.definition.dataType)}`,
         )
         .join(", ")})`,
-      createIndexSql(renamed(object), "public"),
+      called.aim(createIndexSql(renamed(object), "public")),
     ];
     const verdict = await checkScratch(standInStatements(catalog, statements));
     if (!verdict.ok) throw verdict.error;
@@ -141,9 +148,8 @@ function scratchIndex(object: IndexObject): boolean {
   return expression !== undefined || object.definition.predicate !== undefined;
 }
 
-function mentioned(object: IndexObject, name: string): boolean {
-  const text = `${object.definition.expression ?? ""} ${object.definition.predicate ?? ""}`;
-  return text.includes(name);
+function indexText(object: IndexObject): string {
+  return `${object.definition.expression ?? ""}\n${object.definition.predicate ?? ""}`;
 }
 
 /** The columns the index text uses, or the first column when it names none. */
@@ -160,9 +166,9 @@ function indexColumns(catalog: Catalog, index: IndexObject): readonly ColumnObje
       element.column === undefined ? [] : [element.column],
     ),
   ]);
-  const text = `${index.definition.expression ?? ""}\n${index.definition.predicate ?? ""}`;
+  const text = indexText(index);
   for (const column of columns) {
-    if (mentions(text, column.identity.name)) wanted.add(column.identity.name);
+    if (namesIdentifier(text, column.identity.name)) wanted.add(column.identity.name);
   }
   const used = columns.filter((column) => wanted.has(column.identity.name));
   return used.length > 0 ? used : columns.slice(0, 1);
@@ -170,34 +176,11 @@ function indexColumns(catalog: Catalog, index: IndexObject): readonly ColumnObje
 
 /** Types the schema declares that the index text names, such as a cast to an enum. */
 function typesNamed(catalog: Catalog, index: IndexObject): readonly string[] {
-  const text = `${index.definition.expression ?? ""}\n${index.definition.predicate ?? ""}`;
+  const text = indexText(index);
   return catalog.objects.flatMap((object) =>
-    object.kind === "type" && mentions(text, object.identity.name) ? [object.identity.name] : [],
-  );
-}
-
-function mentions(text: string, name: string): boolean {
-  const quoted = `"${name.replaceAll('"', '""')}"`;
-  if (text.includes(quoted)) return true;
-  let from = 0;
-  while (from < text.length) {
-    const at = text.indexOf(name, from);
-    if (at < 0) return false;
-    const before = at === 0 ? "" : text.charAt(at - 1);
-    const after = text.charAt(at + name.length);
-    if (!identChar(before) && !identChar(after)) return true;
-    from = at + name.length;
-  }
-  return false;
-}
-
-function identChar(char: string): boolean {
-  const code = char.charCodeAt(0);
-  return (
-    (code >= 48 && code <= 57) ||
-    (code >= 65 && code <= 90) ||
-    (code >= 97 && code <= 122) ||
-    code === 95
+    object.kind === "type" && namesIdentifier(text, object.identity.name)
+      ? [object.identity.name]
+      : [],
   );
 }
 
@@ -214,11 +197,4 @@ function renamed(object: IndexObject): IndexObject {
       parent: { ...object.identity.parent, name: "okm_scratch" },
     },
   };
-}
-
-function functionSql(fn: FunctionObject): string {
-  const args = fn.definition.arguments
-    .map((arg) => `${quoteIdent(arg.name)} ${arg.type}`)
-    .join(", ");
-  return `create function ${qualify("public", fn.identity.name)}(${args}) returns ${fn.definition.returns} language ${fn.definition.language} ${fn.definition.volatility} as ${quoteLiteral(fn.definition.body)}`;
 }

@@ -83,6 +83,7 @@ import type {
   TraitModel,
 } from "./trait.js";
 import { type Casing, type Names, namesFor } from "./casing.js";
+import { noteSources } from "./fn/call-mark.js";
 import { type ColumnTenancy, type TenantFields, isLogicalUnique, readTenancy } from "./tenancy.js";
 import type { SchemaSession } from "./session-slot.js";
 import {
@@ -1637,7 +1638,7 @@ function compileIndexes(
       definition(`Table ${tableName} index().scoped() needs tenancy.`);
     }
     const built = readIndex(tableName, call);
-    held.push({
+    const entry: IndexInput = {
       parent,
       columns: built.columns,
       unique: built.isUnique === true,
@@ -1652,7 +1653,9 @@ function compileIndexes(
       nullsNotDistinct: built.nullsNotDistinct,
       ...(built.commentText !== undefined ? { comment: built.commentText } : {}),
       provenance,
-    });
+    };
+    const { uses } = built as { readonly uses?: readonly unknown[] };
+    held.push(uses === undefined ? entry : noteSources(entry, uses));
   }
   return held;
 }
@@ -1718,15 +1721,18 @@ function compileChecks(
       if (column !== undefined) columns.push(column.sqlName);
     }
     held.push({
-      input: {
-        parent,
-        constraintKind: "check",
-        columns,
-        nameKey: name,
-        expression: text,
-        provenance,
-        ...(comment !== undefined ? { comment } : {}),
-      },
+      input: noteSources(
+        {
+          parent,
+          constraintKind: "check",
+          columns,
+          nameKey: name,
+          expression: text,
+          provenance,
+          ...(comment !== undefined ? { comment } : {}),
+        } satisfies ConstraintInput,
+        [value],
+      ),
       ...(enforced ? {} : { enforced: false as const }),
     });
   }
@@ -2551,7 +2557,7 @@ function compileTableExclusions(
     );
     if (compiled.gist) extra.gist = true;
     const name = `${parent.name}_${key}_excl`;
-    held.push({
+    const entry: ConstraintInput = {
       parent,
       constraintKind: "exclusion",
       name,
@@ -2564,7 +2570,8 @@ function compileTableExclusions(
       ...(compiled.expression !== undefined ? { expression: compiled.expression } : {}),
       ...deferFields(spec.deferrable, "exclusions()"),
       ...(spec.comment !== undefined ? { comment: spec.comment } : {}),
-    });
+    };
+    held.push(noteSources(entry, [spec]));
   }
   return held;
 }

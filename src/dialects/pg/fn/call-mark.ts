@@ -35,6 +35,7 @@ export type CallMark = {
  */
 const CALL = Symbol.for("okmodel.fn.call");
 const NAMED = Symbol.for("okmodel.fn.namespace");
+const SOURCES = Symbol.for("okmodel.catalog.sources");
 
 function put(target: object, key: symbol, value: unknown): void {
   Object.defineProperty(target, key, { value, enumerable: false, configurable: true });
@@ -76,6 +77,31 @@ export function markCallWhen<T extends object>(call: T, read: () => CallMark | u
 export function callMark(value: unknown): CallMark | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   return (value as { readonly [CALL]?: CallMark })[CALL];
+}
+
+/**
+ * Keeps what the author passed for an object's SQL beside the object: `sql` text, an expression,
+ * a where object, or a handle. The catalog stores the printed text, which no longer says which
+ * functions and views it names. The compiler reads this once every object exists.
+ *
+ * @param object - A catalog object, or the input one is made from
+ * @param values - What the author passed. `undefined` entries are ignored
+ * @returns `object`
+ */
+export function noteSources<T extends object>(object: T, values: readonly unknown[]): T {
+  const given = values.filter((value) => value !== undefined);
+  if (given.length > 0) put(object, SOURCES, given);
+  return object;
+}
+
+/**
+ * Reads what {@link noteSources} kept.
+ *
+ * @param object - A catalog object, or the input one is made from
+ * @returns The values, or an empty list
+ */
+export function sourcesOf(object: object): readonly unknown[] {
+  return (object as { readonly [SOURCES]?: readonly unknown[] })[SOURCES] ?? [];
 }
 
 /**

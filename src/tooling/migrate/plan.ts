@@ -31,7 +31,7 @@ import { isComposite } from "../../contracts/catalog/composite.js";
 import { isDomain, sameEnumLabels } from "../../contracts/catalog/enum.js";
 import { isRange } from "../../contracts/catalog/range.js";
 import { fitIdentifier, identitySequenceName } from "../../contracts/catalog/identifier.js";
-import { identityKey, identityLabel } from "../../contracts/catalog/identity.js";
+import { identityKey, identityLabel, sameNamespace } from "../../contracts/catalog/identity.js";
 import { compareText } from "../../contracts/catalog/object.js";
 import { isGeneratedPolicy } from "../../contracts/catalog/policy.js";
 import { ddlStep } from "../../dialects/ddl-step.js";
@@ -66,6 +66,7 @@ import type {
   Catalog,
   CatalogObject,
   ColumnObject,
+  DependencyEdge,
   ConstraintObject,
   EventTriggerObject,
   TriggerObject,
@@ -120,6 +121,14 @@ import { compositeChanges } from "./composite-plan.js";
 import { rangeChanges } from "./range-plan.js";
 import { canonicalTypeName } from "../../dialects/type-name.js";
 import { functionsFor, namesCreated, needs, neededFirst, stillUsed } from "./type-order.js";
+import {
+  createsAfterUses,
+  defaultOnly,
+  dropsAfterUses,
+  hasUses,
+  withoutDefault,
+  type StepOwner,
+} from "./use-order.js";
 import {
   requireLowered,
   type DdlDialect,
@@ -746,7 +755,19 @@ export function planMigration(
   const keyForeignDrops: PlanStep[] = [];
   const keyLoosens: PlanStep[] = [];
   const keyColumnDrops: PlanStep[] = [];
-  const steps: PlanStep[] = [];
+  let steps: PlanStep[] = [];
+  // Whose statement a step is, for the objects whose order the links between them can change.
+  const owners = new Map<PlanStep, StepOwner>();
+  const owned = (owner: StepOwner, lowered: readonly PlanStep[]): readonly PlanStep[] => {
+    for (const item of lowered) owners.set(item, owner);
+    return lowered;
+  };
+  /** Marks what `run` appends to the plan. */
+  const owning = (owner: StepOwner, run: () => void): void => {
+    const from = steps.length;
+    run();
+    owned(owner, steps.slice(from));
+  };
   if (moved !== undefined) {
     const created = [...createKeys].flatMap((key) => afterBy.get(key) ?? []);
     for (const name of schemasToCreate(created, moved.moves, request.catalogNamespace ?? schema)) {
@@ -781,9 +802,14 @@ export function planMigration(
       ),
     );
   }
-  const alterColumn = (change: (typeof alters)[number]): void => {
+  // A new default that calls a function this plan creates is set after the function exists.
+  const lateDefaults: { readonly before: ColumnObject; readonly after: ColumnObject }[] = [];
+  const alterColumn = (whole: (typeof alters)[number]): void => {
+    const change = splitDefault(whole, dropKeys, createKeys);
+    if (change !== whole) lateDefaults.push({ before: change.after, after: whole.after });
     const aligned = alignedColumnType(change.before, change.after);
-    const lowered = take(
+    // Nothing may be left to alter once the new default is set later.
+    const lowered = (change === whole ? take : takeOptional)(
       dialect.lower({
         op: "alter-column",
         before: aligned,
@@ -794,6 +820,7 @@ export function planMigration(
     );
     // PostgreSQL refuses `drop not null` on a column of the primary key that still stands.
     const keyed = swaps.keyColumns.has(identityKey(change.after.identity));
+    owned({ before: change.before, after: change.after }, lowered);
     for (const item of lowered) {
       (keyed && item.kind === "drop-not-null" ? keyLoosens : steps).push(item);
     }
@@ -911,28 +938,34 @@ export function planMigration(
       return;
     }
     if (object.kind === "table") {
-      dropsInto(object).push(...take(dialect.lower({ op: "drop-table", object, schema })));
+      dropsInto(object).push(
+        ...owned({ before: object }, take(dialect.lower({ op: "drop-table", object, schema }))),
+      );
       return;
     }
     if (object.kind === "column") {
       const late = rewritten.has(object.identity.parent.name) && !createKeys.has(key);
       if (late || swaps.columns.has(key)) columnsDroppedLate.push(object);
       (swaps.columns.has(key) ? keyColumnDrops : late ? lateColumnDrops : steps).push(
-        ...take(dialect.lower({ op: "drop-column", object, schema })),
+        ...owned({ before: object }, take(dialect.lower({ op: "drop-column", object, schema }))),
       );
       return;
     }
     if (object.kind === "constraint") {
       if (swaps.held.has(key)) return;
       (swaps.foreignKeys.has(key) ? keyForeignDrops : steps).push(
-        ...take(dialect.lower({ op: "drop-constraint", object, schema })),
+        ...owned(
+          { before: object },
+          take(dialect.lower({ op: "drop-constraint", object, schema })),
+        ),
       );
       return;
     }
     if (object.kind === "index") {
       const onExistingTable = hasTable(renamed, object.identity.parent.name);
-      const lowered = take(
-        dialect.lower({ op: "drop-index", index: object, schema, onExistingTable }),
+      const lowered = owned(
+        { before: object },
+        take(dialect.lower({ op: "drop-index", index: object, schema, onExistingTable })),
       );
       // A different name can be built first. The old index stays until that
       // build finishes, so the swap is not a blocking rebuild. A same-name
@@ -953,24 +986,32 @@ export function planMigration(
         functionDrops.push(object);
         return;
       }
-      dropsInto(object).push(...take(dialect.lower({ op: "drop-function", object, schema })));
+      dropsInto(object).push(
+        ...owned({ before: object }, take(dialect.lower({ op: "drop-function", object, schema }))),
+      );
       return;
     }
     if (object.kind === "trigger") {
-      steps.push(...take(dialect.lower({ op: "drop-trigger", object, schema })));
+      steps.push(
+        ...owned({ before: object }, take(dialect.lower({ op: "drop-trigger", object, schema }))),
+      );
       return;
     }
     if (object.kind === "view") {
-      steps.push(...take(dialect.lower({ op: "drop-view", object, schema })));
+      steps.push(
+        ...owned({ before: object }, take(dialect.lower({ op: "drop-view", object, schema }))),
+      );
       return;
     }
     if (object.kind === "materializedView") {
-      steps.push(...take(dialect.lower({ op: "drop-matview", object, schema })));
+      steps.push(
+        ...owned({ before: object }, take(dialect.lower({ op: "drop-matview", object, schema }))),
+      );
       return;
     }
     if (object.kind === "sequence" && !sequences.taken.has(key)) {
       (sequences.late.has(key) ? lateSequenceDrops : steps).push(
-        ...take(dialect.lower({ op: "drop-sequence", object, schema })),
+        ...owned({ before: object }, take(dialect.lower({ op: "drop-sequence", object, schema }))),
       );
     }
   };
@@ -1049,7 +1090,9 @@ export function planMigration(
   for (const object of removals) {
     const into = usedLate.has(identityKey(object.identity)) ? lastDrops : dropsInto(object);
     if (object.kind === "function") {
-      into.push(...take(dialect.lower({ op: "drop-function", object, schema })));
+      into.push(
+        ...owned({ before: object }, take(dialect.lower({ op: "drop-function", object, schema }))),
+      );
     } else if (object.kind === "type") {
       into.push(...take(dialect.lower({ op: "drop-type", object, schema })));
     } else if (object.kind === "extension") {
@@ -1289,12 +1332,17 @@ export function planMigration(
       const parent = object.identity.parent.name;
       if (!rewritten.has(parent) || !createKeys.has(key) || deferred.has(key)) continue;
       emitted.add(key);
-      addPart(object, parent, false);
+      owning({ after: object }, () => addPart(object, parent, false));
     }
     for (const change of rewrites) alterColumn(change);
     for (const change of rebuilds) {
       emitted.add(identityKey(change.after.identity));
-      steps.push(...take(dialect.lower({ op: "rebuild-generated", column: change.after, schema })));
+      steps.push(
+        ...owned(
+          change,
+          take(dialect.lower({ op: "rebuild-generated", column: change.after, schema })),
+        ),
+      );
     }
     for (const column of searchReaders.recomputes) {
       steps.push(...take(dialect.lower({ op: "recompute-generated", column, schema })));
@@ -1327,8 +1375,11 @@ export function planMigration(
     emitted.add(key);
     if (object.kind === "table") {
       steps.push(
-        ...take(
-          dialect.lower({ op: "create-table", table: object, catalog: request.after, schema }),
+        ...owned(
+          { after: object },
+          take(
+            dialect.lower({ op: "create-table", table: object, catalog: request.after, schema }),
+          ),
         ),
       );
       continue;
@@ -1339,25 +1390,30 @@ export function planMigration(
         ? partitionChildNames(request.after, parent, dialect)
         : undefined;
       steps.push(
-        ...take(
-          dialect.lower({
-            op: "create-index",
-            index: object,
-            schema,
-            onExistingTable,
-            ...(partitionChildren !== undefined ? { partitionChildren } : {}),
-          }),
+        ...owned(
+          { after: object },
+          take(
+            dialect.lower({
+              op: "create-index",
+              index: object,
+              schema,
+              onExistingTable,
+              ...(partitionChildren !== undefined ? { partitionChildren } : {}),
+            }),
+          ),
         ),
       );
       continue;
     }
     if (object.kind === "column" || object.kind === "constraint") {
       if (swaps.waits(object)) waiting.push(object);
-      else addPart(object, parent, tableIsNew);
+      else owning({ after: object }, () => addPart(object, parent, tableIsNew));
       continue;
     }
     if (object.kind === "sequence") {
-      steps.push(...take(dialect.lower({ op: "create-sequence", object, schema })));
+      steps.push(
+        ...owned({ after: object }, take(dialect.lower({ op: "create-sequence", object, schema }))),
+      );
     }
   }
   steps.push(
@@ -1373,7 +1429,24 @@ export function planMigration(
   );
   for (const object of waiting) {
     const parent = anchoredParent(object);
-    addPart(object, parent, parent !== undefined && createdTables.has(parent));
+    owning({ after: object }, () =>
+      addPart(object, parent, parent !== undefined && createdTables.has(parent)),
+    );
+  }
+  for (const change of lateDefaults) {
+    steps.push(
+      ...owned(
+        change,
+        take(
+          dialect.lower({
+            op: "alter-column",
+            ...change,
+            schema,
+            catalogs: [renamed, request.after],
+          }),
+        ),
+      ),
+    );
   }
   const warnings: PlanWarning[] = [...searchLanguageNotes(languageAlters, request.after)];
   for (const change of storageAlters) {
@@ -1444,11 +1517,18 @@ export function planMigration(
     const key = identityKey(change.after.identity);
     if (dropKeys.has(key) && createKeys.has(key)) continue;
     if (change.kind === "function" && change.after.kind === "function") {
-      steps.push(...take(dialect.lower({ op: "replace-function", object: change.after, schema })));
+      steps.push(
+        ...owned(
+          change,
+          take(dialect.lower({ op: "replace-function", object: change.after, schema })),
+        ),
+      );
       continue;
     }
     if (change.kind === "view" && change.after.kind === "view") {
-      steps.push(...take(dialect.lower({ op: "replace-view", object: change.after, schema })));
+      steps.push(
+        ...owned(change, take(dialect.lower({ op: "replace-view", object: change.after, schema }))),
+      );
     }
   }
   for (const rename of viewRenames) {
@@ -1473,10 +1553,13 @@ export function planMigration(
       if (!createKeys.has(key) || emitted.has(key)) continue;
       emitted.add(key);
       steps.push(
-        ...take(
-          object.kind === "function"
-            ? dialect.lower({ op: "create-function", object, schema })
-            : dialect.lower({ op: "create-trigger", object, schema, planSchema: schema }),
+        ...owned(
+          { after: object },
+          take(
+            object.kind === "function"
+              ? dialect.lower({ op: "create-function", object, schema })
+              : dialect.lower({ op: "create-trigger", object, schema, planSchema: schema }),
+          ),
         ),
       );
     }
@@ -1494,10 +1577,13 @@ export function planMigration(
   }
   for (const object of viewsInCreationOrder(request.after, createKeys, emitted)) {
     steps.push(
-      ...take(
-        object.kind === "view"
-          ? dialect.lower({ op: "create-view", object, schema })
-          : dialect.lower({ op: "create-matview", object, schema }),
+      ...owned(
+        { after: object },
+        take(
+          object.kind === "view"
+            ? dialect.lower({ op: "create-view", object, schema })
+            : dialect.lower({ op: "create-matview", object, schema }),
+        ),
       ),
     );
   }
@@ -1584,6 +1670,9 @@ export function planMigration(
   for (const object of languageDrops) {
     steps.push(...take(dialect.lower({ op: "drop-search-language", object, schema })));
   }
+  if (request.after.objects.some(hasUses) || renamed.objects.some(hasUses)) {
+    steps = orderByUses(steps, owners, { before: renamed, after: request.after, schema, dialect });
+  }
   return {
     name: request.name ?? "migration",
     class: overall(steps),
@@ -1592,6 +1681,146 @@ export function planMigration(
     ...(emulation.length > 0 ? { emulation } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
   };
+}
+
+/**
+ * A column change without its new default, when the default calls a function the plan creates.
+ *
+ * The old default stays until the new one is set, unless the type changes under it or the
+ * function it calls is dropped to be created again.
+ */
+function splitDefault(
+  change: { readonly before: ColumnObject; readonly after: ColumnObject },
+  dropKeys: ReadonlySet<string>,
+  createKeys: ReadonlySet<string>,
+): { readonly before: ColumnObject; readonly after: ColumnObject } {
+  const { before, after } = change;
+  const creates = (edge: DependencyEdge): boolean => createKeys.has(identityKey(edge.target));
+  if (!defaultOnly(after) || after.uses?.some(creates) !== true) return change;
+  const bare = withoutDefault(after);
+  const { defaultExpression } = before.definition;
+  const released = before.uses?.some(
+    (edge) => creates(edge) && dropKeys.has(identityKey(edge.target)),
+  );
+  if (
+    defaultExpression === undefined ||
+    released === true ||
+    before.definition.dataType !== after.definition.dataType
+  ) {
+    return { before, after: bare };
+  }
+  return {
+    before,
+    after: {
+      ...bare,
+      definition: { ...bare.definition, defaultExpression },
+      ...(before.uses !== undefined ? { uses: before.uses } : {}),
+    },
+  };
+}
+
+/** The plan with each statement after what it uses, and each drop after its last user. */
+function orderByUses(
+  steps: readonly PlanStep[],
+  owners: Map<PlanStep, StepOwner>,
+  plan: {
+    readonly before: Catalog;
+    readonly after: Catalog;
+    readonly schema: string;
+    readonly dialect: DdlDialect;
+  },
+): PlanStep[] {
+  const { schema, dialect } = plan;
+  const inside = (source: Catalog, table: CatalogObject): readonly CatalogObject[] =>
+    table.kind !== "table"
+      ? []
+      : source.objects.filter(
+          (object) =>
+            "parent" in object.identity &&
+            object.identity.parent.name === table.identity.name &&
+            sameNamespace(object.identity.parent.namespace, table.identity.namespace),
+        );
+  const alterDefault = (before: ColumnObject, after: ColumnObject): readonly PlanStep[] =>
+    take(
+      dialect.lower({
+        op: "alter-column",
+        before,
+        after,
+        schema,
+        catalogs: [plan.before, plan.after],
+      }),
+    );
+  const created = createsAfterUses(
+    steps,
+    owners,
+    (table) => inside(plan.after, table).filter((object) => folded(object, plan.after)),
+    (table, parts) => {
+      if (table.kind !== "table") return undefined;
+      const columns = parts.filter((part): part is ColumnObject => part.kind === "column");
+      const moved = new Set(
+        columns.filter((column) => !defaultOnly(column)).map((column) => column.identity.name),
+      );
+      // A key on a column that leaves the statement leaves with it.
+      const key = inside(plan.after, table).find(
+        (object): object is ConstraintObject =>
+          object.kind === "constraint" &&
+          object.definition.constraintKind === "primaryKey" &&
+          (object.definition.columns ?? []).some((name) => moved.has(name)),
+      );
+      const source: Catalog = {
+        version: plan.after.version,
+        objects: plan.after.objects.flatMap((object): readonly CatalogObject[] => {
+          if (object === key) return [];
+          const column = columns.find((item) => item === object);
+          if (column === undefined) return [object];
+          return defaultOnly(column) ? [withoutDefault(column)] : [];
+        }),
+      };
+      const rest = take(dialect.lower({ op: "create-table", table, catalog: source, schema }));
+      return {
+        rest,
+        parts: [
+          ...columns.flatMap((column) =>
+            defaultOnly(column)
+              ? alterDefault(withoutDefault(column), column)
+              : take(dialect.lower({ op: "add-column", column, schema, tableIsNew: true })),
+          ),
+          ...(key === undefined
+            ? []
+            : take(
+                dialect.lower({ op: "add-constraint", constraint: key, schema, tableIsNew: true }),
+              )),
+        ],
+      };
+    },
+  );
+  return [
+    ...dropsAfterUses(
+      created,
+      owners,
+      (table) => inside(plan.before, table),
+      (owner, parts) => {
+        const rest = created.filter((item) => owners.get(item)?.before === owner);
+        return {
+          rest,
+          parts: parts.flatMap((part): readonly PlanStep[] => {
+            if (part.kind === "column") {
+              return defaultOnly(part)
+                ? alterDefault(part, withoutDefault(part))
+                : take(dialect.lower({ op: "drop-column", object: part, schema }));
+            }
+            if (part.kind === "constraint") {
+              return take(dialect.lower({ op: "drop-constraint", object: part, schema }));
+            }
+            if (part.kind !== "index") return [];
+            return take(
+              dialect.lower({ op: "drop-index", index: part, schema, onExistingTable: false }),
+            );
+          }),
+        };
+      },
+    ),
+  ];
 }
 
 /** The same dialect, with every change given the plan's type home. */
@@ -2742,7 +2971,8 @@ function recreateRoutineDependents(
     if (
       item.object.kind === "function" ||
       item.object.kind === "column" ||
-      item.object.kind === "table"
+      item.object.kind === "table" ||
+      isView(item.object)
     ) {
       recreated.add(item.key);
     }
@@ -2756,11 +2986,27 @@ function recreateRoutineDependents(
     ) {
       continue;
     }
-    const hit = item.object.dependencies.some((edge) => recreated.has(identityKey(edge.target)));
+    const hit = heldEdges(item.object).some((edge) => recreated.has(identityKey(edge.target)));
     if (!hit) continue;
     dropKeys.add(item.key);
     createKeys.add(item.key);
   }
+}
+
+function isView(object: CatalogObject): object is ViewObject | MaterializedViewObject {
+  return object.kind === "view" || object.kind === "materializedView";
+}
+
+/**
+ * The links PostgreSQL records for an object, so what they name cannot be dropped under it.
+ *
+ * It parses a view, a default, a check, an index, and a `begin atomic` body. Any other body is
+ * text to it, and only what `dependsOn` names counts.
+ */
+function heldEdges(object: CatalogObject): readonly DependencyEdge[] {
+  if (object.uses === undefined) return object.dependencies;
+  if (object.kind === "function" && object.definition.atomic !== true) return object.dependencies;
+  return [...object.dependencies, ...object.uses];
 }
 
 function refuseRoutineDrops(
@@ -2776,13 +3022,19 @@ function refuseRoutineDrops(
       after.kind !== "eventTrigger" &&
       after.kind !== "function" &&
       after.kind !== "view" &&
-      after.kind !== "materializedView"
+      after.kind !== "materializedView" &&
+      after.uses === undefined
     ) {
       continue;
     }
-    for (const edge of after.dependencies) {
+    // A part of a table is held by what it already used. A new default waits for its function.
+    const part = after.kind === "column" || after.kind === "constraint" || after.kind === "index";
+    const previous = part ? beforeBy.get(key) : undefined;
+    if (part && previous === undefined) continue;
+    const was = new Set(previous?.uses?.map((edge) => identityKey(edge.target)));
+    for (const edge of part ? (after.uses ?? []) : heldEdges(after)) {
       const targetKey = identityKey(edge.target);
-      if (!dropKeys.has(targetKey)) continue;
+      if (!dropKeys.has(targetKey) || (part && !was.has(targetKey))) continue;
       const target = beforeBy.get(targetKey);
       if (target === undefined) continue;
       if (
@@ -2913,7 +3165,7 @@ function recreateViewDependents(
       if (dropKeys.has(item.key) && createKeys.has(item.key)) continue;
       const kind = item.object.kind;
       if (kind !== "view" && kind !== "materializedView" && kind !== "index") continue;
-      const hit = item.object.dependencies.some((edge) => {
+      const hit = heldEdges(item.object).some((edge) => {
         const key = identityKey(edge.target);
         return dropKeys.has(key) && createKeys.has(key);
       });

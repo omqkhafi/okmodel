@@ -23,6 +23,7 @@ import { closedKeys, readTag, refuseOld, refuseValue } from "../../../contracts/
 import type { Names } from "../casing.js";
 import { ColumnBuilder, type ColumnFlags, type ColumnRowOf } from "../column.js";
 import type { Expr } from "../expr/index.js";
+import { noteSources } from "../fn/call-mark.js";
 import type { SchemaHook } from "../model.js";
 import { beginGrantBatch, rememberGrants } from "../role/grant-slot.js";
 import { columnBrandValue } from "../handles.js";
@@ -447,6 +448,7 @@ function declare<const Sources extends readonly Named[]>(
   );
   const declaration = {
     name,
+    "~schema": options.namespace ?? "public",
     "~kind": kind === "materialized" ? ("materialized" as const) : ("view" as const),
     tenancy: options.tenancy,
     render,
@@ -494,43 +496,43 @@ function declare<const Sources extends readonly Named[]>(
       }));
       const query = compiled.query;
       if (kind === "view") {
-        return [
-          viewObject({
-            namespace,
-            name,
-            columns,
-            query,
-            provenance,
-            dependencies,
-            ...(security.invoker ? { securityInvoker: true as const } : {}),
-            ...(security.barrier ? { securityBarrier: true as const } : {}),
-            ...("checkOption" in options && options.checkOption !== undefined
-              ? { checkOption: options.checkOption }
-              : {}),
-            ...(options.comment !== undefined ? { comment: options.comment } : {}),
-          }),
-        ];
-      }
-      const mat = options as MaterializedViewOptions<readonly Named[]>;
-      const indexes = indexCalls(mat.indexes, compiled);
-      assertPlainUnique(name, mat.refresh, indexes);
-      const storage = storagePairs(mat.with);
-      const parent = { namespace, name };
-      return [
-        materializedViewObject({
+        const made = viewObject({
           namespace,
           name,
           columns,
           query,
           provenance,
           dependencies,
-          ...(mat.refresh === "concurrently" ? { refresh: "concurrently" as const } : {}),
-          ...(populateWord(mat.populate) === "later" ? { populate: "later" as const } : {}),
-          ...(mat.using !== undefined && mat.using !== "heap" ? { using: mat.using } : {}),
-          ...(storage.length > 0 ? { storage } : {}),
-          ...(mat.tablespace !== undefined ? { tablespace: mat.tablespace } : {}),
+          ...(security.invoker ? { securityInvoker: true as const } : {}),
+          ...(security.barrier ? { securityBarrier: true as const } : {}),
+          ...("checkOption" in options && options.checkOption !== undefined
+            ? { checkOption: options.checkOption }
+            : {}),
           ...(options.comment !== undefined ? { comment: options.comment } : {}),
-        }),
+        });
+        return [noteSources(made, [box.body])];
+      }
+      const mat = options as MaterializedViewOptions<readonly Named[]>;
+      const indexes = indexCalls(mat.indexes, compiled);
+      assertPlainUnique(name, mat.refresh, indexes);
+      const storage = storagePairs(mat.with);
+      const parent = { namespace, name };
+      const made = materializedViewObject({
+        namespace,
+        name,
+        columns,
+        query,
+        provenance,
+        dependencies,
+        ...(mat.refresh === "concurrently" ? { refresh: "concurrently" as const } : {}),
+        ...(populateWord(mat.populate) === "later" ? { populate: "later" as const } : {}),
+        ...(mat.using !== undefined && mat.using !== "heap" ? { using: mat.using } : {}),
+        ...(storage.length > 0 ? { storage } : {}),
+        ...(mat.tablespace !== undefined ? { tablespace: mat.tablespace } : {}),
+        ...(options.comment !== undefined ? { comment: options.comment } : {}),
+      });
+      return [
+        noteSources(made, [box.body]),
         ...indexes.map((index) =>
           materializedViewIndex({
             parent,
@@ -609,6 +611,7 @@ function capture(
             op: "sql" as const,
             columns: input.columns,
             query: queryText(name, input.query),
+            uses: input.query,
           });
         }
         if (typeof key !== "string") {

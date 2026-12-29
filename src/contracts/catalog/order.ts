@@ -54,6 +54,32 @@ export function dependencyOrder(objects: readonly CatalogObject[]): readonly Cat
 }
 
 /**
+ * Objects in an order where each follows the ones it depends on and uses.
+ *
+ * The given order is kept wherever nothing asks for another. `uses` may form a cycle, and a
+ * cycle is left where it was found: a caller that can refuse one checks before this.
+ *
+ * @param objects - Objects in the order they would otherwise be created
+ * @returns The same objects
+ */
+export function usedFirst(objects: readonly CatalogObject[]): readonly CatalogObject[] {
+  const byKey = new Map(objects.map((object) => [identityKey(object.identity), object]));
+  const ordered = new Set<CatalogObject>();
+  const open = new Set<CatalogObject>();
+  const visit = (object: CatalogObject): void => {
+    if (ordered.has(object) || open.has(object)) return;
+    open.add(object);
+    for (const edge of [...object.dependencies, ...(object.uses ?? [])]) {
+      const target = byKey.get(identityKey(edge.target));
+      if (target !== undefined) visit(target);
+    }
+    ordered.add(object);
+  };
+  for (const object of objects) visit(object);
+  return [...ordered];
+}
+
+/**
  * Topological order of objects whose identity keys are already known.
  *
  * A cycle is OKM1026. A self-edge, or a target that is not in `indexed`, is
