@@ -7,6 +7,7 @@ import { expect, test } from "bun:test";
 
 import sitemap from "../app/sitemap";
 import { agentFiles, buildLlmsTxt } from "./agent-docs";
+import { AI_CRAWLERS, ROBOTS_ONLY_AGENTS } from "./ai-crawlers";
 import { markdownPathForSlugs } from "./markdown-url";
 import { buildRobotsTxt } from "./robots-txt";
 import { SITE_ORIGIN } from "./site-identity";
@@ -96,7 +97,7 @@ test("sitemap and robots advertise the handbook", () => {
 test("robots.txt does not disallow docs, markdown, or llms files", () => {
   const robotsTxt = buildRobotsTxt();
   expect(robotsTxt).not.toMatch(/^Disallow:/m);
-  for (const agent of ["*", "GPTBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "PerplexityBot", "Google-Extended"]) {
+  for (const agent of ["*", ...AI_CRAWLERS, ...ROBOTS_ONLY_AGENTS]) {
     expect(robotsTxt).toContain(`User-Agent: ${agent}\n`);
   }
   expect(robotsTxt).not.toContain("Disallow: /docs");

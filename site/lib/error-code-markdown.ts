@@ -1,8 +1,9 @@
 /**
  * Per-code markdown and the Errors page index.
  *
- * The HTML Errors page keeps its anchors. Its `.md` twin is the index: one
- * line per code. `GET /docs/reference/errors/<CODE>.md` is only that code.
+ * The HTML Errors page keeps its anchors. Its `.md` twin is the whole page with
+ * the registry table as an index: one line per code.
+ * `GET /docs/reference/errors/<CODE>.md` is only that code.
  * `llms-errors.txt` is not generated. It would repeat this index, and the
  * reference section file already includes the index as the Errors page.
  */
@@ -59,28 +60,34 @@ export function renderErrorCodeMarkdown(code: string): string | undefined {
   return withMarkdownTwinIndex(lines.join("\n"));
 }
 
+/** The registry table in the Errors page body. `scripts/docs-reference.ts` writes the markers. */
+const REGISTRY_TABLE = /\{\/\* BEGIN:error-code-index \*\/\}[\s\S]*?\{\/\* END:error-code-index \*\/\}/;
+
 /**
- * Errors page markdown: one line per code, linking at that code's twin.
+ * Errors page body for its twin. The registry table becomes one line per code,
+ * linking at that code's twin, and an in-page code link goes to the twin too,
+ * because the row anchors exist only in the HTML.
  *
- * @param summary - Page summary
+ * @param body - Processed markdown of the Errors page
  */
-export function renderErrorIndexMarkdown(summary: string): string {
-  const lines = [
-    `Source: ${absoluteDocsUrl("/docs/reference/errors")}`,
-    "",
-    "# Errors",
-    "",
-    `> ${oneLine(summary)}`,
-    "",
-    "Each code is one page. A line here is the code, the kind, and the summary.",
-    "",
-  ];
-  for (const row of ERROR_FIXES) {
-    const href = absoluteDocsUrl(errorCodeMarkdownUrl(row.code));
-    lines.push(`- [\`${row.code}\`](${href}) \`${row.kind}\`: ${oneLine(row.summary)}`);
-  }
-  lines.push("");
-  return withMarkdownTwinIndex(lines.join("\n"));
+export function errorsPageTwinBody(body: string): string {
+  if (!REGISTRY_TABLE.test(body)) throw new Error("the Errors page has no error-code-index table");
+  const index = ERROR_FIXES.map(
+    (row) => `- [\`${row.code}\`](${codeTwinUrl(row.code)}) \`${row.kind}\`: ${oneLine(row.summary)}`,
+  );
+  const lines = ["Each code is one page. A line here is the code, the kind, and the summary.", "", ...index];
+  return body
+    .replace(REGISTRY_TABLE, () => lines.join("\n"))
+    .replace(/\]\(#okm(\d{4})\)/g, (_link, digits: string) => `](${codeTwinUrl(`OKM${digits}`)})`);
+}
+
+/**
+ * Absolute URL of one code's twin.
+ *
+ * @param code - `OKM####`
+ */
+function codeTwinUrl(code: string): string {
+  return absoluteDocsUrl(errorCodeMarkdownUrl(code));
 }
 
 /**

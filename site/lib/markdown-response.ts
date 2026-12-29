@@ -9,6 +9,9 @@ export const MARKDOWN_CONTENT_TYPE = "text/markdown; charset=utf-8";
 /** Cache-key token for Accept negotiation. */
 export const VARY_ACCEPT = "Accept";
 
+/** Cache-key tokens when the user agent selected the form. The proxy sets it, never a cached route. */
+export const VARY_ACCEPT_AND_AGENT = "Accept, User-Agent";
+
 /**
  * Headers for a markdown representation selected (or selectable) by Accept.
  */
