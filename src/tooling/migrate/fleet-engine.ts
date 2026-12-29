@@ -6,7 +6,7 @@
  * connect error is retried, then reported as unreachable.
  *
  * A target with no pending migration still runs that path when apply has
- * something to write there: signing keys, required rows, grants on `okm_meta`,
+ * something to write there: signing keys, required rows, ledger grants,
  * partitions, or the re-stamp of an external catalog. Otherwise it is skipped.
  */
 

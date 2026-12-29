@@ -62,7 +62,7 @@ Details: okm help OKM1895
 | --- | --- |
 | A [signed session](/docs/operate/session-settings#signed-context) | The keys the schema lists, into `okm_session_keys`, as the migration role. |
 | [Required rows](/docs/schema/required-rows) | Each row whose key is missing. |
-| `roles` in the config | `SELECT` on `okm_meta` for the app role and the other managed roles. |
+| `roles` in the config | `SELECT` on `okm_meta` and on four columns of `okm_history` for the app role and the other managed roles. |
 | A partitioned table whose children okm creates | The missing partitions. |
 | `external` in the config | The catalog hash in `okm_meta`, when another catalog moved it. |
 

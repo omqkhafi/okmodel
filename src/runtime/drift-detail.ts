@@ -7,7 +7,8 @@
 
 import type { DriverPool, ExecuteOptions } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
-import { AHEAD_CONTRACT, BEHIND_CONTRACT, BEHIND_EXPAND } from "./compat-words.js";
+import { AHEAD_CONTRACT, BEHIND_CONTRACT, BEHIND_EXPAND, HISTORY_COLUMNS } from "./compat-words.js";
+import { quoteSchema } from "./namespace.js";
 import { historySql } from "./server-check.js";
 
 /** One applied migration, in history order. */
@@ -70,6 +71,9 @@ export function driftVerdict(
 /**
  * Reads history and throws OKM1520 when the database is not expand-ahead.
  *
+ * A role that may not read the history gets OKM1825 with the missing grant: nothing is known
+ * about the schema then.
+ *
  * @param pool - The connection `connect` already opened
  * @param codeHash - Hash of the code's catalog
  * @param recordedHash - Hash from the startup query
@@ -88,11 +92,28 @@ export async function assertDrift(
     const result = await pool.execute(historySql(namespace), undefined, options);
     rows = result.rows;
   } catch (error) {
+    if (Reflect.get(Object(error), "sqlstate") === "42501") throw unreadable(namespace, error);
     throw gapError({ state: "behind", migrationId: "" }, error);
   }
   const verdict = driftVerdict(codeHash, recordedHash, groupMigrations(rows));
   if (verdict.state === "ok") return;
   throw gapError(verdict);
+}
+
+/** The connected role lacks the grant `okm migrate apply` gives the roles in the config. */
+function unreadable(namespace: string, cause: unknown): OkmError {
+  const history = `${quoteSchema(namespace)}."okm_history"`;
+  return new OkmError(
+    "OKM1825",
+    `The connected role lacks SELECT (${HISTORY_COLUMNS}) on ${history}, so connect() cannot read which migrations ran after this app was built.`,
+    {
+      kind: "forbidden",
+      cause,
+      fix: {
+        summary: `Run okm migrate apply when the role is in roles in okmodel.config.ts. Otherwise run, as the owner of the table: GRANT SELECT (${HISTORY_COLUMNS}) ON ${history} TO <role>;`,
+      },
+    },
+  );
 }
 
 function indexOfHash(migrations: readonly DriftMigration[], hash: string): number {

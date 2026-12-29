@@ -2,7 +2,8 @@
  * Words shared by `connect()` and `okm migrate status` (D197).
  *
  * The startup check and the status command name the same situations.
- * A failed step adds the resume hint status prints.
+ * A failed step adds the resume hint status prints. The history columns the
+ * startup check reads are here too, because `okm migrate apply` grants them.
  */
 
 /**
@@ -24,6 +25,14 @@ export const Compat = Object.freeze({
 
 /** One member of {@link Compat}. */
 export type CompatState = (typeof Compat)[keyof typeof Compat];
+
+/**
+ * The `okm_history` columns `historySql()` selects and sorts by.
+ *
+ * Apply grants `SELECT` on these to the roles that connect, and a refused read names them
+ * (`decision:connecting-roles-read-four-history-columns`).
+ */
+export const HISTORY_COLUMNS = "migration_id, step_index, class, catalog_hash";
 
 /** The database and the app record the same catalog. */
 export const CURRENT = "current";

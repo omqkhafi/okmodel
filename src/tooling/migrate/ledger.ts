@@ -17,6 +17,7 @@ import { OkmError } from "../../contracts/error.js";
 import { qualify } from "../../dialects/pg/ddl.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
+import { HISTORY_COLUMNS } from "../../runtime/compat-words.js";
 
 /** Columns a real ledger table has. Extra columns are still the ledger. */
 const LEDGERS: readonly { readonly name: string; readonly columns: readonly string[] }[] = [
@@ -191,10 +192,10 @@ export async function readDeclaredTables(
 }
 
 /**
- * The managed roles besides the migration and app roles, which read `okm_meta` too.
+ * The managed roles besides the migration and app roles, which read the ledger too.
  *
- * `connect()` reads the stored catalog hash at startup, so a reporting role needs the same
- * `SELECT` the app role has. The migration role owns the table.
+ * `connect()` reads the stored catalog hash at startup, and the history when it differs, so a
+ * reporting role needs the same `SELECT` the app role has. The migration role owns the tables.
  *
  * @param roles - The `roles` config
  * @returns Role names, or `undefined` when the config names none
@@ -209,18 +210,20 @@ export function otherMetaReaders(
 }
 
 /**
- * Grants `SELECT` on `okm_meta` to the app role and the other managed roles.
+ * Grants the app role and the other managed roles what `connect()` reads: `SELECT` on `okm_meta`,
+ * and on the {@link HISTORY_COLUMNS} of `okm_history`.
  *
- * No other privilege. When the session has `SET ROLE`, the grant runs as that role if it may
- * grant, and otherwise as the session user, after which the role is restored. A second apply grants the same privilege again. The app role
- * has to exist. The others are skipped until they exist, because a reporting role is
- * created outside the plan.
+ * No other privilege (`decision:connecting-roles-read-four-history-columns`). When the session
+ * has `SET ROLE`, each grant runs as that role if it may grant on the table, and otherwise as
+ * the session user, after which the role is restored. A second apply grants the same privileges
+ * again. The app role has to exist. The others are skipped until they exist, because a reporting
+ * role is created outside the plan.
  *
  * @param connection - Reserved connection
  * @param role - Application role. Omitted when the config names none
  * @param others - {@link otherMetaReaders}
  * @param session - Role the runner already assumed
- * @param schema - Schema that holds `okm_meta`
+ * @param schema - Schema that holds the ledger
  */
 export async function grantMetaReaders(
   connection: DriverConnection,
@@ -230,27 +233,32 @@ export async function grantMetaReaders(
   schema: string,
 ): Promise<void> {
   if (role === undefined) return;
-  const meta = ledgerTables(schema).meta;
-  // A `noinherit` login cannot grant on a table the migration role owns.
-  const owns =
-    session.setRole !== undefined &&
-    wireTrue(
-      (
-        await connection.execute("select has_table_privilege($1, 'select with grant option')", [
-          meta,
-        ])
-      ).rows[0]?.[0],
-    );
-  const previous = owns ? undefined : session.setRole;
-  if (previous !== undefined) await connection.execute("reset role");
-  await connection.execute(`grant select on ${meta} to ${quoteIdent(role)}`);
+  const readers = [role];
   for (const other of others ?? []) {
     const found = await connection.execute("select 1 from pg_roles where rolname = $1", [other]);
-    if (found.rows.length > 0) {
-      await connection.execute(`grant select on ${meta} to ${quoteIdent(other)}`);
-    }
+    if (found.rows.length > 0) readers.push(other);
   }
-  if (previous !== undefined) await connection.execute(`set role ${quoteIdent(previous)}`);
+  const to = readers.map(quoteIdent).join(", ");
+  const { meta, history } = ledgerTables(schema);
+  for (const [table, privilege] of [
+    [meta, "select"],
+    [history, `select (${HISTORY_COLUMNS})`],
+  ] as const) {
+    // A `noinherit` login cannot grant on a table the migration role owns.
+    const owns =
+      session.setRole !== undefined &&
+      wireTrue(
+        (
+          await connection.execute("select has_table_privilege($1, 'select with grant option')", [
+            table,
+          ])
+        ).rows[0]?.[0],
+      );
+    const previous = owns ? undefined : session.setRole;
+    if (previous !== undefined) await connection.execute("reset role");
+    await connection.execute(`grant ${privilege} on ${table} to ${to}`);
+    if (previous !== undefined) await connection.execute(`set role ${quoteIdent(previous)}`);
+  }
 }
 
 /**

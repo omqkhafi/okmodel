@@ -207,12 +207,13 @@ export type ApplyRequest = {
   /**
    * Application role.
    *
-   * After the plan, this role receives `SELECT` on `okm_meta` and nothing
-   * else. `connect()` can then read the stored hash. Check scratch paths
-   * leave this unset.
+   * After the plan, this role receives `SELECT` on `okm_meta` and on four
+   * columns of `okm_history`, and nothing else. `connect()` can then read the
+   * stored hash and the migrations since a build. Check scratch paths leave
+   * this unset.
    */
   readonly appRole?: string;
-  /** The other managed roles. Each that exists gets the same `SELECT` on `okm_meta`. */
+  /** The other managed roles. Each that exists gets the same grants. */
   readonly otherMetaReaders?: readonly string[];
   /**
    * Schema the migration role may create in.

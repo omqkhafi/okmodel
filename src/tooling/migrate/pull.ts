@@ -34,7 +34,7 @@ import type {
 } from "../../contracts/catalog/types.js";
 import { driverUrl } from "./driver-url.js";
 import { catalogNamespace } from "./export.js";
-import { omitManagedObjects } from "./managed.js";
+import { MANAGED_TABLES, omitManagedObjects } from "./managed.js";
 import { foldSeries } from "./series-plan.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
@@ -757,11 +757,14 @@ function uniqueNames(names: readonly string[]): string[] {
   return chosen;
 }
 
+const NOT_LEDGER = `c.relname not in (${[...MANAGED_TABLES].map(quoteLiteral).join(", ")})`;
+
 /**
  * Privileges granted to a role other than the owner, one row for each object and grantee.
  *
  * A schema, a relation, a column, and a function carry them. PUBLIC is grantee 0. The usage on
- * schema `public` that every new database gives PUBLIC is not counted.
+ * schema `public` that every new database gives PUBLIC is not counted, and neither are the grants
+ * OKModel puts on its own ledger tables.
  */
 const GRANTS = `
   select 'n' || n.oid::text as obj, a.grantee
@@ -772,13 +775,13 @@ const GRANTS = `
   select 'c' || c.oid::text, a.grantee
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) a
-    where n.nspname = $1 and a.grantee <> c.relowner
+    where n.nspname = $1 and a.grantee <> c.relowner and ${NOT_LEDGER}
   union
   select 'a' || t.attrelid::text || '.' || t.attnum::text, a.grantee
     from pg_attribute t
     join pg_class c on c.oid = t.attrelid
     join pg_namespace n on n.oid = c.relnamespace, aclexplode(t.attacl) a
-    where n.nspname = $1
+    where n.nspname = $1 and ${NOT_LEDGER}
   union
   select 'p' || p.oid::text, a.grantee
     from pg_proc p
