@@ -18,12 +18,13 @@ import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { attachCliDetail } from "../errors/shape.js";
 import { untrustedText } from "../untrusted.js";
+import { createSchemaIfMissing } from "../../dialects/pg/create-schema.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { introspectNamespaces } from "../../dialects/pg/introspect.js";
 import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
-import { createSchemaIfMissing, ensureMigrationTables, enterCatalogSchema } from "./apply.js";
+import { ensureMigrationTables, enterCatalogSchema } from "./apply.js";
 import {
   grantMetaReaders,
   ledgerExists,

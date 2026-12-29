@@ -20,7 +20,7 @@ import { inc, index, schema, t, table } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 import { versionSql } from "../src/runtime/server-check.js";
-import { createSchemaIfMissing } from "../src/tooling/migrate/apply.js";
+import { createSchemaIfMissing } from "../src/dialects/pg/create-schema.js";
 import { extensionSearchPathSql } from "../src/tooling/migrate/extensions.js";
 import type { MigrateConfig } from "../src/tooling/migrate/config.js";
 import { readSiblingRuns } from "../src/tooling/migrate/sibling-runs.js";

@@ -290,8 +290,9 @@ export const AREAS: readonly Area[] = [
     name: "apply",
     owns: [
       migrate(
-        "apply,engine,runner,step-engine,step-failure,step-journal,ledger,status,lock-wait,database-lock,lost,backfill,estimate,api,index,files,paths,project,project-import,applied-history,retired,managed,resolve,baseline,provision,seed,sandbox,scratch-check,scratch-types,scratch-unverified,check,dev,postgres-dialect,replication-check,scram,driver-url",
+        "apply,engine,runner,step-engine,step-failure,step-journal,ledger,status,lock-wait,database-lock,lost,backfill,estimate,api,index,files,paths,project,project-import,applied-history,retired,managed,resolve,baseline,provision,seed,sandbox,scratch-check,scratch-types,scratch-unverified,check,dev,postgres-dialect,replication-check,scram,driver-url,schema-right",
       ),
+      dialect("create-schema"),
       migrate("fleet-config,fleet-engine,siblings,sibling-runs"),
     ],
     tests: [
