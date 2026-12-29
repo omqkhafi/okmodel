@@ -8,6 +8,7 @@
 
 import { OkmError } from "../../contracts/error.js";
 import { commitAndClear, readUnit } from "../commit-clear.js";
+import type { OwnWrites } from "../tx.js";
 import type { Signer } from "../session/signed.js";
 import type {
   DriverConnection,
@@ -21,6 +22,8 @@ import type {
 const WRAPPED = Symbol("okmodel.rls.wrapped");
 /** Shared with `openClient`, which reopens a client on the pool under every wrapper. */
 export const INNER = Symbol.for("okmodel.pool.inner");
+/** Read by `ownPool` in `tx.ts`, which a client with no scope wrapper calls too. */
+const OWN = Symbol.for("okmodel.pool.own");
 
 /** The tenant a wrapped unit runs as: a value for `app.tenant`, or an `app.unscoped` reason. */
 export type Tenant = { readonly value: string } | { readonly unscoped: string };
@@ -252,6 +255,8 @@ export function scopeKeyOf(
  * @param settings - The settings part of the prelude
  * @param inside - True on the client a transaction hands out
  * @param ensure - Runs before every statement. The RLS role check
+ * @param own - On an `unscoped()` client under row-level security, what the library's own writes
+ *   are checked against. It gives the pool {@link ownPool} hands to them
  * @returns The wrapped pool
  */
 export function wrapPool(
@@ -262,6 +267,7 @@ export function wrapPool(
   ensure: () => Promise<void> = () => Promise.resolve(),
   role?: string,
   signer?: Signer,
+  own?: (writes: readonly string[], feed: string | undefined) => void,
 ): DriverPool {
   // A signed context carries its time, so each unit signs its own. A plain prelude never changes.
   const fixed = signer === undefined ? preludeOf(tenant, settings, role) : undefined;
@@ -272,79 +278,83 @@ export function wrapPool(
   if (state !== undefined) queueScope(inner, setting, key, state);
   const arm = (): Promise<void> =>
     state === undefined ? Promise.resolve() : ensureScope(inner, setting, key, state);
+  // Sends a statement after the scope's prelude. Whether it may write was decided before.
+  const execute: DriverPool["execute"] = async (text, params, options) => {
+    if (inside) {
+      if (state === undefined) {
+        await arm();
+        return inner.execute(text, params, options);
+      }
+      const release = await acquire(state);
+      try {
+        await ensureScope(inner, setting, key, state);
+        return await inner.execute(text, params, options);
+      } finally {
+        release();
+      }
+    }
+    if (isReadSql(text)) {
+      return runScopedRead(inner, text, params, setting, options, tenant === undefined);
+    }
+    const results = await batchScoped(inner, [setting(), statementOf(text, params)], options);
+    const result = results[1];
+    if (result === undefined) {
+      throw new OkmError("OKM1111", "The driver returned no result for the statement.", {
+        fix: {
+          summary: "Use a Postgres driver that returns one result per batched statement.",
+        },
+      });
+    }
+    return result;
+  };
+  const batch: DriverPool["batch"] = async (statements, options) => {
+    if (inside) {
+      if (state === undefined) {
+        await arm();
+        return inner.batch(statements, options);
+      }
+      const release = await acquire(state);
+      try {
+        await ensureScope(inner, setting, key, state);
+        return await inner.batch(statements, options);
+      } finally {
+        release();
+      }
+    }
+    if (statements.length > 0 && statements.every((statement) => isReadSql(statement.text))) {
+      const results: ExecuteResult[] = [];
+      for (const statement of statements) {
+        results.push(
+          await runScopedRead(
+            inner,
+            statement.text,
+            statement.params,
+            setting,
+            options,
+            tenant === undefined,
+          ),
+        );
+      }
+      return results;
+    }
+    const results = await batchScoped(
+      inner,
+      [setting(), ...statements.map((statement) => statementOf(statement.text, statement.params))],
+      options,
+    );
+    return results.slice(1);
+  };
   const wrapped: DriverPool = {
     capabilities: inner.capabilities,
     execute: async (text, params, options) => {
       await ensure();
       if (unscoped && isWriteSql(text)) unscopedWrite();
-      if (inside) {
-        if (state === undefined) {
-          await arm();
-          return inner.execute(text, params, options);
-        }
-        const release = await acquire(state);
-        try {
-          await ensureScope(inner, setting, key, state);
-          return await inner.execute(text, params, options);
-        } finally {
-          release();
-        }
-      }
-      if (isReadSql(text)) {
-        return runScopedRead(inner, text, params, setting, options, tenant === undefined);
-      }
-      const results = await batchScoped(inner, [setting(), statementOf(text, params)], options);
-      const result = results[1];
-      if (result === undefined) {
-        throw new OkmError("OKM1111", "The driver returned no result for the statement.", {
-          fix: {
-            summary: "Use a Postgres driver that returns one result per batched statement.",
-          },
-        });
-      }
-      return result;
+      return execute(text, params, options);
     },
     batch: async (statements, options) => {
       await ensure();
       if (unscoped && statements.some((statement) => isWriteSql(statement.text))) unscopedWrite();
-      if (inside) {
-        if (state === undefined) {
-          await arm();
-          return inner.batch(statements, options);
-        }
-        const release = await acquire(state);
-        try {
-          await ensureScope(inner, setting, key, state);
-          return await inner.batch(statements, options);
-        } finally {
-          release();
-        }
-      }
-      if (statements.length > 0 && statements.every((statement) => isReadSql(statement.text))) {
-        const results: ExecuteResult[] = [];
-        for (const statement of statements) {
-          results.push(
-            await runScopedRead(
-              inner,
-              statement.text,
-              statement.params,
-              setting,
-              options,
-              tenant === undefined,
-            ),
-          );
-        }
-        return results;
-      }
-      const results = await batchScoped(
-        inner,
-        [
-          setting(),
-          ...statements.map((statement) => statementOf(statement.text, statement.params)),
-        ],
-        options,
-      );
-      return results.slice(1);
+      return batch(statements, options);
     },
     stats: () => inner.stats(),
     close: (graceMs?: number) =>
@@ -364,6 +374,29 @@ export function wrapPool(
   }
   Object.defineProperty(wrapped, WRAPPED, { value: true });
   Object.defineProperty(wrapped, INNER, { value: inner });
+  if (own !== undefined) {
+    // The same pool without the text check. Only a symbol reaches it, so no statement can.
+    const passed = Object.create(wrapped, {
+      execute: {
+        value: (async (text, params, options) => {
+          await ensure();
+          return execute(text, params, options);
+        }) satisfies DriverPool["execute"],
+      },
+      batch: {
+        value: (async (statements, options) => {
+          await ensure();
+          return batch(statements, options);
+        }) satisfies DriverPool["batch"],
+      },
+    }) as DriverPool;
+    Object.defineProperty(wrapped, OWN, {
+      value: ((writes, feed) => {
+        own(writes, feed);
+        return passed;
+      }) satisfies OwnWrites,
+    });
+  }
   return wrapped;
 }
 

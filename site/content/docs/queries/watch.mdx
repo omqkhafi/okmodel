@@ -203,6 +203,8 @@ A handler that throws puts the whole batch back: the cursor did not move, so the
 
 A `truncate` with no `truncate` handler stops the subscription with [OKM1120](/docs/reference/errors#okm1120): `run()` rejects, `onError` hears it once, and the cursor stays where it was. Add the handler, or write `truncate: false` to ignore a truncate on purpose. A truncate is never skipped without a word.
 
+A pass that cannot start ends the subscription when trying again cannot help: the library refuses it, for example `unscoped()` on an `unscoped: false` table ([OKM1703](/docs/reference/errors#okm1703)), or the role has no right on one of the feed tables, which `okm roles apply` grants. `run()` rejects, `onError` hears it once, `state` is `"stopped"`, and the handler has not run. So `await updates.run()` after `watch()` tells you the feed can start. A lost connection goes to `onError` and the next run tries again, and so does a throw in the handler, whatever its code.
+
 ### A function, for batches and transactions
 
 A function receives the raw changes and a `read` for their rows. `changes` are `{ op, key }` items. `read()` returns the distinct keys after the last truncate in the batch, read with `find` in chunks of 200 keys. It returns `{ rows, gone, truncated }`: `rows` are the rows that exist now, `gone` are the keys that were not found (a set difference, not `op === "delete"`), and `truncated` is true when the batch holds a truncate. `read({ select })` overrides `select` for that call. A handler that never calls `read()` pays nothing, and a second `read()` with no argument is the same answer.
@@ -350,6 +352,32 @@ export async function routed(url: string): Promise<void> {
 insert 10 acme
 insert 20 beta
 delete 10 acme
+```
+
+The same consumer runs under [`rlsTenancy()`](/docs/schema/tenancy#row-level-security), as the application role: `unscoped()` reads every tenant through the select policy, and the feed writes its own lease and cursor. Its `read()`, row handlers, and `From.snapshot` work the same way. With `transaction: true` the handler's `tx` writes `global()` tables, a job queue for example, in the transaction that moves the cursor. A write to a tenant table through it is [OKM1701](/docs/reference/errors#okm1701): write that as the tenant, with `db.for(change.tenant)`, which is a separate transaction.
+
+```ts title="outbox.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { From, watch } from "okmodel/pg/watch";
+import { global, rlsTenancy } from "okmodel/tenancy";
+
+const docs = table("docs", { id: t.integer().primaryKey() }, { watch: watch({ feed: { keep: "1d" } }) });
+const jobs = table("jobs", { id: t.identity(), tenant: t.uuid(), doc: t.integer() }, { tenancy: global("a job names its tenant in a column") });
+
+export const app = schema({
+  tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),
+  tables: [docs, jobs],
+});
+
+export function queued(url: string) {
+  const db = connect(url, { schema: app });
+  return db.unscoped("cdc").docs.watch("jobs", { from: From.now, transaction: true }, async (changes, { tx }) => {
+    for (const change of changes) {
+      await tx.jobs.insert({ tenant: String(change.tenant?.tenantId), doc: Number(change.key.id) }); // [!code focus]
+    }
+  });
+}
 ```
 
 A [`via()`](/docs/schema/tenancy) table has no tenant column, so its trigger joins the path, at most three to-one steps, when it writes the change and when it wakes. A scoped watcher of a `via()` table therefore wakes and reads for its own tenant only. An update that points a row at a parent of another tenant writes a `delete` for the old tenant and an `update` for the new one.

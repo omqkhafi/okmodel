@@ -37,7 +37,7 @@ import {
 } from "./plan.js";
 import { runSafety, safetyInstalled, type SafetyContribution } from "./safety-hook.js";
 import { identityColumn } from "./tree.js";
-import { expectCount, runWrite, writeCall } from "./tx.js";
+import { expectCount, ownPool, runWrite, writeCall } from "./tx.js";
 import type { QueryCarrier } from "./observe-types.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
@@ -86,7 +86,9 @@ export async function execute(
       const { rememberSecrets } = await (session.q as QueryCarrier)["~query"]();
       rememberSecrets(statements, session.schema, session.scope, { id, relation, ids });
     }
-    const results = await runWrite(session, statements, planned.call);
+    const pool = ownPool(session.pool, planned.writes);
+    const send = pool === session.pool ? session : { ...session, pool };
+    const results = await runWrite(send, statements, planned.call);
     const decode = (): {
       readonly added: readonly unknown[];
       readonly removed: readonly unknown[];
@@ -177,6 +179,8 @@ type Planned = {
   /** Locks the parent before the write, so the write's snapshot is current. */
   readonly lock: Statement;
   readonly statement: Statement;
+  /** The locked parent, and the table whose rows the write changes. */
+  readonly writes: readonly string[];
   readonly call: ExecuteOptions | undefined;
   readonly expect: number | undefined;
   readonly decode: ((wire: string) => unknown) | undefined;
@@ -263,6 +267,7 @@ async function prepare(
   return {
     lock,
     statement,
+    writes: [table, relation.through?.table ?? related.model.name],
     call: syncCall(record),
     expect: expectCount(mods.expect),
     decode: relatedId.decode,

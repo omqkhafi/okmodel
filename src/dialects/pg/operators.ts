@@ -293,3 +293,19 @@ export function operatorValue(value: AnyTagged): unknown {
 export function tag<Name extends OperatorName, V>(name: Name, value: V): Tagged<Name, V> {
   return { [RUNTIME]: name, value } as unknown as Tagged<Name, V>;
 }
+
+/**
+ * A key operand the library wrote itself. It may name the tenant key, which a caller's filter may
+ * not: the named watch reads rows by primary key across tenants.
+ *
+ * @param operand - The tagged operator
+ * @returns The same operand, marked
+ */
+export function libraryKey<Operand extends object>(operand: Operand): Operand {
+  return Object.assign(operand, { libraryKey: true });
+}
+
+/** Whether {@link libraryKey} made this value. The operator brand keeps request data out. */
+export function isLibraryKey(value: unknown): boolean {
+  return isOperator(value) && (value as { readonly libraryKey?: true }).libraryKey === true;
+}

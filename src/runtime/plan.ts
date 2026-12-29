@@ -10,6 +10,7 @@ import { closedKeys, refuseOption, refuseValue } from "../contracts/option.js";
 import { runSafety, safetyInstalled, type SafetyHatch } from "./safety-hook.js";
 import { assertColumnIdentifier, assertIdentifier } from "../contracts/catalog/identifier.js";
 import {
+  isLibraryKey,
   isOperator,
   operatorName,
   operatorValue,
@@ -1377,7 +1378,7 @@ function emitPredicate(
     emitRelationFilter(schema, relation, value, sink, alias, depth);
     return;
   }
-  schema.tenancy?.guard(table.model.name, key, "where");
+  if (!isLibraryKey(value)) schema.tenancy?.guard(table.model.name, key, "where");
   if (column === undefined) unknownField(table, key);
   refuseHidden(column);
   sink.mark(`w:${key}`);

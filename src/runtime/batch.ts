@@ -13,7 +13,7 @@ import { OkmError } from "../contracts/error.js";
 import { settleCall, withHttp, type Session } from "./client.js";
 import { fail, isRecord, rejectKeys } from "./plan.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
-import { runWrite, settingNames, writeCall } from "./tx.js";
+import { ownPool, runWrite, settingNames, writeCall } from "./tx.js";
 import { statementObserve, type PreparedWrite } from "./write.js";
 import type { QueryCarrier } from "./observe-types.js";
 
@@ -187,6 +187,12 @@ async function run(
     statements.push(...item.statements);
   }
   if (statements.length === 0) return prepared.map((item) => item.finish([]));
+  // One refused operation refuses the batch, before any statement is sent.
+  const pool = ownPool(
+    session.pool,
+    prepared.flatMap((item) => item.writes),
+  );
+  const send = pool === session.pool ? session : { ...session, pool };
   const watching = session.o !== undefined || session.q !== undefined;
   const names = settingNames(session.settings);
   const observe = watching
@@ -198,11 +204,11 @@ async function run(
   }
   let results;
   try {
-    results = await runWrite(session, statements, call, true, observe);
+    results = await runWrite(send, statements, call, true, observe);
   } catch (error) {
     throw at(error, starts);
   }
-  const extra = await recover(session, prepared, results, starts, call, names);
+  const extra = await recover(send, prepared, results, starts, call, names);
   const decode = (): readonly unknown[] =>
     prepared.map((item, index) => {
       const from = starts[index] ?? 0;
