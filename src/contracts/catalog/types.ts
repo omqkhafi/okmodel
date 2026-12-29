@@ -747,6 +747,14 @@ export type FunctionDefinition = {
   readonly volatility: FunctionVolatility;
   readonly security: FunctionSecurity;
   readonly body: string;
+  /**
+   * The body the schema wrote, with role keys where {@link body} has the configured names.
+   *
+   * Absent when the body names no role. The startup hash reads this one.
+   */
+  readonly bodyKeys?: string;
+  /** The roles config added this function. The startup hash leaves it out. */
+  readonly fromRoles?: true;
   readonly searchPath?: string;
   /** Absent means the server's default, unsafe, so existing hashes stay. A procedure has none. */
   readonly parallel?: FunctionParallel;
@@ -997,6 +1005,12 @@ export type PolicyDefinition = {
    * know the config.
    */
   readonly reader?: string;
+  /**
+   * The {@link roles} the schema wrote, by role key.
+   *
+   * Absent when the configured names are the keys. The startup hash reads this list.
+   */
+  readonly roleKeys?: readonly string[];
   /** `WITH CHECK` when it differs from `USING`. */
   readonly check?: string;
   /** `INSERT`: `expression` is the `WITH CHECK` text and there is no `USING`. */

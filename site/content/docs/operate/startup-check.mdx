@@ -61,6 +61,22 @@ export async function typedClient(url: string) {
 1 note
 ```
 
+### A deploy without the build folder
+
+`.okm` is often git-ignored. Without it, `connect` hashes the `schema()` result, and it does not read `okmodel.config.ts`. The configured role names, and what the `roles` config adds to the catalog, are not part of the hash: a policy `to: "app"` matches a database where that role is `myapp_web`.
+
+`namespace` and `external` place tables, and `connect` reads them from `.okm/namespace` and `.okm/externals`. A project that sets either one deploys those files.
+
+Until 0.12.4 a database kept the configured names in its hash, and `connect` without `.okm` was OKM1520, `The database is behind the app`. This applies to a project with `roles` that has any of these:
+
+- a policy whose role has a configured name other than its key, such as `app` named `myapp_web`
+- `guardDdl` with `Guard.roles`
+- a materialized view, and `minPostgres` below 17
+
+After the upgrade, run `okm generate` and `okm migrate apply` before the new application version starts. The migration has no SQL. It moves the hash in `okm_meta`.
+
+`connect` reads `okm_history` when the hashes differ, and `okm migrate apply` grants the app role `okm_meta` only. A client of the earlier version that starts after the apply, signed in as a role that cannot read `okm_history`, is OKM1520, as after any migration. Grant that role `select` on `okm_history`, or deploy the new version with the apply.
+
 ### Server check: PostgreSQL only
 
 `version()` must start with `PostgreSQL`. A server that answers with anything else, such as a compatible product that reports its own name, is refused before any query runs.
