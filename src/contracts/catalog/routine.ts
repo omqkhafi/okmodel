@@ -303,9 +303,9 @@ export function whenColumnNames(when: string | undefined): readonly string[] {
 /**
  * Copies a function or procedure onto new edges and a body.
  *
- * Rename uses this so a procedure keeps its modes, commits, and raises.
- * The body is the stored text. The plan then replaces a routine whose text
- * the author updated, which is how a renamed column reaches the database.
+ * Rename uses this. The body is the stored text. The plan then replaces a routine whose text
+ * the author updated, which is how a renamed column reaches the database. Every other field
+ * is copied as it is.
  *
  * @param object - The routine already in the catalog
  * @param dependencies - Edges after the rename
@@ -317,30 +317,11 @@ export function retargetFunction(
   dependencies: readonly ObjectIdentity[],
   body: string,
 ): FunctionObject {
-  return functionObject({
-    namespace: object.identity.namespace,
-    name: object.identity.name,
-    arguments: object.definition.arguments,
-    returns: object.definition.routine === "procedure" ? "" : object.definition.returns,
-    language: object.definition.language,
-    volatility: object.definition.volatility,
-    security: object.definition.security,
-    body,
-    ...(object.definition.bodyKeys !== undefined ? { bodyKeys: object.definition.bodyKeys } : {}),
-    ...(object.definition.fromRoles === true ? { fromRoles: true } : {}),
-    owner: object.owner,
-    provenance: object.provenance,
-    dependencies,
-    ...(object.definition.searchPath !== undefined
-      ? { searchPath: object.definition.searchPath }
-      : {}),
-    ...(object.definition.parallel !== undefined ? { parallel: object.definition.parallel } : {}),
-    ...(object.definition.atomic === true ? { atomic: true } : {}),
-    ...(object.definition.routine === "procedure" ? { routine: "procedure" } : {}),
-    ...(object.definition.commits === true ? { commits: true } : {}),
-    ...(object.definition.raises !== undefined ? { raises: object.definition.raises } : {}),
-    ...(object.comment !== undefined ? { comment: object.comment } : {}),
-  });
+  return {
+    ...object,
+    definition: { ...object.definition, body },
+    dependencies: normaliseEdges(dependencies),
+  };
 }
 
 function readArgument(fn: string, argument: FunctionArgument): FunctionArgument {

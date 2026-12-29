@@ -9,7 +9,12 @@
 import { catalogError } from "../error.js";
 import type { TableStorage, TriggerCall } from "./types.js";
 import { heldIndex } from "./held.js";
-import { assertCommentText, identitySequenceName } from "./identifier.js";
+import {
+  assertColumnIdentifier,
+  assertCommentText,
+  assertIdentifier,
+  identitySequenceName,
+} from "./identifier.js";
 import { sha256 } from "../sha256.js";
 import { canonicalJson, type Json } from "./json.js";
 import { replaceIdentifier } from "./rewrite.js";
@@ -41,6 +46,7 @@ import {
   constraint,
   identityFields,
   index,
+  normaliseEdges,
   sequence,
   sequenceBounds,
   table,
@@ -50,13 +56,9 @@ import { dependencyOrder } from "./order.js";
 import type {
   Catalog,
   CatalogObject,
-  ColumnObject,
-  ConstraintObject,
   DependencyEdge,
   GrantObjectRef,
   IndexElement,
-  IndexObject,
-  MaterializedViewObject,
   Namespace,
   ObjectIdentity,
   ObjectRef,
@@ -67,12 +69,9 @@ import type {
   Provenance,
   SearchMapping,
   ExtensionObject,
-  SequenceObject,
   SeriesDefinition,
   SeriesReset,
   TableDefinition,
-  TableObject,
-  ViewObject,
 } from "./types.js";
 import {
   BUILT_KINDS,
@@ -83,6 +82,12 @@ import {
 } from "./types.js";
 
 export { catalog };
+
+/** A column rename on one table. */
+type ColumnRename = { readonly parent: ObjectRef; readonly from: string; readonly to: string };
+
+/** A table rename in one namespace. */
+type TableRename = { readonly namespace: Namespace; readonly from: string; readonly to: string };
 
 /**
  * Create order for a catalog.
@@ -106,10 +111,7 @@ export function creationOrder(source: Catalog): readonly CatalogObject[] {
  * @param change - Parent table, current column name, and the new name
  * @returns A new catalog
  */
-export function renameColumn(
-  source: Catalog,
-  change: { readonly parent: ObjectRef; readonly from: string; readonly to: string },
-): Catalog {
+export function renameColumn(source: Catalog, change: ColumnRename): Catalog {
   const fromIdentity: ObjectIdentity = {
     kind: "column",
     parent: change.parent,
@@ -125,7 +127,11 @@ export function renameColumn(
   if (!found) {
     catalogError("OKM1020", `Column ${change.from} is not in the catalog.`);
   }
-  const next = source.objects.map((object) => rewriteRenamed(object, change, fromKey, toIdentity));
+  assertColumnIdentifier(change.to, "column");
+  const moved = movedSequences(source, change.parent, (column) =>
+    column === change.from ? { table: change.parent.name, column: change.to } : undefined,
+  ).set(fromKey, toIdentity);
+  const next = source.objects.map((object) => rewriteRenamed(object, change, moved));
   return catalog(next);
 }
 
@@ -137,19 +143,16 @@ export function renameColumn(
  * names the table is rewritten on a check, an index, a policy, or a view.
  * A function body and a trigger `when` stay as stored: Postgres does not
  * rewrite that source, so the planner recreates the routine. Constraint and
- * index names stay. A grant on
- * the table, or on an identity sequence named `{table}_{column}_seq`, follows
- * the name the schema will use. The planner emits the `RENAME` for a default
- * name; a custom name is left as it is.
+ * index names stay. An identity
+ * sequence named `{table}_{column}_seq`, and a grant on it or on the table,
+ * follow the name the schema will use. The planner emits the `RENAME` for a
+ * default name; a custom name is left as it is.
  *
  * @param source - Catalog document
  * @param change - Namespace, current table name, and the new name
  * @returns A new catalog
  */
-export function renameTable(
-  source: Catalog,
-  change: { readonly namespace: Namespace; readonly from: string; readonly to: string },
-): Catalog {
+export function renameTable(source: Catalog, change: TableRename): Catalog {
   const fromIdentity: ObjectIdentity = {
     kind: "table",
     namespace: change.namespace,
@@ -165,9 +168,13 @@ export function renameTable(
   if (!found) {
     catalogError("OKM1020", `Table ${change.from} is not in the catalog.`);
   }
-  const next = source.objects.map((object) =>
-    rewriteTableName(object, change, fromKey, toIdentity, source),
+  assertIdentifier(change.to, "table");
+  const owner = { namespace: change.namespace, name: change.from };
+  const moved = movedSequences(source, owner, (column) => ({ table: change.to, column })).set(
+    fromKey,
+    toIdentity,
   );
+  const next = source.objects.map((object) => rewriteTableName(object, change, moved));
   return catalog(next);
 }
 
@@ -446,110 +453,170 @@ export function parseCatalog(text: string): Catalog {
   return catalog(parsed.objects.map((item) => parseObject(item)));
 }
 
-function rewriteRenamed(
-  object: CatalogObject,
-  change: { readonly parent: ObjectRef; readonly from: string; readonly to: string },
-  fromKey: string,
-  toIdentity: ObjectIdentity,
-): CatalogObject {
-  const next = rewriteRenamedObject(object, change, fromKey, toIdentity);
-  return object.comment === undefined ? next : { ...next, comment: object.comment };
-}
-
-function rewriteRenamedObject(
-  object: CatalogObject,
-  change: { readonly parent: ObjectRef; readonly from: string; readonly to: string },
-  fromKey: string,
-  toIdentity: ObjectIdentity,
-): CatalogObject {
-  const dependencies = retarget(object.dependencies, fromKey, toIdentity);
+function rewriteRenamed(object: CatalogObject, change: ColumnRename, moved: Moved): CatalogObject {
+  const dependencies = retarget(object.dependencies, moved);
+  const local = "parent" in object.identity && sameRef(object.identity.parent, change.parent);
+  const text = (value: string): string => rewriteExpr(value, change, local);
+  const names = (values: readonly string[]): readonly string[] =>
+    local ? renameList(values, change.from, change.to) : values;
   switch (object.kind) {
-    case "table":
-      return rewriteTable(object, change, dependencies);
-    case "column":
-      return rewriteColumn(object, change, dependencies);
-    case "index":
-      return rewriteIndex(object, change, dependencies);
-    case "constraint":
-      return rewriteConstraint(object, change, dependencies);
-    case "sequence":
-      return rewriteSequence(object, dependencies);
-    case "type":
-      return rewriteType(object, dependencies);
-    case "extension":
-    case "searchLanguage":
-      return retargeted(object, dependencies);
-    case "function":
-      return retargetFunction(object, dependencies, object.definition.body);
+    case "table": {
+      const partition = object.definition.partition;
+      const renamed =
+        object.identity.name === change.parent.name &&
+        sameNamespace(object.identity.namespace, change.parent.namespace);
+      return rewritten(object, dependencies, object.identity, {
+        ...object.definition,
+        ...(partition === undefined || !renamed
+          ? {}
+          : { partition: renamedPartition(partition, change.from, change.to) }),
+      });
+    }
+    case "column": {
+      const { defaultExpression, generated, series } = object.definition;
+      const name = local && object.identity.name === change.from ? change.to : object.identity.name;
+      return rewritten(
+        object,
+        dependencies,
+        { ...object.identity, name },
+        {
+          ...object.definition,
+          ...(defaultExpression === undefined
+            ? {}
+            : { defaultExpression: text(defaultExpression) }),
+          ...(generated === undefined
+            ? {}
+            : { generated: { ...generated, expression: text(generated.expression) } }),
+          ...(series === undefined || !local ? {} : { series: renamedSeries(series, change) }),
+        },
+      );
+    }
+    case "index": {
+      const { columns, predicate, expression, include, elements } = object.definition;
+      return rewritten(object, dependencies, object.identity, {
+        ...object.definition,
+        columns: names(columns),
+        ...(predicate === undefined ? {} : { predicate: text(predicate) }),
+        ...(expression === undefined ? {} : { expression: text(expression) }),
+        ...(include === undefined ? {} : { include: names(include) }),
+        ...(elements === undefined || !local
+          ? {}
+          : { elements: elements.map((element) => renamedElement(element, change)) }),
+      });
+    }
+    case "constraint": {
+      const { columns, expression, exclusion, references } = object.definition;
+      const referenced = references !== undefined && sameRef(references.parent, change.parent);
+      return rewritten(object, dependencies, object.identity, {
+        ...object.definition,
+        columns: names(columns),
+        ...(expression === undefined ? {} : { expression: text(expression) }),
+        ...(exclusion === undefined || !local
+          ? {}
+          : { exclusion: exclusion.map((element) => renamedElement(element, change)) }),
+        ...(references === undefined
+          ? {}
+          : {
+              references: {
+                ...references,
+                ...(referenced
+                  ? { columns: renameList(references.columns, change.from, change.to) }
+                  : {}),
+                // These are columns of this table, not of the referenced one.
+                ...(references.onDeleteColumns === undefined
+                  ? {}
+                  : { onDeleteColumns: names(references.onDeleteColumns) }),
+              },
+            }),
+      });
+    }
     case "view":
     case "materializedView": {
-      const local = object.dependencies.some(
+      const reads = object.dependencies.some(
         (edge) => edge.target.kind === "column" && sameRef(edge.target.parent, change.parent),
       );
-      return rewriteView(object, dependencies, rewriteExpr(object.definition.query, change, local));
+      const query = rewriteExpr(object.definition.query, change, reads);
+      return rewritten(object, dependencies, object.identity, { ...object.definition, query });
     }
-    case "role":
+    case "policy": {
+      const { expression, check } = object.definition;
+      return rewritten(object, dependencies, object.identity, {
+        ...object.definition,
+        expression: text(expression),
+        ...(check === undefined ? {} : { check: text(check) }),
+      });
+    }
+    case "trigger": {
+      // Postgres rewrites the `UPDATE OF` list itself. It does not rewrite `when`.
+      const { updateOf } = object.definition;
+      return rewritten(object, dependencies, object.identity, {
+        ...object.definition,
+        ...(updateOf === undefined ? {} : { updateOf: names(updateOf) }),
+      });
+    }
+    case "sequence":
+      return rewritten(object, dependencies, movedIdentity(object.identity, moved));
     case "grant":
+      return rewritten(object, dependencies, {
+        ...object.identity,
+        object: movedGrantRef(object.identity.object, moved),
+      });
+    case "type":
+    case "extension":
+    case "searchLanguage":
+    case "role":
     case "defaultPrivilege":
     case "eventTrigger":
-      return retargeted(object, dependencies);
-    case "policy":
-      return rewritePolicyColumn(object, change, dependencies);
-    case "trigger": {
-      // `triggerObject` reads `when` and adds a column edge for each name.
-      // The old text still names the column this rename removed, so the
-      // record is copied and only `updateOf` moves. Postgres rewrites that
-      // list itself. It does not rewrite `when`.
-      const local = sameRef(object.identity.parent, change.parent);
-      const updateOf = object.definition.updateOf;
-      return {
-        ...object,
-        definition:
-          updateOf === undefined
-            ? object.definition
-            : {
-                ...object.definition,
-                updateOf: local ? renameList(updateOf, change.from, change.to) : updateOf,
-              },
-        dependencies: dependencies.map((target) => ({ target })),
-      };
-    }
+      return rewritten(object, dependencies);
+    case "function":
+      return retargetFunction(object, dependencies, object.definition.body);
     default:
       return assertNever(object);
   }
 }
 
-function retargeted(object: CatalogObject, dependencies: readonly ObjectIdentity[]): CatalogObject {
-  return { ...object, dependencies: dependencies.map((target) => ({ target })) };
+/**
+ * A copy of an object under its new names.
+ *
+ * A rename changes names and nothing else, so every rewriter goes through this copy: a field
+ * added to a kind later is carried without being listed here.
+ */
+function rewritten<T extends CatalogObject>(
+  object: T,
+  dependencies: readonly ObjectIdentity[],
+  identity: T["identity"] = object.identity,
+  definition: T["definition"] = object.definition,
+): T {
+  return { ...object, identity, definition, dependencies: normaliseEdges(dependencies) };
 }
 
-function rewriteTable(
-  object: TableObject,
-  change: { readonly parent: ObjectRef; readonly from: string; readonly to: string },
-  dependencies: readonly ObjectIdentity[],
-): TableObject {
-  const partition = object.definition.partition;
-  const renamed =
-    partition !== undefined &&
-    object.identity.name === change.parent.name &&
-    sameNamespace(object.identity.namespace, change.parent.namespace);
-  return table({
-    namespace: object.identity.namespace,
-    name: object.identity.name,
-    owner: object.owner,
-    provenance: object.provenance,
-    dependencies,
-    ...(object.comment !== undefined ? { comment: object.comment } : {}),
-    ...(object.definition.rowSecurity === undefined
+function renamedElement<T extends { readonly column?: string; readonly expression?: string }>(
+  element: T,
+  change: { readonly from: string; readonly to: string },
+): T {
+  return {
+    ...element,
+    ...(element.column === change.from ? { column: change.to } : {}),
+    ...(element.expression === undefined
       ? {}
-      : { rowSecurity: object.definition.rowSecurity }),
-    ...(object.definition.storage === undefined ? {} : { storage: object.definition.storage }),
-    ...(partition === undefined
+      : { expression: rewriteExpr(element.expression, change, true) }),
+  };
+}
+
+/** A series names columns of its table in `by`, `scope`, and `when`. */
+function renamedSeries(
+  series: SeriesDefinition,
+  change: { readonly from: string; readonly to: string },
+): SeriesDefinition {
+  const column = (name: string): string => (name === change.from ? change.to : name);
+  return {
+    ...series,
+    ...(series.by === undefined ? {} : { by: column(series.by) }),
+    ...(series.scope === undefined
       ? {}
-      : {
-          partition: renamed ? renamedPartition(partition, change.from, change.to) : partition,
-        }),
-  });
+      : { scope: series.scope.map((item) => ({ ...item, name: column(item.name) })) }),
+    ...(series.when === undefined ? {} : { when: rewriteExpr(series.when, change, true) }),
+  };
 }
 
 /** The partition with a key column renamed, at the table level and in each sub-partition. */
@@ -560,7 +627,10 @@ function renamedPartition(
 ): NonNullable<TableDefinition["partition"]> {
   return {
     ...partition,
-    columns: partition.columns.map((name) => (name === from ? to : name)),
+    columns: renameList(partition.columns, from, to),
+    ...(partition.expression === undefined
+      ? {}
+      : { expression: replaceIdentifier(partition.expression, from, to) }),
     ...(partition.children === undefined
       ? {}
       : {
@@ -573,235 +643,6 @@ function renamedPartition(
   };
 }
 
-function rewriteColumn(
-  object: ColumnObject,
-  change: { readonly parent: ObjectRef; readonly from: string; readonly to: string },
-  dependencies: readonly ObjectIdentity[],
-): ColumnObject {
-  const renamed =
-    sameRef(object.identity.parent, change.parent) && object.identity.name === change.from;
-  const definition = object.definition;
-  const local = sameRef(object.identity.parent, change.parent);
-  return keepMark(
-    object,
-    column({
-      parent: object.identity.parent,
-      name: renamed ? change.to : object.identity.name,
-      dataType: definition.dataType,
-      nullable: definition.nullable,
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies,
-      ...(definition.defaultExpression !== undefined
-        ? { defaultExpression: rewriteExpr(definition.defaultExpression, change, local) }
-        : {}),
-      ...(definition.collation !== undefined ? { collation: definition.collation } : {}),
-      ...(definition.identity !== undefined ? { identity: definition.identity } : {}),
-      ...(definition.generated !== undefined
-        ? {
-            generated: {
-              stored: definition.generated.stored,
-              expression: rewriteExpr(definition.generated.expression, change, local),
-            },
-          }
-        : {}),
-    }),
-  );
-}
-
-function keepMark(from: ColumnObject, to: ColumnObject): ColumnObject {
-  const mark = from.definition.unvalidatedNotNull;
-  return mark === undefined ? to : withUnvalidatedNotNull(to, mark);
-}
-
-function rewriteIndex(
-  object: IndexObject,
-  change: { readonly parent: ObjectRef; readonly from: string; readonly to: string },
-  dependencies: readonly ObjectIdentity[],
-): IndexObject {
-  const local = sameRef(object.identity.parent, change.parent);
-  const definition = object.definition;
-  return indexAgain(object, object.identity.parent, dependencies, {
-    columns: local
-      ? renameList(definition.columns, change.from, change.to)
-      : [...definition.columns],
-    ...(definition.predicate !== undefined
-      ? { predicate: rewriteExpr(definition.predicate, change, local) }
-      : {}),
-    ...(definition.expression !== undefined
-      ? { expression: rewriteExpr(definition.expression, change, local) }
-      : {}),
-    ...(definition.include !== undefined
-      ? {
-          include: local
-            ? renameList(definition.include, change.from, change.to)
-            : [...definition.include],
-        }
-      : {}),
-    ...(definition.elements !== undefined
-      ? {
-          elements: definition.elements.map((element) =>
-            !local || element.column === undefined
-              ? element
-              : {
-                  ...element,
-                  column: element.column === change.from ? change.to : element.column,
-                },
-          ),
-        }
-      : {}),
-  });
-}
-
-function indexAgain(
-  object: IndexObject,
-  parent: ObjectRef,
-  dependencies: readonly ObjectIdentity[],
-  patch: {
-    readonly columns: readonly string[];
-    readonly predicate?: string;
-    readonly expression?: string;
-    readonly include?: readonly string[];
-    readonly elements?: IndexObject["definition"]["elements"];
-  },
-): IndexObject {
-  const onView = dependencies.some(
-    (edge) => edge.kind === "view" || edge.kind === "materializedView",
-  );
-  if (onView) {
-    return materializedViewIndex({
-      parent,
-      name: object.identity.name,
-      nameKey: object.definition.nameKey,
-      columns: patch.columns,
-      unique: object.definition.unique,
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies,
-      ...(patch.predicate !== undefined ? { predicate: patch.predicate } : {}),
-      ...(patch.expression !== undefined ? { expression: patch.expression } : {}),
-      ...(object.definition.method !== undefined ? { method: object.definition.method } : {}),
-      ...(patch.include !== undefined ? { include: patch.include } : {}),
-      ...(patch.elements !== undefined ? { elements: patch.elements } : {}),
-      ...(object.definition.storage !== undefined ? { storage: object.definition.storage } : {}),
-      ...(object.definition.nullsNotDistinct === true ? { nullsNotDistinct: true } : {}),
-      ...(object.comment !== undefined ? { comment: object.comment } : {}),
-    });
-  }
-  return index({
-    parent,
-    name: object.identity.name,
-    nameKey: object.definition.nameKey,
-    columns: patch.columns,
-    unique: object.definition.unique,
-    owner: object.owner,
-    provenance: object.provenance,
-    dependencies,
-    ...(patch.predicate !== undefined ? { predicate: patch.predicate } : {}),
-    ...(patch.expression !== undefined ? { expression: patch.expression } : {}),
-    ...(object.definition.method !== undefined ? { method: object.definition.method } : {}),
-    ...(patch.include !== undefined ? { include: patch.include } : {}),
-    ...(patch.elements !== undefined ? { elements: patch.elements } : {}),
-    ...(object.definition.storage !== undefined ? { storage: object.definition.storage } : {}),
-    ...(object.definition.nullsNotDistinct === true ? { nullsNotDistinct: true } : {}),
-    ...(object.comment !== undefined ? { comment: object.comment } : {}),
-  });
-}
-
-function rewriteConstraint(
-  object: ConstraintObject,
-  change: { readonly parent: ObjectRef; readonly from: string; readonly to: string },
-  dependencies: readonly ObjectIdentity[],
-): ConstraintObject {
-  const definition = object.definition;
-  const local = sameRef(object.identity.parent, change.parent);
-  const references = definition.references;
-  const referenced =
-    references !== undefined && sameRef(references.parent, change.parent)
-      ? {
-          parent: references.parent,
-          columns: renameList(references.columns, change.from, change.to),
-          ...(references.onDelete !== undefined ? { onDelete: references.onDelete } : {}),
-          ...(references.onUpdate !== undefined ? { onUpdate: references.onUpdate } : {}),
-        }
-      : references;
-  const rewritten = constraint({
-    parent: object.identity.parent,
-    constraintKind: definition.constraintKind,
-    name: object.identity.name,
-    nameKey: definition.nameKey,
-    columns: local
-      ? renameList(definition.columns, change.from, change.to)
-      : [...definition.columns],
-    deferrable: definition.deferrable,
-    initially: definition.initially,
-    nullsNotDistinct: definition.nullsNotDistinct,
-    owner: object.owner,
-    provenance: object.provenance,
-    dependencies,
-    ...(definition.expression !== undefined
-      ? { expression: rewriteExpr(definition.expression, change, local) }
-      : {}),
-    ...(referenced !== undefined ? { references: referenced } : {}),
-  });
-  return markEnforced(rewritten, definition.enforced);
-}
-
-function rewriteView(
-  object: ViewObject | MaterializedViewObject,
-  dependencies: readonly ObjectIdentity[],
-  query: string,
-): CatalogObject {
-  const input = {
-    namespace: object.identity.namespace,
-    name: object.identity.name,
-    columns: object.definition.columns,
-    query,
-    owner: object.owner,
-    provenance: object.provenance,
-    dependencies,
-  };
-  if (object.kind === "materializedView") {
-    return materializedViewObject({
-      ...input,
-      ...(object.definition.refresh !== undefined ? { refresh: object.definition.refresh } : {}),
-      ...(object.definition.populate === "later" ? { populate: "later" as const } : {}),
-      ...(object.definition.using !== undefined ? { using: object.definition.using } : {}),
-      ...(object.definition.storage !== undefined ? { storage: object.definition.storage } : {}),
-      ...(object.definition.tablespace !== undefined
-        ? { tablespace: object.definition.tablespace }
-        : {}),
-    });
-  }
-  return viewObject({
-    ...input,
-    ...(object.definition.securityInvoker === true ? { securityInvoker: true as const } : {}),
-    ...(object.definition.securityBarrier === true ? { securityBarrier: true as const } : {}),
-    ...(object.definition.checkOption !== undefined
-      ? { checkOption: object.definition.checkOption }
-      : {}),
-  });
-}
-
-function rewritePolicyColumn(
-  object: CatalogObject & { readonly kind: "policy" },
-  change: { readonly parent: ObjectRef; readonly from: string; readonly to: string },
-  dependencies: readonly ObjectIdentity[],
-): CatalogObject {
-  const local = sameRef(object.identity.parent, change.parent);
-  return policyObject({
-    parent: object.identity.parent,
-    name: object.identity.name,
-    command: object.definition.command,
-    expression: rewriteExpr(object.definition.expression, change, local),
-    force: object.definition.force,
-    ...(object.definition.calls !== undefined ? { calls: object.definition.calls } : {}),
-    owner: object.owner,
-    provenance: object.provenance,
-    dependencies,
-  });
-}
-
 function rewriteExpr(
   text: string,
   change: { readonly from: string; readonly to: string },
@@ -811,334 +652,219 @@ function rewriteExpr(
   return replaceIdentifier(text, change.from, change.to);
 }
 
-function rewriteTableName(
-  object: CatalogObject,
-  change: { readonly namespace: Namespace; readonly from: string; readonly to: string },
-  fromKey: string,
-  toIdentity: ObjectIdentity,
-  source: Catalog,
-): CatalogObject {
-  const dependencies = retarget(object.dependencies, fromKey, toIdentity, change);
-  const named =
-    object.kind === "table" &&
-    object.identity.name === change.from &&
-    sameNamespace(object.identity.namespace, change.namespace);
-  if (object.kind === "table") {
-    return table({
-      namespace: object.identity.namespace,
-      name: named ? change.to : object.identity.name,
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies,
-      ...(object.definition.partition === undefined
-        ? {}
-        : { partition: object.definition.partition }),
-      ...(object.definition.storage === undefined ? {} : { storage: object.definition.storage }),
-      ...(object.definition.rowSecurity === undefined
-        ? {}
-        : { rowSecurity: object.definition.rowSecurity }),
-    });
-  }
-  if (object.kind === "column" || object.kind === "index" || object.kind === "constraint") {
-    const parent = movedParent(object.identity.parent, change);
-    const local = parent.name !== object.identity.parent.name;
-    if (object.kind === "column") {
-      return keepMark(
-        object,
-        column({
-          parent,
-          name: object.identity.name,
-          dataType: object.definition.dataType,
-          nullable: object.definition.nullable,
-          owner: object.owner,
-          provenance: object.provenance,
-          dependencies,
-          ...(object.definition.defaultExpression !== undefined
-            ? {
-                defaultExpression: rewriteExpr(
-                  object.definition.defaultExpression,
-                  { from: change.from, to: change.to },
-                  local,
-                ),
-              }
-            : {}),
-          ...(object.definition.collation !== undefined
-            ? { collation: object.definition.collation }
-            : {}),
-          ...(object.definition.identity !== undefined
-            ? { identity: object.definition.identity }
-            : {}),
-          ...(object.definition.generated !== undefined
-            ? { generated: object.definition.generated }
-            : {}),
-        }),
-      );
-    }
-    if (object.kind === "index") {
-      return indexAgain(object, parent, dependencies, {
-        columns: [...object.definition.columns],
-        ...(object.definition.predicate !== undefined
-          ? {
-              predicate: rewriteExpr(
-                object.definition.predicate,
-                { from: change.from, to: change.to },
-                local,
-              ),
-            }
-          : {}),
-        ...(object.definition.expression !== undefined
-          ? {
-              expression: rewriteExpr(
-                object.definition.expression,
-                { from: change.from, to: change.to },
-                local,
-              ),
-            }
-          : {}),
+function rewriteTableName(object: CatalogObject, change: TableRename, moved: Moved): CatalogObject {
+  const dependencies = retarget(object.dependencies, moved, change);
+  switch (object.kind) {
+    case "table": {
+      const named =
+        object.identity.name === change.from &&
+        sameNamespace(object.identity.namespace, change.namespace);
+      return rewritten(object, dependencies, {
+        ...object.identity,
+        name: named ? change.to : object.identity.name,
       });
     }
-    const references = object.definition.references;
-    const referenced =
-      references === undefined
-        ? undefined
-        : {
-            parent: movedParent(references.parent, change),
-            columns: [...references.columns],
-            ...(references.onDelete !== undefined ? { onDelete: references.onDelete } : {}),
-            ...(references.onUpdate !== undefined ? { onUpdate: references.onUpdate } : {}),
-          };
-    const moved = constraint({
-      parent,
-      constraintKind: object.definition.constraintKind,
-      name: object.identity.name,
-      nameKey: object.definition.nameKey,
-      columns: [...object.definition.columns],
-      deferrable: object.definition.deferrable,
-      initially: object.definition.initially,
-      nullsNotDistinct: object.definition.nullsNotDistinct,
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies,
-      ...(object.definition.expression !== undefined
-        ? {
-            expression: rewriteExpr(
-              object.definition.expression,
-              { from: change.from, to: change.to },
-              local,
-            ),
-          }
-        : {}),
-      ...(referenced !== undefined ? { references: referenced } : {}),
-    });
-    return markEnforced(moved, object.definition.enforced);
+    case "column": {
+      const parent = movedParent(object.identity.parent, change);
+      const { defaultExpression } = object.definition;
+      return rewritten(
+        object,
+        dependencies,
+        { ...object.identity, parent },
+        {
+          ...object.definition,
+          ...(defaultExpression === undefined
+            ? {}
+            : {
+                defaultExpression: rewriteExpr(
+                  defaultExpression,
+                  change,
+                  parent !== object.identity.parent,
+                ),
+              }),
+        },
+      );
+    }
+    case "index": {
+      const parent = movedParent(object.identity.parent, change);
+      const text = (value: string): string =>
+        rewriteExpr(value, change, parent !== object.identity.parent);
+      const { predicate, expression, elements } = object.definition;
+      return rewritten(
+        object,
+        dependencies,
+        { ...object.identity, parent },
+        {
+          ...object.definition,
+          ...(predicate === undefined ? {} : { predicate: text(predicate) }),
+          ...(expression === undefined ? {} : { expression: text(expression) }),
+          ...(elements === undefined
+            ? {}
+            : { elements: elements.map((element) => rewrittenElement(element, text)) }),
+        },
+      );
+    }
+    case "constraint": {
+      const parent = movedParent(object.identity.parent, change);
+      const text = (value: string): string =>
+        rewriteExpr(value, change, parent !== object.identity.parent);
+      const { expression, exclusion, references } = object.definition;
+      return rewritten(
+        object,
+        dependencies,
+        { ...object.identity, parent },
+        {
+          ...object.definition,
+          ...(expression === undefined ? {} : { expression: text(expression) }),
+          ...(exclusion === undefined
+            ? {}
+            : { exclusion: exclusion.map((element) => rewrittenElement(element, text)) }),
+          ...(references === undefined
+            ? {}
+            : {
+                references: { ...references, parent: movedParent(references.parent, change) },
+              }),
+        },
+      );
+    }
+    case "trigger":
+      return rewritten(object, dependencies, {
+        ...object.identity,
+        parent: movedParent(object.identity.parent, change),
+      });
+    case "policy": {
+      const parent = movedParent(object.identity.parent, change);
+      const text = (value: string): string =>
+        rewriteExpr(value, change, parent !== object.identity.parent);
+      const { expression, check } = object.definition;
+      return rewritten(
+        object,
+        dependencies,
+        { ...object.identity, parent },
+        {
+          ...object.definition,
+          expression: text(expression),
+          ...(check === undefined ? {} : { check: text(check) }),
+        },
+      );
+    }
+    case "view":
+    case "materializedView": {
+      const reads = object.dependencies.some((edge) => {
+        const table =
+          edge.target.kind === "table"
+            ? edge.target
+            : edge.target.kind === "column"
+              ? edge.target.parent
+              : undefined;
+        return table?.name === change.from && sameNamespace(table.namespace, change.namespace);
+      });
+      const query = rewriteExpr(object.definition.query, change, reads);
+      return rewritten(object, dependencies, object.identity, { ...object.definition, query });
+    }
+    case "grant":
+      return rewritten(object, dependencies, {
+        ...object.identity,
+        object: movedGrantRef(movedTableRef(object.identity.object, change), moved),
+      });
+    case "sequence":
+      return rewritten(object, dependencies, movedIdentity(object.identity, moved));
+    case "type":
+    case "extension":
+    case "searchLanguage":
+    case "role":
+    case "defaultPrivilege":
+    case "eventTrigger":
+      return rewritten(object, dependencies);
+    case "function":
+      return retargetFunction(object, dependencies, object.definition.body);
+    default:
+      return assertNever(object);
   }
-  if (object.kind === "sequence") return rewriteSequence(object, dependencies);
-  if (object.kind === "type") return rewriteType(object, dependencies);
-  if (object.kind === "extension") {
-    return { ...object, dependencies: dependencies.map((target) => ({ target })) };
-  }
-  if (object.kind === "function") {
-    return retargetFunction(object, dependencies, object.definition.body);
-  }
-  if (object.kind === "view" || object.kind === "materializedView") {
-    const local = object.dependencies.some((edge) => {
-      if (edge.target.kind === "table") {
-        return (
-          edge.target.name === change.from && sameNamespace(edge.target.namespace, change.namespace)
-        );
-      }
-      if (edge.target.kind === "column") {
-        return (
-          edge.target.parent.name === change.from &&
-          sameNamespace(edge.target.parent.namespace, change.namespace)
-        );
-      }
-      return false;
-    });
-    return rewriteView(
-      object,
-      dependencies,
-      rewriteExpr(object.definition.query, { from: change.from, to: change.to }, local),
-    );
-  }
-  if (object.kind === "role" || object.kind === "defaultPrivilege") {
-    return retargeted(object, dependencies);
-  }
-  if (object.kind === "grant") {
-    return grantObject({
-      role: object.identity.role,
-      object: movedGrantRef(object.identity.object, change, source),
-      privilege: object.identity.privilege,
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies,
-    });
-  }
-  if (object.kind === "trigger") {
-    const parent = movedParent(object.identity.parent, change);
-    return triggerObject({
-      parent,
-      name: object.identity.name,
-      timing: object.definition.timing,
-      events: object.definition.events,
-      level: object.definition.level,
-      calls: object.definition.calls,
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies,
-      ...(object.definition.updateOf !== undefined ? { updateOf: object.definition.updateOf } : {}),
-      ...(object.definition.when !== undefined ? { when: object.definition.when } : {}),
-      ...(object.definition.referencing !== undefined
-        ? { referencing: object.definition.referencing }
-        : {}),
-    });
-  }
-  if (object.kind === "eventTrigger" || object.kind === "searchLanguage") {
-    return { ...object, dependencies: dependencies.map((target) => ({ target })) };
-  }
-  if (object.kind === "policy") {
-    const parent = movedParent(object.identity.parent, change);
-    const local = parent.name !== object.identity.parent.name;
-    return policyObject({
-      parent,
-      name: object.identity.name,
-      command: object.definition.command,
-      expression: rewriteExpr(
-        object.definition.expression,
-        { from: change.from, to: change.to },
-        local,
-      ),
-      force: object.definition.force,
-      ...(object.definition.restrictive === true ? { restrictive: true as const } : {}),
-      ...(object.definition.roles !== undefined ? { roles: object.definition.roles } : {}),
-      ...(object.definition.reader !== undefined ? { reader: object.definition.reader } : {}),
-      ...(object.definition.roleKeys !== undefined ? { roleKeys: object.definition.roleKeys } : {}),
-      ...(object.definition.check !== undefined
-        ? {
-            check: rewriteExpr(
-              object.definition.check,
-              { from: change.from, to: change.to },
-              local,
-            ),
-          }
-        : {}),
-      ...(object.definition.checkOnly === true ? { checkOnly: true as const } : {}),
-      ...(object.definition.disabled === true ? { disabled: true as const } : {}),
-      ...(object.definition.calls !== undefined ? { calls: object.definition.calls } : {}),
-      ...(object.comment !== undefined ? { comment: object.comment } : {}),
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies,
-    });
-  }
-  return assertNever(object);
 }
 
-function movedParent(
-  parent: ObjectRef,
-  change: { readonly namespace: Namespace; readonly from: string; readonly to: string },
-): ObjectRef {
+function rewrittenElement<T extends { readonly expression?: string }>(
+  element: T,
+  text: (value: string) => string,
+): T {
+  return element.expression === undefined
+    ? element
+    : { ...element, expression: text(element.expression) };
+}
+
+function movedParent(parent: ObjectRef, change: TableRename): ObjectRef {
   if (parent.name === change.from && sameNamespace(parent.namespace, change.namespace)) {
     return { namespace: parent.namespace, name: change.to };
   }
   return parent;
 }
 
-function rewriteType(
-  object: CatalogObject & { readonly kind: "type" },
-  dependencies: readonly ObjectIdentity[],
-): CatalogObject {
-  if (isDomain(object.definition)) {
-    return domainType({
-      namespace: object.identity.namespace,
-      name: object.identity.name,
-      base: object.definition.base,
-      check: object.definition.check,
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies,
-    });
-  }
-  if (isComposite(object.definition)) {
-    return compositeType({
-      namespace: object.identity.namespace,
-      name: object.identity.name,
-      fields: object.definition.fields,
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies,
-      ...(object.comment !== undefined ? { comment: object.comment } : {}),
-    });
-  }
-  if (isRange(object.definition)) {
-    return rangeType({
-      namespace: object.identity.namespace,
-      name: object.identity.name,
-      subtype: object.definition.subtype,
-      multirange: object.definition.multirange,
-      owner: object.owner,
-      provenance: object.provenance,
-      dependencies,
-      ...(object.definition.subtypeDiff !== undefined
-        ? { subtypeDiff: object.definition.subtypeDiff }
-        : {}),
-      ...(object.definition.collation !== undefined
-        ? { collation: object.definition.collation }
-        : {}),
-      ...(object.comment !== undefined ? { comment: object.comment } : {}),
-    });
-  }
-  return enumType({
-    namespace: object.identity.namespace,
-    name: object.identity.name,
-    labels: object.definition.labels,
-    owner: object.owner,
-    provenance: object.provenance,
-    dependencies,
-  });
-}
-
-function rewriteSequence(
-  object: SequenceObject,
-  dependencies: readonly ObjectIdentity[],
-): SequenceObject {
-  return sequence({
-    namespace: object.identity.namespace,
-    name: object.identity.name,
-    dataType: object.definition.dataType,
-    start: object.definition.start,
-    increment: object.definition.increment,
-    cycle: object.definition.cycle,
-    ...(object.definition.min !== undefined ? { min: object.definition.min } : {}),
-    ...(object.definition.max !== undefined ? { max: object.definition.max } : {}),
-    ...(object.definition.cache !== undefined ? { cache: object.definition.cache } : {}),
-    owner: object.owner,
-    provenance: object.provenance,
-    dependencies,
-  });
-}
-
 function renameList(names: readonly string[], from: string, to: string): string[] {
   return names.map((name) => (name === from ? to : name));
 }
 
+/** The new identity of each object a rename moves on its own, by the old identity key. */
+type Moved = ReadonlyMap<string, ObjectIdentity>;
+
+/**
+ * The identity sequences a rename moves. Each is named `{table}_{column}_seq`, and the plan
+ * renames it with the table or column that owns it.
+ *
+ * @param source - Catalog before the rename
+ * @param table - Table that owns the columns
+ * @param renamed - The names a column has afterwards, or `undefined` when it keeps them
+ */
+function movedSequences(
+  source: Catalog,
+  table: ObjectRef,
+  renamed: (column: string) => { readonly table: string; readonly column: string } | undefined,
+): Map<string, ObjectIdentity> {
+  const moved = new Map<string, ObjectIdentity>();
+  const sequence = { kind: "sequence", namespace: table.namespace } as const;
+  for (const object of source.objects) {
+    if (object.kind !== "column" || object.definition.identity === undefined) continue;
+    if (!sameRef(object.identity.parent, table)) continue;
+    const next = renamed(object.identity.name);
+    if (next === undefined) continue;
+    moved.set(
+      identityKey({ ...sequence, name: identitySequenceName(table.name, object.identity.name) }),
+      { ...sequence, name: identitySequenceName(next.table, next.column) },
+    );
+  }
+  return moved;
+}
+
+function movedIdentity<T extends ObjectIdentity>(identity: T, moved: Moved): T {
+  return (moved.get(identityKey(identity)) as T | undefined) ?? identity;
+}
+
+function movedGrantRef(object: GrantObjectRef, moved: Moved): GrantObjectRef {
+  if (object.kind !== "sequence") return object;
+  const identity = { kind: "sequence", namespace: object.namespace, name: object.name } as const;
+  return { ...object, name: movedIdentity(identity, moved).name };
+}
+
+function movedTableRef(object: GrantObjectRef, change: TableRename): GrantObjectRef {
+  return object.kind === "table" &&
+    object.name === change.from &&
+    sameNamespace(object.namespace, change.namespace)
+    ? { ...object, name: change.to }
+    : object;
+}
+
 function retarget(
   edges: readonly DependencyEdge[],
-  fromKey: string,
-  to: ObjectIdentity,
-  change?: { readonly namespace: Namespace; readonly from: string; readonly to: string },
+  moved: Moved,
+  change?: TableRename,
 ): ObjectIdentity[] {
   return edges.map((edge) => {
-    if (identityKey(edge.target) === fromKey) return to;
-    if (change === undefined) return edge.target;
-    return movedChild(edge.target, change);
+    const own = moved.get(identityKey(edge.target));
+    if (own !== undefined) return own;
+    return change === undefined ? edge.target : movedChild(edge.target, change);
   });
 }
 
-function movedChild(
-  target: ObjectIdentity,
-  change: { readonly namespace: Namespace; readonly from: string; readonly to: string },
-): ObjectIdentity {
+function movedChild(target: ObjectIdentity, change: TableRename): ObjectIdentity {
   if (!("parent" in target)) return target;
   if (
     target.parent.name !== change.from ||
@@ -1147,43 +873,6 @@ function movedChild(
     return target;
   }
   return { ...target, parent: { namespace: target.parent.namespace, name: change.to } };
-}
-
-function movedGrantRef(
-  object: GrantObjectRef,
-  change: { readonly namespace: Namespace; readonly from: string; readonly to: string },
-  source: Catalog,
-): GrantObjectRef {
-  if (
-    object.kind === "table" &&
-    object.name === change.from &&
-    sameNamespace(object.namespace, change.namespace)
-  ) {
-    return { ...object, name: change.to };
-  }
-  if (object.kind !== "sequence") return object;
-  const next = renamedIdentitySequence(source, change, object.name);
-  if (next === undefined) return object;
-  return { ...object, name: next };
-}
-
-function renamedIdentitySequence(
-  source: Catalog,
-  change: { readonly namespace: Namespace; readonly from: string; readonly to: string },
-  sequenceName: string,
-): string | undefined {
-  for (const object of source.objects) {
-    if (object.kind !== "column" || object.definition.identity === undefined) continue;
-    if (
-      object.identity.parent.name !== change.from ||
-      !sameNamespace(object.identity.parent.namespace, change.namespace)
-    ) {
-      continue;
-    }
-    if (identitySequenceName(change.from, object.identity.name) !== sequenceName) continue;
-    return identitySequenceName(change.to, object.identity.name);
-  }
-  return undefined;
 }
 
 function dependencyJson(edges: readonly DependencyEdge[]): Json[] {
