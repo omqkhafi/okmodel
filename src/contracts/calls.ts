@@ -41,7 +41,7 @@ export type Call = {
    * that logs it logs it.
    *
    * `unscoped` is the trimmed reason. `trusted` is the reason `trusted()`
-   * stored, and only typed `raw(db, sql, params)` carries it. Class
+   * stored, on typed `raw(db, sql, params)`, or the `reason` of `writeSql()`. Class
    * `raw(handle, Class, ...)` does not: `trusted()` does not reach that form.
    */
   readonly scope?: {
@@ -49,7 +49,7 @@ export type Call = {
     readonly tenant?: unknown;
     /** The trimmed reason from `unscoped()`. */
     readonly unscoped?: string;
-    /** The reason from `trusted()`. Typed raw only. */
+    /** The reason from `trusted()` or `writeSql()`. */
     readonly trusted?: string;
   };
 };
@@ -92,4 +92,6 @@ export const callKinds = {
   notify: "write",
   procedure: "write",
   raw: "raw",
+  readSql: "raw",
+  writeSql: "raw",
 } as const satisfies Readonly<Record<string, CallKind>>;

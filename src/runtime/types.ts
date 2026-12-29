@@ -3475,11 +3475,54 @@ type SessionMethods<C, S extends QuerySchema, Root extends boolean> = {
    * @param text - One `SELECT`, `WITH`, `VALUES`, or `TABLE` statement
    * @param options - `limit` is the most rows returned, 1000 when absent
    */
-  adhoc(text: string, options?: { readonly limit?: number }): Promise<AdhocResult>;
+  readSql(text: string, options?: { readonly limit?: number }): Promise<ReadSqlResult>;
+  /**
+   * Runs one write the operator typed, on a client opened with `connect({ writeSql: true })`.
+   *
+   * It runs as the session role with the client's tenant and settings, in a transaction of its own.
+   * The text is not checked against the schema: `onWrite` gets no keys, a trait does not act, and
+   * nothing is validated. Triggers and policies run. Any other statement, a second one, a `WITH`
+   * that writes, and a call that could change the role or the tenant are OKM1714.
+   *
+   * Under `rlsTenancy` it runs on `for()` only. A column or composite tenancy cannot filter the
+   * text, so there it runs only on `unscoped(reason)` and writes every tenant.
+   *
+   * @param text - One `INSERT`, `UPDATE`, `DELETE`, or `MERGE` (PostgreSQL 17 and later)
+   * @param options - `reason` is required. `preview` rolls back
+   */
+  writeSql(text: string, options: WriteSqlOptions): Promise<WriteSqlResult>;
 };
 
-/** What `adhoc()` returns. */
-export type AdhocResult = {
+/** Options of `writeSql()`. */
+export type WriteSqlOptions = {
+  /**
+   * Why this write runs. It goes where the reason of `trusted()` goes: `hatches.trusted`, a call
+   * guard, the safety rules, and the write observer's `tag`.
+   */
+  readonly reason: string;
+  /** Run the statement, report what it did, and roll it back. */
+  readonly preview?: boolean;
+  /** The most rows returned, 1000 when absent. The write is not limited by it. */
+  readonly limit?: number;
+};
+
+/** What `writeSql()` returns. */
+export type WriteSqlResult = {
+  readonly command: "insert" | "update" | "delete" | "merge";
+  /** Rows the statement changed, past the limit too. */
+  readonly affected: number;
+  /** False for a preview, which was rolled back. */
+  readonly committed: boolean;
+  /** Names of the `RETURNING` columns. Empty when the statement has none. */
+  readonly columns: readonly string[];
+  /** Each returned row in column order, as driver text. SQL `NULL` is `null`. */
+  readonly rows: readonly (readonly (string | null)[])[];
+  /** True when the statement returned more rows than the limit. */
+  readonly truncated: boolean;
+};
+
+/** What `readSql()` returns. */
+export type ReadSqlResult = {
   readonly columns: readonly string[];
   /** Each row in column order, as driver text. SQL `NULL` is `null`. */
   readonly rows: readonly (readonly (string | null)[])[];
@@ -3625,9 +3668,14 @@ export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limit
    * Every unit is one `READ ONLY` transaction, and writes, raw SQL, `call()`, `listen`, and
    * `watch` are refused before SQL (OKM1711). `true` is for a login that row-level security
    * already binds. `{ role }` names the reporting role in SQL: this client uses it in place of the
-   * session's role, so the login may have `BYPASSRLS`. `adhoc()` is its one SQL path.
+   * session's role, so the login may have `BYPASSRLS`. `readSql()` is its one SQL path.
    */
   readonly readOnly?: boolean | { readonly role: string };
+  /**
+   * Lets this client call `writeSql()`, which runs one write an operator typed. Needs `session`, and
+   * does not go with `readOnly`.
+   */
+  readonly writeSql?: boolean;
   /**
    * Build artifact. When set, its hash is the code's catalog hash.
    * The JSON is checked only when the database hash differs.

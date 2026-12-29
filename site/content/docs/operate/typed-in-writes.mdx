@@ -1,0 +1,130 @@
+---
+title: "Typed-in writes"
+description: "writeSql runs one INSERT, UPDATE, DELETE, or MERGE an operator typed, as the session, with a preview."
+summary: "writeSql runs one INSERT, UPDATE, DELETE, or MERGE an operator typed, as the session, with a preview."
+since: "0.12"
+status: stable
+feature: session.role
+---
+
+An admin console has a box where an operator types SQL. [`readSql()`](/docs/operate/read-only-client#typed-in-sql) runs the reads. `writeSql()` runs one write, as the tenant and the user the client is set to.
+
+Before, the text went to the application login with no session. Row-level security then sees no tenant, so the write changes 0 rows and gives no error:
+
+```ts title="before.ts"
+import postgres from "postgres";
+
+export async function run(url: string) {
+  const sql = postgres(url);
+  const result = await sql.unsafe("update docs set title = 'z' where id = 4");
+  console.log(result.count); // 0, and no error // [!code focus]
+  await sql.end();
+}
+```
+
+After, the same text runs as the session:
+
+```ts title="console-write.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { sessionSettings } from "okmodel/session";
+import { rlsTenancy } from "okmodel/tenancy";
+
+const docs = table("docs", { id: t.identity(), title: t.text() });
+
+export const app = schema({
+  casing: "snake",
+  tenancy: rlsTenancy({ key: "tenantId", type: "text" }),
+  tables: [docs],
+});
+
+const operator = sessionSettings(
+  { kind: { name: "app.kind", type: "text" }, userId: { name: "app.user_id", type: "text" } },
+  { role: "app", hatches: { by: "kind", trusted: ["operator"] } },
+);
+
+export async function run(url: string, tenantId: string, userId: string, text: string) {
+  await using db = connect(url, { schema: app, session: operator, writeSql: true }); // [!code focus]
+  const client = db.with({ kind: "operator", userId }).for({ tenantId });
+  const reason = "console: sql";
+  const preview = await client.writeSql(text, { reason, preview: true }); // [!code focus]
+  console.log(preview.affected, preview.columns, preview.rows); // nothing was kept
+  return await client.writeSql(text, { reason }); // [!code focus]
+}
+```
+
+For `update docs set title = 'z' where id = 4 returning id` it returns:
+
+```json
+{
+  "command": "update",
+  "affected": 1,
+  "committed": true,
+  "columns": ["id"],
+  "rows": [["4"]],
+  "truncated": false
+}
+```
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `reason` | required | Why the write runs. Guards, safety rules, and the write observer see it, as they see the reason of `trusted()` |
+| `preview` | `false` | Runs the write, then rolls it back. `committed` is `false` |
+| `limit` | `1000` | The most returned rows. `affected` counts every row, and `truncated` is `true` when some were left out |
+
+Cells are text, or `null`. A text with no `RETURNING` gives no columns and no rows.
+
+## Who may call it
+
+- The client is opened with `writeSql: true`, which needs a `session`. Without the option the call is refused before any SQL. A client opened with `readOnly` does not take the option.
+- `hatches.trusted` of [`sessionSettings`](/docs/operate/session-settings) lists the caller kinds that may call it, as for `trusted()`. Another kind is [OKM1703](/docs/reference/errors#okm1703).
+
+| Tenancy | Where it runs |
+| --- | --- |
+| `rlsTenancy` | On `for(...)` only. The root client and `unscoped()` are [OKM1701](/docs/reference/errors#okm1701) |
+| `columnTenancy`, `compositeTenancy` | On `unscoped(reason)` only, and it writes **every tenant**, because the client cannot filter a text. `for()` is [OKM1702](/docs/reference/errors#okm1702). A table declared `unscoped: false` refuses it for the whole schema |
+| None | On the client |
+
+## What runs
+
+Each call is one transaction on the primary: `begin`, the role and the session values, the statement, the deferred constraints, a check of the session, then `commit`. A preview and an error end with `rollback`. The client's statement timeout applies. It does not run inside `tx()`.
+
+A preview runs the write for real and then undoes it, so it reports what a commit would: an error of a trigger, and a deferred foreign key. No row, no audit row, and no notification stays. Two things to know: a sequence may move, and the rows are locked while it runs.
+
+## What is skipped
+
+The text goes straight to the database, so what OKModel does in the client does not happen:
+
+- The `onWrite` observer sees the reason, the count, and the outcome, and no table, keys, or values.
+- Trait behavior is not applied. `delete from docs` removes the rows of a soft-delete table.
+- Validation, defaults that the client generates, and hooks do not run.
+
+What the database does still happens. Triggers run, so audit rows, `updatedAt` triggers, and [`watch`](/docs/queries/watch) see the write. Constraints, grants, and policies apply, and a database error keeps its `sqlstate`.
+
+## What is refused
+
+[OKM1714](/docs/reference/errors#okm1714) says that nothing was changed, and `error.fields().reason` says which rule refused:
+
+| `reason` | The text |
+| --- | --- |
+| `command` | is not `INSERT`, `UPDATE`, `DELETE`, or `MERGE`: a `SELECT`, DDL, `DO`, `CALL`, `COPY`, `SET`, or `COMMIT` |
+| `statements` | holds a second statement |
+| `with` | has a `WITH` that writes. One that only reads may stand in front |
+| `text` | has an open quote, comment, or parenthesis, a parameter, or a `U&"..."` name |
+| `function` | calls `set_config`, or a function that runs a text: `query_to_xml` and its family, `cursor_to_xml`, `ts_stat`, `ts_rewrite` with a query, `xpath_table`, `dblink`, `crosstab`, `connectby` |
+| `context` | ran, and left the role or a session value changed. It was rolled back |
+| `server` | is a `MERGE` on PostgreSQL 15 or 16. Its `RETURNING` starts with 17 |
+
+`context` also catches a function or a trigger of your own that sets a session value for its work and leaves it changed. Have it put the value back, or set the value with a `SET` clause on the function:
+
+```sql
+create function touch_other_tenant() returns void
+language plpgsql set app.tenant = 'shared' -- put back when the function ends
+as $$ begin /* ... */ end $$;
+```
+
+## What this protects from
+
+This is a guard against a mistake and against an easy way around, for an operator you trust. It is not a sandbox. The text runs with the grants of the role, and a function you installed can do what its author wrote. Give `writeSql` only to an operator who may change what that role can change.
+
+Under a [signed session](/docs/operate/session-settings#signed-context) the context of another tenant cannot be forged at all: the database verifies the signature, and the text never sees the key.

@@ -12,7 +12,7 @@ import { refuseHatch } from "./refuse.js";
 /**
  * Collects a schema's closed tables and refuses `unscoped()` on them.
  *
- * @returns `closed`, the set `adhoc()` reads off the tenancy, `collect` for `rewrite`,
+ * @returns `closed`, the set `readSql()` reads off the tenancy, `collect` for `rewrite`,
  * and `refuse` for `predicate`
  */
 export function closedTables(): {

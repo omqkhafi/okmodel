@@ -712,15 +712,15 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1702",
     title: "Unverifiable tenant SQL",
     summary:
-      "Raw SQL on a tenant table cannot prove the tenant predicate. A raw write is this. A raw read that does not select the primary key with ident is this. Every raw form on a client of a schema with tenancy is this when it did not go through trusted() or an explicit escape hatch: a typed raw call, raw(db, sql, params), class raw, and countOnly. adhoc() on a column or composite tenancy is this too, unless the client went through the cross-tenant escape hatch.",
-    fix: 'Use update or delete, or select the primary key with ident(name). For a raw call on a tenant schema, use the table API, or pass trusted(client, "reason") to send the SQL without a tenant predicate on purpose. For adhoc(), use rlsTenancy, or see the escape hatches.',
+      "Raw SQL on a tenant table cannot prove the tenant predicate. A raw write is this. A raw read that does not select the primary key with ident is this. Every raw form on a client of a schema with tenancy is this when it did not go through trusted() or an explicit escape hatch: a typed raw call, raw(db, sql, params), class raw, and countOnly. readSql() on a column or composite tenancy is this too, unless the client went through the cross-tenant escape hatch.",
+    fix: 'Use update or delete, or select the primary key with ident(name). For a raw call on a tenant schema, use the table API, or pass trusted(client, "reason") to send the SQL without a tenant predicate on purpose. For readSql(), use rlsTenancy, or see the escape hatches.',
     escapeHatches: [hatch("OKM1702", "unscoped()"), hatch("OKM1702", "trusted()")],
   },
   {
     code: "OKM1703",
     title: "Escape hatch refused",
     summary:
-      "A cross-tenant read was refused. Either the session's hatch list does not include the caller's kind, or the table is declared with the cross-tenant read turned off. On a column or composite tenancy, adhoc() is refused too while any table is declared so. The error is kind forbidden with reason hatch, and fields() has the hatch and the kind. Nothing reached the database.",
+      "A cross-tenant read was refused. Either the session's hatch list does not include the caller's kind, or the table is declared with the cross-tenant read turned off. On a column or composite tenancy, readSql() is refused too while any table is declared so. The error is kind forbidden with reason hatch, and fields() has the hatch and the kind. Nothing reached the database.",
     fix: "Call the hatch only from a caller whose kind the session lists, with db.with({ kind }) first. A table declared with the read turned off has none: use for({ tenantId }).",
   },
   {
@@ -775,21 +775,28 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Read-only client",
     summary:
       "A client opened with connect({ readOnly }) was asked to write or to take SQL of its own: insert, update, upsert, delete, archive, restore, a write inside tx(), watch, listen, call(), batch(), raw, or trusted(). Nothing was sent. The operation field names the call.",
-    fix: "Write with a client opened without readOnly. For an ad hoc read, call adhoc() on the read-only client.",
+    fix: "Write with a client opened without readOnly. For an ad hoc read, call readSql() on the read-only client.",
   },
   {
     code: "OKM1712",
     title: "Read-only role can write",
     summary:
-      "The startup check of a read-only client found a way to change data. The reason field says which: role-writable (the view role holds INSERT, UPDATE, DELETE, or TRUNCATE on a catalog table, or USAGE or UPDATE on a sequence of its schema), login-writable (the login holds one, directly, through PUBLIC, or inherited), or remote (the login can execute dblink or postgres_fdw functions, refused when adhoc() is called).",
+      "The startup check of a read-only client found a way to change data. The reason field says which: role-writable (the view role holds INSERT, UPDATE, DELETE, or TRUNCATE on a catalog table, or USAGE or UPDATE on a sequence of its schema), login-writable (the login holds one, directly, through PUBLIC, or inherited), or remote (the login can execute dblink or postgres_fdw functions, refused when readSql() is called).",
     fix: "Give the view role SELECT only. Grant a writing role to the login with no inheritance: grant <role> to <login> with inherit false, or on PostgreSQL 15 alter role <login> noinherit, then grant <role> to <login>. Revoke EXECUTE on dblink and postgres_fdw functions from PUBLIC.",
   },
   {
     code: "OKM1713",
-    title: "Ad hoc statement refused",
+    title: "Typed-in read refused",
     summary:
-      "The server refused an adhoc() statement: it was more than one command, it was not a query that fits a cursor, or it tried to write in a READ ONLY transaction. Nothing was changed.",
-    fix: "Pass one SELECT, WITH, VALUES, or TABLE statement that only reads.",
+      "The server refused a readSql() statement: it was more than one command, it was not a query that fits a cursor, or it tried to write in a READ ONLY transaction. Nothing was changed. When the statement starts with INSERT, UPDATE, DELETE, or MERGE, the command field names it.",
+    fix: "Pass one SELECT, WITH, VALUES, or TABLE statement that only reads. For one write, call writeSql() on a client opened with writeSql: true.",
+  },
+  {
+    code: "OKM1714",
+    title: "Typed-in write refused",
+    summary:
+      "writeSql() refused a statement, and nothing was changed. The reason field says which rule: command (it is not an INSERT, UPDATE, DELETE, or MERGE), statements (more than one), with (a WITH that writes), text (an open quote or parenthesis, a parameter, or a Unicode-escaped name), function (it calls set_config, or a function that runs a text it is given, such as query_to_xml or dblink), server (MERGE before PostgreSQL 17), or context (the role, the login, or a setting of the session was not what the session had set when the statement ended, so it was rolled back).",
+    fix: "Pass one INSERT, UPDATE, DELETE, or MERGE, with the values in the text. A WITH in front may only read. For reason context, find the function or trigger that changes the setting and have it put the value back.",
   },
   {
     code: "OKM1924",

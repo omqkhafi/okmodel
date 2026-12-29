@@ -163,6 +163,7 @@ const BASE = [
   "listen",
   "session",
   "readOnly",
+  "writeSql",
   "catalog",
   "catalogDir",
   "logger",

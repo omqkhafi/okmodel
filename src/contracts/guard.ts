@@ -6,7 +6,7 @@
  * planning, or the pool. The check sits at the end of `tableApi` and on the
  * client's own methods, so a method a trait, a view, a preset, or a transaction
  * added is checked too. The call carries `scope` when the client has a tenant,
- * an unscoped reason, or, for typed raw, a trusted reason. The core never
+ * an unscoped reason, or, for typed raw and `writeSql()`, a trusted reason. The core never
  * imports this module: the value `guarded()` returns carries it, so an app
  * that does not call `guarded()` loads none of it.
  */
@@ -90,11 +90,17 @@ export function guarded(guard: CallGuard): ClientFeature {
 
 /** The kind of a call. A locking `find` takes row locks, so it writes. */
 function kindOf(method: string, first: unknown): CallKind {
-  if (method === "raw" || method === "adhoc") return "raw";
+  if (method === "raw" || method === "readSql" || method === "writeSql") return "raw";
   const lock = (first as { readonly lock?: unknown } | null | undefined)?.lock;
   return READS.includes(` ${method} `) && (method !== "find" || lock === undefined)
     ? "read"
     : "write";
+}
+
+/** The `reason` option, trimmed as `trusted()` trims it. The call refuses one that is missing. */
+function reasonOf(options: unknown): string | undefined {
+  const reason = (options as { readonly reason?: unknown } | null | undefined)?.reason;
+  return typeof reason === "string" ? reason.trim() : undefined;
 }
 
 /** Notes that `guard` decided about `value`, when it can hold the note. */
@@ -150,7 +156,8 @@ function wrap(
       try {
         const kind = kindOf(method, args[0]);
         const call = table === undefined ? { kind, method } : { kind, method, table };
-        guard(withScope(call, read()));
+        // `trusted()` cannot wrap a client method, so `writeSql()` takes its reason as an option.
+        guard(withScope(call, read(), method === "writeSql" ? reasonOf(args[1]) : undefined));
       } catch (error) {
         note(guard, error);
         if (method === "watch") throw error;
@@ -237,7 +244,7 @@ function guardClient(
 ): void {
   wrap(
     client,
-    ["batch", "notify", "advisoryLock", "adhoc", Symbol.for("okm.procedure"), LISTEN],
+    ["batch", "notify", "advisoryLock", "readSql", "writeSql", Symbol.for("okm.procedure"), LISTEN],
     undefined,
     guard,
     refuse,

@@ -8,7 +8,7 @@
 
 `decision:a-scoped-statement-commits-and-clears-in-one-message` left a scoped read at 4 round trips: `begin read only`, `set_config`, the statement, and the joined commit. It named pipelining as out of scope. On a network with a 3 ms round trip those trips are most of the call.
 
-A read unit (row-level security, `sessionSettings`, a session role, a `readOnly` client, a replica read under any of them, and `adhoc()`) now goes through `readUnit` in `src/runtime/commit-clear.ts`. A reserved connection that carries `Symbol.for("okmodel.unit")` sends the whole unit under **one `Sync`** and waits once.
+A read unit (row-level security, `sessionSettings`, a session role, a `readOnly` client, a replica read under any of them, and `readSql()`) now goes through `readUnit` in `src/runtime/commit-clear.ts`. A reserved connection that carries `Symbol.for("okmodel.unit")` sends the whole unit under **one `Sync`** and waits once.
 
 One `Sync` is the safety rule, not a detail. After an error the server discards every message up to the `Sync`. So a refused prelude skips the statement, and a failed `begin` skips everything, including statements that would otherwise run in autocommit with no role and no tenant. Sending each statement with its own `Sync` (node-postgres `pipeline` mode, `Promise.all` on postgres.js) does not give that: a failed `begin` would leave the statements behind it outside a transaction.
 

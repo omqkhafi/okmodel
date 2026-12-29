@@ -173,6 +173,43 @@ function rootPool(pool: DriverPool): DriverPool {
 }
 
 /**
+ * The settings one unit runs with, `role` first.
+ *
+ * A signed context carries its time, so each call signs a new one.
+ *
+ * @param tenant - `app.tenant` or `app.unscoped`, when the unit has one
+ * @param settings - Transaction-local settings, in order
+ * @param role - The role the unit runs as
+ * @param signer - Signs the context that replaces the tenant and every setting
+ * @returns The pairs `set_config` receives
+ */
+export function unitSettings(
+  tenant: Tenant | undefined,
+  settings: readonly Setting[] | undefined,
+  role?: string,
+  signer?: Signer,
+): readonly Setting[] {
+  const pairs: Setting[] = [];
+  if (role !== undefined) pairs.push(["role", role]);
+  if (signer !== undefined) {
+    // A unit with no tenant and no setting sends '', so a session-level SET of `okm.ctx` cannot
+    // stand in for it.
+    pairs.push(["okm.ctx", signer.sign(tenant, settings)]);
+    return pairs;
+  }
+  if (tenant !== undefined) {
+    pairs.push("unscoped" in tenant ? ["app.unscoped", "on"] : ["app.tenant", tenant.value]);
+  }
+  pairs.push(...(settings ?? []));
+  return pairs;
+}
+
+/** One `set_config($n, $n+1, true)` per pair, for a statement whose parameters are the pairs in order. */
+export function setCalls(pairs: readonly Setting[]): readonly string[] {
+  return pairs.map((_, at) => `set_config($${2 * at + 1}, $${2 * at + 2}, true)`);
+}
+
+/**
  * The `set_config` statement for one unit.
  *
  * A tenant alone keeps its fixed text. Settings join it in one statement and
@@ -188,16 +225,8 @@ export function preludeOf(
   role?: string,
   signer?: Signer,
 ): Statement {
-  if (signer !== undefined) {
-    // One signed context replaces the tenant and every setting. A unit with none sends '',
-    // so a session-level SET of `okm.ctx` cannot stand in for it.
-    const pairs: Setting[] = [];
-    if (role !== undefined) pairs.push(["role", role]);
-    pairs.push(["okm.ctx", signer.sign(tenant, settings)]);
-    const calls = pairs.map((_, at) => `set_config($${2 * at + 1}, $${2 * at + 2}, true)`);
-    return { text: `select ${calls.join(", ")}`, params: pairs.flat() };
-  }
   if (
+    signer === undefined &&
     role === undefined &&
     tenant !== undefined &&
     (settings === undefined || settings.length === 0)
@@ -208,16 +237,10 @@ export function preludeOf(
       params: [tenant.value],
     };
   }
-  const pairs: Setting[] = [];
-  if (role !== undefined) pairs.push(["role", role]);
-  if (tenant !== undefined) {
-    pairs.push("unscoped" in tenant ? ["app.unscoped", "on"] : ["app.tenant", tenant.value]);
-  }
-  pairs.push(...(settings ?? []));
+  const pairs = unitSettings(tenant, settings, role, signer);
   // A read-only client wraps a session that has nothing to set.
   if (pairs.length === 0) return { text: "select 1" };
-  const calls = pairs.map((_, at) => `set_config($${2 * at + 1}, $${2 * at + 2}, true)`);
-  return { text: `select ${calls.join(", ")}`, params: pairs.flat() };
+  return { text: `select ${setCalls(pairs).join(", ")}`, params: pairs.flat() };
 }
 
 /**

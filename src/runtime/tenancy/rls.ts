@@ -105,7 +105,9 @@ type HookSession = {
   readonly signer?: Signer;
   /** Set on a client opened with `readOnly`. */
   readonly readOnly?: ReadOnly;
-  /** The check the session hook runs before a unit of a root client. */
+  /** Set on a client opened with `writeSql`. */
+  readonly writeSql?: true;
+  /** The check `readSql()`, `writeSql()`, and a read-only root client run before a unit of their own. */
   verifyRole?: () => Promise<void>;
   /** The catalog namespace of the connected client. */
   readonly ns: string;
@@ -421,9 +423,15 @@ function arm(ctx: SchemaHookCtx, key: string, state: RlsState): (() => Promise<v
       configurable: true,
     });
   }
-  if (readOnly !== undefined) {
+  if (readOnly !== undefined || session.writeSql === true) {
     const held = session.pool;
-    session.verifyRole = () => verify(held);
+    session.verifyRole = () => {
+      // A reserved connection is on the primary, and the router's own guard does not see it.
+      const primary = (raw as RoutedPool).okmEndpoints?.()[0];
+      return primary === undefined
+        ? verify(held)
+        : checkEndpoint(primary.pool, primary.name, primary.generation, tables, session.role, keys);
+    };
   }
   if (session.scope === undefined || isWrapped(session.pool)) return check;
   const inner = session.pool;

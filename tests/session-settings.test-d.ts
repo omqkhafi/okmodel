@@ -69,3 +69,16 @@ expectTypeOf<WithSession["with"]>().toBeCallableWith({ userId: "a", admin: true,
 // The hooks `connect` and `trusted()` read at runtime are not part of the public type.
 expectTypeOf<Extract<keyof SessionContext, "vetTrusted" | "openReadOnly">>().toEqualTypeOf<never>();
 expectTypeOf<Extract<keyof SessionContext, symbol>>().toEqualTypeOf<never>();
+
+declare const scoped: Scoped;
+expectTypeOf(scoped.writeSql("delete from notes", { reason: "console" })).resolves.toEqualTypeOf<{
+  readonly command: "insert" | "update" | "delete" | "merge";
+  readonly affected: number;
+  readonly committed: boolean;
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly (string | null)[])[];
+  readonly truncated: boolean;
+}>();
+expectTypeOf<"writeSql" extends keyof Without ? true : false>().toEqualTypeOf<false>();
+// @ts-expect-error the reason is required
+void scoped.writeSql("delete from notes", { preview: true });
