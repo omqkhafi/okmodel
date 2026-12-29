@@ -19,6 +19,7 @@ import {
   parseCatalog,
   serializeCatalog,
   startupCatalog,
+  withoutSequenceOwners,
 } from "../src/contracts/catalog/document.js";
 import { sha256 } from "../src/contracts/sha256.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
@@ -242,12 +243,13 @@ for (const item of CASES) {
 
 const EVERYTHING = `tables: [${policies('to: "app", ')}, audit.transactions, audit.commands], triggers: [audit, guardDdl({ block: Guard.roles, allow: ["migration"] })], views: [materializedView("totals", { tables: [] }, (q) => q.sql({ columns: [{ name: "id", type: t.integer() }], query: sql\`select id from notes\` }))]`;
 
-/** The snapshot an earlier version wrote: no field for what the schema wrote. */
+/** The snapshot an earlier version wrote: no field for what the schema wrote, no sequence owner. */
 function asWrittenBefore(text: string): string {
-  return text.replaceAll(
+  const older = text.replaceAll(
     /"(roleKeys|bodyKeys)":(\[[^\]]*\]|"(\\.|[^"\\])*"),|"fromRoles":true,/g,
     "",
   );
+  return serializeCatalog(withoutSequenceOwners(parseCatalog(older)));
 }
 
 /** `.okm` as that version built it, from its own snapshot. */

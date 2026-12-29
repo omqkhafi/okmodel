@@ -193,8 +193,6 @@ export function privilegeSql(
       if (previous !== undefined && (target === undefined || !recreated.has(target))) continue;
       const tighten = tightenColumnSelect(object, after, schema, types);
       if (tighten !== undefined) grant.push(tighten);
-      const fromPublic = revokePublicExecute(object, schema, types);
-      if (fromPublic !== undefined) grant.push(fromPublic);
       grant.push({ sql: grantStatement(object, schema, false, types), kind: "grant" });
       const writes = revokeMatviewWrites(object, after, schema, types);
       if (writes !== undefined) grant.push(writes);
@@ -310,28 +308,6 @@ function tightenColumnSelect(
   if (covered) return undefined;
   return {
     sql: `revoke select on ${grantTarget(target, schema, types)} from ${quoteIdent(object.identity.role)}`,
-    kind: "revoke",
-  };
-}
-
-/**
- * Revokes every privilege from `PUBLIC` on a matview refresh helper.
- *
- * Postgres grants `EXECUTE` to `PUBLIC` on a new function. The helper is
- * `SECURITY DEFINER`, so `PUBLIC` must not keep it. Other functions keep the
- * default `EXECUTE` grant.
- */
-function revokePublicExecute(
-  object: GrantObject,
-  schema: string,
-  types: TypeHome,
-): PrivilegeStatement | undefined {
-  const target = object.identity.object;
-  if (target.kind !== "function") return undefined;
-  if (!target.name.startsWith("okm_refresh_")) return undefined;
-  if (object.identity.privilege.toUpperCase() !== "EXECUTE") return undefined;
-  return {
-    sql: `revoke all on ${grantTarget(target, schema, types)} from public`,
     kind: "revoke",
   };
 }

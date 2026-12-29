@@ -142,7 +142,7 @@ export const AREAS: readonly Area[] = [
       "src/dialects/pg/role/**",
       dialect("policy,policy-compile,policy-slot,forbidden"),
       migrate(
-        "roles-cli,roles-cmd,roles-schema,policy,policy-plan,policy-rules,protect,protected-store,access-cmd,purpose-url,set-option,sandbox",
+        "roles-cli,roles-cmd,roles-schema,policy,policy-plan,policy-rules,protect,protected-store,access-cmd,purpose-url,set-option,sandbox,public-grant",
       ),
     ],
     tests: [
@@ -155,6 +155,7 @@ export const AREAS: readonly Area[] = [
       "grants-*",
       "audit-grant-pg",
       "public-grant",
+      "public-grant-pg",
       "protected-policy",
       "protection",
       "access*",
