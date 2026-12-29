@@ -9,11 +9,13 @@
  */
 
 import { expect } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
+import { parseCatalog, serializeCatalog } from "../src/contracts/catalog/document.js";
+import type { CatalogObject } from "../src/contracts/catalog/types.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
 import { testing } from "../src/tooling/testing/index.js";
 import { built, CASES, HEAD, PLAIN } from "./call-order-programs.js";
@@ -206,6 +208,67 @@ for (const title of ["a check", "a table and a function that need each other, by
       } finally {
         await database.close();
       }
+    },
+    60_000,
+  );
+}
+
+/** A function that reads the table, so its body holds one link, and columns to add. */
+const counted = (columns = ""): string => `const n = table("n", { id: t.identity()${columns} });
+const count = fn("count_n", { returns: t.bigint(), language: "sql", volatility: "stable", body: sql\`select count(*) from \${n}\` });
+export default schema({ functions: [count], tables: [n] });`;
+
+const PROD = `import { defineConfig } from "okmodel/migrate";
+export default defineConfig({
+  schema: "./schema.ts",
+  migrations: "./migrations",
+  targets: { prod: { url: process.env.DATABASE_URL!, protected: true } },
+});
+`;
+
+/** Takes the links out of a snapshot: 0.12.4 did not record them. */
+function forgetLinks(project: LoopProject, id: string): void {
+  const path = join(project.dir, "migrations", `${id}.catalog.json`);
+  const stored = parseCatalog(readFileSync(path, "utf8"));
+  const objects = stored.objects.map((object): CatalogObject => {
+    const { uses: _uses, ...rest } = object;
+    return rest as CatalogObject;
+  });
+  writeFileSync(path, serializeCatalog({ version: stored.version, objects }));
+}
+
+for (const made of ["this version", "0.12.4"]) {
+  postgresTest(
+    gate,
+    `a protected target ${made} made takes the next expand migrations with no flag and no restamp`,
+    async () => {
+      await inProject(counted(), async (project, url) => {
+        writeFileSync(join(project.dir, "okmodel.config.ts"), PROD);
+        await must(project, "generate", "a");
+        const snapshot = join(project.dir, "migrations", "0001_a.catalog.json");
+        expect(readFileSync(snapshot, "utf8")).toContain('"uses"');
+        if (made === "0.12.4") forgetLinks(project, "0001_a");
+        await must(project, "migrate", "apply", "--target", "prod", "--allow-protected");
+        const history = "select migration_id, catalog_hash from okm_history order by 1, 2";
+        const first = await rows(url, history);
+
+        // The snapshot of `b` holds the link in both cases, so `c` proves a second apply.
+        for (const [name, columns] of [
+          ["0002_b", ", b: t.text().nullable()"],
+          ["0003_c", ", b: t.text().nullable(), c: t.text().nullable()"],
+        ] as const) {
+          project.write(HEAD + counted(columns));
+          await must(project, "generate", name.slice(-1));
+          const applied = await must(project, "migrate", "apply", "--target", "prod");
+          expect(applied).toContain(`applied ${name}`);
+          expect(applied).not.toContain("restamped");
+        }
+        expect(await rows(url, history)).toEqual(expect.arrayContaining([...first]));
+        await must(project, "check", "--target", "prod");
+        const again = await must(project, "migrate", "apply", "--target", "prod");
+        expect(again).toContain("nothing to apply");
+        expect(again).not.toContain("restamped");
+      });
     },
     60_000,
   );

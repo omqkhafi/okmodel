@@ -6,19 +6,20 @@
  */
 
 import { alignExtensionVersions } from "../../contracts/catalog/extension.js";
-import { serializeCatalog, withoutSequenceOwners } from "../../contracts/catalog/document.js";
+import { serializeCatalog, structureOf } from "../../contracts/catalog/document.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 
 /**
- * Reports whether two catalogs serialise to the same bytes.
+ * Reports whether two catalogs serialise to the same bytes, without what {@link structureOf}
+ * leaves out.
  *
  * @param first - First catalog
  * @param second - Second catalog
  * @returns `true` when the canonical documents match
  */
 export function catalogsEqual(first: Catalog, second: Catalog): boolean {
-  const left = withoutSequenceOwners(first);
-  const right = withoutSequenceOwners(second);
+  const left = structureOf(first);
+  const right = structureOf(second);
   if (!hasExtension(left) && !hasExtension(right)) {
     return serializeCatalog(left) === serializeCatalog(right);
   }
