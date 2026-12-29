@@ -1,9 +1,9 @@
 name: Deploy site
 
 # Production deploys of site/. A push to main does not run this file.
-# site/vercel.json turns off the Vercel Git integration for main, so a
-# forgotten production-branch setting still does not publish main. Pull
-# requests still get preview deployments.
+# site/vercel.json turns off the Vercel Git integration for every branch but
+# release, so a forgotten production-branch setting still does not publish
+# main, and a pull request gets no preview deployment.
 #
 # The Vercel project's production branch is `release`. This job only moves
 # that branch. Vercel builds it. The first push creates the branch.

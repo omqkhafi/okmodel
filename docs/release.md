@@ -95,7 +95,7 @@ bun run attw
 
 ## Site
 
-The production site changes only after a release is published. A push to `main` does not deploy it. The Vercel production branch is `release`. Set that in the Vercel project under Settings, Environments, Production, Branch Tracking. `site/vercel.json` sets `git.deploymentEnabled.main` to false, so a forgotten production-branch setting still does not publish `main`. Pull requests still get preview deployments.
+The production site changes only after a release is published. A push to `main` does not deploy it. The Vercel production branch is `release`. Set that in the Vercel project under Settings, Environments, Production, Branch Tracking. `site/vercel.json` sets `git.deploymentEnabled` to `{ "**": false, "release": true }`, so a push deploys only on `release`, and a forgotten production-branch setting still does not publish `main`. A branch that matches several rules deploys when one of them is true. The pattern is `**` because `*` does not match a branch name with a slash. A pull request gets no preview deployment. Look at a site change with `bun run site:build`, then `bun run start` in `site/`.
 
 `.github/workflows/deploy-vercel.yml` starts when the Release workflow completes with success, so a stable release deploys the site by itself. It takes the commit that Release built (`head_sha`), reads the `package.json` version there, and requires the tag `v<version>` to point at that commit. A tag on another commit fails the job. A dry run creates no tag, and a prerelease is not deployed: in both the job passes without moving `release`, and its summary says why. A failed Release skips the job.
 
@@ -111,10 +111,13 @@ The job checks the tag, then moves `release` to that commit. The first push crea
 
 A manual run takes the same `tag` input and does the same move. It has no target. It updates the production site.
 
-To rehearse, push any older tag's commit to a branch such as `preview-test` and look at that deployment in Vercel. Never push a rehearsal to `release`.
+To rehearse, deploy a tag from your machine with the Vercel CLI. Without `--prod` it is a preview deployment, and the production site does not change. A push to a rehearsal branch deploys nothing, and never push a rehearsal to `release`. Run it from the root of the checkout, because the site build reads files outside `site/`. `vercel link` asks for the existing project.
 
 ```sh
-git push origin "v0.6.0^{commit}:refs/heads/preview-test"
+git worktree add --detach ../okmodel-rehearsal v0.11.3
+cd ../okmodel-rehearsal
+vercel link
+vercel deploy
 ```
 
 The Vercel project is already linked to this GitHub repository. The workflow stores no Vercel token.
