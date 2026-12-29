@@ -45,6 +45,8 @@ type FunctionInput = {
   readonly body: string;
   readonly atomic?: boolean;
   readonly routine?: "procedure";
+  readonly bodyKeys?: string;
+  readonly fromRoles?: boolean;
   readonly commits?: boolean;
   readonly raises?: readonly { readonly name: string; readonly code: string }[];
   readonly owner?: Owner;
@@ -133,6 +135,8 @@ export function functionObject(input: FunctionInput): FunctionObject {
     volatility,
     security,
     body: input.body,
+    ...(input.bodyKeys !== undefined ? { bodyKeys: input.bodyKeys } : {}),
+    ...(input.fromRoles === true ? { fromRoles: true as const } : {}),
     ...(input.searchPath !== undefined ? { searchPath: input.searchPath } : {}),
     ...(input.parallel !== undefined ? { parallel: input.parallel } : {}),
     ...(input.ownedBy !== undefined ? { ownedBy: input.ownedBy } : {}),
@@ -322,6 +326,8 @@ export function retargetFunction(
     volatility: object.definition.volatility,
     security: object.definition.security,
     body,
+    ...(object.definition.bodyKeys !== undefined ? { bodyKeys: object.definition.bodyKeys } : {}),
+    ...(object.definition.fromRoles === true ? { fromRoles: true } : {}),
     owner: object.owner,
     provenance: object.provenance,
     dependencies,

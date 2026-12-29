@@ -27,6 +27,7 @@ import {
   serializeCatalog,
   settleChecks,
   startupCatalog,
+  startupRecord,
 } from "../../contracts/catalog/document.js";
 import { sha256 } from "../../contracts/sha256.js";
 import { OkmError } from "../../contracts/error.js";
@@ -289,7 +290,8 @@ export async function generateProject(
  * A partition rule (`ahead`, `keep`) and an array rank (`dims`) plan no SQL
  * when the children already exist or PostgreSQL ignores the change, and nor
  * does the edge from a domain to the range it is over, which a snapshot written
- * before the edge was recorded does not have. With an empty plan they still
+ * before the edge was recorded does not have, and what {@link startupRecord}
+ * returns for a policy or a function. With an empty plan they still
  * need a migration, because `okm_meta` records the
  * catalog hash and `connect()` compares it. Any other catalog difference with
  * an empty plan stays "no changes".
@@ -298,8 +300,7 @@ export async function generateProject(
  * @param next - Catalog the schema builds
  */
 function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
-  // `to: ["app", "reporting"]` and no `to` print one policy, and hash differently at startup.
-  const readers = new Map<string, string | undefined>();
+  const records = new Map<string, string>();
   const rules = new Map<string, string>();
   const types = new Map<string, string>();
   const domains = new Map<string, CatalogObject>();
@@ -312,8 +313,8 @@ function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
       types.set(key, object.definition.dataType);
     } else if (object.kind === "type" && isDomain(object.definition)) {
       domains.set(key, object);
-    } else if (object.kind === "policy") {
-      readers.set(key, object.definition.reader);
+    } else {
+      records.set(key, startupRecord(object));
     }
   }
   for (const object of next.objects) {
@@ -332,8 +333,9 @@ function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
     } else if (object.kind === "type") {
       const was = domains.get(key);
       if (was !== undefined && gainedEdge(was, object, ranges)) return true;
-    } else if (object.kind === "policy" && readers.has(key)) {
-      if (readers.get(key) !== object.definition.reader) return true;
+    } else {
+      const was = records.get(key);
+      if (was !== undefined && was !== startupRecord(object)) return true;
     }
   }
   return false;
@@ -1478,6 +1480,8 @@ export async function openProject(
 /**
  * Turns role keys in policy `to` lists into the configured role names.
  *
+ * The keys stay on the policy, because `connect` hashes what the schema wrote.
+ *
  * A policy with no `to` that covers SELECT also applies to `roles.reporting`, so the read-only
  * client reads the rows the application role reads (decision:a-policy-with-no-to-also-covers-the-reporting-role).
  */
@@ -1513,6 +1517,7 @@ function renamePolicyRoles(object: PolicyObject, names: ReadonlyMap<string, stri
     force: object.definition.force,
     ...(object.definition.restrictive === true ? { restrictive: true as const } : {}),
     roles: next,
+    roleKeys: object.definition.roles,
     ...(object.definition.unaddressed === true ? { unaddressed: true as const } : {}),
     ...(object.definition.check !== undefined ? { check: object.definition.check } : {}),
     ...(object.definition.checkOnly === true ? { checkOnly: true as const } : {}),
@@ -1545,6 +1550,8 @@ function resolveEventRoles(source: Catalog, roles: RolesInput | undefined): Cata
         definition: {
           ...object.definition,
           body,
+          // `connect` has no roles config, so it hashes the text with the keys.
+          ...(body === object.definition.body ? {} : { bodyKeys: object.definition.body }),
           ...(ownedBy !== undefined ? { ownedBy } : {}),
         },
       };

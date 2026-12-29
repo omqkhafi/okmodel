@@ -397,6 +397,7 @@ function noteMatviewRefresh(
     security: "definer",
     searchPath: schema,
     body: `begin refresh materialized view ${quoteIdent(object.identity.name)}; end`,
+    fromRoles: true,
     provenance: PROVENANCE,
   });
   objects.push(fn);

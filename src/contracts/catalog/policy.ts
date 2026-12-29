@@ -41,6 +41,8 @@ type PolicyInput = {
   readonly unaddressed?: true;
   /** The role in {@link roles} that the roles config added. */
   readonly reader?: string;
+  /** The {@link roles} the schema wrote, when the configured names differ. */
+  readonly roleKeys?: readonly string[];
   /** `WITH CHECK` when it differs from `USING`. */
   readonly check?: string;
   /** `INSERT`: `expression` is `WITH CHECK` and there is no `USING`. */
@@ -222,6 +224,7 @@ export function policyObject(input: PolicyInput): PolicyObject {
     ...(input.roles !== undefined ? { roles: [...input.roles] } : {}),
     ...(input.unaddressed === true ? { unaddressed: true as const } : {}),
     ...(input.reader !== undefined ? { reader: input.reader } : {}),
+    ...(input.roleKeys !== undefined ? { roleKeys: [...input.roleKeys] } : {}),
     ...(input.check !== undefined ? { check: input.check } : {}),
     ...(input.checkOnly === true ? { checkOnly: true as const } : {}),
     ...(input.disabled === true ? { disabled: true as const } : {}),
