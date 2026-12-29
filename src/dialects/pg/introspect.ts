@@ -462,7 +462,8 @@ export async function introspectSchema(
     const min = numberText(row, "min");
     const max = numberText(row, "max");
     const cache = numberText(row, "cache");
-    const built = sequence({
+    const ownedColumn = text(row, "owned_column");
+    const read = sequence({
       namespace,
       name,
       dataType,
@@ -475,8 +476,10 @@ export async function introspectSchema(
       ...(max.length > 0 ? { max } : {}),
       ...(cache.length > 0 ? { cache } : {}),
     });
-    sequenceIdentity.set(name, built.identity);
-    objects.push(built);
+    const ownedBy =
+      ownedColumn.length > 0 ? { table: ownedTable, column: ownedColumn } : ("none" as const);
+    sequenceIdentity.set(name, read.identity);
+    objects.push({ ...read, definition: { ...read.definition, ownedBy } });
   }
   const enumLabels = new Map<string, string[]>();
   for (const row of enums) {
@@ -3986,7 +3989,15 @@ const SEQUENCES = `
       join pg_class owned on owned.oid = d.refobjid and owned.relkind in ('r', 'p')
       where d.objid = c.oid and d.deptype in ('a', 'i')
       limit 1
-    ) as owned_table
+    ) as owned_table,
+    (
+      select a.attname
+      from pg_depend d
+      join pg_attribute a on a.attrelid = d.refobjid and a.attnum = d.refobjsubid
+      where d.objid = c.oid and d.deptype in ('a', 'i')
+        and d.classid = 'pg_class'::regclass and d.refclassid = 'pg_class'::regclass
+      limit 1
+    ) as owned_column
   from pg_sequence s
   join pg_class c on c.oid = s.seqrelid
   join pg_namespace n on n.oid = c.relnamespace

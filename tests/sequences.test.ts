@@ -9,6 +9,12 @@ import { expect, test } from "bun:test";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import { staticNamespace } from "../src/contracts/catalog/identity.js";
+import {
+  catalogHash,
+  parseCatalog,
+  serializeCatalog,
+  startupHash,
+} from "../src/contracts/catalog/document.js";
 import { column, table as catalogTable } from "../src/contracts/catalog/object.js";
 import { functionObject } from "../src/contracts/catalog/routine.js";
 import { OkmError } from "../src/contracts/error.js";
@@ -16,6 +22,11 @@ import { schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { foldSeries, seriesMarker } from "../src/dialects/pg/seq/engine.js";
 import { numbered, sequence } from "../src/dialects/pg/seq/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
+import {
+  recordedOwners,
+  replayOwners,
+  withOwners,
+} from "../src/tooling/migrate/sequence-owners.js";
 
 const empty = catalog([]);
 
@@ -219,4 +230,58 @@ test("ALTER SEQUENCE, a trigger, and a unique index on an existing table do not 
   const alteredStep = altered.steps.find((step) => step.kind === "alter-sequence");
   expect(alteredStep?.weight).toBeUndefined();
   expect(alteredStep?.lock).toBe("SHARE ROW EXCLUSIVE");
+});
+
+const docs = () =>
+  schema({ tables: [table("docs", { number: sequence().column(), title: t.text() })] }).catalog;
+
+test("a recorded owner changes no hash, and a snapshot keeps it", () => {
+  const declared = docs();
+  const recorded = withOwners(
+    declared,
+    new Map([["docs_number_seq", { table: "docs", column: "number" }]]),
+  );
+  expect(startupHash(recorded)).toBe(startupHash(declared));
+  expect(catalogHash(recorded)).toBe(catalogHash(declared));
+  expect(recordedOwners(parseCatalog(serializeCatalog(recorded)))).toEqual(
+    recordedOwners(recorded),
+  );
+  expect(recordedOwners(declared)).toBeUndefined();
+});
+
+test("the owner of a sequence follows the statements of a migration", () => {
+  const replay = (...statements: string[]) =>
+    Object.fromEntries(
+      replayOwners(
+        new Map(),
+        statements.map((item) => ({ sql: item })),
+      ),
+    );
+  const owned = `alter sequence "public"."s" owned by "public"."ev"."seq"`;
+  expect(replay(owned)).toEqual({ s: { table: "ev", column: "seq" } });
+  expect(
+    replay(
+      owned,
+      `alter table "public"."ev" rename to "log"`,
+      `alter table "public"."log" rename column "seq" to "n"`,
+    ),
+  ).toEqual({ s: { table: "log", column: "n" } });
+  for (const gone of [
+    `alter sequence if exists "public"."s" owned by none`,
+    `alter table "public"."ev" drop column "seq"`,
+    `drop table "public"."ev"`,
+    `drop sequence "public"."s"`,
+  ]) {
+    expect(replay(owned, gone)).toEqual({});
+  }
+});
+
+test("a sequence with no recorded owner is dropped, and an owned one is not", () => {
+  const owner = new Map([["docs_number_seq", { table: "docs", column: "number" }]]);
+  const drops = (owners: typeof owner) =>
+    planMigration({ before: withOwners(docs(), owners), after: empty, name: "gone" }).steps.filter(
+      (step) => step.kind === "drop-sequence",
+    );
+  expect(drops(owner)).toEqual([]);
+  expect(drops(new Map())).toHaveLength(1);
 });

@@ -68,6 +68,7 @@ import type {
   PartitionRule,
   Provenance,
   SearchMapping,
+  SequenceObject,
   ExtensionObject,
   SeriesDefinition,
   SeriesReset,
@@ -231,9 +232,27 @@ export function catalogHash(source: Catalog): string {
   }
   const cached = serializedHash.get(source);
   if (cached !== undefined) return cached;
-  const hash = sha256(serializeCatalog(source));
+  const hash = sha256(serializeCatalog(withoutSequenceOwners(source)));
   serializedHash.set(source, hash);
   return hash;
+}
+
+/**
+ * The catalog without `ownedBy` on its sequences. A schema does not declare the
+ * link, so hashes and comparisons of structure leave it out.
+ *
+ * @param source - Catalog document
+ * @returns `source` when no sequence records an owner
+ */
+export function withoutSequenceOwners(source: Catalog): Catalog {
+  let changed = false;
+  const objects = source.objects.map((object) => {
+    if (object.kind !== "sequence" || object.definition.ownedBy === undefined) return object;
+    changed = true;
+    const { ownedBy: _ownedBy, ...definition } = object.definition;
+    return { ...object, definition };
+  });
+  return changed ? { version: source.version, objects } : source;
 }
 
 /**
@@ -555,7 +574,13 @@ function rewriteRenamed(object: CatalogObject, change: ColumnRename, moved: Move
       });
     }
     case "sequence":
-      return rewritten(object, dependencies, movedIdentity(object.identity, moved));
+      return renamedSequence(object, dependencies, moved, (owner) =>
+        owner.table === change.parent.name &&
+        owner.column === change.from &&
+        sameNamespace(object.identity.namespace, change.parent.namespace)
+          ? { table: owner.table, column: change.to }
+          : owner,
+      );
     case "grant":
       return rewritten(object, dependencies, {
         ...object.identity,
@@ -768,7 +793,11 @@ function rewriteTableName(object: CatalogObject, change: TableRename, moved: Mov
         object: movedGrantRef(movedTableRef(object.identity.object, change), moved),
       });
     case "sequence":
-      return rewritten(object, dependencies, movedIdentity(object.identity, moved));
+      return renamedSequence(object, dependencies, moved, (owner) =>
+        owner.table === change.from && sameNamespace(object.identity.namespace, change.namespace)
+          ? { table: change.to, column: owner.column }
+          : owner,
+      );
     case "type":
     case "extension":
     case "searchLanguage":
@@ -781,6 +810,30 @@ function rewriteTableName(object: CatalogObject, change: TableRename, moved: Mov
     default:
       return assertNever(object);
   }
+}
+
+/**
+ * A sequence under its new name, with the owner it records under the new names.
+ * A sequence and the column that owns it are in one schema.
+ */
+function renamedSequence(
+  object: SequenceObject,
+  dependencies: ObjectIdentity[],
+  moved: Moved,
+  owned: (owner: { readonly table: string; readonly column: string }) => {
+    readonly table: string;
+    readonly column: string;
+  },
+): CatalogObject {
+  const { ownedBy } = object.definition;
+  return rewritten(
+    object,
+    dependencies,
+    movedIdentity(object.identity, moved),
+    ownedBy === undefined || ownedBy === "none"
+      ? undefined
+      : { ...object.definition, ownedBy: owned(ownedBy) },
+  );
 }
 
 function rewrittenElement<T extends { readonly expression?: string }>(
@@ -999,6 +1052,7 @@ function definitionToJson(object: CatalogObject): Json {
           object.definition.increment,
           object.definition,
         ),
+        ...(object.definition.ownedBy === undefined ? {} : { ownedBy: object.definition.ownedBy }),
       };
     case "searchLanguage":
       return { mapping: { ...object.definition.mapping } };
@@ -1592,14 +1646,14 @@ function parseSequence(
   }
   rejectUnknown(
     definition,
-    ["cache", "cycle", "dataType", "increment", "max", "min", "start"],
+    ["cache", "cycle", "dataType", "increment", "max", "min", "ownedBy", "start"],
     "sequence definition",
   );
   const dataType = requireString(definition.dataType, "sequence type");
   if (dataType !== "smallint" && dataType !== "integer" && dataType !== "bigint") {
     catalogError("OKM1020", `Sequence type ${dataType} must be smallint, integer, or bigint.`);
   }
-  return sequence({
+  const built = sequence({
     namespace: identity.namespace,
     name: identity.name,
     dataType,
@@ -1615,6 +1669,19 @@ function parseSequence(
     provenance,
     dependencies,
   });
+  if (definition.ownedBy === undefined) return built;
+  const ownedBy = parseSequenceOwner(definition.ownedBy);
+  return { ...built, definition: { ...built.definition, ownedBy } };
+}
+
+function parseSequenceOwner(value: unknown): { table: string; column: string } | "none" {
+  if (value === "none") return value;
+  const owner = requireRecord(value, "sequence owner");
+  rejectUnknown(owner, ["column", "table"], "sequence owner");
+  return {
+    table: requireString(owner.table, "sequence owner table"),
+    column: requireString(owner.column, "sequence owner column"),
+  };
 }
 
 function parseType(

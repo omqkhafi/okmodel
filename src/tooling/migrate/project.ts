@@ -23,7 +23,6 @@ import { isRange } from "../../contracts/catalog/range.js";
 import {
   catalogFileText,
   catalogHash,
-  parseCatalog,
   serializeCatalog,
   settleChecks,
   startupCatalog,
@@ -68,7 +67,8 @@ import {
   renderExport,
 } from "./export.js";
 import { strictestClass } from "./classify.js";
-import { assertKnownClasses, loadMigrations, snapshotByHash } from "./files.js";
+import { assertKnownClasses, loadMigrations, readSnapshot, snapshotByHash } from "./files.js";
+import { recordedOwners, replayOwners, withOwners } from "./sequence-owners.js";
 import { declaredPlacement, placeCatalog } from "../../dialects/pg/place-catalog.js";
 import type { ApplyRefusalRecord } from "./status.js";
 import { stepTables } from "./weight.js";
@@ -278,7 +278,9 @@ export async function generateProject(
   const base = `${nextNumber(directory)}_${safeName(name)}`;
   const sqlPath = join(directory, `${base}.sql`);
   writeFileSync(sqlPath, formatPlan(plan));
-  writeFileSync(join(directory, `${base}.catalog.json`), serializeCatalog(shaped.built.catalog));
+  const owners = replayOwners(recordedOwners(opened.previous) ?? new Map(), plan.steps);
+  const snapshot = withOwners(shaped.built.catalog, owners);
+  writeFileSync(join(directory, `${base}.catalog.json`), serializeCatalog(snapshot));
   if (firstMigration) writeGitAttributes(cwd);
   const preface = prefaceOf(sqlPath, shaped);
   return { path: sqlPath, findings, ...(preface === undefined ? {} : { preface }) };
@@ -2063,8 +2065,7 @@ function readPrevious(directory: string): Previous | undefined {
     .sort();
   const latest = catalogs.at(-1);
   if (latest === undefined) return undefined;
-  const text = readFileSync(join(directory, latest), "utf8");
-  return { catalog: parseCatalog(text) };
+  return { catalog: readSnapshot(directory, latest.slice(0, -".catalog.json".length)) };
 }
 
 function referenceAugmentation(source: Built): string {

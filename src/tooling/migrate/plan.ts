@@ -45,6 +45,7 @@ import {
   releaseSequenceStep,
   sequenceUsers,
 } from "./series-plan.js";
+import { firstReader, sequenceDrops } from "./sequence-owners.js";
 import { rlsToggleSteps } from "./policy-plan.js";
 import {
   outsideHomes,
@@ -78,6 +79,7 @@ import type {
   ViewColumn,
   ViewObject,
   SearchLanguageObject,
+  SequenceObject,
 } from "../../contracts/catalog/types.js";
 import {
   formatBackfillHeader,
@@ -841,6 +843,29 @@ export function planMigration(
       .map((object) => object.identity.name),
   );
   const deferred = new Set(picklists.map((change) => identityKey(change.before.identity)));
+  const sequences = sequenceDrops({
+    before: renamed,
+    after: request.after,
+    dropKeys,
+    droppedTables,
+    released: new Set(moved?.releases.map((item) => item.name)),
+  });
+  if (sequences.stranded !== undefined) {
+    const { sequence, column } = sequences.stranded;
+    throw new OkmError(
+      "OKM1821",
+      `column ${column.identity.parent.name}.${column.identity.name} depends on ${identityLabel(sequence.identity)}, which this plan drops with its owner. CASCADE is never used.`,
+      { fix: { summary: "Declare the sequence in the schema, or change the column's default." } },
+    );
+  }
+  steps.push(
+    ...takeOptional(
+      sequences.release.map((object) =>
+        releaseSequenceStep(object.identity.name, homeOf(object.identity.name)),
+      ),
+    ),
+  );
+  const lateSequenceDrops: PlanStep[] = [];
   const typeDrops: CatalogObject[] = [];
   const extensionDrops: CatalogObject[] = [];
   const qualify = (sql: string, home: TypeHome): string => dialect.qualifyCasts?.(sql, home) ?? sql;
@@ -943,8 +968,10 @@ export function planMigration(
       steps.push(...take(dialect.lower({ op: "drop-matview", object, schema })));
       return;
     }
-    if (object.kind === "sequence") {
-      steps.push(...take(dialect.lower({ op: "drop-sequence", object, schema })));
+    if (object.kind === "sequence" && !sequences.taken.has(key)) {
+      (sequences.late.has(key) ? lateSequenceDrops : steps).push(
+        ...take(dialect.lower({ op: "drop-sequence", object, schema })),
+      );
     }
   };
   // A policy drops before anything it reads. Row security is not turned off on a table that
@@ -1045,6 +1072,7 @@ export function planMigration(
   for (const change of alters) {
     if (!rewrites.includes(change) && !loosened.includes(change)) alterColumn(change);
   }
+  steps.push(...lateSequenceDrops);
 
   const emitted = new Set<string>();
   for (const change of converts) {
@@ -4049,18 +4077,11 @@ function covered(object: CatalogObject, tables: ReadonlySet<string>): boolean {
   if (object.kind === "column" || object.kind === "index" || object.kind === "constraint") {
     return tables.has(object.identity.parent.name);
   }
-  if (object.kind === "sequence") {
-    return object.dependencies.some(
-      (edge) => edge.target.kind === "table" && tables.has(edge.target.name),
-    );
-  }
   return false;
 }
 
 /**
  * `owned by` for each sequence this plan creates or moves and a column of its schema uses.
- *
- * A sequence whose columns are in other schemas has no owner: PostgreSQL refuses one.
  */
 function ownedSequenceSteps(
   after: Catalog,
@@ -4074,12 +4095,20 @@ function ownedSequenceSteps(
     if (createKeys.has(identityKey(object.identity))) wanted.add(object.identity.name);
   }
   const steps: ReturnType<typeof ownSequenceStep>[] = [];
-  for (const [name, columns] of sequenceUsers(after.objects)) {
-    const first = columns[0];
-    if (first === undefined || !wanted.has(name)) continue;
-    const schema = homeOf(name);
-    if (columns.some((column) => homeOf(column.identity.parent.name) !== schema)) continue;
-    steps.push(ownSequenceStep(name, first.identity.parent.name, first.identity.name, schema));
+  const users = sequenceUsers(after.objects);
+  const records = new Map<string, SequenceObject["definition"]["ownedBy"]>();
+  for (const object of after.objects) {
+    if (object.kind === "sequence") records.set(object.identity.name, object.definition.ownedBy);
+  }
+  // In the order of their readers, then those no default reads any more.
+  for (const name of new Set([...users.keys(), ...records.keys()])) {
+    if (!wanted.has(name)) continue;
+    // A stored catalog records its owner, so a database made from it has the same link.
+    const recorded = records.get(name);
+    if (recorded === "none") continue;
+    const owner = recorded ?? firstReader(users.get(name), homeOf, name);
+    if (owner === undefined) continue;
+    steps.push(ownSequenceStep(name, owner.table, owner.column, homeOf(name)));
   }
   return steps;
 }
