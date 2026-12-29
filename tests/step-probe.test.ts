@@ -479,6 +479,23 @@ test("a lost connection during create index concurrently names the index", async
   }
 });
 
+test("a step whose index name cannot be read is marked by a person, not finished by apply", async () => {
+  // No name: Postgres picks one. The probe is `unknown`, so the next apply is OKM1553 until retry.
+  const unnamed = postgresStepEngine(
+    { execute: () => Promise.resolve(done([])) } as unknown as DriverConnection,
+    { kind: "create-index", sql: 'create index concurrently on "app"."tasks" (id)' },
+    () => Promise.resolve(),
+  );
+  expect(await unnamed.probe()).toBe("unknown");
+  const stopped = await rejection(unnamed.cleanup());
+  expect(stopped).toBeInstanceOf(PartialCleanupError);
+  if (stopped instanceof PartialCleanupError) {
+    expect(stopped.detail).toContain("could not read the index name");
+    expect(stopped.fix).toContain("okm migrate resolve <step> retry");
+    expect(stopped.fix).not.toContain("then run apply again");
+  }
+});
+
 async function dropSql(sql: string): Promise<string> {
   const calls: string[] = [];
   const connection = {
