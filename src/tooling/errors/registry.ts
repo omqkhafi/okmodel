@@ -786,10 +786,17 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
   },
   {
     code: "OKM1713",
-    title: "Ad hoc statement refused",
+    title: "Typed-in read refused",
     summary:
       "The server refused a readSql() statement: it was more than one command, it was not a query that fits a cursor, or it tried to write in a READ ONLY transaction. Nothing was changed. When the statement starts with INSERT, UPDATE, DELETE, or MERGE, the command field names it.",
     fix: "Pass one SELECT, WITH, VALUES, or TABLE statement that only reads. For one write, call writeSql() on a client opened with writeSql: true.",
+  },
+  {
+    code: "OKM1714",
+    title: "Typed-in write refused",
+    summary:
+      "writeSql() refused a statement, and nothing was changed. The reason field says which rule: command (it is not an INSERT, UPDATE, DELETE, or MERGE), statements (more than one), with (a WITH that writes), text (an open quote or parenthesis, a parameter, or a Unicode-escaped name), function (it calls set_config, or a function that runs a text it is given, such as query_to_xml or dblink), server (MERGE before PostgreSQL 17), or context (the role, the login, or a setting of the session was not what the session had set when the statement ended, so it was rolled back).",
+    fix: "Pass one INSERT, UPDATE, DELETE, or MERGE, with the values in the text. A WITH in front may only read. For reason context, find the function or trigger that changes the setting and have it put the value back.",
   },
   {
     code: "OKM1924",

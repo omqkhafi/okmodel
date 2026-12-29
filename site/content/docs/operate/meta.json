@@ -15,6 +15,7 @@
     "replicas-and-topology",
     "session-settings",
     "read-only-client",
+    "typed-in-writes",
     "observability",
     "errors"
   ]

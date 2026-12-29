@@ -64,6 +64,7 @@ test("every code is an offline pair or needs a database", async () => {
     "OKM1711",
     "OKM1712",
     "OKM1713",
+    "OKM1714",
     "OKM1801",
     "OKM1802",
     "OKM1803",
@@ -184,6 +185,7 @@ test("the index and ERROR_FIXES name the kind an OkmError carries, and the three
     ["OKM1711", "forbidden"],
     ["OKM1712", "forbidden"],
     ["OKM1713", "forbidden"],
+    ["OKM1714", "forbidden"],
   ]);
   for (const row of errorCodeRows()) {
     const thrown = new OkmError(row.code, row.summary);

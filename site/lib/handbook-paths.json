@@ -47,6 +47,7 @@
   "/docs/operate/target",
   "/docs/operate/testing",
   "/docs/operate/tls",
+  "/docs/operate/typed-in-writes",
   "/docs/operate/using-okmodel-safely",
   "/docs/queries",
   "/docs/queries/computed",

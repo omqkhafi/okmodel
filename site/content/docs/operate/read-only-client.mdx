@@ -78,7 +78,7 @@ The first query checks the roles. A superuser, a table owner, or `BYPASSRLS` wit
 
 ## Typed-in SQL
 
-`readSql(text, { limit })` runs one `SELECT`, `WITH`, `VALUES`, or `TABLE` statement, returns at most `limit` rows (1000 when absent), and rolls back. A second statement, a data-modifying `WITH`, `SET`, `DO`, `COPY`, and any write are OKM1713. When the text starts with `INSERT`, `UPDATE`, `DELETE`, or `MERGE`, `error.fields().command` names it, so a console can offer the write. Cells are text. A login that can execute `dblink` or `postgres_fdw` functions gets OKM1712, because those write through a second connection.
+`readSql(text, { limit })` runs one `SELECT`, `WITH`, `VALUES`, or `TABLE` statement, returns at most `limit` rows (1000 when absent), and rolls back. A second statement, a data-modifying `WITH`, `SET`, `DO`, `COPY`, and any write are OKM1713. When the text starts with `INSERT`, `UPDATE`, `DELETE`, or `MERGE`, `error.fields().command` names it, so a console can offer the write with [`writeSql()`](/docs/operate/typed-in-writes), on a client of its own. Cells are text. A login that can execute `dblink` or `postgres_fdw` functions gets OKM1712, because those write through a second connection.
 
 ### On a column or composite tenancy
 

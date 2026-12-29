@@ -130,10 +130,11 @@ export const AREAS: readonly Area[] = [
       "signed-*",
       "session-settings*",
       "read-only*",
+      "write-sql*",
       "sha256",
       "session-sha256",
     ],
-    pages: ["operate/session-*.mdx", "operate/read-only-client.mdx"],
+    pages: ["operate/session-*.mdx", "operate/read-only-client.mdx", "operate/typed-in-writes.mdx"],
   },
   {
     name: "policies-and-roles",

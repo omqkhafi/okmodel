@@ -49,6 +49,8 @@ export type WriteObserveMeta = {
   readonly tag?: string;
   /** The statement's SQL contains `RETURNING` (caller or observer). */
   readonly returning?: boolean;
+  /** The unit was rolled back on purpose, by `writeSql({ preview })`. */
+  readonly preview?: boolean;
   /** Primary-key columns in the result, when this table opted in. */
   readonly keyFields?: readonly {
     readonly field: string;
@@ -185,8 +187,9 @@ export async function runWrite(
     holdWrite(run, statements, observe, durationMs, results, stack);
   }
   if (multiPhase) {
-    if (emit !== undefined) emit.emitPhase({ ...host, observer, scope }, "commit", 0);
-    else hooks?.phase(host.hookm, "commit", 0);
+    const end = observe?.[0]?.preview === true ? "rolled_back" : "commit";
+    if (emit !== undefined) emit.emitPhase({ ...host, observer, scope }, end, 0);
+    else hooks?.phase(host.hookm, end, 0);
   } else if (observer !== undefined && scope !== undefined && outer) {
     observer.endAutocommit(scope, "committed");
   }

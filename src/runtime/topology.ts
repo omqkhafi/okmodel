@@ -585,6 +585,7 @@ export async function connectTopology<
       requireMeta: options.requireMeta,
       generators: options.generators,
       session: options.session,
+      writeSql: options.writeSql,
       listenUrl: options.listenUrl ?? primaryUrl,
       // `createClient` reads whether the caller named it.
       ...((options as { listen?: unknown }).listen !== undefined

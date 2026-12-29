@@ -143,10 +143,11 @@ export async function runTypedRaw(
  *
  * @param session - Client session from the lane
  * @param reason - The reason `trusted()` stored, when the call used it
+ * @param call - The call a refusal names. `trusted()` when absent
  */
-export function vetRaw(session: object, reason: string | undefined): void {
+export function vetRaw(session: object, reason: string | undefined, call?: string): void {
   const live = session as Session;
-  if (reason !== undefined) live.vetTrusted?.(live.settings);
+  if (reason !== undefined) live.vetTrusted?.(live.settings, call);
   if (!safetyInstalled()) return;
   const scope = live.scope;
   const unscoped = scope !== undefined && "unscoped" in scope ? scope.unscoped : undefined;

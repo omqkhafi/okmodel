@@ -290,6 +290,119 @@ export function firstWord(text: string): string {
   return text.slice(start, end).toLowerCase();
 }
 
+/**
+ * One token of a statement, as PostgreSQL's lexer cuts it.
+ *
+ * A `word` is folded to lower case. An `ident` is the name between the quotes, with `""` read as
+ * one quote. A `unicode` is a `U&"..."` name, not decoded. A `symbol` is one character.
+ */
+export type SqlToken = {
+  readonly kind: "word" | "ident" | "unicode" | "string" | "number" | "symbol";
+  /** Empty for a `string`, a `number`, and a `unicode`. */
+  readonly text: string;
+  readonly start: number;
+  readonly end: number;
+};
+
+/**
+ * Cuts a statement somebody else wrote into tokens, without its spaces and comments.
+ *
+ * It is stricter than the scans above, because its caller decides from the tokens what a text may
+ * do. A `--` comment ends at a carriage return too, and an `E'...'` string keeps its backslashes
+ * after a line break and a second quote, as in PostgreSQL. A `$` that opens no dollar quote is a
+ * symbol of its own, so a parameter is one.
+ *
+ * @param text - SQL text, read with `standard_conforming_strings` on
+ * @returns The tokens, or `undefined` when a quote or a comment is never closed
+ */
+export function sqlTokens(text: string): readonly SqlToken[] | undefined {
+  const tokens: SqlToken[] = [];
+  let index = 0;
+  while (index < text.length) {
+    if (text.startsWith("--", index)) {
+      index = strictLineEnd(text, index);
+      continue;
+    }
+    if (text.startsWith("/*", index)) {
+      const block = blockComment(text, index + 2);
+      if (block.open) return undefined;
+      index = block.index;
+      continue;
+    }
+    const code = text.charCodeAt(index);
+    if (isSqlSpace(code)) {
+      index += 1;
+      continue;
+    }
+    const start = index;
+    const unicode = /^[uU]&"/.test(text.slice(index, index + 3));
+    const escape = isEscapeString(text, index);
+    const span = unicode ? takeIdent(text, index + 3) : literalAt(text, index);
+    if (span !== undefined) {
+      if (span.open) return undefined;
+      index = span.index;
+      if (escape) {
+        const joined = continued(text, index);
+        if (joined === undefined) return undefined;
+        index = joined;
+      }
+      const quoted = code === 34;
+      tokens.push({
+        kind: unicode ? "unicode" : quoted ? "ident" : "string",
+        text: quoted ? text.slice(start + 1, index - 1).replaceAll('""', '"') : "",
+        start,
+        end: index,
+      });
+      continue;
+    }
+    index += 1;
+    const digit = code >= 48 && code <= 57;
+    if (digit) while (isIdentCont(text.charCodeAt(index))) index += 1;
+    const word = !digit && code !== 36 && isWordChar(code);
+    if (word) while (isWordChar(text.charCodeAt(index))) index += 1;
+    tokens.push({
+      kind: digit ? "number" : word ? "word" : "symbol",
+      text: digit ? "" : text.slice(start, index).toLowerCase(),
+      start,
+      end: index,
+    });
+  }
+  return tokens;
+}
+
+/** End of an `E'...'` string that goes on after a line break, or `undefined` when it is not closed. */
+function continued(text: string, index: number): number | undefined {
+  let end = index;
+  for (;;) {
+    let cursor = end;
+    let broken = false;
+    for (;;) {
+      const code = text.charCodeAt(cursor);
+      if (isSqlSpace(code)) {
+        broken ||= code === 10 || code === 13;
+        cursor += 1;
+      } else if (text.startsWith("--", cursor)) cursor = strictLineEnd(text, cursor);
+      else break;
+    }
+    if (!broken || text[cursor] !== "'") return end;
+    const next = takeQuoted(text, cursor + 1, true);
+    if (next.open) return undefined;
+    end = next.index;
+  }
+}
+
+/** Index of the line feed or carriage return that ends the `--` comment at `index`. */
+function strictLineEnd(text: string, index: number): number {
+  let end = index;
+  while (end < text.length && text[end] !== "\n" && text[end] !== "\r") end += 1;
+  return end;
+}
+
+/** Space, tab, line feed, vertical tab, form feed, or carriage return. A no-break space is a name character. */
+function isSqlSpace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13);
+}
+
 /** Index after whitespace and comments. A comment becomes nothing the caller has to read. */
 function triviaEnd(text: string, index: number): number {
   let cursor = index;

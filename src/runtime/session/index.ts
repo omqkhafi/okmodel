@@ -36,6 +36,7 @@ import {
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
 let readSqlModule: Promise<typeof import("./read-sql.js")> | undefined;
+let writeSqlModule: Promise<typeof import("./write-sql.js")> | undefined;
 
 /** Column types a setting can declare. The value is text on the wire. */
 export type SettingType = "text" | "uuid" | "int" | "bool" | "text[]";
@@ -127,8 +128,8 @@ export type SignedOptions = {
  *
  * `by` names the setting that says what kind of caller this is. A hatch that is not listed here is
  * not restricted. `unscoped` is the kinds that may call `unscoped()`. `trusted` is the kinds that
- * may call `trusted()`. A caller with another kind, with no kind, or the root client gets OKM1703
- * from `trusted()`, and the raw runner checks again before it sends SQL.
+ * may call `trusted()` and `writeSql()`. A caller with another kind, with no kind, or the root client
+ * gets OKM1703, and the raw runner checks again before it sends SQL.
  */
 export type HatchOptions<M> = {
   readonly by: keyof M & string;
@@ -309,6 +310,7 @@ export function sessionSettings(
     hook: ((target, ctx) => install(target, ctx, entries, hatches)) satisfies SchemaHook,
     handles: handlesOf(entries, signed !== undefined) as SessionHandles<AnySettingMap>,
     openReadOnly,
+    openWriteSql,
     ...(role !== undefined ? { role } : {}),
     ...(hatches !== undefined ? { hatches } : {}),
     ...(hatches?.trusted !== undefined
@@ -402,20 +404,33 @@ function readSigned(value: SignedOptions | undefined): SignedConfig | undefined 
   return { keys: value.keys, maxAge };
 }
 
+/** Reads `connect({ writeSql })`. The call itself is a lazy chunk. */
+function openWriteSql(value: unknown, readOnly: boolean): true {
+  if (value !== true) {
+    refuseValue("connect()", "the option `writeSql`", value, "Pass true, or leave it out.");
+  }
+  if (readOnly) {
+    throw new OkmError("OKM1120", "connect() takes readOnly or writeSql, not both.", {
+      fix: { summary: "Open one client that reads and another that writes." },
+    });
+  }
+  return value;
+}
+
 function trustedVet(
   by: string,
   allowed: readonly string[],
   entries: readonly Entry[],
-): (settings: Pairs | undefined) => void {
+): (settings: Pairs | undefined, call?: string) => void {
   const name = entries.find((entry) => entry.key === by)?.name;
-  return (settings) => {
+  return (settings, call = "trusted()") => {
     const kind = settings?.find((pair) => pair[0] === name)?.[1];
     if (kind !== undefined && allowed.includes(kind)) return;
     refuseHatch(
       kind === undefined
-        ? `trusted() needs a caller kind. Call db.with({ ${by} }) first.`
-        : `A caller of kind ${kind} may not call trusted().`,
-      `Only a caller whose ${by} is one of ${allowed.join(", ")} may call trusted(). Open the client with db.with({ ${by} }) first.`,
+        ? `${call} needs a caller kind. Call db.with({ ${by} }) first.`
+        : `A caller of kind ${kind} may not call ${call}.`,
+      `Only a caller whose ${by} is one of ${allowed.join(", ")} may call ${call}. Open the client with db.with({ ${by} }) first.`,
       { hatch: "trusted", kind: kind ?? "none" },
     );
   };
@@ -574,21 +589,21 @@ function install(
     };
   }
   if (held === undefined) return;
-  target.readSql ??= (text: unknown, options?: unknown) => {
-    const required = entries.find((entry) => entry.required);
-    return (readSqlModule ??= import("./read-sql.js")).then((mod) =>
-      mod.readSql(
-        held,
-        text,
-        options,
-        held.settings !== undefined || required === undefined
-          ? undefined
-          : () => {
-              throw missing(required);
-            },
-      ),
+  const first = held.settings === undefined ? entries.find((entry) => entry.required) : undefined;
+  const required =
+    first === undefined
+      ? undefined
+      : (): never => {
+          throw missing(first);
+        };
+  target.readSql ??= (text: unknown, options?: unknown) =>
+    (readSqlModule ??= import("./read-sql.js")).then((mod) =>
+      mod.readSql(held, text, options, required),
     );
-  };
+  target.writeSql ??= (text: unknown, options?: unknown) =>
+    (writeSqlModule ??= import("./write-sql.js")).then((mod) =>
+      mod.writeSql(held, text, options, required),
+    );
   const signer = held.signer;
   // A role or a read-only client wraps even with nothing else to set: the unit must not run as the login.
   const always = signer !== undefined || held.role !== undefined || readOnly !== undefined;

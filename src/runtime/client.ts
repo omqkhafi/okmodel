@@ -162,10 +162,12 @@ export type Session = {
   /** SQL role for `SET LOCAL ROLE` on each unit. Absent when the session declares none. */
   readonly role?: string;
   /** From `hatches.trusted`. Throws OKM1703 for settings that may not use `trusted()`. Absent when the session does not restrict it. */
-  readonly vetTrusted?: (settings: Session["settings"]) => void;
+  readonly vetTrusted?: (settings: Session["settings"], call?: string) => void;
   /** Set on a client opened with `connect({ readOnly })`. */
   readonly readOnly?: import("./session/read-only.js").ReadOnly;
-  /** Set by `rlsTenancy` on a read-only client. */
+  /** From `connect({ writeSql: true })`. */
+  readonly writeSql?: true;
+  /** Set by `rlsTenancy` on a client opened with `readOnly` or `writeSql`. */
   verifyRole?: () => Promise<void>;
   /** Signs the context of each unit. Absent unless the session is `signed`. */
   readonly signer?: import("./session/signed.js").Signer;
@@ -255,6 +257,7 @@ export function createClient<
           value: unknown,
           model: QuerySchema["model"],
         ) => NonNullable<Session["readOnly"]>;
+        readonly openWriteSql?: (value: unknown, readOnly: boolean) => true;
       }
     | undefined = undefined,
 >(
@@ -293,6 +296,7 @@ export function createClient<
     readonly listenTls?: Session["listenTls"] | undefined;
     readonly targetUrl?: string | undefined;
     readonly readOnly?: boolean | { readonly role: string } | undefined;
+    readonly writeSql?: boolean | undefined;
   },
   ownsPool?: boolean,
 ): Connected<S, C> {
@@ -365,6 +369,14 @@ export function createClient<
     ...(installed?.role !== undefined ? { role: installed.role } : {}),
     ...(installed?.vetTrusted !== undefined ? { vetTrusted: installed.vetTrusted } : {}),
     ...(readOnly === undefined ? {} : readOnlyFields(readOnly)),
+    ...(options.writeSql === undefined || options.writeSql === false
+      ? {}
+      : {
+          writeSql: (installed?.openWriteSql ?? needsSession("writeSql"))(
+            options.writeSql,
+            readOnly !== undefined,
+          ),
+        }),
     ...signerOf(installed),
     ...namedOf(pool),
     ...(options.listenUrl !== undefined ? { listenUrl: options.listenUrl } : {}),
@@ -396,12 +408,14 @@ function readOnlyOf(
   schema: QuerySchema,
 ): Session["readOnly"] {
   if (value === undefined || value === false) return undefined;
-  if (session?.openReadOnly === undefined) {
-    throw new OkmError("OKM1120", "connect({ readOnly }) needs a session.", {
-      fix: { summary: 'Pass session: sessionSettings({}) from "okmodel/session".' },
-    });
-  }
-  return session.openReadOnly(value, schema.model);
+  return (session?.openReadOnly ?? needsSession("readOnly"))(value, schema.model);
+}
+
+/** OKM1120 for a connect option whose code the session module carries. */
+function needsSession(option: string): never {
+  throw new OkmError("OKM1120", `connect({ ${option} }) needs a session.`, {
+    fix: { summary: 'Pass session: sessionSettings({}) from "okmodel/session".' },
+  });
 }
 
 /** What a read-only client's session holds. Its role replaces the session's. */

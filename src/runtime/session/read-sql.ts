@@ -13,33 +13,25 @@
  * This module is a lazy chunk. A client that never calls `readSql` does not load it.
  */
 
-import type {
-  DriverConnection,
-  DriverPool,
-  ExecuteOptions,
-  ExecuteResult,
-  Statement,
-  WireValue,
-} from "../../contracts/driver.js";
+import type { DriverPool, Statement, WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { closedKeys, refuseValue } from "../../contracts/option.js";
 import type { ReadSqlResult } from "../types.js";
 import { firstWord } from "../../dialects/sql-scan.js";
 import { bare, settleCall, type Session } from "../client.js";
-import { unitRunner } from "../commit-clear.js";
 import { runSafety, safetyInstalled } from "../safety-hook.js";
-import { refuseHatch } from "../tenancy/refuse.js";
-import { mapScopeError, preludeOf, type Tenant } from "../tenancy/scope-pool.js";
+import { preludeOf, type Tenant } from "../tenancy/scope-pool.js";
+import {
+  readLimit,
+  readOptions,
+  readText,
+  sendUnit,
+  vetUnscoped,
+  WRITE_COMMANDS,
+} from "./operator-sql.js";
 import { ReadOnlyRoleError } from "./read-only-check.js";
-
-const DEFAULT_LIMIT = 1000;
-const MAX_LIMIT = 100_000;
 
 /** `syntax_error`, `feature_not_supported`, and `read_only_sql_transaction`. */
 const REFUSED = new Set(["42601", "0A000", "25006"]);
-
-/** The commands `writeSql()` runs. */
-const WRITES = new Set(["insert", "update", "delete", "merge"]);
 
 /**
  * Runs one read statement and returns its cells as wire text.
@@ -75,22 +67,11 @@ export async function readSql(
   const scope = session.scope as Tenant | undefined;
   const unscoped = scope !== undefined && "unscoped" in scope ? scope.unscoped : undefined;
   if (tenancy !== undefined && !rls) {
-    if (unscoped === undefined) {
-      throw new OkmError(
-        "OKM1702",
-        "readSql() runs typed-in SQL, which cannot be held to one tenant.",
-        {
-          fix: {
-            summary:
-              "Call readSql() on unscoped(reason) to read every tenant, or use rlsTenancy, so the database filters the statement.",
-          },
-        },
-      );
-    }
-    refuseClosed(tenancy);
+    vetUnscoped("readSql()", "read", tenancy, unscoped);
   }
-  const body = readText(text);
-  const limit = readLimit(options);
+  const body = readText("readSql()", text).replace(/[\s;]+$/, "");
+  if (options !== undefined) readOptions("readSql()", options, ["limit"], "Pass { limit }.");
+  const limit = readLimit("readSql()", options);
   required?.();
   // Where a typed read records the reason. A guard already saw it on the call's scope.
   if (unscoped !== undefined && safetyInstalled()) {
@@ -126,7 +107,7 @@ export async function readSql(
         params: bound,
       },
     ];
-    const [, , , fetched, named] = await send(conn, statements, prelude, run);
+    const [, , , fetched, named] = await sendUnit(conn, statements, prelude, run);
     if (fetched === undefined || named === undefined)
       throw new Error("readSql: a result is missing");
     return {
@@ -138,7 +119,7 @@ export async function readSql(
     const sqlstate = (error as { sqlstate?: unknown }).sqlstate;
     if (typeof sqlstate === "string" && REFUSED.has(sqlstate)) {
       const command = firstWord(body);
-      const write = WRITES.has(command);
+      const write = WRITE_COMMANDS.has(command);
       throw new OkmError("OKM1713", "readSql() refused the statement. Nothing was changed.", {
         kind: "forbidden",
         // A console reads `command` to offer the write.
@@ -158,72 +139,4 @@ export async function readSql(
     // Release sends RESET ALL and pg_advisory_unlock_all().
     await conn.release();
   }
-}
-
-/**
- * A text names its own tables, so one table declared `unscoped: false` closes `readSql()` for the
- * schema. Under `rlsTenancy` the database holds that rule, and this is not called.
- */
-function refuseClosed(tenancy: object): void {
-  const [table] = (tenancy as { readonly closed?: ReadonlySet<string> }).closed ?? [];
-  if (table === undefined) return;
-  refuseHatch(
-    `Table ${table} is declared unscoped: false, and readSql() could read it.`,
-    "Read other tables with the table API, or use rlsTenancy, so the database holds the rule.",
-    { hatch: "unscoped" },
-    table,
-  );
-}
-
-/**
- * Runs the unit's statements, in one round trip where the driver can. A refused prelude maps as it
- * does on every scoped unit. The caller rolls back.
- */
-async function send(
-  conn: DriverConnection,
-  statements: readonly Statement[],
-  prelude: Statement,
-  options: ExecuteOptions | undefined,
-): Promise<readonly ExecuteResult[]> {
-  let failed = -1;
-  try {
-    const run = unitRunner(conn);
-    if (run !== undefined) {
-      return await run(statements, options, false, (index) => {
-        failed = index;
-      });
-    }
-    const results: ExecuteResult[] = [];
-    for (const [index, statement] of statements.entries()) {
-      failed = index;
-      results.push(await conn.execute(statement.text, statement.params, options));
-    }
-    return results;
-  } catch (error) {
-    // Index 1 is the prelude, after `begin read only`.
-    if (failed === 1) mapScopeError(prelude, error);
-    throw error;
-  }
-}
-
-/** The statement without its trailing semicolons, which a subquery cannot hold. */
-function readText(text: unknown): string {
-  if (typeof text !== "string" || text.trim() === "") {
-    refuseValue("readSql()", "the statement", text, "Pass one SQL statement.");
-  }
-  return text.replace(/[\s;]+$/, "");
-}
-
-function readLimit(options: unknown): number {
-  if (options === undefined) return DEFAULT_LIMIT;
-  if (typeof options !== "object" || options === null || Array.isArray(options)) {
-    refuseValue("readSql()", "the options", options, "Pass { limit }.");
-  }
-  closedKeys("readSql()", options, ["limit"]);
-  const limit = (options as { readonly limit?: unknown }).limit;
-  if (limit === undefined) return DEFAULT_LIMIT;
-  if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_LIMIT) {
-    refuseValue("readSql()", "the option `limit`", limit, "Pass an integer from 1 to 100000.");
-  }
-  return limit as number;
 }
