@@ -236,7 +236,7 @@ export const AREAS: readonly Area[] = [
         "column,column-mark,constraint-index,index-print,exclusion,not-null,enum,casing,quote,text,keys,raw-key,type-home,introspect",
       ),
       migrate(
-        "index-rules,index-form,check-value,reprint,reprint-types,exclusion-probe,opclass-extensions,vector-sources,reference,lint-rules,pg-probe,filter-scan",
+        "index-rules,index-form,check-value,reprint,reprint-types,exclusion-probe,opclass-extensions,vector-sources,reference,lint-rules,pg-probe,invalid-index,filter-scan",
       ),
       "src/runtime/{encode-column,numeric-type}.ts",
     ],
@@ -252,6 +252,7 @@ export const AREAS: readonly Area[] = [
       "path-index-pg",
       "adopt-index-pg",
       "operator-indexes-pg",
+      "invalid-index",
       "invalid-index-check-pg",
       "cic-failure-pg",
       "exclusion-*",

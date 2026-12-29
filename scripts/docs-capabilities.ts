@@ -25,7 +25,7 @@ import { STEP_KINDS, classOf, isStepKind, type StepKind } from "../src/tooling/m
 import { postgresHasProbe } from "../src/tooling/migrate/pg-probe.js";
 import { statementOutsideTransaction } from "../src/tooling/migrate/runner.js";
 import { unitMode } from "../src/tooling/migrate/step-engine.js";
-import { committedDocVersion } from "./docs-pack.js";
+import { committedDocVersion, DOC_META } from "./docs-pack.js";
 import { readHandbookFrontmatter } from "./docs-frontmatter.js";
 import { handbookSections, type Section } from "./docs-sections.js";
 import { exitOnProblems } from "./report.js";
@@ -161,7 +161,7 @@ export function renderCapabilitiesPage(input: {
   const lines: string[] = [
     "---",
     `okmVersion: "${train}"`,
-    'since: "0.10"',
+    `since: "${DOC_META["capabilities.md"]}"`,
     "dialects: [postgres]",
     codes.length === 0 ? "codes: []" : `codes: [${codes.join(", ")}]`,
     "---",

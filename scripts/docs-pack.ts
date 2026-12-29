@@ -29,6 +29,7 @@ import { pageExample } from "../src/tooling/errors/examples.js";
 import { renderErrorPage } from "../src/tooling/errors/page.js";
 import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
 import { capabilityFiller, writeCapabilityDocs } from "./docs-capabilities.js";
+import { readHandbookFrontmatter } from "./docs-frontmatter.js";
 import { writeGenerated } from "./write-generated.js";
 import { renderDocsIndex } from "./docs-index.js";
 import {
@@ -137,33 +138,19 @@ export const INTERNAL_DOCS = [
 
 const ERROR_PAGE = /^errors\/OKM\d{4}\.md$/;
 
-/** Pack front-matter defaults when a site page does not list codes. */
-const DOC_META: Readonly<
-  Record<string, { readonly since: string; readonly dialects: readonly string[] }>
-> = {
-  "adopt-existing.md": { since: "0.9", dialects: ["postgres"] },
-  "api.md": { since: "0.9", dialects: ["postgres"] },
-  "backfill.md": { since: "0.9", dialects: ["postgres"] },
-  "capabilities.md": { since: "0.10", dialects: ["postgres"] },
-  "compatibility.md": { since: "0.9", dialects: ["postgres"] },
-  "database-per-tenant.md": { since: "0.11", dialects: ["postgres"] },
-  "environments.md": { since: "0.9", dialects: ["postgres"] },
-  "extension-compatibility.md": { since: "0.9", dialects: ["postgres"] },
-  "fleet.md": { since: "0.11", dialects: ["postgres"] },
-  "github-action.md": { since: "0.9", dialects: ["postgres"] },
-  "index.md": { since: "0.10", dialects: ["postgres"] },
-  "migrate-check.md": { since: "0.9", dialects: ["postgres"] },
-  "migration-failure.md": { since: "0.9", dialects: ["postgres"] },
-  "observer-events.md": { since: "0.10", dialects: ["postgres"] },
-  "production.md": { since: "0.9", dialects: ["postgres"] },
-  "protection.md": { since: "0.9", dialects: ["postgres"] },
-  "roles.md": { since: "0.10", dialects: ["postgres"] },
-  "testing.md": { since: "0.9", dialects: ["postgres"] },
-  "threat-model.md": { since: "0.10", dialects: ["postgres"] },
-  "topology.md": { since: "0.9", dialects: ["postgres"] },
-  "type-change.md": { since: "0.9", dialects: ["postgres"] },
-  "warnings.md": { since: "0.10", dialects: ["postgres"] },
-  "using-okmodel-safely.md": { since: "0.9", dialects: ["postgres"] },
+/** `dialects` of every packed page. */
+const DIALECTS = ["postgres"] as const;
+
+/**
+ * `since` of the pages in {@link CODE_DOC_SOURCES}.
+ *
+ * A page made from a handbook page takes `since` from that page
+ * ({@link siteSince}). It has no entry here.
+ */
+export const DOC_META: Readonly<Record<(typeof CODE_DOC_SOURCES)[number], string>> = {
+  "capabilities.md": "0.10",
+  "extension-compatibility.md": "0.9",
+  "index.md": "0.10",
 };
 
 /** One file under `docs/` and the decision recorded for it. */
@@ -476,6 +463,11 @@ export function generatePackedDocs(root: string): readonly string[] {
       continue;
     }
     const raw = readFileSync(sitePath, "utf8");
+    const since = siteSince(raw);
+    if (since === undefined) {
+      problems.push(`docs-pack: site page ${siteRel} for ${packRel} has no since`);
+      continue;
+    }
     let body = expandPackSupportTags(mdxToPackBody(raw), phrases);
     const rewritten = rewriteHandbookLinks(body, packRel, linkMap);
     body = rewritten.text;
@@ -492,9 +484,8 @@ export function generatePackedDocs(root: string): readonly string[] {
       );
     }
     body = injectPackMarkers(packRel, body);
-    const meta = DOC_META[packRel] ?? { since: "0.10", dialects: ["postgres"] };
     const codes = codesInText(body);
-    write(join(root, "docs", packRel), packFrontMatter(train, meta, codes) + body);
+    write(join(root, "docs", packRel), packFrontMatter(train, since, codes) + body);
   }
 
   writeCapabilityDocs(root);
@@ -608,14 +599,20 @@ function siteRelToDocsPath(siteRel: string): string {
   return `/docs/${withoutExt}`;
 }
 
-function packFrontMatter(
-  train: string,
-  meta: { readonly since: string; readonly dialects: readonly string[] },
-  codes: readonly string[],
-): string {
-  const dialects = meta.dialects.join(", ");
+/**
+ * `since` in the front matter of a handbook page.
+ *
+ * @param raw - Full MDX source
+ * @returns The version, or `undefined` when the page has none
+ */
+function siteSince(raw: string): string | undefined {
+  const since = readHandbookFrontmatter(raw).since;
+  return since === undefined || since.length === 0 ? undefined : since;
+}
+
+function packFrontMatter(train: string, since: string, codes: readonly string[]): string {
   const codesField = codes.length === 0 ? "codes: []" : `codes: [${codes.join(", ")}]`;
-  return `---\nokmVersion: "${train}"\nsince: "${meta.since}"\ndialects: [${dialects}]\n${codesField}\n---\n`;
+  return `---\nokmVersion: "${train}"\nsince: "${since}"\ndialects: [${DIALECTS.join(", ")}]\n${codesField}\n---\n`;
 }
 
 function writeExtensionCompatibility(
@@ -626,9 +623,9 @@ function writeExtensionCompatibility(
   // Keep the generator's table body; wrap with pack front matter.
   const { compatibilityDoc } = requireExtGenerate();
   const body = compatibilityDoc().replace(/^\n+/, "");
-  const meta = DOC_META["extension-compatibility.md"] ?? { since: "0.9", dialects: ["postgres"] };
   const text =
-    packFrontMatter(train, meta, []) + (body.startsWith("#") ? body : stripYamlFrontmatter(body));
+    packFrontMatter(train, DOC_META["extension-compatibility.md"], []) +
+    (body.startsWith("#") ? body : stripYamlFrontmatter(body));
   write(join(root, "docs/extension-compatibility.md"), text.endsWith("\n") ? text : `${text}\n`);
 }
 

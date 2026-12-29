@@ -28,6 +28,7 @@ import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { createsScratchSchema } from "../../dialects/pg/view/scratch.js";
 import { changesRole } from "../../dialects/pg/role/sql.js";
 import { introspectNamespaces, readHeldForeignKeys } from "../../dialects/pg/introspect.js";
+import { invalidIndexRepair, invalidIndexReport } from "./invalid-index.js";
 import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
 import { batchSizeField } from "./backfill.js";
 import {
@@ -98,7 +99,6 @@ import { assertSchemasCreatable, mayCreate, schemaNotCreatable } from "./schema-
 import type { StepBoundary } from "./step-engine.js";
 import {
   catalogQuery,
-  invalidIndexReport,
   liveIntrospectOptions,
   typedViews,
   omitUndeclaredFunctions,
@@ -1075,12 +1075,9 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       );
       const { live } = omitUndeclaredFunctions(read, author, request.commentAuthority, schema);
       const invalid = await invalidIndexReport(runner, catalogNamespaces(sealed, schema));
-      if (invalid.length > 0) {
-        throw new OkmError("OKM1520", invalid.join("\n"), {
-          fix: {
-            summary: "Drop the INVALID index with DROP INDEX CONCURRENTLY, then run apply again.",
-          },
-        });
+      if (invalid.indexes.length > 0) {
+        const { lines, fix } = invalidIndexRepair(invalid, "push");
+        throw new OkmError("OKM1520", lines.join("\n"), { fix: { summary: fix } });
       }
       const heldForeignKeys = await readHeldForeignKeys(runner, catalogNamespaces(sealed, schema));
       const input = {

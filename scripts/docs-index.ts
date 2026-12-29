@@ -15,7 +15,7 @@ import { join } from "node:path";
 
 import { COMMANDS } from "../src/tooling/cli/spec.js";
 import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
-import { committedDocVersion, docClass, packedDocPaths } from "./docs-pack.js";
+import { committedDocVersion, DOC_META, docClass, packedDocPaths } from "./docs-pack.js";
 import { exitOnProblems } from "./report.js";
 import { repoRoot } from "./root.js";
 
@@ -223,7 +223,7 @@ export function renderDocsIndex(version: string): string {
   const lines: string[] = [
     "---",
     `okmVersion: "${train}"`,
-    'since: "0.10"',
+    `since: "${DOC_META["index.md"]}"`,
     "dialects: [postgres]",
     "codes: []",
     "---",
