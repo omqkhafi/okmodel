@@ -9,17 +9,24 @@ import { DISCOVERY_LINK, markdownAlternateLink } from "@/lib/discovery-links";
 import { isDocsRedirect } from "@/lib/docs-redirects";
 import { errorCodeBrowserRedirect, errorCodeRewrite } from "@/lib/error-code-path";
 import { docsPageExists } from "@/lib/handbook-pages";
-import { markdownNegotiation, markdownTwinPath } from "@/lib/markdown-negotiate";
+import { markdownNegotiation, markdownReason, markdownTwinPath } from "@/lib/markdown-negotiate";
+import { VARY_ACCEPT, VARY_ACCEPT_AND_AGENT } from "@/lib/markdown-response";
 import { buildRobotsTxt } from "@/lib/robots-txt";
-import { isMarkdownPreferred } from "fumadocs-core/negotiation";
 import { type NextRequest, NextResponse } from "next/server";
 
 /**
- * When Accept prefers markdown, rewrite handbook URLs to their twins and 404
- * unknown paths with a markdown body. A browser request for one known error
- * code redirects to that code's anchor on the Errors page. Always stamp
- * `Vary: Accept` on those responses so caches key the representation they
- * selected.
+ * When {@link markdownReason} says markdown (`Accept` prefers it, or the client
+ * is an AI crawler), rewrite handbook URLs to their twins and 404 unknown paths
+ * with a markdown body. A browser request for one known error code redirects to
+ * that code's anchor on the Errors page.
+ *
+ * `Vary` names what selected the form. Markdown chosen by the user agent says
+ * `Accept, User-Agent`, so a cache does not hand it to a browser or a search
+ * engine. A page's HTML never says `User-Agent`: that would split its cache
+ * entry once per browser version. It does not need to. Vercel runs this proxy
+ * before its cache and sends HTML with `max-age=0, must-revalidate`, so a cache
+ * behind it asks again and the form is decided here each time. Next replaces
+ * the `Vary: Accept` set here on a prerendered page with its own.
  *
  * Chrome / Cursor DevTools probe this origin as CDP (`GET /json/version`);
  * answer 204 so those probes never paint as handbook 404s.
@@ -40,51 +47,49 @@ export function proxy(request: NextRequest): NextResponse | Response {
     });
   }
 
-  const markdown = isMarkdownPreferred(request);
-  const code = errorCodeRewrite(request.nextUrl.pathname, markdown);
+  const reason = markdownReason(request);
+  const vary = reason === "crawler" ? VARY_ACCEPT_AND_AGENT : VARY_ACCEPT;
+  const code = errorCodeRewrite(request.nextUrl.pathname, reason !== undefined);
   if (code !== undefined) {
     const url = request.nextUrl.clone();
     // A query string on a proxy rewrite does not reach the route handler.
     url.pathname = `/api/error-code/${code}`;
     url.search = "";
     const response = NextResponse.rewrite(url);
-    response.headers.set("Vary", "Accept");
+    response.headers.set("Vary", vary);
     return response;
   }
 
-  if (!markdown) {
+  if (reason === undefined) {
     const anchor = errorCodeBrowserRedirect(request.nextUrl.pathname);
     if (anchor !== undefined) {
       const location = new URL(anchor, request.nextUrl.origin);
       const response = new NextResponse(null, { status: 308 });
       response.headers.set("Location", location.href);
-      response.headers.set("Vary", "Accept");
+      // Not a cached page, so naming the user agent here splits nothing.
+      response.headers.set("Vary", VARY_ACCEPT_AND_AGENT);
       return response;
     }
   }
 
   const action = markdownNegotiation(request);
-  if (action.kind === "not-found") {
+  if (action.kind !== "rewrite") {
+    // A served path with no twin, such as `/search` or a JSON Schema document,
+    // has one form for every client.
+    if (isServedHtmlPath(request.nextUrl.pathname)) return passThrough(request);
     const url = request.nextUrl.clone();
-    url.pathname = "/api/markdown-not-found";
-    url.searchParams.set("path", request.nextUrl.pathname);
-    return NextResponse.rewrite(url);
-  }
-
-  if (action.kind === "pass" && !isServedHtmlPath(request.nextUrl.pathname)) {
-    const url = request.nextUrl.clone();
-    url.pathname = `/missing${request.nextUrl.pathname}`;
+    const target = action.kind === "not-found" ? "/api/markdown-not-found" : "/missing";
+    url.pathname = `${target}${request.nextUrl.pathname}`;
     url.search = "";
-    return NextResponse.rewrite(url);
+    const response = NextResponse.rewrite(url);
+    response.headers.set("Vary", vary);
+    return response;
   }
-
-  if (action.kind === "pass") return passThrough(request);
 
   const url = request.nextUrl.clone();
   url.pathname = action.pathname;
   const response = NextResponse.rewrite(url);
-  response.headers.set("Vary", "Accept");
-  stampAlternate(response, request.nextUrl.pathname);
+  stampAlternate(response, request.nextUrl.pathname, vary);
   return response;
 }
 
@@ -127,7 +132,7 @@ function isServedHtmlPath(pathname: string): boolean {
  */
 function passThrough(request: NextRequest): NextResponse {
   const response = NextResponse.next();
-  stampAlternate(response, request.nextUrl.pathname);
+  stampAlternate(response, request.nextUrl.pathname, VARY_ACCEPT);
   return response;
 }
 
@@ -137,13 +142,14 @@ function passThrough(request: NextRequest): NextResponse {
  *
  * @param response - Outgoing response
  * @param pathname - Request pathname
+ * @param vary - `Vary` for a path that has a twin
  */
-function stampAlternate(response: NextResponse, pathname: string): void {
+function stampAlternate(response: NextResponse, pathname: string, vary: string): void {
   response.headers.append("Link", DISCOVERY_LINK);
   const alternate = markdownAlternateLink(pathname);
   if (alternate === undefined) return;
   response.headers.append("Link", alternate);
-  if (markdownTwinPath(pathname) !== undefined) response.headers.set("Vary", "Accept");
+  if (markdownTwinPath(pathname) !== undefined) response.headers.set("Vary", vary);
 }
 
 export const config = {

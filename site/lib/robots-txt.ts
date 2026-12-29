@@ -5,20 +5,11 @@
  * `*` group.
  */
 
+import { AI_CRAWLERS, ROBOTS_ONLY_AGENTS } from "./ai-crawlers";
 import { SITE_ORIGIN } from "./site-identity";
 
 /** Crawlers called out by name. `*` is written first, separately. */
-const NAMED_AGENTS = [
-  "GPTBot",
-  "ChatGPT-User",
-  "OAI-SearchBot",
-  "ClaudeBot",
-  "Claude-User",
-  "Claude-SearchBot",
-  "PerplexityBot",
-  "Google-Extended",
-  "Applebot-Extended",
-] as const;
+const NAMED_AGENTS = [...AI_CRAWLERS, ...ROBOTS_ONLY_AGENTS] as const;
 
 /** Permission for search indexes, live model input, and training. */
 const CONTENT_SIGNAL = "Content-Signal: search=yes, ai-input=yes, ai-train=yes";

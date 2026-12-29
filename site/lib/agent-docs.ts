@@ -6,7 +6,7 @@
  * is not a full copy, so there is no dump and no shim.
  */
 
-import { renderErrorIndexMarkdown } from "./error-code-markdown";
+import { errorsPageTwinBody } from "./error-code-markdown";
 import { handbookPages, type HandbookPage } from "./handbook-corpus";
 import { absoluteDocsUrl, markdownPathForHref, markdownPathForSlugs } from "./markdown-url";
 import { readTagline, siteSameAs } from "./package-meta";
@@ -209,11 +209,8 @@ function pageDocuments(): Map<string, string> {
   if (pageCache !== undefined) return pageCache;
   const map = new Map<string, string>();
   for (const page of handbookPages()) {
-    if (page.url === "/docs/reference/errors") {
-      map.set(page.url, renderErrorIndexMarkdown(oneLine(page.summary || page.description)));
-      continue;
-    }
-    map.set(page.url, pageDocument(page));
+    const errors = page.url === "/docs/reference/errors";
+    map.set(page.url, pageDocument(errors ? { ...page, body: errorsPageTwinBody(page.body) } : page));
   }
   pageCache = map;
   return map;
@@ -437,9 +434,6 @@ function taskIndex(): string {
 
 /**
  * Page markdown: source URL, title, summary, chip, and body.
- *
- * The Errors page is an index of per-code twins. {@link pageDocuments} writes
- * that index and does not call this function.
  *
  * @param page - Handbook page
  */

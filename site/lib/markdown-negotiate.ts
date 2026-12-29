@@ -1,10 +1,35 @@
 /**
- * Accept negotiation map — HTML handbook URLs rewrite to their markdown twins.
+ * Which form of a page a request gets, and the map from an HTML handbook URL
+ * to its markdown twin.
  */
 
 import { isMarkdownPreferred } from "fumadocs-core/negotiation";
 
+import { isAiCrawler } from "./ai-crawlers";
 import { docsPageExists } from "./handbook-pages";
+
+/**
+ * Why a request gets markdown: its `Accept` prefers it, or it is an AI crawler
+ * that did not ask for HTML. `undefined` is HTML.
+ */
+export type MarkdownReason = "accept" | "crawler" | undefined;
+
+/**
+ * The one decision between markdown and HTML, for every path.
+ *
+ * An AI crawler sends a wildcard `Accept` or none, and gets markdown. No vendor
+ * documents an `Accept` that names `text/html` as its crawler's default, so a
+ * crawler that names it without markdown asked for HTML and gets it.
+ *
+ * @param request - Incoming request (needs `Accept` and `User-Agent`)
+ */
+export function markdownReason(request: Request): MarkdownReason {
+  if (isMarkdownPreferred(request)) return "accept";
+  if (!isAiCrawler(request.headers.get("user-agent"))) return undefined;
+  const accept = request.headers.get("accept")?.toLowerCase() ?? "";
+  if (accept.includes("text/html") && !accept.includes("text/markdown")) return undefined;
+  return "crawler";
+}
 
 /** Result of inspecting one request for markdown negotiation. */
 export type MarkdownAction =
@@ -53,7 +78,7 @@ function handbookMarkdownTwin(path: string): string {
 
 /**
  * Paths that already have a single representation — do not 404 them when
- * Accept prefers markdown.
+ * the request gets markdown.
  *
  * @param pathname - Request pathname
  */
@@ -73,10 +98,10 @@ export function isUnnegotiatedPath(pathname: string): boolean {
  * Decide whether this request should be rewritten, 404'd as markdown, or left
  * to the App Router.
  *
- * @param request - Incoming request (needs `url` + `Accept`)
+ * @param request - Incoming request (needs `url`, `Accept`, and `User-Agent`)
  */
 export function markdownNegotiation(request: Request): MarkdownAction {
-  if (!isMarkdownPreferred(request)) return { kind: "pass" };
+  if (markdownReason(request) === undefined) return { kind: "pass" };
   const pathname = new URL(request.url).pathname;
   const twin = markdownTwinPath(pathname);
   if (twin !== undefined) return { kind: "rewrite", pathname: twin };

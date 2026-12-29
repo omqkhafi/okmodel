@@ -93,9 +93,13 @@ test("a page markdown twin equals the generator", async () => {
   expect(body).toContain("](https://okm.omqkhafi.dev/llms.mdx/docs/");
 }, 60_000);
 
-test("the errors page markdown is an index of per-code twins", () => {
+test("the errors page markdown is the whole page with an index of per-code twins", () => {
   const body = renderPageMarkdown("/docs/reference/errors");
-  expect(body).not.toContain("## Registry fixes");
+  expect(body).toContain("## Which code, which kind");
+  expect(body).toContain("| `23505`");
+  expect(body).not.toContain("error-code-index");
+  expect(body).not.toContain("<a id=");
+  expect(body).not.toContain("](#okm");
   expect(body).toContain("[`OKM1101`](https://okm.omqkhafi.dev/docs/reference/errors/OKM1101.md)");
   expect(body.length).toBeLessThan(100_000);
   console.log(`errors index chars ${String(body.length)}`);

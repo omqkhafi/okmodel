@@ -271,7 +271,7 @@ test("the site deploys only after a successful release of a stable tag", () => {
   const vercel = JSON.parse(readFileSync(join(root, "site/vercel.json"), "utf8")) as unknown;
   // Only the git gate and the one cache rule for the browser runner's assets.
   expect(vercel).toEqual({
-    git: { deploymentEnabled: { main: false } },
+    git: { deploymentEnabled: { "**": false, release: true } },
     headers: [
       {
         source: "/docs-run/(.*)",
