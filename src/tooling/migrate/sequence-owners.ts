@@ -2,7 +2,8 @@
  * Which column owns each sequence.
  *
  * PostgreSQL drops an owned sequence with its column or its table, so a plan that
- * drops one of them writes no `drop sequence` for it. A snapshot records the link
+ * drops one of them writes no `drop sequence` for it. It refuses to take the sequence
+ * of an identity column off that column, so that one always goes with it. A snapshot records the link
  * as `ownedBy` on the sequence. `okm push` reads it from the database. A snapshot
  * written before the record gets it from the statements of the migration files,
  * which are what the database was told (decision:the-snapshot-records-which-column-owns-a-sequence).
@@ -91,10 +92,12 @@ export function sequenceDrops(request: {
   const read = callers(request.before);
   const still = callers(request.after);
   const columnDrops = new Set<string>();
+  const identities = new Set<string>();
   for (const object of request.before.objects) {
-    if (object.kind === "column" && dropKeys.has(identityKey(object.identity))) {
-      columnDrops.add(`${object.identity.parent.name}.${object.identity.name}`);
-    }
+    if (object.kind !== "column") continue;
+    const column = `${object.identity.parent.name}.${object.identity.name}`;
+    if (dropKeys.has(identityKey(object.identity))) columnDrops.add(column);
+    if (object.definition.identity !== undefined) identities.add(column);
   }
   for (const object of request.before.objects) {
     if (object.kind !== "sequence") continue;
@@ -112,6 +115,10 @@ export function sequenceDrops(request: {
       owner !== undefined &&
       (droppedTables.has(owner.table) || columnDrops.has(`${owner.table}.${owner.column}`));
     if (ownerGoes) {
+      if (identities.has(`${owner.table}.${owner.column}`)) {
+        taken.add(key);
+        continue;
+      }
       const along = (column: ColumnObject): boolean =>
         droppedTables.has(owner.table)
           ? column.identity.parent.name === owner.table

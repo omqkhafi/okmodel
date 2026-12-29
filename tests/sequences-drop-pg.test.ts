@@ -377,3 +377,74 @@ postgresTest(
   },
   120_000,
 );
+
+/** A sequence that goes with its column in PostgreSQL, set up by `sql` after the first push. */
+type Attached = {
+  readonly name: string;
+  /** The table the first push makes, and `undefined` when `sql` makes it. */
+  readonly pushed?: string;
+  readonly sql: readonly string[];
+  /** The sequence those statements leave. */
+  readonly sequence: string;
+  /** The table's name once they have run. */
+  readonly table: string;
+  /** Its columns other than the one with the sequence. */
+  readonly rest: string;
+};
+
+const IDENTITY = {
+  pushed: `const ev = table("ev", { seq: t.identity(), note: t.text() });`,
+  table: "ev",
+  rest: "note: t.text()",
+};
+
+const ATTACHED: readonly Attached[] = [
+  { name: "an identity column", ...IDENTITY, sql: [], sequence: "public.ev_seq_seq" },
+  {
+    name: "an identity column with its own sequence name",
+    ...IDENTITY,
+    sql: ["alter sequence ev_seq_seq rename to weird_s"],
+    sequence: "public.weird_s",
+  },
+  {
+    name: "an identity column of a renamed table",
+    ...IDENTITY,
+    sql: ["alter table ev rename to moved"],
+    sequence: "public.ev_seq_seq",
+    table: "moved",
+  },
+  {
+    name: "a serial column",
+    sql: ["create table ev (id text primary key, seq serial)"],
+    sequence: "public.ev_seq_seq",
+    table: "ev",
+    rest: "id: t.text().primaryKey()",
+  },
+];
+
+async function pushAttached(item: Attached, keeps: boolean): Promise<void> {
+  const from = item.pushed === undefined ? GONE : program(item.pushed, WITH_EV);
+  const to = keeps
+    ? program(`const ev = table("${item.table}", { ${item.rest} });`, "tables: [keep, ev]")
+    : GONE;
+  await inProject({ name: item.name, from, to, left: [] }, async (project, url) => {
+    await must(project, "push");
+    for (const text of item.sql) await query(url, text);
+    expect(await sequences(url), item.name).toEqual([item.sequence]);
+    project.write(to);
+    await must(project, "push", "--allow-data-loss");
+    expect(await sequences(url), item.name).toEqual([]);
+    expect(await must(project, "push"), item.name).toContain("no changes");
+  });
+}
+
+for (const item of ATTACHED) {
+  for (const keeps of [true, false]) {
+    postgresTest(
+      gate,
+      `push, ${item.name}: the ${keeps ? "column" : "table"} goes`,
+      () => pushAttached(item, keeps),
+      120_000,
+    );
+  }
+}
