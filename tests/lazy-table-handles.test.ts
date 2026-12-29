@@ -83,8 +83,8 @@ type Loose = Record<string, unknown> & {
 
 // `Object.keys` as main printed them before the accessors were shared.
 const CLIENT = ["table", "close", "connected", "capabilities", "statements", "tx", "batch", "use"];
-const ROOT_KEYS = ["plans", ...CLIENT, "views", "for", "unscoped", "with", "adhoc"];
-const SCOPED_KEYS = ["boards", "plans", "cards", "items", ...CLIENT, "views", "with", "adhoc"];
+const ROOT_KEYS = ["plans", ...CLIENT, "views", "for", "unscoped", "with", "readSql"];
+const SCOPED_KEYS = ["boards", "plans", "cards", "items", ...CLIENT, "views", "with", "readSql"];
 
 test("a derive builds no handle, the first read builds one, a repeat read builds none", async () => {
   const built: string[] = [];

@@ -1,5 +1,5 @@
 /**
- * `adhoc()` on a read-only client: one statement the operator typed.
+ * `readSql()` on a read-only client: one statement the operator typed.
  *
  * The statement is a subquery of a `NO SCROLL` cursor, declared with a bound parameter. The
  * parameter forces the extended protocol, so the server parses one command and refuses a second
@@ -10,7 +10,7 @@
  * statement runs only on `unscoped(reason)`, which asked for every tenant.
  * See decision:a-read-only-client-runs-every-unit-read-only.
  *
- * This module is a lazy chunk. A client that never calls `adhoc` does not load it.
+ * This module is a lazy chunk. A client that never calls `readSql` does not load it.
  */
 
 import type {
@@ -23,7 +23,8 @@ import type {
 } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../contracts/option.js";
-import type { AdhocResult } from "../types.js";
+import type { ReadSqlResult } from "../types.js";
+import { firstWord } from "../../dialects/sql-scan.js";
 import { bare, settleCall, type Session } from "../client.js";
 import { unitRunner } from "../commit-clear.js";
 import { runSafety, safetyInstalled } from "../safety-hook.js";
@@ -37,6 +38,9 @@ const MAX_LIMIT = 100_000;
 /** `syntax_error`, `feature_not_supported`, and `read_only_sql_transaction`. */
 const REFUSED = new Set(["42601", "0A000", "25006"]);
 
+/** The commands `writeSql()` runs. */
+const WRITES = new Set(["insert", "update", "delete", "merge"]);
+
 /**
  * Runs one read statement and returns its cells as wire text.
  *
@@ -48,22 +52,22 @@ const REFUSED = new Set(["42601", "0A000", "25006"]);
  * @throws OKM1702 on a column or composite tenancy when the client is not `unscoped(reason)`
  * @throws OKM1703 on a column or composite tenancy with a table declared `unscoped: false`
  */
-export async function adhoc(
+export async function readSql(
   held: object,
   text: unknown,
   options: unknown,
   required: (() => never) | undefined,
-): Promise<AdhocResult> {
+): Promise<ReadSqlResult> {
   const session = held as Session;
   const readOnly = session.readOnly;
   if (readOnly === undefined) {
-    throw new OkmError("OKM1120", "adhoc() needs a read-only client.", {
+    throw new OkmError("OKM1120", "readSql() needs a read-only client.", {
       fix: { summary: "Pass readOnly to connect()." },
     });
   }
   if (session.tx !== undefined) {
-    throw new OkmError("OKM1120", "adhoc() runs a unit of its own, not inside tx().", {
-      fix: { summary: "Call adhoc() on the client, outside the callback." },
+    throw new OkmError("OKM1120", "readSql() runs a unit of its own, not inside tx().", {
+      fix: { summary: "Call readSql() on the client, outside the callback." },
     });
   }
   const tenancy = session.schema.tenancy;
@@ -74,11 +78,11 @@ export async function adhoc(
     if (unscoped === undefined) {
       throw new OkmError(
         "OKM1702",
-        "adhoc() runs typed-in SQL, which cannot be held to one tenant.",
+        "readSql() runs typed-in SQL, which cannot be held to one tenant.",
         {
           fix: {
             summary:
-              "Call adhoc() on unscoped(reason) to read every tenant, or use rlsTenancy, so the database filters the statement.",
+              "Call readSql() on unscoped(reason) to read every tenant, or use rlsTenancy, so the database filters the statement.",
           },
         },
       );
@@ -112,10 +116,10 @@ export async function adhoc(
       { text: "begin read only" },
       prelude,
       {
-        text: `declare okm_adhoc no scroll cursor for select * from (\n${body}\n) okm_q where $1::boolean`,
+        text: `declare okm_read_sql no scroll cursor for select * from (\n${body}\n) okm_q where $1::boolean`,
         params: bound,
       },
-      { text: `fetch forward ${String(limit + 1)} from okm_adhoc` },
+      { text: `fetch forward ${String(limit + 1)} from okm_read_sql` },
       // A result carries no column names. One all-null row of the same shape, as JSON, does.
       {
         text: `select okm_k from (select row_to_json(okm_h.*) as okm_j from (select okm_q.* from (select 1) okm_one left join (\n${body}\n) okm_q on false) okm_h where $1::boolean) okm_r, json_object_keys(okm_r.okm_j) okm_k`,
@@ -123,20 +127,28 @@ export async function adhoc(
       },
     ];
     const [, , , fetched, named] = await send(conn, statements, prelude, run);
-    if (fetched === undefined || named === undefined) throw new Error("adhoc: a result is missing");
+    if (fetched === undefined || named === undefined)
+      throw new Error("readSql: a result is missing");
     return {
       columns: named.rows.map((row) => String(row[0])),
-      rows: fetched.rows.slice(0, limit) as AdhocResult["rows"],
+      rows: fetched.rows.slice(0, limit) as ReadSqlResult["rows"],
       truncated: fetched.rows.length > limit,
     };
   } catch (error) {
     const sqlstate = (error as { sqlstate?: unknown }).sqlstate;
     if (typeof sqlstate === "string" && REFUSED.has(sqlstate)) {
-      throw new OkmError("OKM1713", "adhoc() refused the statement. Nothing was changed.", {
+      const command = firstWord(body);
+      const write = WRITES.has(command);
+      throw new OkmError("OKM1713", "readSql() refused the statement. Nothing was changed.", {
         kind: "forbidden",
-        fields: { sqlstate },
+        // A console reads `command` to offer the write.
+        fields: { sqlstate, ...(write ? { command } : {}) },
         cause: error,
-        fix: { summary: "Pass one SELECT, WITH, VALUES, or TABLE statement that only reads." },
+        fix: {
+          summary: write
+            ? `readSql() only reads. Run the ${command.toUpperCase()} with writeSql() on a client opened with writeSql: true.`
+            : "Pass one SELECT, WITH, VALUES, or TABLE statement that only reads.",
+        },
       });
     }
     // Awaited: the `finally` awaits, and until then nothing would hold this rejection.
@@ -149,14 +161,14 @@ export async function adhoc(
 }
 
 /**
- * A text names its own tables, so one table declared `unscoped: false` closes `adhoc()` for the
+ * A text names its own tables, so one table declared `unscoped: false` closes `readSql()` for the
  * schema. Under `rlsTenancy` the database holds that rule, and this is not called.
  */
 function refuseClosed(tenancy: object): void {
   const [table] = (tenancy as { readonly closed?: ReadonlySet<string> }).closed ?? [];
   if (table === undefined) return;
   refuseHatch(
-    `Table ${table} is declared unscoped: false, and adhoc() could read it.`,
+    `Table ${table} is declared unscoped: false, and readSql() could read it.`,
     "Read other tables with the table API, or use rlsTenancy, so the database holds the rule.",
     { hatch: "unscoped" },
     table,
@@ -197,7 +209,7 @@ async function send(
 /** The statement without its trailing semicolons, which a subquery cannot hold. */
 function readText(text: unknown): string {
   if (typeof text !== "string" || text.trim() === "") {
-    refuseValue("adhoc()", "the statement", text, "Pass one SQL statement.");
+    refuseValue("readSql()", "the statement", text, "Pass one SQL statement.");
   }
   return text.replace(/[\s;]+$/, "");
 }
@@ -205,13 +217,13 @@ function readText(text: unknown): string {
 function readLimit(options: unknown): number {
   if (options === undefined) return DEFAULT_LIMIT;
   if (typeof options !== "object" || options === null || Array.isArray(options)) {
-    refuseValue("adhoc()", "the options", options, "Pass { limit }.");
+    refuseValue("readSql()", "the options", options, "Pass { limit }.");
   }
-  closedKeys("adhoc()", options, ["limit"]);
+  closedKeys("readSql()", options, ["limit"]);
   const limit = (options as { readonly limit?: unknown }).limit;
   if (limit === undefined) return DEFAULT_LIMIT;
   if (!Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_LIMIT) {
-    refuseValue("adhoc()", "the option `limit`", limit, "Pass an integer from 1 to 100000.");
+    refuseValue("readSql()", "the option `limit`", limit, "Pass an integer from 1 to 100000.");
   }
   return limit as number;
 }

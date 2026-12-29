@@ -35,7 +35,7 @@ import {
 } from "./signed.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
-let adhocModule: Promise<typeof import("./adhoc.js")> | undefined;
+let readSqlModule: Promise<typeof import("./read-sql.js")> | undefined;
 
 /** Column types a setting can declare. The value is text on the wire. */
 export type SettingType = "text" | "uuid" | "int" | "bool" | "text[]";
@@ -574,10 +574,10 @@ function install(
     };
   }
   if (held === undefined) return;
-  target.adhoc ??= (text: unknown, options?: unknown) => {
+  target.readSql ??= (text: unknown, options?: unknown) => {
     const required = entries.find((entry) => entry.required);
-    return (adhocModule ??= import("./adhoc.js")).then((mod) =>
-      mod.adhoc(
+    return (readSqlModule ??= import("./read-sql.js")).then((mod) =>
+      mod.readSql(
         held,
         text,
         options,

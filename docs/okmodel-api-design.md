@@ -1660,7 +1660,7 @@ test("today view runs one query", async () => {
 | RLS with owner, superuser, or BYPASSRLS role | first scoped call | OKM1707 |
 | Write, raw SQL, `call`, `listen`, or `watch` on a read-only client | call | OKM1711 |
 | View role or login of a read-only client can write | first query | OKM1712 |
-| `adhoc` statement the server refuses | call | OKM1713 |
+| `readSql` statement the server refuses | call | OKM1713 |
 | RLS policy missing, not forced, or not the emitted predicate | first scoped call | OKM1708 |
 | `sessionSettings` name, type, value, unknown key, or missing required key | schema, `with()`, or the first statement | OKM1709 |
 | Schema/driver dialect mismatch | types | OKM1801 |

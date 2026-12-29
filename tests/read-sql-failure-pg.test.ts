@@ -1,5 +1,5 @@
 /**
- * A failed `adhoc()` rejects the caller's promise and nothing else. The rejection used to be
+ * A failed `readSql()` rejects the caller's promise and nothing else. The rejection used to be
  * returned from a `catch` whose `finally` awaited the rollback, so Node saw it unhandled and
  * stopped the process although the caller caught it.
  */
@@ -14,7 +14,7 @@ const gate = await loadPostgresGate();
 
 postgresTest(
   gate,
-  "on Node a caught adhoc() failure does not stop the process, and the client goes on",
+  "on Node a caught readSql() failure does not stop the process, and the client goes on",
   async () => {
     const id = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
     const login = `con_${id}`;
@@ -23,7 +23,7 @@ postgresTest(
     const admin = openPostgres(database.url);
     try {
       await admin.unsafe(`create role ${view} nologin`);
-      await admin.unsafe(`create role ${login} login password 'adhocpw'`);
+      await admin.unsafe(`create role ${login} login password 'readsqlpw'`);
       await admin.unsafe(`grant ${view} to ${login}`);
       await admin.unsafe("create table plans (id integer primary key, name text not null)");
       await admin.unsafe("insert into plans values (1, 'free')");
@@ -33,13 +33,13 @@ postgresTest(
 
       const url = new URL(database.url);
       url.username = login;
-      url.password = "adhocpw";
-      const ran = await runNodeWorker("adhoc-failure-pg.worker.ts", {
+      url.password = "readsqlpw";
+      const ran = await runNodeWorker("read-sql-failure-pg.worker.ts", {
         OKM_WORKER_URL: url.href,
         OKM_WORKER_ROLE: view,
       });
 
-      const after = ["idle 1", 'adhoc [["free"]]', 'read [{"id":1,"name":"free"}]'];
+      const after = ["idle 1", 'readSql [["free"]]', 'read [{"id":1,"name":"free"}]'];
       expect(ran.stderr).toBe("");
       expect(ran.lines).toEqual(
         [

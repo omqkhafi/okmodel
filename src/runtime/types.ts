@@ -3475,11 +3475,11 @@ type SessionMethods<C, S extends QuerySchema, Root extends boolean> = {
    * @param text - One `SELECT`, `WITH`, `VALUES`, or `TABLE` statement
    * @param options - `limit` is the most rows returned, 1000 when absent
    */
-  adhoc(text: string, options?: { readonly limit?: number }): Promise<AdhocResult>;
+  readSql(text: string, options?: { readonly limit?: number }): Promise<ReadSqlResult>;
 };
 
-/** What `adhoc()` returns. */
-export type AdhocResult = {
+/** What `readSql()` returns. */
+export type ReadSqlResult = {
   readonly columns: readonly string[];
   /** Each row in column order, as driver text. SQL `NULL` is `null`. */
   readonly rows: readonly (readonly (string | null)[])[];
@@ -3625,7 +3625,7 @@ export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limit
    * Every unit is one `READ ONLY` transaction, and writes, raw SQL, `call()`, `listen`, and
    * `watch` are refused before SQL (OKM1711). `true` is for a login that row-level security
    * already binds. `{ role }` names the reporting role in SQL: this client uses it in place of the
-   * session's role, so the login may have `BYPASSRLS`. `adhoc()` is its one SQL path.
+   * session's role, so the login may have `BYPASSRLS`. `readSql()` is its one SQL path.
    */
   readonly readOnly?: boolean | { readonly role: string };
   /**

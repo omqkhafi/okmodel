@@ -707,7 +707,7 @@ export const AREAS: readonly Area[] = [
       "error-brand",
       "error-call-site",
       "adapter-rejection-order",
-      "adhoc-failure-pg",
+      "read-sql-failure-pg",
       "compatibility*",
       "tls-pg",
       "acquire-timeout-pg",

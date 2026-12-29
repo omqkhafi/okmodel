@@ -2,8 +2,8 @@
  * The read-only client on real Postgres, with a login that has BYPASSRLS.
  *
  * Row-level security applies through the view role, every refused call sends nothing, a typed
- * `adhoc()` text cannot leave its READ ONLY unit, and the startup check refuses each way to write.
- * On a column or composite tenancy, `adhoc()` runs on `unscoped(reason)` alone.
+ * `readSql()` text cannot leave its READ ONLY unit, and the startup check refuses each way to write.
+ * On a column or composite tenancy, `readSql()` runs on `unscoped(reason)` alone.
  * The session-role cases (a root client is wrapped, and the login cannot read the signing keys) are
  * here too.
  */
@@ -179,7 +179,7 @@ function counted(pool: DriverPool): { pool: DriverPool; sent: () => number } {
 for (const driver of ["postgresjs", "bun"] as const) {
   postgresTest(
     gate,
-    `read-only client on ${driver}: RLS applies, writes are refused, adhoc cannot write`,
+    `read-only client on ${driver}: RLS applies, writes are refused, readSql cannot write`,
     async () => {
       await withDatabase(async (url, n) => {
         const target = urlAs(url, n.console);
@@ -202,7 +202,7 @@ for (const driver of ["postgresjs", "bun"] as const) {
           expect(await db.countries.count()).toBe(0);
           expect(await b.tx(async (tx: any) => tx.docs.count())).toBe(1);
 
-          const page = await all.adhoc("select id, status, id from docs order by id; ", {
+          const page = await all.readSql("select id, status, id from docs order by id; ", {
             limit: 1,
           });
           expect(page).toEqual({
@@ -210,15 +210,15 @@ for (const driver of ["postgresjs", "bun"] as const) {
             rows: [["1", "open", "1"]],
             truncated: true,
           });
-          expect((await b.adhoc("select id from docs")).rows).toEqual([["3"]]);
-          expect((await db.adhoc("select id from docs")).rows).toEqual([]);
-          expect(await b.adhoc("select id from docs where false -- none")).toEqual({
+          expect((await b.readSql("select id from docs")).rows).toEqual([["3"]]);
+          expect((await db.readSql("select id from docs")).rows).toEqual([]);
+          expect(await b.readSql("select id from docs where false -- none")).toEqual({
             columns: ["id"],
             rows: [],
             truncated: false,
           });
           const who = "select current_user, current_setting('transaction_read_only')";
-          expect((await all.adhoc(who)).rows).toEqual([[n.report, "on"]]);
+          expect((await all.readSql(who)).rows).toEqual([[n.report, "on"]]);
 
           const insert = `insert into countries values (9, 'x')`;
           for (const text of [
@@ -230,16 +230,23 @@ for (const driver of ["postgresjs", "bun"] as const) {
             "copy docs to stdout",
             insert,
           ]) {
-            expect((await refusal(() => all.adhoc(text))).code).toBe("OKM1713");
+            expect((await refusal(() => all.readSql(text))).code).toBe("OKM1713");
           }
+          // A console offers the write from the field.
+          const offered = await refusal(() => all.readSql(`-- add\n ${insert.toUpperCase()}`));
+          expect(offered.fields()).toEqual({ sqlstate: "42601", command: "insert" });
+          expect(offered.fix.summary).toContain("writeSql()");
+          const setting = await refusal(() => all.readSql("set role none"));
+          expect(setting.fields()).toEqual({ sqlstate: "42601" });
+          expect(setting.fix.summary).not.toContain("writeSql()");
           // Settings and locks the statement takes end with its unit.
-          await all.adhoc(
+          await all.readSql(
             "select set_config('role', 'none', false), set_config('app.x', '1', false), pg_advisory_lock(7), pg_notify('c', 'x')",
           );
-          expect((await all.adhoc(who)).rows).toEqual([[n.report, "on"]]);
+          expect((await all.readSql(who)).rows).toEqual([[n.report, "on"]]);
           expect(
             (
-              await all.adhoc(
+              await all.readSql(
                 "select coalesce(current_setting('app.x', true), ''), (select count(*) from pg_locks where locktype = 'advisory' and database = (select oid from pg_database where datname = current_database()))",
               )
             ).rows,
@@ -339,7 +346,7 @@ const filtered = [
 for (const tenancy of filtered) {
   postgresTest(
     gate,
-    `read-only client on a ${tenancy.name} tenancy: adhoc runs on unscoped() alone`,
+    `read-only client on a ${tenancy.name} tenancy: readSql runs on unscoped() alone`,
     async () => {
       const database = await createIsolatedDatabase();
       const n = names();
@@ -367,7 +374,7 @@ for (const tenancy of filtered) {
           await db.connected;
           const before = spy.sent();
           for (const client of [db, db.for(tenancy.one), db.with({ principal: "u" })]) {
-            const error = await refusal(() => client.adhoc(count));
+            const error = await refusal(() => client.readSql(count));
             expect(error.code).toBe("OKM1702");
             expect(error.message).toContain("cannot be held to one tenant");
           }
@@ -380,19 +387,19 @@ for (const tenancy of filtered) {
             all.with({ principal: "u" }),
             db.with({ principal: "u" }).unscoped("console: sql"),
           ]) {
-            expect((await client.adhoc(count)).rows).toEqual([["2"]]);
+            expect((await client.readSql(count)).rows).toEqual([["2"]]);
           }
           expect(recorded).toEqual(Array(3).fill({ name: "unscoped", reason: "console: sql" }));
           installSafetyHook(undefined);
 
           const scopes: unknown[] = [];
           const watched = db.use(guarded((call) => scopes.push(call.scope)));
-          await watched.unscoped("console: sql").adhoc(count);
+          await watched.unscoped("console: sql").readSql(count);
           expect(scopes).toEqual([{ unscoped: "console: sql" }]);
 
           const write = `with x as (delete from notes returning *) select * from x`;
-          expect((await refusal(() => all.adhoc(write))).code).toBe("OKM1713");
-          expect((await all.adhoc(count)).rows).toEqual([["2"]]);
+          expect((await refusal(() => all.readSql(write))).code).toBe("OKM1713");
+          expect((await all.readSql(count)).rows).toEqual([["2"]]);
         } finally {
           installSafetyHook(undefined);
           await db.close();
@@ -405,7 +412,7 @@ for (const tenancy of filtered) {
           try {
             await closed.connected;
             const before = shut.sent();
-            const error = await refusal(() => closed.unscoped("console: sql").adhoc(count));
+            const error = await refusal(() => closed.unscoped("console: sql").readSql(count));
             expect([error.code, error.fields().hatch]).toEqual(["OKM1703", "unscoped"]);
             expect(shut.sent()).toBe(before);
           } finally {
@@ -510,7 +517,7 @@ postgresTest(
           undefined,
         ]);
 
-        // dblink is refused when adhoc() is called. Typed reads are unaffected.
+        // dblink is refused when readSql() is called. Typed reads are unaffected.
         await admin.unsafe("create extension dblink");
         const db = connect(urlAs(url, n.console), {
           schema: built,
@@ -519,12 +526,12 @@ postgresTest(
         }) as any;
         try {
           const all = db.with({ principal: "u" }).unscoped("check");
-          const error = await refusal(() => all.adhoc("select 1"));
+          const error = await refusal(() => all.readSql("select 1"));
           expect([error.code, (error as { reason?: string }).reason]).toEqual([
             "OKM1712",
             "remote",
           ]);
-          // adhoc() ran the startup check itself. A typed read still answers.
+          // readSql() ran the startup check itself. A typed read still answers.
           expect(await all.docs.count()).toBe(2);
         } finally {
           await db.close();
@@ -568,7 +575,7 @@ postgresTest(
         try {
           expect(await viewer.countries.count()).toBe(0);
           expect(await viewer.tx(async (tx: any) => tx.countries.count())).toBe(0);
-          expect((await viewer.adhoc("table countries")).columns).toEqual(["id", "name"]);
+          expect((await viewer.readSql("table countries")).columns).toEqual(["id", "name"]);
           expect((await refusal(() => viewer.countries.insert({ id: 1, name: "x" }))).code).toBe(
             "OKM1711",
           );

@@ -277,6 +277,19 @@ export function hasWord(text: string, word: string): boolean {
   return false;
 }
 
+/**
+ * The first word of a statement, in lower case, after leading spaces and comments.
+ *
+ * @param text - SQL text
+ * @returns The word, or `""` when the text does not start with one
+ */
+export function firstWord(text: string): string {
+  const start = triviaEnd(text, 0);
+  let end = start;
+  while (isWordChar(text.charCodeAt(end))) end += 1;
+  return text.slice(start, end).toLowerCase();
+}
+
 /** Index after whitespace and comments. A comment becomes nothing the caller has to read. */
 function triviaEnd(text: string, index: number): number {
   let cursor = index;

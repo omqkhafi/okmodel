@@ -172,7 +172,7 @@ export function columnTenancy<const Key, const Type extends TenantKeyType>(input
       refuseTenant("OKM1701", `Table ${table} is tenant-scoped. Call for({ ${key} }).`);
     },
   };
-  // `adhoc()` reads this: a typed-in text never reaches `predicate`.
+  // `readSql()` reads this: a typed-in text never reaches `predicate`.
   Object.assign(api, { closed: unscoped.closed });
   return api as ColumnTenancy & {
     readonly key: Key extends string ? Key : string;

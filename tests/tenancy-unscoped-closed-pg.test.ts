@@ -188,7 +188,7 @@ for (const tenancy of tenancies) {
           await spy.pool.close();
         }
 
-        // A typed-in text names its own tables, so the closed one refuses `adhoc()` outright.
+        // A typed-in text names its own tables, so the closed one refuses `readSql()` outright.
         const url = new URL(database.url);
         url.username = login;
         url.password = PASSWORD;
@@ -198,7 +198,7 @@ for (const tenancy of tenancies) {
           await reader.connected;
           const before = shut.sent();
           const error = await refusal(() =>
-            reader.unscoped("console: sql").adhoc("select count(*) from accounts"),
+            reader.unscoped("console: sql").readSql("select count(*) from accounts"),
           );
           expect([error.code, error.fields().hatch]).toEqual(["OKM1703", "unscoped"]);
           expect(shut.sent()).toBe(before);
