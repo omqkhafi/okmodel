@@ -98,11 +98,13 @@ function firstCell(result: unknown): unknown {
 }
 
 async function holderName(run: LockRunner): Promise<string | undefined> {
+  // `pg_locks` lists the whole cluster, and another database holds this same key.
   const result = await run(
     `select a.application_name
      from pg_locks l
      join pg_stat_activity a on a.pid = l.pid
      where l.locktype = 'advisory'
+       and l.database = (select oid from pg_database where datname = current_database())
        and l.granted
        and l.objsubid = 1
        and l.classid = ((hashtext($1)::bigint >> 32) & 4294967295)::oid
