@@ -604,17 +604,21 @@ function adoptCatalog(objects: readonly CatalogObject[]): Catalog {
 }
 
 function rewriteSchema(
-  object: CatalogObject,
+  source: CatalogObject,
   selected: ReadonlySet<string>,
   kept: ReadonlySet<string>,
 ): CatalogObject {
+  const edges = (list: CatalogObject["dependencies"]): CatalogObject["dependencies"] =>
+    list
+      .filter((edge) => {
+        const home = schemaOf(edge.target);
+        return home === undefined || selected.has(home);
+      })
+      .map((edge) => ({ target: rewriteIdentity(edge.target, selected, kept) }));
+  const object =
+    source.uses === undefined ? source : ({ ...source, uses: edges(source.uses) } as CatalogObject);
   const identity = rewriteIdentity(object.identity, selected, kept);
-  const dependencies = object.dependencies
-    .filter((edge) => {
-      const home = schemaOf(edge.target);
-      return home === undefined || selected.has(home);
-    })
-    .map((edge) => ({ target: rewriteIdentity(edge.target, selected, kept) }));
+  const dependencies = edges(object.dependencies);
   if (object.kind === "constraint" && object.definition.references !== undefined) {
     const references = object.definition.references;
     return {

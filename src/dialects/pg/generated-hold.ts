@@ -8,7 +8,6 @@
 import { heldToken } from "../../contracts/catalog/held.js";
 import { refuseValue } from "../../contracts/option.js";
 import { filled, isSqlText } from "./sql-text.js";
-import type { ColumnHandle } from "./table.js";
 
 /** One held value and the field-to-SQL map that prints it. */
 export const heldGenerated: {
@@ -17,19 +16,13 @@ export const heldGenerated: {
 }[] = [];
 
 /**
- * Turns a generated callback into catalog text.
+ * Turns a generated expression into catalog text.
  *
- * @param build - Callback `.generated()` stored
- * @param columns - Column handles
+ * @param value - What the callback `.generated()` stored returned
  * @param names - Field name to SQL name
  * @returns SQL text, or `#` plus an index into {@link heldGenerated}
  */
-export function holdGenerated(
-  build: (columns: Readonly<Record<string, ColumnHandle>>) => unknown,
-  columns: Readonly<Record<string, ColumnHandle>>,
-  names: (field: string) => string,
-): string {
-  const value = build(columns);
+export function holdGenerated(value: unknown, names: (field: string) => string): string {
   if (typeof value === "string") {
     refuseValue(
       ".generated()",

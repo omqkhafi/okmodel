@@ -535,7 +535,7 @@ Every node carries: owner (`managed` / `external` / `ignored`), a canonical defi
 
 | Change | Behavior | Class |
 |---|---|---|
-| create | dependency order: types and tables, then functions, triggers, views | expand |
+| create | dependency order: types and tables, then functions, triggers, views. A declared function that a table calls goes before it, and a function that names a view goes after it (decision:a-plan-follows-the-links-an-author-writes-as-handles) | expand |
 | replace, compatible (function with the same signature; view appending columns) | `CREATE OR REPLACE`, flagged "behavior change" in the plan | expand |
 | replace, incompatible; change to a column a view depends on | drop dependents in reverse order, alter, recreate (planned by OKModel, never `CASCADE`) | contract |
 | drop | reverse dependency order; refused while a dependent remains | contract |

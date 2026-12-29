@@ -17,6 +17,7 @@ import { grantSlotKind, moveGrants } from "./role/grant-slot.js";
 import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
 import { declaredFunctions } from "./constraint-index.js";
 import { namesNamespace } from "./fn/call-mark.js";
+import { callsPlaced, mapPartText } from "./part-text.js";
 import { quoteIdent } from "./quote.js";
 import { qualifyDefaults, sequenceUsers } from "./sequence-home.js";
 import { isWatchFunctionName } from "./watch-path.js";
@@ -183,20 +184,23 @@ function ownerTable(object: CatalogObject, homes: ReadonlyMap<string, string>): 
 
 /** An object no moved table owns, with its edges to a moved table's objects pointed at the new schema. */
 function relocateEdgesTo(
-  object: CatalogObject,
+  source: CatalogObject,
   homes: ReadonlyMap<string, string>,
   moved: ReadonlySet<string>,
   pinned: ReadonlySet<string>,
 ): CatalogObject {
   let changed = false;
-  const dependencies = object.dependencies.map((edge) => {
+  const follow = (edge: DependencyEdge): DependencyEdge => {
     const owner = ownerTable({ identity: edge.target } as CatalogObject, homes);
     if (owner === undefined || !moved.has(owner)) return edge;
     const target = relocateIdentity(edge.target, homes, "public", pinned);
     if (target === edge.target) return edge;
     changed = true;
     return { target };
-  });
+  };
+  const dependencies = source.dependencies.map(follow);
+  const uses = source.uses?.map(follow);
+  const object = changed && uses !== undefined ? ({ ...source, uses } as CatalogObject) : source;
   const references = object.kind === "constraint" ? relocateReferences(object, homes) : undefined;
   if (
     object.kind === "constraint" &&
@@ -389,11 +393,12 @@ function tableHomes(
 }
 
 function relocateObject(
-  object: CatalogObject,
+  source: CatalogObject,
   homes: ReadonlyMap<string, string>,
   namespace: string,
   pinned: ReadonlySet<string>,
 ): CatalogObject {
+  const object = relocateUses(source, homes, namespace, pinned);
   const dependencies = relocateEdges(object.dependencies, homes, namespace, pinned);
   if (object.kind === "eventTrigger") {
     const calls = relocateCalls(object.definition.calls, namespace, pinned);
@@ -468,6 +473,22 @@ function relocateObject(
   }
   if (identity === object.identity && dependencies === object.dependencies) return object;
   return { ...object, identity, dependencies } as CatalogObject;
+}
+
+/** Moves what an object uses, and the schema its typed calls name. */
+function relocateUses(
+  object: CatalogObject,
+  homes: ReadonlyMap<string, string>,
+  namespace: string,
+  pinned: ReadonlySet<string>,
+): CatalogObject {
+  if (object.uses === undefined) return object;
+  const uses = relocateEdges(object.uses, homes, namespace, pinned);
+  if (uses === object.uses) return object;
+  const moved = { ...object, uses };
+  return moved.kind === "column" || moved.kind === "constraint" || moved.kind === "index"
+    ? mapPartText(moved, (text) => callsPlaced(text, uses))
+    : moved;
 }
 
 /**

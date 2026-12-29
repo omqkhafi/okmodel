@@ -11,6 +11,7 @@ import { heldIndex } from "../../contracts/catalog/held.js";
 import { heldGenerated } from "./generated-hold.js";
 import { printIndexText } from "./index-print.js";
 import { refuseUnlistedLanguages } from "./search-slot.js";
+import { callsPlaced } from "./part-text.js";
 import { quoteIdent } from "./quote.js";
 
 type GeneratedColumn = {
@@ -37,7 +38,7 @@ export function sealGenerated(catalog: Catalog): void {
       object.definition.nullable,
       `${object.identity.parent.name}.${object.identity.name}`,
     );
-    const expression = expand(generated.expression);
+    const expression = callsPlaced(expand(generated.expression), object.uses ?? []);
     (generated as { expression: string }).expression = expression;
     columns.push({
       table: object.identity.parent.name,

@@ -23,6 +23,8 @@ export type CompiledBody = {
   readonly atomic: boolean;
   /** Tables the callback touched. A string body leaves this empty. */
   readonly dependsOn: readonly object[];
+  /** What the body interpolated: `sql` text, handles, or statements. */
+  readonly uses: readonly unknown[];
   readonly commits: boolean;
   readonly commitInException: boolean;
 };
@@ -59,6 +61,7 @@ export function compileBody(
       sql,
       atomic: /^\s*begin\s+atomic\b/i.test(sql),
       dependsOn: [],
+      uses: [body],
       commits: control.commits,
       commitInException: control.commitInException,
     };
@@ -147,7 +150,14 @@ function compileStatements(
     return compileProcedureStatement(name, statement, tables, names);
   });
   const sql = `begin atomic\n${lines.map((line) => `  ${line};`).join("\n")}\nend`;
-  return { sql, atomic: true, dependsOn: reads, commits: false, commitInException: false };
+  return {
+    sql,
+    atomic: true,
+    dependsOn: reads,
+    uses: statements,
+    commits: false,
+    commitInException: false,
+  };
 }
 
 function compileHandle(
@@ -158,9 +168,11 @@ function compileHandle(
   args: readonly string[],
 ): CompiledBody {
   const reads: object[] = [];
+  const uses: unknown[] = [];
   const known = new Set(args);
   const handle: BodyHandle = {
     sql(strings, ...values) {
+      uses.push(...values);
       let text = strings[0] ?? "";
       for (let index = 0; index < values.length; index += 1) {
         text += interpolate(name, values[index], tables, names, known, reads);
@@ -203,6 +215,7 @@ function compileHandle(
     sql,
     atomic: /^\s*begin\s+atomic\b/i.test(sql),
     dependsOn: reads,
+    uses: [...uses, produced],
     commits: control.commits,
     commitInException: control.commitInException,
   };
@@ -235,13 +248,14 @@ function interpolate(
     return quoteIdent(names.table(value as never));
   }
   if (isColumn(value)) return quoteIdent(value.name);
+  if (isRoutine(value)) return quoteIdent(value.name);
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return String(value);
   }
   if (value === null || value === undefined) return "null";
   if (isSqlText(value)) return value.text;
   throw new OkmError("OKM1020", `${name} cannot interpolate that value.`, {
-    fix: { summary: "Interpolate a table, a column, an argument, or text." },
+    fix: { summary: "Interpolate a table, a column, a function, a view, an argument, or text." },
   });
 }
 
@@ -271,6 +285,7 @@ function queryProxy(name: string, tables: readonly object[]): unknown {
           return (input: string | SqlText) => ({
             op: "sql" as const,
             query: typeof input === "string" ? input : input.text,
+            uses: input,
           });
         }
         if (typeof key !== "string") {
@@ -355,6 +370,11 @@ function isTable(value: unknown): value is { readonly name: string; readonly col
     "name" in value &&
     typeof value.name === "string"
   );
+}
+
+/** A callable `fn()` handle. Its own `name` is the SQL name. */
+function isRoutine(value: unknown): value is { readonly name: string } {
+  return typeof value === "function" && "contribute" in value;
 }
 
 function isColumn(value: unknown): value is { readonly name: string } {

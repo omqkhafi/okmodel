@@ -28,6 +28,7 @@ import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { createsScratchSchema } from "../../dialects/pg/view/scratch.js";
 import { changesRole } from "../../dialects/pg/role/sql.js";
 import { introspectNamespaces, readHeldForeignKeys } from "../../dialects/pg/introspect.js";
+import { withLiveUses } from "./live-uses.js";
 import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
 import { batchSizeField } from "./backfill.js";
 import {
@@ -1083,7 +1084,11 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       const heldForeignKeys = await readHeldForeignKeys(runner, catalogNamespaces(sealed, schema));
       const input = {
         heldForeignKeys,
-        before: unmanagedComments(live, author, request.commentAuthority).catalog,
+        before: await withLiveUses(
+          runner,
+          unmanagedComments(live, author, request.commentAuthority).catalog,
+          [...new Set([schema, ...catalogNamespaces(live, schema)])],
+        ),
         after: author,
         renames: request.renames,
         name: pushId,

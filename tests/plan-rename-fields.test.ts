@@ -60,6 +60,7 @@ function fixture({ table, column }: Names): readonly CatalogObject[] {
     comment: `about the ${kind}`,
     provenance: { origin: "file" as const, name: "schema", source: "schema.ts:1" },
     dependencies: targets.map((target) => ({ target })),
+    uses: targets.map((target) => ({ target })),
   });
   const sql = `${column} > 0 and ${table}.${column} <> 1`;
 
@@ -426,6 +427,10 @@ function catalogOf(names: Names): Catalog {
   return { version: 1, objects: fixture(names) };
 }
 
+function edges(list: CatalogObject["dependencies"]): readonly string[] {
+  return list.map((edge) => canonicalJson(edge.target as unknown as Json)).sort();
+}
+
 /** Objects by identity, each with its edges sorted, as text a failure can be read from. */
 function comparable(objects: readonly CatalogObject[]): Record<string, unknown> {
   return Object.fromEntries(
@@ -433,9 +438,8 @@ function comparable(objects: readonly CatalogObject[]): Record<string, unknown> 
       identityKey(object.identity),
       {
         ...object,
-        dependencies: [...object.dependencies]
-          .map((edge) => canonicalJson(edge.target as unknown as Json))
-          .sort(),
+        dependencies: edges(object.dependencies),
+        uses: edges(object.uses ?? []),
       },
     ]),
   );

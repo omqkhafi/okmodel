@@ -66,7 +66,7 @@ create function "public"."answer"() returns integer language sql volatile securi
 | `parallel` | `"safe"` or `"restricted"` | none, which is unsafe | Whether a parallel worker may run it. |
 | `security` | `"invoker"` or `"definer"` | `"invoker"` | Whose privileges the body runs with. |
 | `searchPath` | string | none | The pinned `search_path`. Required for a definer. |
-| `dependsOn` | tables or `{ table, column }` | none | Objects a plpgsql body reads. |
+| `dependsOn` | tables, views, or `{ table, column }` | none | Objects the body reads. |
 | `schema` | string | `"public"` | The install schema. |
 | `grants` | role keys | none | `GRANT EXECUTE` for declared roles. |
 | `comment` | string | none | `COMMENT ON FUNCTION`, see [Comments](/docs/schema/comments#comment-on-a-function). |
@@ -209,7 +209,7 @@ create function "public"."note_total"() returns bigint language sql volatile sec
 
 ### plpgsql body
 
-`language: "plpgsql"` needs `dependsOn`, because Postgres does not record dependencies inside that body. A table is an object dependency. `{ table, column }` is a column dependency. `column` is the SQL name. With [casing](/docs/schema/names-and-casing#casing) `"snake"`, `updatedAt` is `updated_at`. Without `dependsOn` the schema is refused with [OKM1824](/docs/reference/errors#okm1824), which the second program shows.
+`language: "plpgsql"` needs `dependsOn`, because Postgres does not record dependencies inside that body. A table or a view is an object dependency. `{ table, column }` is a column dependency. `column` is the SQL name. With [casing](/docs/schema/names-and-casing#casing) `"snake"`, `updatedAt` is `updated_at`. Without `dependsOn` the schema is refused with [OKM1824](/docs/reference/errors#okm1824), which the second program shows.
 
 ```ts title="plpgsql.ts"
 import { fn, triggerType } from "okmodel/fn";
@@ -390,6 +390,59 @@ create function "public"."answer"() returns integer language sql immutable secur
 `parallel: "safe"` prints `PARALLEL SAFE`, and `parallel: "restricted"` prints `PARALLEL RESTRICTED`. With no value the function keeps the server's default, `PARALLEL UNSAFE`, and a query that calls it, directly or through a policy, does not use parallel workers. Say `safe` only for a function that writes nothing, starts no subtransaction, and reads no state that a worker does not have, such as a temporary table or a cursor. `restricted` is for one that may only run in the leader. A procedure has no parallel marking.
 
 `okm pull` writes the marking the database holds. A marking the database has and the schema does not state is information ([OKM2107](/docs/reference/errors#okm2107)), not drift, and a later change to the function replaces it without the marking. A marking the schema states and the database does not have is drift.
+
+### Call a function from a table
+
+A default, a check, a generated column, an index, or a policy may call a declared function. Write the function in the `sql` template, `` sql`${newCode}()` ``. The plan then creates the function before the table that calls it and drops it after, in a migration and in `okm push`. The program gives each note a code.
+
+```ts title="called.ts"
+import { fn } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const newCode = fn("new_code", {
+  returns: t.text(),
+  language: "sql",
+  volatility: "volatile",
+  body: sql`select md5(random()::text)`,
+});
+
+const notes = table("notes", {
+  id: t.identity(),
+  code: t.text().default(sql`${newCode}()`), // [!code focus]
+});
+
+export default schema({
+  tables: [notes],
+  functions: [newCode],
+});
+```
+
+```text title="called.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."new_code"() returns text language sql volatile security invoker as $okm$select md5(random()::text)$okm$;
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "code" text not null default new_code(),
+  "id" bigint generated always as identity not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+The same link orders a function after a table or a view its body names, `` sql`begin atomic select count(*) from ${recent}; end` ``, or lists in `dependsOn`. A name typed as text in the template, `new_code()`, is not a link, and the plan keeps the order it has without one: tables, then functions, then views.
+
+When a table and a function need each other, the plan creates the table without the default or the generated column that calls the function, then the function, then that default or column. When no order works, `okm generate` refuses the schema with [OKM1026](/docs/reference/errors#okm1026) and names both objects.
+
+`` .default(newCode()) `` is refused with [OKM1060](/docs/reference/errors#okm1060). A default is a value or `sql`, so the call goes in the template.
 
 ### Function security
 
@@ -627,6 +680,7 @@ Creating a function is step kind `create-function`, class expand, lock ACCESS EX
 
 - [OKM1824](/docs/reference/errors#okm1824): A plpgsql function with no `dependsOn` is OKM1824.
 - [OKM1020](/docs/reference/errors#okm1020): `dependsOn` names a column the table does not have, and that is OKM1020.
+- [OKM1026](/docs/reference/errors#okm1026): A function and the object that calls it need each other, and no part of the table can wait.
 - [OKM1023](/docs/reference/errors#okm1023): The same function name and the same argument types twice is OKM1023.
 - [OKM1823](/docs/reference/errors#okm1823): A security definer function with no `searchPath` is OKM1823.
 - [OKM1850](/docs/reference/errors#okm1850): Push refuses the definer's `revoke execute ... from public` as OKM1850 unless you pass `--allow-protected`.

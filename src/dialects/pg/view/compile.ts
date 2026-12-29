@@ -16,7 +16,7 @@ import { printNode } from "../expr/print.js";
 import { isOperator, operatorName, operatorValue } from "../operators.js";
 import { toOneJoinSql } from "../path-sql.js";
 import { quoteLiteral, quoteIdent } from "../quote.js";
-import type { AnyTable } from "../table.js";
+import type { AnyTable, SqlText } from "../table.js";
 import { procArgOf } from "../fn/arg.js";
 
 /** One column of the printed view. */
@@ -54,7 +54,13 @@ export type CapturedBody =
       readonly source: object;
       readonly options: Readonly<Record<string, unknown>>;
     }
-  | { readonly op: "sql"; readonly columns: readonly SqlColumnInput[]; readonly query: string };
+  | {
+      readonly op: "sql";
+      readonly columns: readonly SqlColumnInput[];
+      readonly query: string;
+      /** The fragment `query` was printed from. It names the functions the view calls. */
+      readonly uses?: SqlText;
+    };
 
 type Join = { readonly relation: string; readonly alias: string; readonly sql: string };
 

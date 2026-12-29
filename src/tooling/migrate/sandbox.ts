@@ -16,6 +16,7 @@ import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import { isConnectionLost } from "../../contracts/connection.js";
 import type { DriverConnection, ExecuteResult, WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
+import { mapPartText } from "../../dialects/pg/part-text.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { renameQualifiers } from "../../dialects/pg/qualifier.js";
 import { introspectNamespaces } from "../../dialects/pg/introspect.js";
@@ -438,7 +439,8 @@ function declaredNames(catalogs: readonly Catalog[]): Declared {
 }
 
 /**
- * The catalog with each policy's text and each trigger's `WHEN` aimed at the scratch schemas.
+ * The catalog with each policy's text, each trigger's `WHEN`, and each part of a table that calls
+ * a declared function aimed at the scratch schemas.
  *
  * A policy that calls `"oke"."f"()` is stored with that name. The replay creates the function
  * in a scratch schema, so the stored text has to name the scratch one or the server cannot
@@ -450,7 +452,7 @@ function declaredNames(catalogs: readonly Catalog[]): Declared {
  * @param source - Catalog of the migration
  * @param scratch - Scratch schema of the replay
  * @param logical - Namespace the catalog stores
- * @returns `source` when no policy or trigger names a schema
+ * @returns `source` when nothing names a schema
  */
 function retargetStoredText(
   source: Catalog,
@@ -477,6 +479,14 @@ function retargetStoredText(
       if (when === object.definition.when) return object;
       changed = true;
       return { ...object, definition: { ...object.definition, when } };
+    }
+    if (object.kind === "column" || object.kind === "constraint" || object.kind === "index") {
+      // A typed call is stored with the schema of its function, as in a policy.
+      if (object.uses === undefined) return object;
+      changed = true;
+      return mapPartText(object, (text) =>
+        retargetText(text, scratch, logical, routines, names, true),
+      );
     }
     if (object.kind !== "policy") return object;
     const { expression, check } = object.definition;

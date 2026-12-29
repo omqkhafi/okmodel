@@ -28,6 +28,7 @@ import { tableNamespaces } from "../../dialects/pg/place-catalog.js";
 import { counterName, counterSteps } from "../../dialects/pg/seq/engine.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { homeOfObject } from "../migrate/namespaces.js";
+import { hasUses } from "../migrate/use-order.js";
 
 /** The catalog schema. A table or a function may declare its own. */
 const SCHEMA = "public";
@@ -94,6 +95,7 @@ export async function dropAppliedCatalog(
 function dropSteps(source: Catalog, made: (object: CatalogObject) => boolean): readonly DropStep[] {
   const reverse = [...creationOrder(source)].reverse();
   const emitted = new Set<CatalogObject>();
+  const linked = source.objects.some(hasUses);
   // A series with a counter table is not catalog objects: the planner writes it, and drops it.
   const steps: DropStep[] = [...seriesDrops(source, made)];
   const emit = (object: CatalogObject): void => {
@@ -112,8 +114,14 @@ function dropSteps(source: Catalog, made: (object: CatalogObject) => boolean): r
       object.kind === "function" ? routineSchema(object.identity.namespace, SCHEMA) : home,
     );
     if (sql === undefined) return;
-    // A sequence a column owns has already left with its table.
-    const lenient = sql.replace(/^drop sequence /, "drop sequence if exists ");
+    // A sequence a column owns has already left with its table. A function takes the defaults,
+    // checks, indexes, and generated columns that call it along.
+    const lenient = linked
+      ? sql.replace(
+          /^((?:alter table \S+ )?drop (?:sequence|function|procedure|index|constraint|column) )/,
+          "$1if exists ",
+        )
+      : sql.replace(/^drop sequence /, "drop sequence if exists ");
     steps.push({ label, sql: CASCADE.has(object.kind) ? `${lenient} cascade` : lenient });
   };
   for (const object of reverse) if (leads(object)) emit(object);

@@ -33,6 +33,7 @@ import type {
   ViewObject,
 } from "../../../contracts/catalog/types.js";
 import { creationOrder } from "../../../contracts/catalog/document.js";
+import { usedFirst } from "../../../contracts/catalog/order.js";
 import { canonicalTypeName } from "../../type-name.js";
 import { columnType, createObjectSql } from "../ddl.js";
 import { quoteIdent, quoteLiteral } from "../quote.js";
@@ -128,23 +129,15 @@ async function reprintViews(
   try {
     await runner.query(`select set_config('search_path', $1, false)`, [path]);
     installed = await createExtensions(runner, source);
-    await createObjects(runner, source, "type", scratch);
+    await createTypes(runner, source, scratch);
     for (const object of source.objects) {
       if (object.kind !== "table") continue;
       await runner.query(stubTable(object, source, scratch));
     }
-    await createObjects(runner, source, "function", scratch);
+    await createRoutinesAndViews(runner, source, scratch);
     const declared = await declaredSpelling(runner, scratch);
     const reprinted = await reprintAtomicBodies(runner, source, scratch, declared);
     if (views.length === 0) return reprinted;
-    await createViews(
-      runner,
-      creationOrder(source).filter(
-        (object): object is ViewObject | MaterializedViewObject =>
-          object.kind === "view" || object.kind === "materializedView",
-      ),
-      scratch,
-    );
     const shapes = await runner.query(VIEW_SHAPE, [SCRATCH]);
     const deps = await runner.query(VIEW_DEPENDENCIES, [SCRATCH]);
     const edges = viewDependencyEdges(
@@ -173,8 +166,34 @@ async function reprintViews(
       );
       const query = normaliseViewQuery(declared(cellText(row.query)));
       const dependencies = edges.get(object.identity.name) ?? [];
+      const uses = object.uses === undefined ? {} : { uses: object.uses };
       if (object.kind === "view") {
-        return viewObject({
+        return {
+          ...uses,
+          ...viewObject({
+            namespace: object.identity.namespace,
+            name: object.identity.name,
+            columns,
+            query,
+            owner: object.owner,
+            provenance: object.provenance,
+            dependencies,
+            ...(object.definition.securityInvoker === true
+              ? { securityInvoker: true as const }
+              : {}),
+            ...(object.definition.securityBarrier === true
+              ? { securityBarrier: true as const }
+              : {}),
+            ...(object.definition.checkOption !== undefined
+              ? { checkOption: object.definition.checkOption }
+              : {}),
+            ...(object.comment !== undefined ? { comment: object.comment } : {}),
+          }),
+        };
+      }
+      return {
+        ...uses,
+        ...materializedViewObject({
           namespace: object.identity.namespace,
           name: object.identity.name,
           columns,
@@ -182,31 +201,20 @@ async function reprintViews(
           owner: object.owner,
           provenance: object.provenance,
           dependencies,
-          ...(object.definition.securityInvoker === true ? { securityInvoker: true as const } : {}),
-          ...(object.definition.securityBarrier === true ? { securityBarrier: true as const } : {}),
-          ...(object.definition.checkOption !== undefined
-            ? { checkOption: object.definition.checkOption }
+          ...(object.definition.refresh !== undefined
+            ? { refresh: object.definition.refresh }
+            : {}),
+          ...(object.definition.populate === "later" ? { populate: "later" as const } : {}),
+          ...(object.definition.using !== undefined ? { using: object.definition.using } : {}),
+          ...(object.definition.storage !== undefined
+            ? { storage: object.definition.storage }
+            : {}),
+          ...(object.definition.tablespace !== undefined
+            ? { tablespace: object.definition.tablespace }
             : {}),
           ...(object.comment !== undefined ? { comment: object.comment } : {}),
-        });
-      }
-      return materializedViewObject({
-        namespace: object.identity.namespace,
-        name: object.identity.name,
-        columns,
-        query,
-        owner: object.owner,
-        provenance: object.provenance,
-        dependencies,
-        ...(object.definition.refresh !== undefined ? { refresh: object.definition.refresh } : {}),
-        ...(object.definition.populate === "later" ? { populate: "later" as const } : {}),
-        ...(object.definition.using !== undefined ? { using: object.definition.using } : {}),
-        ...(object.definition.storage !== undefined ? { storage: object.definition.storage } : {}),
-        ...(object.definition.tablespace !== undefined
-          ? { tablespace: object.definition.tablespace }
-          : {}),
-        ...(object.comment !== undefined ? { comment: object.comment } : {}),
-      });
+        }),
+      };
     });
     return catalog(next);
   } finally {
@@ -322,27 +330,50 @@ async function declaredSpelling(
   return (sql) => renameQualifiers(sql, (schema) => spelled.get(schema));
 }
 
-async function createObjects(
+/** A composite's field may be another type, which has to exist first. */
+async function createTypes(
   runner: CatalogQuery,
   source: Catalog,
-  kind: "type" | "function",
   scratch: StandIns,
 ): Promise<void> {
-  // A composite's field may be another type, which has to exist first.
   for (const object of creationOrder(source)) {
-    if (object.kind !== kind) continue;
-    const schema = object.kind === "function" ? scratch.of(object.identity.namespace) : SCRATCH;
-    // A body in a dollar quote is a string to the statement, so it is aimed on its own.
-    const aimed =
-      object.kind === "function"
-        ? {
-            ...object,
-            definition: { ...object.definition, body: scratch.aim(object.definition.body) },
-          }
-        : object;
-    const statement = createObjectSql(aimed, schema, schema, typeHome([source], SCRATCH));
+    if (object.kind !== "type") continue;
+    const statement = createObjectSql(object, SCRATCH, SCRATCH, typeHome([source], SCRATCH));
     if (statement !== undefined) await runner.query(scratch.aim(statement));
   }
+}
+
+/** Functions, then views, except that a function which reads a view comes after it. */
+async function createRoutinesAndViews(
+  runner: CatalogQuery,
+  source: Catalog,
+  scratch: StandIns,
+): Promise<void> {
+  const ordered = creationOrder(source);
+  const phases = [
+    ...ordered.filter((object) => object.kind === "function"),
+    ...ordered.filter((object) => object.kind === "view" || object.kind === "materializedView"),
+  ];
+  for (const object of usedFirst(phases)) {
+    if (object.kind === "function") await createRoutine(runner, source, object, scratch);
+    else if (object.kind === "view" || object.kind === "materializedView") {
+      await createView(runner, object, scratch);
+    }
+  }
+}
+
+async function createRoutine(
+  runner: CatalogQuery,
+  source: Catalog,
+  object: FunctionObject,
+  scratch: StandIns,
+): Promise<void> {
+  const schema = scratch.of(object.identity.namespace);
+  // A body in a dollar quote is a string to the statement, so it is aimed on its own.
+  const body = scratch.aim(object.definition.body);
+  const aimed = { ...object, definition: { ...object.definition, body } };
+  const statement = createObjectSql(aimed, schema, schema, typeHome([source], SCRATCH));
+  if (statement !== undefined) await runner.query(scratch.aim(statement));
 }
 
 /**
@@ -621,28 +652,26 @@ function stripTypmods(type: string): string {
   return out;
 }
 
-async function createViews(
+// Each view follows what it reads. A failed statement aborts a transaction, so there is no retry
+// to fall back on.
+async function createView(
   runner: CatalogQuery,
-  views: readonly (ViewObject | MaterializedViewObject)[],
+  object: ViewObject | MaterializedViewObject,
   scratch: StandIns,
 ): Promise<void> {
-  // Dependency order, so a view is never created before a table, view, or materialized view it
-  // reads. A failed statement aborts a transaction, so there is no retry to fall back on.
-  for (const object of views) {
-    const query = scratch.aim(object.definition.query);
-    const sql =
-      object.kind === "materializedView"
-        ? `create materialized view ${quoteIdent(object.identity.name)} as ${query} with no data`
-        : `create view ${quoteIdent(object.identity.name)} as ${query}`;
-    try {
-      await runner.query(sql);
-    } catch (error) {
-      throw new OkmError(
-        "OKM1020",
-        `View ${object.identity.name} could not be created. ${error instanceof Error ? error.message : String(error)}`,
-        { fix: { summary: "The query has to run against the tables in this schema." } },
-      );
-    }
+  const query = scratch.aim(object.definition.query);
+  const sql =
+    object.kind === "materializedView"
+      ? `create materialized view ${quoteIdent(object.identity.name)} as ${query} with no data`
+      : `create view ${quoteIdent(object.identity.name)} as ${query}`;
+  try {
+    await runner.query(sql);
+  } catch (error) {
+    throw new OkmError(
+      "OKM1020",
+      `View ${object.identity.name} could not be created. ${error instanceof Error ? error.message : String(error)}`,
+      { fix: { summary: "The query has to run against the tables in this schema." } },
+    );
   }
 }
 

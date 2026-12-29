@@ -645,6 +645,14 @@ export type CatalogEnvelope<K extends ObjectKind, I extends ObjectIdentity, D> =
   readonly owner: Owner;
   readonly definition: D;
   readonly dependencies: readonly DependencyEdge[];
+  /**
+   * Declared functions, views, and tables the object's SQL text names, by the handle the
+   * template interpolated. A plan orders its statements by them. Absent when there are none.
+   *
+   * Unlike `dependencies` they may form a cycle, a missing target is not an error, and no hash
+   * covers them: they say when an object can be created, not what it is.
+   */
+  readonly uses?: readonly DependencyEdge[];
   readonly provenance: Provenance;
   /**
    * Comment text, verbatim.

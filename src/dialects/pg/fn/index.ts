@@ -5,6 +5,7 @@
  * records. `schema()` only asks each declared object for those records.
  */
 
+import { isAnyTable, viewIdentity } from "../links.js";
 import { beginGrantBatch, rememberGrants } from "../role/grant-slot.js";
 import { rememberRoutine } from "./registry.js";
 import { assertIdentifier } from "../../../contracts/catalog/identifier.js";
@@ -46,7 +47,7 @@ import { readEventCompiler, type EventTriggerOptions } from "../event/slot.js";
 import { closedKeys, refuseValue } from "../../../contracts/option.js";
 import { filled, isSqlText, sqlBody } from "../sql-text.js";
 import { compileBody, isStatements, statements, type CompiledBody } from "./body.js";
-import { callMark, markCall, pinNamespace, type CallArg } from "./call-mark.js";
+import { callMark, markCall, noteSources, pinNamespace, type CallArg } from "./call-mark.js";
 import { isExpr } from "../expr/brand.js";
 import type { Expr } from "../expr/index.js";
 import { printIndexText } from "../index-print.js";
@@ -130,13 +131,16 @@ type FnCaller<A extends readonly FunctionArgumentInput[], R extends RoutineType>
   ...args: CallArgs<A>
 ) => FnCall<Decoded<R>>;
 
+/** A `view()` or `materializedView()` value, as `dependsOn` takes it. */
+type AnyView = { readonly name: string; readonly "~kind": "view" | "materialized" };
+
 /**
- * A table, or one column of a table.
+ * A table, one column of a table, or a view.
  *
- * A table is an object dependency. `{ table, column }` is a column dependency.
- * `column` is the SQL name.
+ * A table or a view is an object dependency. `{ table, column }` is a column dependency.
+ * `column` is the SQL name. The function is created after what it depends on.
  */
-export type DependsOn = AnyTable | { readonly table: AnyTable; readonly column: string };
+export type DependsOn = AnyTable | AnyView | { readonly table: AnyTable; readonly column: string };
 
 /** `sql` text, or a callback `schema()` runs once. A bare string is OKM1120. */
 export type RoutineBody =
@@ -566,43 +570,45 @@ export function fn(
       missingDepends(name);
     }
     if (procedure) assertCommits(name, options, compiled);
-    const depends = [
+    const depends: DependsOn[] = [
       ...(options.dependsOn ?? []),
       ...compiled.dependsOn.filter((item): item is AnyTable => isAnyTable(item)),
     ];
     const namespace = staticNamespace(schemaName);
     const provenance: Provenance = { origin: "file", name };
+    const made = functionObject({
+      namespace,
+      name,
+      ...(bound.length > 0
+        ? {
+            arguments: bound.map((item) => ({
+              name: item.name,
+              type: item.sql,
+              ...(item.mode !== "in" ? { mode: item.mode } : {}),
+              ...(item.defaultSql !== undefined ? { default: item.defaultSql } : {}),
+            })),
+          }
+        : {}),
+      returns: returnsSql,
+      language,
+      ...(procedure || options.volatility === undefined ? {} : { volatility: options.volatility }),
+      ...(procedure || options.parallel === undefined ? {} : { parallel: options.parallel }),
+      ...(options.security !== undefined ? { security: options.security } : {}),
+      ...(options.searchPath !== undefined ? { searchPath: options.searchPath } : {}),
+      body: compiled.sql,
+      ...(compiled.atomic ? { atomic: true } : {}),
+      ...(procedure ? { routine: "procedure" as const } : {}),
+      ...(options.commits === true ? { commits: true as const } : {}),
+      ...(raises !== undefined ? { raises } : {}),
+      provenance,
+      dependencies: dependencyEdges(depends, built),
+      ...(options.comment !== undefined ? { comment: options.comment } : {}),
+    });
     return [
-      functionObject({
-        namespace,
-        name,
-        ...(bound.length > 0
-          ? {
-              arguments: bound.map((item) => ({
-                name: item.name,
-                type: item.sql,
-                ...(item.mode !== "in" ? { mode: item.mode } : {}),
-                ...(item.defaultSql !== undefined ? { default: item.defaultSql } : {}),
-              })),
-            }
-          : {}),
-        returns: returnsSql,
-        language,
-        ...(procedure || options.volatility === undefined
-          ? {}
-          : { volatility: options.volatility }),
-        ...(procedure || options.parallel === undefined ? {} : { parallel: options.parallel }),
-        ...(options.security !== undefined ? { security: options.security } : {}),
-        ...(options.searchPath !== undefined ? { searchPath: options.searchPath } : {}),
-        body: compiled.sql,
-        ...(compiled.atomic ? { atomic: true } : {}),
-        ...(procedure ? { routine: "procedure" as const } : {}),
-        ...(options.commits === true ? { commits: true as const } : {}),
-        ...(raises !== undefined ? { raises } : {}),
-        provenance,
-        dependencies: dependencyEdges(depends, built),
-        ...(options.comment !== undefined ? { comment: options.comment } : {}),
-      }),
+      noteSources(made, [
+        ...compiled.uses,
+        ...(options.arguments ?? []).map((argument) => argument.default),
+      ]),
     ];
   };
   if (procedure) {
@@ -807,10 +813,6 @@ function missingDepends(fnName: string): never {
       },
     },
   );
-}
-
-function isAnyTable(value: object): value is AnyTable {
-  return "name" in value && typeof value.name === "string" && "columns" in value;
 }
 
 async function callProcedure(
@@ -1231,7 +1233,10 @@ function dependencyEdges(
       }
       return edge;
     }
-    const parent = tableRef(item, built);
+    // The views are not staged yet. `schema()` refuses one it does not declare.
+    const view = viewIdentity(item);
+    if (view !== undefined) return view;
+    const parent = tableRef(item as AnyTable, built);
     return { kind: "table", namespace: parent.namespace, name: parent.name };
   });
 }

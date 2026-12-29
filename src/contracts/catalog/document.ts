@@ -132,7 +132,9 @@ export function renameColumn(source: Catalog, change: ColumnRename): Catalog {
   const moved = movedSequences(source, change.parent, (column) =>
     column === change.from ? { table: change.parent.name, column: change.to } : undefined,
   ).set(fromKey, toIdentity);
-  const next = source.objects.map((object) => rewriteRenamed(object, change, moved));
+  const next = source.objects.map((object) =>
+    retargetUses(rewriteRenamed(object, change, moved), moved),
+  );
   return catalog(next);
 }
 
@@ -175,7 +177,9 @@ export function renameTable(source: Catalog, change: TableRename): Catalog {
     fromKey,
     toIdentity,
   );
-  const next = source.objects.map((object) => rewriteTableName(object, change, moved));
+  const next = source.objects.map((object) =>
+    retargetUses(rewriteTableName(object, change, moved), moved, change),
+  );
   return catalog(next);
 }
 
@@ -232,7 +236,7 @@ export function catalogHash(source: Catalog): string {
   }
   const cached = serializedHash.get(source);
   if (cached !== undefined) return cached;
-  const hash = sha256(serializeCatalog(withoutSequenceOwners(source)));
+  const hash = sha256(serializeCatalog(withoutUses(withoutSequenceOwners(source))));
   serializedHash.set(source, hash);
   return hash;
 }
@@ -256,6 +260,22 @@ export function withoutSequenceOwners(source: Catalog): Catalog {
 }
 
 /**
+ * The catalog without `uses`. They order a plan and do not describe an object, so hashes leave
+ * them out: a snapshot written before they were recorded keeps its hash.
+ */
+function withoutUses(source: Catalog): Catalog {
+  if (!source.objects.some((object) => object.uses !== undefined)) return source;
+  return {
+    version: source.version,
+    objects: source.objects.map((object) => {
+      if (object.uses === undefined) return object;
+      const { uses: _uses, ...rest } = object;
+      return rest as CatalogObject;
+    }),
+  };
+}
+
+/**
  * The catalog `connect()` compares with `okm_meta` (D208).
  *
  * Roles, grants, and default privileges come from the migration config, not
@@ -264,14 +284,14 @@ export function withoutSequenceOwners(source: Catalog): Catalog {
  * `external` or `ignored` owner is planning state. The startup copy writes
  * it back to `managed`, which is what `schema()` stored. What else the config
  * changed is undone too: the reporting role on a policy, configured role names
- * in a policy or a function body, and the functions the roles config added. A
- * catalog with none of these is returned as is.
+ * in a policy or a function body, and the functions the roles config added. `uses` is left
+ * out, as it is from every hash. A catalog with none of these is returned as is.
  *
  * @param source - Catalog document
  * @returns The catalog `connect()` hashes
  */
 export function startupCatalog(source: Catalog): Catalog {
-  const model = modelCatalog(source);
+  const model = withoutUses(modelCatalog(source));
   let changed = false;
   const objects = model.objects.flatMap((object): readonly CatalogObject[] => {
     if (object.kind === "function" && object.definition.fromRoles === true) {
@@ -917,6 +937,11 @@ function retarget(
   });
 }
 
+function retargetUses(object: CatalogObject, moved: Moved, change?: TableRename): CatalogObject {
+  if (object.uses === undefined) return object;
+  return { ...object, uses: normaliseEdges(retarget(object.uses, moved, change)) };
+}
+
 function movedChild(target: ObjectIdentity, change: TableRename): ObjectIdentity {
   if (!("parent" in target)) return target;
   if (
@@ -948,6 +973,7 @@ function objectToJson(object: CatalogObject): Json {
     owner: object.owner,
     // `source` stays off the document. A line number is not part of the hash.
     provenance: { name: object.provenance.name, origin: object.provenance.origin },
+    ...(object.uses !== undefined ? { uses: dependencyJson(object.uses) } : {}),
   };
 }
 
@@ -1220,7 +1246,7 @@ function parseObject(value: unknown): CatalogObject {
   const record = requireRecord(value, "catalog object");
   rejectUnknown(
     record,
-    ["comment", "definition", "dependencies", "identity", "kind", "owner", "provenance"],
+    ["comment", "definition", "dependencies", "identity", "kind", "owner", "provenance", "uses"],
     "catalog object",
   );
   const kind = requireString(record.kind, "kind");
@@ -1239,10 +1265,12 @@ function parseObject(value: unknown): CatalogObject {
   const provenance = parseProvenance(record.provenance);
   const dependencies = parseDependencies(record.dependencies);
   const definition = requireRecord(record.definition, "definition");
-  return withParsedComment(
+  const built = withParsedComment(
     parseBuilt(kind, identity, definition, owner, provenance, dependencies),
     record.comment,
   );
+  if (record.uses === undefined) return built;
+  return { ...built, uses: normaliseEdges(parseDependencies(record.uses)) };
 }
 
 function withParsedComment(object: CatalogObject, comment: unknown): CatalogObject {

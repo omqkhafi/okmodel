@@ -19,6 +19,7 @@ import { readArray, writeArray } from "./array-literal.js";
 import { closedKeys, readTag, refuseValue } from "../../contracts/option.js";
 import { compositeMark, rangeMark, tagComposite } from "./column-mark.js";
 import type { Cond, ImmutableExpr } from "./expr/index.js";
+import { callMark } from "./fn/call-mark.js";
 import { definition, rejected } from "./misuse.js";
 import { quoteLiteral } from "./quote.js";
 import type { SeriesDraft } from "./series-counter.js";
@@ -467,6 +468,8 @@ export type ColumnState<TValue> = {
   readonly nullable: boolean;
   readonly hasDefault: boolean;
   readonly defaultSql: string | undefined;
+  /** The `sql` fragment behind `defaultSql`. It names the functions the default calls. */
+  readonly defaultFrom?: SqlText | undefined;
   readonly defaultValue: unknown;
   /**
    * Client generator. Absent from the catalog and its hash.
@@ -616,6 +619,7 @@ type OpenColumn<TValue> = {
 const DEFAULTED = {
   hasDefault: true,
   defaultSql: undefined,
+  defaultFrom: undefined,
   defaultValue: undefined,
   clientDefault: undefined,
   generated: undefined,
@@ -702,6 +706,7 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
         'Pass the generator to t.id({ default }). "none" is t.id({ supplied: true }). uuidv7 and uuidv4 come from "okmodel/ids". A database expression is .default(sql`...`).',
       );
     }
+    refuseCallDefault(value);
     const clientDefault = readClientGenerator(value);
     const tag = {}.toString.call(value);
     if (tag === "[object Date]" || tag.startsWith("[object Temporal.")) {
@@ -720,6 +725,7 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
       return rebuild<TValue, FlagTrue<TFlags, "hasDefault">>(this.state, {
         ...DEFAULTED,
         defaultSql: value.text,
+        defaultFrom: value,
       });
     }
     if (value === null && this.state.nullable === false) {
@@ -1240,6 +1246,23 @@ export function formatType(baseType: string, dims: number): string {
     return baseType;
   }
   return baseType + "[]".repeat(dims);
+}
+
+/**
+ * Refuses a declared function as a default, called or not. A default is `sql` text, and a call is
+ * a value for a query: taken as one it has no column to encode it, and the handle alone would run
+ * in the client.
+ */
+function refuseCallDefault(value: unknown): void {
+  const call = callMark(value);
+  const handle = typeof value === "function" && "contribute" in value ? value : undefined;
+  const name = call?.name ?? handle?.name;
+  if (name === undefined) return;
+  const args = (call?.args.length ?? 0) > 0 ? "..." : "";
+  definition(
+    `.default() takes a value or sql, and ${name}${call === undefined ? "" : `(${args})`} is a declared function.`,
+    `Write the call in sql: .default(sql\`\${${name}}(${args})\`).`,
+  );
 }
 
 /**
