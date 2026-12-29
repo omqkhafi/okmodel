@@ -157,6 +157,7 @@ export const AREAS: readonly Area[] = [
       "protection",
       "access*",
       "forbidden-error*",
+      "startup-role-names*",
     ],
     pages: [
       "operate/protected-targets-and-roles.mdx",

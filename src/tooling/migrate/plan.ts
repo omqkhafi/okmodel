@@ -3906,8 +3906,19 @@ function forComparison(
       return { ...object.definition, dataType: canonicalTypeName(object.definition.dataType) };
     case "view":
       return { ...object.definition, columns: canonicalColumns(object.definition.columns) };
+    case "policy": {
+      // Recorded for the startup hash. A database read back has none.
+      const { roleKeys: _roleKeys, ...definition } = object.definition;
+      return definition;
+    }
     case "function": {
-      const { raises: _raises, ownedBy: _ownedBy, ...definition } = object.definition;
+      const {
+        raises: _raises,
+        ownedBy: _ownedBy,
+        bodyKeys: _bodyKeys,
+        fromRoles: _fromRoles,
+        ...definition
+      } = object.definition;
       return {
         ...definition,
         returns: canonicalTypeName(definition.returns),
