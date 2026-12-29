@@ -9,6 +9,7 @@
 
 import { SEARCH_TOKENS, searchLanguageObject } from "../../contracts/catalog/search-language.js";
 import { catalog } from "../../contracts/catalog/build.js";
+import { createSchemaIfMissing } from "./create-schema.js";
 import { foldSeries, isSeriesFunction } from "./seq/engine.js";
 import { OkmError, catalogError } from "../../contracts/error.js";
 import { compositeType, isComposite } from "../../contracts/catalog/composite.js";
@@ -3055,7 +3056,7 @@ async function usingExtensionTypes<T>(
       if (text(rows[0] ?? {}, "reg").length > 0) continue;
       created.add(key);
       if (home.schema !== "public") {
-        await query.query(`create schema if not exists ${quoteIdent(home.schema)}`);
+        await query.query(createSchemaIfMissing(home.schema));
       }
       await query.query(
         `create extension if not exists ${quoteIdent(home.extension)} schema ${quoteIdent(home.schema)}`,

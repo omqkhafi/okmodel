@@ -21,7 +21,9 @@ import type {
 import type { DriverConnection } from "../../contracts/driver.js";
 import { roleExists } from "../../dialects/pg/role/check.js";
 import { changesRole, createdRoleName, createRoleOnce } from "../../dialects/pg/role/sql.js";
+import { runnableSql } from "../../dialects/pg/create-schema.js";
 import { ensureExtensionSchemaSql, extensionSearchPathSql } from "./extensions.js";
+import { assertSchemasCreatable } from "./schema-right.js";
 import { migrationJournalGrants } from "./managed.js";
 import { catalogsEqual } from "./equal.js";
 import { omitManagedObjects } from "./managed.js";
@@ -200,6 +202,15 @@ export async function installSnapshot(
   let began = false;
   const batch: string[] = [];
   const extensionSchemas = new Set<string>();
+  await assertSchemasCreatable(
+    connection,
+    plan.steps.flatMap((step) => (step.backfill === undefined ? [step.sql] : [])),
+    {
+      namespace: schema,
+      regrants: true,
+      ...(migrationRole !== undefined ? { migrationRole } : {}),
+    },
+  );
   const flush = async (): Promise<void> => {
     if (batch.length === 0) return;
     await connection.execute("begin");
@@ -238,8 +249,10 @@ export async function installSnapshot(
         }
         continue;
       }
-      const sql = created === undefined ? step.sql : createRoleOnce(step.sql);
-      const ensure = created === undefined ? ensureExtensionSchemaSql(sql, schema) : undefined;
+      const sql = created === undefined ? runnableSql(step.sql) : createRoleOnce(step.sql);
+      const extension =
+        created === undefined ? ensureExtensionSchemaSql(step.sql, schema) : undefined;
+      const ensure = extension === undefined ? undefined : runnableSql(extension);
       if (ensure !== undefined) {
         if (step.transactional && !statementOutsideTransaction(step.sql)) batch.push(ensure);
         else {

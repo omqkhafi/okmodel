@@ -10,6 +10,7 @@
 
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
+import { runnableSql } from "../../dialects/pg/create-schema.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { roleExists } from "../../dialects/pg/role/check.js";
 import { changesRole, createdRoleName, createRoleOnce } from "../../dialects/pg/role/sql.js";
@@ -29,6 +30,7 @@ import type { PlanStep } from "./plan.js";
 import { guardExclusion } from "./exclusion-probe.js";
 import { ensureExtensionSchemaSql, rememberExtensionSchema } from "./extensions.js";
 import { sessionFailure } from "./lost.js";
+import { assertSchemasCreatable } from "./schema-right.js";
 import { ensureSetOption } from "./set-option.js";
 import { migrationJournalGrants } from "./managed.js";
 import { postgresStepEngine } from "./pg-probe.js";
@@ -207,6 +209,14 @@ export async function runTarget(
         label,
       ),
   };
+  await assertSchemasCreatable(
+    connection,
+    run.units.flatMap((unit) => unit.steps.map((item) => item.step.sql)),
+    {
+      namespace: run.schema ?? "public",
+      ...(run.migrationRole !== undefined ? { migrationRole: run.migrationRole } : {}),
+    },
+  );
   for (let index = 0; index < run.units.length; index += 1) {
     const unit = run.units[index];
     if (unit === undefined) continue;
@@ -572,10 +582,10 @@ async function executePlanStep(
   const existed = created !== undefined && (await roleExists(connection, created));
   if (created === undefined) {
     const ensure = ensureExtensionSchemaSql(item.step.sql, run.schema ?? "public");
-    if (ensure !== undefined) await connection.execute(ensure);
+    if (ensure !== undefined) await connection.execute(runnableSql(ensure));
     assertPublicGrant(item.step.sql, run.policy.allowProtected === true, createdBefore(unit, item));
     await guardExclusion(connection, item.step.sql);
-    await connection.execute(item.step.sql);
+    await connection.execute(runnableSql(item.step.sql));
     await assertRevokeLanded(connection, item.step.sql);
     await rememberExtensionSchema(
       connection,

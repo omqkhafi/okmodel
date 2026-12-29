@@ -10,7 +10,8 @@
  */
 
 import { open } from "../../adapters/pg/postgresjs.js";
-import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
+import { createSchemaIfMissing } from "../../dialects/pg/create-schema.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { startupHash } from "../../contracts/catalog/document.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { hasError, lintMigrationDirectory, lintPlan, lintRefusal } from "./lint.js";
@@ -93,6 +94,7 @@ import {
 } from "./unpulled.js";
 import type { StoredMigration } from "./files.js";
 import { finishQuiet } from "./lost.js";
+import { assertSchemasCreatable, mayCreate, schemaNotCreatable } from "./schema-right.js";
 import type { StepBoundary } from "./step-engine.js";
 import {
   catalogQuery,
@@ -2168,20 +2170,6 @@ function catalogSchema(namespace: string | undefined): { readonly schema: string
 }
 
 /**
- * SQL that creates `schema` only when it is missing.
- *
- * `CREATE SCHEMA IF NOT EXISTS` asks for `CREATE` on the database before it
- * looks for the schema, so a migration role that holds `CREATE` on the schema
- * but not on the database fails against a schema that is already there.
- *
- * @param schema - Schema name
- * @returns One statement
- */
-export function createSchemaIfMissing(schema: string): string {
-  return `do $okm$ begin if not exists (select 1 from pg_namespace where nspname = ${quoteLiteral(schema)}) then create schema ${quoteIdent(schema)}; end if; end $okm$`;
-}
-
-/**
  * Creates a non-public schema and points this session at it.
  *
  * `okm_meta` is unqualified, so the search path is what gives each catalog
@@ -2192,6 +2180,9 @@ export async function enterCatalogSchema(
   schema: string,
 ): Promise<void> {
   if (schema === "public") return;
+  await assertSchemasCreatable(connection, [`create schema if not exists ${quoteIdent(schema)}`], {
+    namespace: schema,
+  });
   await connection.execute(createSchemaIfMissing(schema));
   await connection.execute(`set search_path to ${quoteIdent(schema)}`);
 }
@@ -2414,6 +2405,7 @@ async function createSchemaForRole(
   if (!wireTrue(found.rows[0]?.[0])) return;
   await connection.execute("reset role");
   try {
+    if (!(await mayCreate(connection))) throw await schemaNotCreatable(connection, schema, role);
     await connection.execute(
       `create schema ${quoteIdent(schema)} authorization ${quoteIdent(role)}`,
     );
