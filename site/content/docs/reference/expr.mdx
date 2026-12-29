@@ -23,6 +23,37 @@ const stamp = now();
 
 `col<T, N>(name)` names a column. `T` is its TypeScript type and `N` is `true` when it can be null. Anything else a helper takes is another expression, or a string, a finite number, a bigint, a boolean, or `null`.
 
+## Column handles
+
+In a table callback, such as `.generated((c) => ...)`, pass the handle. A helper that reads a value of the row takes it wherever it takes an expression, and a rename of the field follows, which the SQL name in `col()` does not.
+
+```ts title="handles.ts"
+import { schema, table, t } from "okmodel/pg";
+import { atTimeZone, extract, setweight } from "okmodel/expr";
+
+const events = table("events", {
+  id: t.identity(),
+  search: t.tsvector(),
+  startsAt: t.timestamptz().sqlName("starts_at"),
+  weighted: t.tsvector().generated((c) => setweight(c.search, "A")),
+  localStart: t.timestamp().generated((c) => atTimeZone(c.startsAt, "UTC")),
+  localDay: t.timestamp(),
+  year: t.integer().generated((c) => extract("year", c.localDay)),
+});
+
+export const app = schema({ tables: [events] });
+```
+
+A handle does not know the TypeScript type of its column, so the compiler cannot refuse the wrong column and Postgres judges it:
+
+- A handle counts as immutable and not null. `extract` or a `cast` to text on a `timestamptz` column compiles, and Postgres refuses the generated column or the index.
+- `extract` of a handle is a number, and `atTimeZone` of a handle is a `timestamp`, so give it a `timestamptz` column.
+- `coalesce`, `nullif`, and `caseWhen` take their type from the typed operands. Built from handles only, the result fits wherever a handle does.
+
+`col()` is for the places that have no callback, and it keeps an exact type: `col<Timestamptz>("starts_at")` makes `extract` stable.
+
+## Ranges
+
 `lower` and `upper` also accept a range. `range`, `isEmpty`, and `rangeAgg` build and fold ranges. They are on [Range types](/docs/schema/range-types).
 
 ## The helpers [feature="expr.core"]
