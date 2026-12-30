@@ -11,6 +11,7 @@ import { DriverError } from "../src/adapters/error.js";
 import { OkmError } from "../src/contracts/error.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
+import { keyStepTarget } from "../src/tooling/migrate/pg-probe.js";
 import { warningRule } from "../src/runtime/warnings/catalog.js";
 import { ruleFires } from "../src/runtime/warnings/evaluate.js";
 import { partition } from "../src/dialects/pg/partition.js";
@@ -294,4 +295,35 @@ test("a default partition is OKM2130", () => {
   expect(child.definition.partition?.children?.some((item) => item.bound.kind === "default")).toBe(
     true,
   );
+});
+
+test("a step's target is the one partition its keys are on, and another statement has none", () => {
+  const child = { schema: "public", name: "ev_1" };
+  const table = { on: "table" as const, ...child };
+  for (const sql of [
+    `alter table "public"."ev_1" add constraint "k" unique using index "k"`,
+    `alter table "public"."ev_1" drop constraint if exists "a,b", add constraint "k" foreign key ("a", "b") references "public"."u" ("a", "b") not valid;`,
+    `alter table "public"."ev_1" validate constraint "k"`,
+    `create table "public"."ev_1" (like "public"."ev" including defaults)`,
+    `alter table "public"."ev" attach partition "public"."ev_1" for values from ('1') to ('2')`,
+  ]) {
+    expect(keyStepTarget(sql)).toEqual(table);
+  }
+  expect(
+    keyStepTarget(`create unique index concurrently "k" on "public"."ev_1" (lower("code"))`),
+  ).toEqual({ ...table, index: "k" });
+  const index = { on: "index" as const, schema: "public", name: "ev_1_k" };
+  expect(keyStepTarget(`drop index concurrently "public"."ev_1_k"`)).toEqual(index);
+  expect(keyStepTarget(`alter index "public"."k" attach partition "public"."ev_1_k"`)).toEqual(
+    index,
+  );
+  for (const sql of [
+    `alter table "public"."ev_1" add constraint "k" check (a > 0), add column b integer`,
+    `alter table "public"."ev_1" rename to "old"`,
+    `drop table "public"."ev_1"`,
+    `create table "public"."ev_1" partition of "public"."ev" for values from ('1') to ('2')`,
+    `update "public"."ev_1" set a = 1`,
+  ]) {
+    expect(keyStepTarget(sql)).toBeUndefined();
+  }
 });

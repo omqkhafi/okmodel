@@ -42,6 +42,8 @@ export type ParsedCli = {
   readonly allowDataLoss: boolean;
   /** `okm push --allow-table-move`. Not read from the environment. */
   readonly allowTableMove: boolean;
+  /** `okm partitions maintain --record-dropped`. */
+  readonly recordDropped: boolean;
   readonly dryRun: boolean;
   readonly provision: boolean;
   readonly replace: readonly string[];
@@ -361,6 +363,7 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     allowBlocking: values["allow-blocking"] === true,
     allowDataLoss: values["allow-data-loss"] === true,
     allowTableMove: values["allow-table-move"] === true,
+    recordDropped: values["record-dropped"] === true,
     dryRun: values["dry-run"] === true,
     provision: values.provision === true,
     replace: stringList(values.replace),
@@ -478,6 +481,7 @@ function blank(flags: { readonly help: boolean; readonly json: boolean }): Parse
     allowBlocking: false,
     allowDataLoss: false,
     allowTableMove: false,
+    recordDropped: false,
     dryRun: false,
     provision: false,
     replace: [],

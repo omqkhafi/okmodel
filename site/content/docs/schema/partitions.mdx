@@ -757,7 +757,15 @@ A `unique`, a primary key, and a foreign key can be added or changed on a table 
 
 An `okm migrate apply` that stops resumes at the step it stopped on, and an `okm push` that stops can be run again. In both, the old key stands until the swap commits.
 
-A partition that the declaration lists and the database no longer has, because `retain` dropped it (`then: "drop"`) or someone dropped or renamed it by hand, fails `okm migrate apply` at the step that names it. With `then: "detach"` the table is still there, so a new `unique` or foreign key applies to it too. The detached table keeps what it got, so a later change to that `unique` or foreign key fails `okm migrate apply` with `already exists`.
+A migration file names every declared partition, so it is the same for every database. Where `retain` detached or dropped one of them, `okm migrate apply` does not run the steps that act on that partition alone: it records them as done, and prints one line for each partition. Where the partition is still attached, the steps run. A detached table keeps the keys it had when it left, and a later change does not reach it.
+
+```text
+target default
+applied 0002_keys
+skipped the steps on ev_2026_07: retain removed that partition
+```
+
+A partition that someone dropped or renamed by hand has no record, and `okm migrate apply` stops at the first step that names it.
 
 Changing the hash `modulus`, the key, or the key's type is a refusal. The message names the recipe. OKM does not drop the table to do it.
 
@@ -824,7 +832,19 @@ okm partitions maintain bookings --dry-run
 nothing to do
 ```
 
-`then: "detach"` is the default for `retain`. The detached table stays a normal table, and OKM keeps it on purpose: before each detach it writes a `retired:<table>` row to `okm_meta`. `okm check`, `okm push`, and `okm generate` leave a recorded table alone, `okm push` never drops it, and a second `maintain` does nothing. A standalone table with a child's name and no row is an ordinary difference (OKM1520). `then: "drop"` needs `--allow-protected`.
+`then: "detach"` is the default for `retain`. The detached table stays a normal table, and OKM keeps it on purpose: before each detach it writes a `retired:<table>` row to `okm_meta`. `okm check`, `okm push`, and `okm generate` leave a recorded table alone, `okm push` never drops it, and a second `maintain` does nothing. A standalone table with a child's name and no row is an ordinary difference (OKM1520).
+
+`then: "drop"` needs `--allow-protected`. It writes the same row before the detach, so a dropped child is not missing and is not created again. A `maintain` that stops between the detach and the drop finishes the drop on the next run. After the drop, a table you create under that name is yours, and `maintain` leaves it.
+
+#### Drops from 0.12.4 and earlier
+
+Until 0.12.4, `then: "drop"` wrote no row, so on such a database `okm check` reports the dropped partitions as missing and `okm migrate apply` stops with `relation ... does not exist`. Both messages name this command, which records them:
+
+```sh
+okm partitions maintain ev --record-dropped --allow-protected
+```
+
+It records each declared partition that is past `retain`, has no table, and has no row, then does what `maintain` always does. It cannot tell a partition `retain` dropped from one dropped by hand, so read the list with `--dry-run` first. A missing partition that is still inside `retain` is never recorded. Without the flag, `maintain` and `okm migrate apply` create the missing partitions again, empty, and the next `maintain` records and drops them.
 
 A child that `maintain` creates is the child the declared rule describes. `okm generate` reads the children the target already has and writes a migration only for the ones it lacks, so `maintain` then `generate` and `generate`, `apply`, then `maintain` both end with `check` clean. A change to `ahead` or `retain` that needs no SQL, such as lowering `ahead` or running `maintain` first, still writes a migration. It holds `-- no steps` and the new catalog, and `okm migrate apply` records it so the stored hash moves with the rule.
 

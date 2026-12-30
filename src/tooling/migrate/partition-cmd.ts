@@ -62,6 +62,7 @@ export async function partitionsCommand(
       table,
       dryRun: parsed.dryRun,
       allowProtected: parsed.allowProtected,
+      recordDropped: parsed.recordDropped,
       lockTimeoutMs: parsed.lockTimeoutMs ?? DEFAULT_LOCK_MS,
       lockWaitMs: parsed.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS,
     });
