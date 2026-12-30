@@ -11,6 +11,7 @@
  */
 
 import { isExpr, nodeOf } from "../expr/brand.js";
+import { quoteIdent } from "../quote.js";
 
 /** One argument of a call, as the printer needs it. */
 export type CallArg =
@@ -112,6 +113,33 @@ export function noteSources<T extends object>(object: T, values: readonly unknow
  */
 export function sourcesOf(object: object): readonly unknown[] {
   return (object as { readonly [SOURCES]?: readonly unknown[] })[SOURCES] ?? [];
+}
+
+/**
+ * A signed getter's call as a view and a query write it.
+ *
+ * A call in `public` is unquoted: a view in a database holds that text, and it is part of the
+ * catalog hash.
+ *
+ * @param schema - The catalog namespace
+ * @param name - Getter name, `okm_ctx_*`
+ */
+export function getterSql(schema: string, name: string): string {
+  if (schema === "public") return `(select public.${name}())`;
+  return `(select ${quoteIdent(schema)}.${quoteIdent(name)}())`;
+}
+
+/**
+ * The `typed` argument of `printNode` for a view and a query: a signed handle and a signed
+ * `tenancy.tenant` print as their getter's call. A node with no record prints as it is.
+ *
+ * @param schema - The catalog namespace
+ */
+export function getterPrinter(schema: string): (node: object) => string | undefined {
+  return (node) => {
+    const mark = callMark(node);
+    return mark === undefined ? undefined : getterSql(schema, mark.name);
+  };
 }
 
 /**
