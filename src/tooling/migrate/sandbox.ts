@@ -59,6 +59,7 @@ import {
 } from "./runner.js";
 import { withServerDetail } from "./step-failure.js";
 import { isLockTimeout } from "./lock-wait.js";
+import { withDeclaredRoutines } from "./routine-names.js";
 import { withDeclaredChildren } from "./retired.js";
 import { snapshotDifference } from "./snapshot.js";
 import { replaceSchemaName, sqlStatements } from "./sql-lex.js";
@@ -197,7 +198,7 @@ export async function replayCheckHistory(
       // SQL stores the first printer pass, and that pass is not always stable.
       const stored = retargetStoredText(migration.catalog, scratch, logical, names);
       const sealed = withoutEventTriggers(await sealAuthored(runner, stored, logical));
-      const sealedLive = await sealStoredChecks(runner, live);
+      const sealedLive = withDeclaredRoutines(await sealStoredChecks(runner, live), sealed);
       // A comment the previous snapshot did not record is unmanaged (D345).
       const previous = index === 0 ? undefined : history[index - 1]?.catalog;
       const back = planMigration({

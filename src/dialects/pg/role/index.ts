@@ -139,7 +139,8 @@ function contributeRoles(
   const exposed = indexExposure(exposure);
   const columnGrants = new Map<string, PendingColumnGrant>();
   const declared = new Set<string>();
-  const withoutApp = sequencesWithoutApp(built, roles, app.name, home, tableGrants);
+  const options = reporting === undefined ? withoutAuditReader(tableGrants, built) : tableGrants;
+  const withoutApp = sequencesWithoutApp(built, roles, app.name, home, options);
   for (const object of built) {
     if (object.owner === "ignored" || object.owner === "external") continue;
     const ref = grantRef(object);
@@ -152,7 +153,7 @@ function contributeRoles(
     }
     const namespace = ref.namespace.form === "static" ? ref.namespace.name : "public";
     namespaces.add(namespace);
-    const option = objectGrants(object, namespace, tableGrants);
+    const option = objectGrants(object, namespace, options);
     if (option !== undefined) {
       declared.add(objectKey(object));
       const expanded = expandGrants(option, ref.kind, roles, objectLabel(object));
@@ -560,6 +561,26 @@ function objectGrants(
   if (object.kind === "type") return readTypeGrant(namespace, object.identity.name);
   const slot = grantSlotKind(object);
   return slot === undefined ? undefined : readGrants(slot, namespace, named(object));
+}
+
+/**
+ * The table grants without the `reporting: "read"` that `auditDdl()` puts on its tables.
+ *
+ * The preset cannot know whether the config has a reporting role. With none there is no reader, and
+ * the empty grants keep the tables closed to the app role. A `reporting` grant the schema wrote
+ * itself still names a role that is missing.
+ */
+function withoutAuditReader(
+  tableGrants: ReadonlyMap<string, unknown> | undefined,
+  built: readonly CatalogObject[],
+): ReadonlyMap<string, unknown> {
+  const grants = new Map(tableGrants);
+  for (const object of built) {
+    if (object.kind === "table" && object.provenance.name === "auditDdl") {
+      grants.set(object.identity.name, {});
+    }
+  }
+  return grants;
 }
 
 /**

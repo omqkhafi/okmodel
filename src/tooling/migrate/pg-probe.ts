@@ -21,6 +21,7 @@ import { quoteIdent } from "../../dialects/pg/quote.js";
 import { escapeRegExp } from "./escape-regexp.js";
 import { isLockTimeout } from "./lock-wait.js";
 import { PartialCleanupError, type ProbeResult, type StepEngine } from "./step-engine.js";
+import { runAgain, type StepCommand } from "./step-failure.js";
 
 /** Whether this kind and statement have a Postgres probe. */
 type DefinitionVerdict = "match" | "differ" | "unparsed";
@@ -157,6 +158,7 @@ export function constraintDefinitionVerdict(
  * @param connection - Reserved connection, search path already set
  * @param step - Kind, statement, and an optional declared probe
  * @param run - Runs the statement after roles are in place
+ * @param command - The command a failed cleanup tells the person to run again
  * @returns The engine the resume state machine calls
  */
 export function postgresStepEngine(
@@ -168,6 +170,7 @@ export function postgresStepEngine(
     readonly probe?: string;
   },
   run: () => Promise<void>,
+  command: StepCommand = "apply",
 ): StepEngine {
   const builtin = postgresHasProbe(step.kind, step.sql);
   const declared = step.probe !== undefined && step.probe.trim().length > 0;
@@ -186,7 +189,8 @@ export function postgresStepEngine(
       if (declared && step.probe !== undefined) return probeDeclared(connection, step.probe);
       return Promise.resolve("unknown");
     },
-    cleanup: () => (builtin ? cleanupStep(connection, { ...step, kind }) : Promise.resolve()),
+    cleanup: () =>
+      builtin ? cleanupStep(connection, { ...step, kind }, command) : Promise.resolve(),
     run,
   };
 }
@@ -343,10 +347,12 @@ async function probeEnum(connection: DriverConnection, sql: string): Promise<Pro
  *
  * @param connection - Reserved connection
  * @param step - Planner kind and statement
+ * @param command - The command to run again
  */
 async function cleanupStep(
   connection: DriverConnection,
   step: { readonly kind: string; readonly sql: string },
+  command: StepCommand,
 ): Promise<void> {
   if (step.kind !== "create-index") return;
   const parsed = parseCreateIndex(step.sql);
@@ -355,19 +361,24 @@ async function cleanupStep(
     throw new PartialCleanupError(` ${message}`, UNREAD_INDEX_FIX, undefined, message);
   }
   const quoted = quoteIdent(parsed.name);
-  const repair = indexRepair(quoted, qualifiedName(parsed.schema, parsed.name));
-  if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted);
+  const repair = indexRepair(quoted, qualifiedName(parsed.schema, parsed.name), command);
+  if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted, command);
   try {
-    if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted);
+    if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted, command);
     await connection.execute(
       `drop index concurrently if exists ${qualifiedName(parsed.schema, parsed.name)}`,
     );
   } catch (error) {
     if (error instanceof PartialCleanupError) throw error;
-    if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted);
+    if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted, command);
     // A lock that is still taken is not a failed cleanup. The lock wait retries it.
     if (isLockTimeout(error)) throw error;
-    throw new PartialCleanupError(` ${repair}`, INDEX_REPAIR_FIX, error, repair);
+    throw new PartialCleanupError(
+      ` ${repair}`,
+      `Run the drop above, then ${runAgain(command)}.`,
+      error,
+      repair,
+    );
   }
 }
 
@@ -416,10 +427,11 @@ async function indexBuildInProgress(
  * One sentence, used once. It does not name `DROP INDEX`.
  *
  * @param quoted - Quoted index name
+ * @param command - The command to run again
  * @returns A cleanup error that does not name DROP INDEX
  */
-function waitForIndex(quoted: string): PartialCleanupError {
-  const message = `Index ${quoted} is being built by another session. Wait for it to finish, then apply again.`;
+function waitForIndex(quoted: string, command: StepCommand): PartialCleanupError {
+  const message = `Index ${quoted} is being built by another session. Wait for it to finish, then ${command === "push" ? runAgain(command) : "apply again"}.`;
   return new PartialCleanupError(` ${message}`, message, undefined, message);
 }
 
@@ -740,14 +752,6 @@ function qualifiedName(schema: string | undefined, name: string): string {
 }
 
 /**
- * The fix line when the INVALID index could not be dropped.
- *
- * The failure message carries the instruction, with the index name and the
- * statement. The fix points at it and does not repeat it.
- */
-const INDEX_REPAIR_FIX = "Run the drop above, then run apply again.";
-
-/**
  * The fix line when the statement does not give up its index name.
  *
  * The probe cannot read the name either, so the next apply stops at OKM1553
@@ -764,10 +768,11 @@ const UNREAD_INDEX_FIX =
  *
  * @param quoted - Quoted index name, for the first sentence
  * @param label - Quoted index, schema-qualified when the table is
+ * @param command - The command to run again
  * @returns The instruction for the failure message
  */
-function indexRepair(quoted: string, label: string): string {
-  return `Index ${quoted} is INVALID. Drop it with DROP INDEX CONCURRENTLY ${label}, then run apply again.`;
+function indexRepair(quoted: string, label: string, command: StepCommand): string {
+  return `Index ${quoted} is INVALID. Drop it with DROP INDEX CONCURRENTLY ${label}, then ${runAgain(command)}.`;
 }
 
 /**

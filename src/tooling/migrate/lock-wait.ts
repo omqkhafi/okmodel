@@ -14,6 +14,7 @@
 import type { DriverPool } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { counted } from "./plural.js";
+import type { StepCommand } from "./step-failure.js";
 
 /** `application_name` the apply connection carries. */
 export const APPLY_APPLICATION = "okm apply";
@@ -429,6 +430,7 @@ function holderLine(holder: LockHolder): string {
  * @param cause - The 55P03 the last attempt raised
  * @param outcome - What the wait left on `cause`
  * @param fix - What to tell the person to do next
+ * @param command - The command that ran the step
  * @returns A retryable error that carries the outcome
  */
 export function lockFailure(
@@ -437,6 +439,7 @@ export function lockFailure(
   cause: unknown,
   outcome: LockOutcome,
   fix: string,
+  command: StepCommand = "apply",
 ): OkmError {
   const lines = [
     `Migration ${migrationId} failed at step ${String(stepNumber)}: I could not get a lock after ${counted(outcome.attempts, "attempt")} over ${span(outcome.waitedMs)}.`,
@@ -451,7 +454,7 @@ export function lockFailure(
     outcome.ran
       ? "The statement ran, but I could not record it. okm migrate status shows where it stands."
       : outcome.left !== undefined
-        ? `Index ${outcome.left} is INVALID. The next okm migrate apply drops and rebuilds it.${outcome.earlier ? " The steps before it stay applied." : ""}`
+        ? `Index ${outcome.left} is INVALID. ${command === "push" ? "The next okm push prints the statement that drops it." : "The next okm migrate apply drops and rebuilds it."}${outcome.earlier ? " The steps before it stay applied." : ""}`
         : outcome.earlier
           ? "This step changed nothing. The steps before it stay applied."
           : "Nothing was changed.",

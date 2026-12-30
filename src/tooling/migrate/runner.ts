@@ -47,6 +47,8 @@ import {
   isDataFailure,
   isStatementTimeout,
   REPEAT_NOTE,
+  runAgain,
+  type StepCommand,
   withServerDetail,
 } from "./step-failure.js";
 import {
@@ -116,6 +118,8 @@ type RunPolicy = {
 /** One target's units, lock wait, and checkpoints. */
 type TargetRun = {
   readonly policy: RunPolicy;
+  /** The command a failed step tells the person to run again. `okm migrate apply` when absent. */
+  readonly command?: StepCommand;
   readonly units: readonly RunnableUnit[];
   /** `--lock-wait`: how long a blocked step keeps retrying. 0 is one attempt. */
   readonly lockWaitMs: number;
@@ -276,9 +280,13 @@ export async function assumeRole(
  * creates it.
  *
  * @param error - Failure from a migration statement
+ * @param command - The command to run again
  * @returns OKM1940, or `undefined` when the failure is something else
  */
-export function missingRoleError(error: unknown): OkmError | undefined {
+export function missingRoleError(
+  error: unknown,
+  command: StepCommand = "apply",
+): OkmError | undefined {
   const message = error instanceof Error ? error.message : "";
   const role = /^role "((?:[^"]|"")+)" does not exist/.exec(message)?.[1];
   if (role === undefined) return undefined;
@@ -289,7 +297,7 @@ export function missingRoleError(error: unknown): OkmError | undefined {
     {
       cause: error,
       fix: {
-        summary: `Declare ${name} in defineConfig({ roles }) and run okm roles apply --admin-env <NAME>, or create the role with CREATE ROLE. Then run apply again. ${REPEAT_NOTE}`,
+        summary: `Declare ${name} in defineConfig({ roles }) and run okm roles apply --admin-env <NAME>, or create the role with CREATE ROLE. Then ${runAgain(command)}. ${REPEAT_NOTE}`,
       },
     },
   );
@@ -472,7 +480,7 @@ async function runUnit(
     });
   } catch (error) {
     const named = await eventTriggerNote(connection, error);
-    throw failStep(unit, current, named === undefined ? error : withNote(error, named));
+    throw failStep(run, unit, current, named === undefined ? error : withNote(error, named));
   }
 }
 
@@ -528,11 +536,13 @@ async function runCommitted(
           ...(item.step.probe !== undefined ? { probe: item.step.probe } : {}),
         },
         () => executePlanStep(connection, item, run, session, unit),
+        run.command,
       ),
       {
         wait: lock.waiter(`${unit.migrationId} step ${String(item.index + 1)}`),
         ...(run.failAt !== undefined ? { failAt: run.failAt } : {}),
-        wrap: (error) => failStep(unit, item.index, error),
+        wrap: (error) => failStep(run, unit, item.index, error),
+        command: run.command ?? "apply",
       },
     );
   } finally {
@@ -821,7 +831,7 @@ async function oneBatch(
     });
   } catch (error) {
     if (error instanceof StepBoundaryStop) throw error;
-    throw failStep(unit, item.index, error);
+    throw failStep(run, unit, item.index, error);
   }
 }
 
@@ -1156,7 +1166,8 @@ function outsideTransaction(
   );
 }
 
-function failStep(unit: RunnableUnit, index: number, error: unknown): OkmError {
+function failStep(run: TargetRun, unit: RunnableUnit, index: number, error: unknown): OkmError {
+  const command = run.command ?? "apply";
   const waited = readLock(error);
   if (waited !== undefined) {
     return lockFailure(
@@ -1164,7 +1175,8 @@ function failStep(unit: RunnableUnit, index: number, error: unknown): OkmError {
       index + 1,
       error,
       waited,
-      stepFailureFix(error, "apply").summary,
+      stepFailureFix(error, command).summary,
+      command,
     );
   }
   const lost = sessionFailure(error);
@@ -1175,7 +1187,7 @@ function failStep(unit: RunnableUnit, index: number, error: unknown): OkmError {
       { kind: lost.kind, cause: error, fix: lost.fix },
     );
   }
-  const missing = missingRoleError(error);
+  const missing = missingRoleError(error, command);
   if (missing !== undefined) {
     return new OkmError(
       missing.code,
@@ -1201,17 +1213,23 @@ function failStep(unit: RunnableUnit, index: number, error: unknown): OkmError {
     `Migration ${unit.migrationId} failed at step ${String(index + 1)}: ${message}`,
     {
       cause: error,
-      fix: stepFailureFix(error, "apply"),
+      fix: stepFailureFix(error, command),
       ...(isLockTimeout(error) ? { retryable: true } : {}),
     },
   );
 }
 
+const LOCK_COMMANDS = {
+  apply: "okm migrate apply",
+  push: "okm push",
+  check: "okm migrate verify",
+} as const;
+
 /**
  * Advice for a step that failed while applying or while `migrate verify` replayed it.
  *
  * A lock timeout is a wait, so the step stays as written. Any other failure
- * still says to fix the step and run apply again.
+ * still says to fix the step and run the command again.
  *
  * @param error - The driver error, or whatever the step threw
  * @param again - Which command the person should run
@@ -1219,7 +1237,7 @@ function failStep(unit: RunnableUnit, index: number, error: unknown): OkmError {
  */
 export function stepFailureFix(
   error: unknown,
-  again: "apply" | "check",
+  again: StepCommand | "check",
 ): { readonly summary: string } {
   if (isExtensionOwner(error)) {
     return {
@@ -1228,30 +1246,31 @@ export function stepFailureFix(
     };
   }
   if (isLockTimeout(error)) {
-    const command = again === "apply" ? "okm migrate apply" : "okm migrate verify";
+    const command = LOCK_COMMANDS[again];
     const tail =
-      again === "apply"
+      again !== "check"
         ? "Steps committed earlier are not repeated, so running it again is safe. A step that rolled back with its transaction runs again."
         : "The step does not need a change, so running it again is safe.";
     return {
       summary: `I could not get a lock in time and stopped at this step. Run ${command} again when that lock is free. ${tail}`,
     };
   }
-  if (again === "apply" && isDataFailure(error)) {
+  if (again !== "check" && isDataFailure(error)) {
     return {
-      summary: `A row that is already in the table broke this statement. Repair the rows, then run apply again. ${REPEAT_NOTE}`,
+      summary: `A row that is already in the table broke this statement. Repair the rows, then ${runAgain(again)}. ${REPEAT_NOTE}`,
     };
   }
   if (isStatementTimeout(error)) {
     const tail =
-      again === "apply"
-        ? `Then run apply again. ${REPEAT_NOTE}`
+      again !== "check"
+        ? `Then ${runAgain(again)}. ${REPEAT_NOTE}`
         : "Then run okm migrate verify again.";
     return {
       summary: `The statement ran past the statement timeout. Raise --statement-timeout or timeouts.statement in defineConfig, or shorten the work by splitting it into smaller steps. ${tail}`,
     };
   }
-  return { summary: `Fix the step and run apply again. ${REPEAT_NOTE}` };
+  const rerun = runAgain(again === "push" ? "push" : "apply");
+  return { summary: `Fix the step and ${rerun}. ${REPEAT_NOTE}` };
 }
 
 function isExtensionOwner(error: unknown): boolean {
