@@ -32,10 +32,21 @@ import { lockWaiter, type LockTally } from "./lock-wait.js";
 import { refusePooler } from "./pooler.js";
 import { catalogNamespaces, tableSchema } from "./namespaces.js";
 import { asLedgerReader } from "./ledger.js";
-import { expectedChildren, readRetired, retireStatement, withChildren } from "./retired.js";
+import {
+  expectedChildren,
+  readRetired,
+  readUnrecorded,
+  retireStatement,
+  unrecordedNotes,
+  withChildren,
+  type RetiredChild,
+} from "./retired.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
 let poolerProbeModule: Promise<typeof import("./pooler-probe.js")> | undefined;
+
+/** Statements of `okm partitions maintain` that commit together. Most are one statement. */
+type StatementGroup = readonly string[];
 
 /** One child as `okm partitions` reports it. */
 export type PartitionReportChild = {
@@ -128,6 +139,9 @@ export async function ensurePartitionWindow(input: {
 /**
  * Creates the window and applies `keep`.
  *
+ * `recordDropped` first records each child that is past `keep`, that the database does not have,
+ * and that has no record, as removed. The window then leaves it out.
+ *
  * @param input - Target, table, and flags
  * @returns The statements, and whether they ran
  */
@@ -138,6 +152,7 @@ export async function maintainPartitions(input: {
   readonly table: TableObject;
   readonly dryRun: boolean;
   readonly allowProtected: boolean;
+  readonly recordDropped?: boolean;
   readonly lockTimeoutMs: number;
   readonly lockWaitMs: number;
 }): Promise<{ readonly statements: readonly string[]; readonly ran: boolean }> {
@@ -159,21 +174,39 @@ export async function maintainPartitions(input: {
     const home = tableSchema(input.catalog, input.table, input.schema);
     await assertPartitioned(sql, home, input.table);
     const namespaces = catalogNamespaces(input.catalog, input.schema);
-    const statements = [
-      ...(await missingStatements(sql, namespaces, home, input.table, input.catalog)),
+    const retired = await readRetired((text) => sql.unsafe(text), namespaces);
+    const missing = await missingChildren(sql, namespaces, home, input.table);
+    const parent = input.table.identity.name;
+    const absent = new Set(missing.map((child) => childName(parent, child.suffix)));
+    const recorded =
+      input.recordDropped === true
+        ? (
+            await readUnrecorded((text) => sql.unsafe(text), input.catalog, input.schema, retired)
+          ).filter((child) => child.parent === parent && absent.has(child.name))
+        : [];
+    const names = new Set(recorded.map((child) => child.name));
+    const groups: StatementGroup[] = [
+      ...recorded.map((child) => [retireStatement(input.schema, child)]),
+      ...attachStatements(
+        input.table,
+        input.catalog,
+        home,
+        missing.filter((child) => !names.has(childName(parent, child.suffix))),
+      ),
       ...(await keepStatements(
         sql,
         input.schema,
         home,
         input.table,
         partition,
+        retired,
         input.allowProtected,
       )),
     ];
     if (!input.dryRun) {
-      await runStatements(sql, statements, input.lockTimeoutMs, input.lockWaitMs);
+      await runStatements(sql, groups, input.lockTimeoutMs, input.lockWaitMs);
     }
-    return { statements, ran: !input.dryRun };
+    return { statements: groups.flat(), ran: !input.dryRun };
   } finally {
     if (locked) await unlockDatabase(sqlLock(sql)).catch(() => undefined);
     await sql.end({ timeout: 5 });
@@ -198,6 +231,7 @@ export async function partitionDoctorLines(
   const sql = client(url);
   try {
     const lines: string[] = [];
+    const unrecordable: string[] = [];
     const namespaces = catalogNamespaces(catalog, schema);
     for (const table of tables) {
       const home = tableSchema(catalog, table, schema);
@@ -218,6 +252,7 @@ export async function partitionDoctorLines(
             : `ahead is not satisfied (${count} missing)`;
         lines.push(`OKM2130 ${table.identity.name}: ${what}. Run okm partitions maintain.`);
       }
+      if (missing.length > 0) unrecordable.push(table.identity.name);
       const live = await liveOf(sql, home, table.identity.name);
       if (report.defaultRows > 0) {
         lines.push(
@@ -225,6 +260,14 @@ export async function partitionDoctorLines(
         );
       }
       lines.push(...(await childGrantLines(sql, home, table.identity.name, live)));
+    }
+    if (unrecordable.length > 0) {
+      const run = (text: string) => sql.unsafe(text);
+      const retired = await readRetired(run, namespaces);
+      const gone = (await readUnrecorded(run, catalog, schema, retired)).filter((child) =>
+        unrecordable.includes(child.parent),
+      );
+      lines.push(...unrecordedNotes(gone).map((note) => `OKM2130 ${note}`));
     }
     return lines;
   } finally {
@@ -238,7 +281,7 @@ export async function partitionDoctorLines(
  * `okm partitions maintain` creates children the declared rule describes. A
  * migration generated afterwards must not create them again. A declared child
  * counts as present when the table has a child with that bound, or when `keep`
- * detached it and OKM retains it.
+ * detached or dropped it and OKM recorded that.
  *
  * @param url - Target URL
  * @param schema - Concrete schema
@@ -473,8 +516,9 @@ async function createMissing(
   lockWaitMs: number,
 ): Promise<void> {
   await assertPartitioned(sql, schema, table);
-  const statements = await missingStatements(sql, namespaces, schema, table, catalog);
-  await runStatements(sql, statements, lockTimeoutMs, lockWaitMs);
+  const missing = await missingChildren(sql, namespaces, schema, table);
+  const groups = attachStatements(table, catalog, schema, missing);
+  await runStatements(sql, groups, lockTimeoutMs, lockWaitMs);
 }
 
 /**
@@ -514,35 +558,52 @@ async function missingChildren(
   return change.kind === "attach" ? change.missing : [];
 }
 
-async function missingStatements(
-  sql: Sql,
-  namespaces: readonly string[],
-  schema: string,
+function attachStatements(
   table: TableObject,
   catalog: Catalog,
-): Promise<readonly string[]> {
-  const missing = await missingChildren(sql, namespaces, schema, table);
+  schema: string,
+  missing: readonly PartitionChild[],
+): readonly StatementGroup[] {
   if (missing.length === 0) return [];
-  return liveAttachStatements(table, catalog, schema, missing).map((statement) => statement.sql);
+  return liveAttachStatements(table, catalog, schema, missing).map((statement) => [statement.sql]);
 }
 
+/**
+ * Records, detaches, and for `then: "drop"` drops each child past `keep`.
+ *
+ * The record comes first, so a run that stops at any statement leaves one of three states the
+ * next run goes on from: recorded and attached, recorded with a pending detach, or recorded as
+ * `dropping` with its table still there.
+ */
 async function keepStatements(
   sql: Sql,
   ledger: string,
   schema: string,
   table: TableObject,
   partition: TablePartition,
+  retired: readonly RetiredChild[],
   allowProtected: boolean,
-): Promise<readonly string[]> {
+): Promise<readonly StatementGroup[]> {
   const live = await liveOf(sql, schema, table.identity.name);
   const parent = qualify(schema, table.identity.name);
-  const pending = await pendingDetaches(sql, schema, table.identity.name);
-  const statements: string[] = [];
-  for (const name of pending) {
-    statements.push(`alter table ${parent} detach partition ${qualify(schema, name)} finalize`);
-  }
-  const expired = expiredSuffixes(live, partition.rule, Date.now());
-  if (expired.length === 0) return statements;
+  const pending = new Set(await pendingDetaches(sql, schema, table.identity.name));
+  const finalize = (name: string): StatementGroup => [
+    `alter table ${parent} detach partition ${qualify(schema, name)} finalize`,
+  ];
+  const suffixes = new Set(expiredSuffixes(live, partition.rule, Date.now()));
+  const expired = live.filter((child) => suffixes.has(child.suffix));
+  const leaving = new Set(expired.map((child) => child.name));
+  const groups: StatementGroup[] = [...pending].filter((name) => !leaving.has(name)).map(finalize);
+  // Detached by a run that stopped before the drop.
+  const detached = await standaloneTables(
+    sql,
+    schema,
+    retired
+      .filter((child) => child.dropping === true && child.parent === table.identity.name)
+      .map((child) => child.name),
+  );
+  const undropped = retired.filter((child) => detached.has(child.name));
+  if (expired.length === 0 && undropped.length === 0) return groups;
   const then = partition.rule?.keepThen ?? "detach";
   if (then === "drop" && !allowProtected) {
     throw new OkmError(
@@ -551,16 +612,41 @@ async function keepStatements(
       { fix: { summary: "Pass --allow-protected, or use retain.then detach." } },
     );
   }
-  for (const suffix of expired) {
-    const name = childName(table.identity.name, suffix);
-    const bound = live.find((child) => child.suffix === suffix)?.text ?? "";
-    if (then === "detach") {
-      statements.push(retireStatement(ledger, { name, parent: table.identity.name, bound }));
-    }
-    statements.push(`alter table ${parent} detach partition ${qualify(schema, name)} concurrently`);
-    if (then === "drop") statements.push(`drop table ${qualify(schema, name)}`);
+  /** The drop and the row that no longer asks for it. With `detach` now, the table is kept. */
+  const finish = ({ name, bound }: RetiredChild): StatementGroup => [
+    ...(then === "drop" ? [`drop table ${qualify(schema, name)}`] : []),
+    retireStatement(ledger, { name, parent: table.identity.name, bound }),
+  ];
+  groups.push(...undropped.map(finish));
+  for (const { name, text } of expired) {
+    const child = { name, parent: table.identity.name, bound: text };
+    groups.push([retireStatement(ledger, { ...child, dropping: then === "drop" })]);
+    groups.push(
+      pending.has(name)
+        ? finalize(name)
+        : [`alter table ${parent} detach partition ${qualify(schema, name)} concurrently`],
+    );
+    if (then === "drop") groups.push(finish(child));
   }
-  return statements;
+  return groups;
+}
+
+/** The names that are a table of the schema and a partition of nothing. */
+async function standaloneTables(
+  sql: Sql,
+  schema: string,
+  names: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (names.length === 0) return new Set();
+  const rows = await sql.unsafe<{ name: string }[]>(
+    `select c.relname as name
+     from pg_class c
+     join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = $1 and c.relkind in ('r', 'p', 'f') and not c.relispartition
+       and c.relname in (select json_array_elements_text($2::text::json))`,
+    [schema, JSON.stringify(names)],
+  );
+  return new Set(rows.map((row) => row.name));
 }
 
 async function pendingDetaches(
@@ -604,7 +690,7 @@ async function childGrantLines(
 
 async function runStatements(
   sql: Sql,
-  statements: readonly string[],
+  groups: readonly StatementGroup[],
   lockTimeoutMs: number,
   lockWaitMs: number,
 ): Promise<void> {
@@ -613,12 +699,12 @@ async function runStatements(
     { waitMs: lockWaitMs, lockTimeoutMs, earlier: () => false, tally },
     "partitions",
   );
-  for (const statement of statements) {
-    const concurrent = /\bconcurrently\b/i.test(statement);
+  for (const group of groups) {
+    const [first = ""] = group;
     await waiter.run(async () => {
-      if (concurrent) {
+      if (/ concurrently$/i.test(first)) {
         await sql.unsafe(`set lock_timeout = '${String(lockTimeoutMs)}ms'`);
-        await sql.unsafe(statement);
+        await sql.unsafe(first);
         return;
       }
       await sql.unsafe("begin");
@@ -626,7 +712,7 @@ async function runStatements(
         await sql.unsafe(`select set_config('lock_timeout', $1, true)`, [
           `${String(lockTimeoutMs)}ms`,
         ]);
-        await sql.unsafe(statement);
+        for (const statement of group) await sql.unsafe(statement);
         await sql.unsafe("commit");
       } catch (error) {
         await sql.unsafe("rollback").catch(() => undefined);

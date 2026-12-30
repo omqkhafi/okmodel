@@ -509,6 +509,74 @@ export function parseCreateIndex(sql: string): IndexShape | undefined {
   };
 }
 
+/** The table, or the index, that one statement on a partition's keys works on. */
+export type KeyStepTarget = {
+  readonly on: "table" | "index";
+  readonly schema: string | undefined;
+  readonly name: string;
+  /** The index a `create index` on that table builds. */
+  readonly index?: string;
+};
+
+/**
+ * What a statement that creates, attaches, or changes the keys of one partition works on.
+ *
+ * It reads `create index`, `drop index`, `alter index ... attach partition`, an `alter table` whose
+ * every action adds, drops, or validates a constraint, and the `create table (like ...)` and
+ * `attach partition` of a new partition. A parent of the same statement is not reported.
+ *
+ * @param sql - One statement
+ * @returns The table or index, or `undefined` for any other statement
+ */
+export function keyStepTarget(sql: string): KeyStepTarget | undefined {
+  const created = parseCreateIndex(sql);
+  if (created !== undefined) {
+    return { on: "table", schema: created.schema, name: created.table, index: created.name };
+  }
+  const dropped = parseDropIndex(sql);
+  if (dropped !== undefined) return { on: "index", ...dropped };
+  const text = sql.trim().replace(/;\s*$/, "");
+  const attached = attachedIndex(text) ?? likeTable(text);
+  if (attached !== undefined) return attached;
+  const header = alterTable(sql);
+  if (header === undefined) return undefined;
+  const partition = attachedPartition(header.rest, 0);
+  if (partition !== undefined) return { on: "table", ...partition };
+  const actions = splitCommas(header.rest);
+  if (actions.length === 0 || !actions.every((action) => CONSTRAINT_ACTION.test(action))) {
+    return undefined;
+  }
+  return { on: "table", schema: header.schema, name: header.table };
+}
+
+const CONSTRAINT_ACTION = /^(?:add|drop|validate)\s+constraint\s/i;
+
+function attachedIndex(text: string): KeyStepTarget | undefined {
+  const alterAt = keyword(text, 0, "alter");
+  const indexAt = alterAt === undefined ? undefined : keyword(text, alterAt, "index");
+  const parent = indexAt === undefined ? undefined : readQualified(text, indexAt);
+  const child = parent === undefined ? undefined : attachedPartition(text, parent.next);
+  return child === undefined ? undefined : { on: "index", ...child };
+}
+
+function likeTable(text: string): KeyStepTarget | undefined {
+  const createAt = keyword(text, 0, "create");
+  const tableAt = createAt === undefined ? undefined : keyword(text, createAt, "table");
+  const table = tableAt === undefined ? undefined : readQualified(text, tableAt);
+  if (table === undefined || !/^\s*\(\s*like\s/i.test(text.slice(table.next))) return undefined;
+  return { on: "table", schema: table.schema, name: table.name };
+}
+
+function attachedPartition(
+  text: string,
+  index: number,
+): { readonly schema: string | undefined; readonly name: string } | undefined {
+  const attachAt = keyword(text, index, "attach");
+  const partitionAt = attachAt === undefined ? undefined : keyword(text, attachAt, "partition");
+  const child = partitionAt === undefined ? undefined : readQualified(text, partitionAt);
+  return child === undefined ? undefined : { schema: child.schema, name: child.name };
+}
+
 type DropTarget = { readonly schema: string | undefined; readonly name: string };
 
 function parseDropIndex(sql: string): DropTarget | undefined {
@@ -698,9 +766,14 @@ function splitCommas(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
+  let quote: string | undefined;
   for (let index = 0; index < text.length; index += 1) {
     const char = text[index];
-    if (char === "(") depth += 1;
+    // A doubled quote closes and opens again, which leaves the state right.
+    if (quote !== undefined) {
+      if (char === quote) quote = undefined;
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === "(") depth += 1;
     else if (char === ")") depth -= 1;
     else if (char === "," && depth === 0) {
       parts.push(text.slice(start, index));

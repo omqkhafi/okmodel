@@ -58,7 +58,7 @@ import {
   searchPathWithSql,
 } from "./extensions.js";
 import { planMigration } from "./plan.js";
-import { omitRetired, readRetired } from "./retired.js";
+import { omitRetired, readRetired, readUnrecorded, unrecordedNotes } from "./retired.js";
 import { withoutUnpulled } from "./unpulled.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { driverUrl } from "./driver-url.js";
@@ -213,14 +213,21 @@ export async function assertAuthorDrift(
     const weaker = unvalidatedNotNull(live, authorOnServer);
     const statements = plan.steps.map((step) => step.sql);
     const repair = invalid.indexes.length > 0 ? invalidIndexRepair(invalid, statements) : undefined;
+    const unrecorded = unrecordedNotes(
+      (await readUnrecorded((text) => sql.unsafe(text), author, schema, retired)).filter((child) =>
+        statements.some((statement) => statement.includes(quoteIdent(child.name))),
+      ),
+    );
     const lines = [...(repair?.lines ?? []), ...calls, statements.join("\n")];
     throw new OkmError(
       "OKM1520",
       `The database differs from the schema.\n${lines.filter((line) => line.length > 0).join("\n")}${weaker}`,
       {
         fix: {
-          summary:
+          summary: [
+            ...unrecorded,
             repair?.fix ?? "Change the schema or the database so okm check reports no difference.",
+          ].join(" "),
         },
       },
     );

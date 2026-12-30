@@ -28,6 +28,7 @@ import {
 import { splitTable, unquote } from "./generated-probe.js";
 import { conversionRowsFix } from "./partition-probe.js";
 import type { PlanStep } from "./plan.js";
+import { readUnattached, wireRun } from "./retired.js";
 
 /** Sample keys read for one constraint. */
 export const KEY_LIMIT = 20;
@@ -268,12 +269,14 @@ async function run(
   found: readonly Candidate[],
 ): Promise<readonly RowViolation[]> {
   const hits: RowViolation[] = [];
+  const retired = await retiredTables(query, schema);
   for (const item of found) {
     await query("savepoint okm_rows");
     try {
       const hit = await probeOne(query, schema, item);
       await query("release savepoint okm_rows");
-      if (hit !== undefined) hits.push(hit);
+      // Apply skips the constraint on a partition `retain` detached, so its rows stop nothing.
+      if (hit !== undefined && !(hit.failing && retired.has(hit.table))) hits.push(hit);
     } catch (error) {
       await query("rollback to savepoint okm_rows");
       if (isTimeout(error)) {
@@ -285,6 +288,19 @@ async function run(
     }
   }
   return hits;
+}
+
+/** Partitions `retain` detached. None when the login cannot read `okm_meta`. */
+async function retiredTables(query: Query, schema: string): Promise<ReadonlySet<string>> {
+  await query("savepoint okm_retired");
+  try {
+    const found = await readUnattached(wireRun(query), [schema]);
+    await query("release savepoint okm_retired");
+    return new Set(found.map((child) => child.name));
+  } catch {
+    await query("rollback to savepoint okm_retired");
+    return new Set();
+  }
 }
 
 function unknown(item: Candidate, body: Body): RowViolation {

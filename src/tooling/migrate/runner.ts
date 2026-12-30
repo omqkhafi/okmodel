@@ -35,6 +35,7 @@ import { ensureSetOption } from "./set-option.js";
 import { migrationJournalGrants } from "./managed.js";
 import { postgresStepEngine } from "./pg-probe.js";
 import { assertPublicGrant, madeBefore } from "./public-grant.js";
+import type { RetiredSteps } from "./retired-steps.js";
 import {
   assertTargetPolicy,
   policySubject,
@@ -61,6 +62,7 @@ import {
 import {
   resumeCommittedStep,
   StepBoundaryStop,
+  stepId,
   stepSqlHash,
   unitMode,
   type CommittedStep,
@@ -138,6 +140,8 @@ type TargetRun = {
   readonly schema?: string;
   readonly onProgress?: (line: string) => void;
   readonly afterBatch?: (batch: BackfillBatch) => void | Promise<void>;
+  /** Steps on a partition `retain` removed here. Each is recorded as done and does not run. */
+  readonly retired?: RetiredSteps;
   /** Test failpoint. A stop leaves the committed step where a crash would. */
   readonly failAt?: StepBoundary;
   /**
@@ -156,6 +160,8 @@ type TargetRunReport = {
   readonly setRole?: string;
   /** Present when a step had to wait for a lock. */
   readonly lock?: LockTally;
+  /** Partitions `retain` removed, whose steps this run recorded without running them. */
+  readonly retired?: readonly string[];
 };
 
 /** Where the run's lock waits are counted, and what counts as already committed. */
@@ -194,6 +200,7 @@ export async function runTarget(
 ): Promise<TargetRunReport> {
   const applied: string[] = [];
   const tally: LockTally = { attempts: 0, waitedMs: 0 };
+  const retired = new Set<string>();
   let done = 0;
   const lock: LockRun = {
     tally,
@@ -226,6 +233,10 @@ export async function runTarget(
     assertUnitPolicy(run.policy, unit);
     await runUnit(connection, unit, run, session, lock);
     done += 1;
+    for (const item of unit.steps) {
+      const child = retiredChild(run, unit, item);
+      if (child !== undefined) retired.add(child);
+    }
     const next = run.units[index + 1];
     if (next === undefined || next.migrationId !== unit.migrationId) applied.push(unit.migrationId);
   }
@@ -234,7 +245,13 @@ export async function runTarget(
     applied,
     ...(session.setRole !== undefined ? { setRole: session.setRole } : {}),
     ...(tally.attempts > 0 ? { lock: tally } : {}),
+    ...(retired.size > 0 ? { retired: [...retired] } : {}),
   };
+}
+
+/** The retired partition a step acts on, or `undefined` for a step to run. */
+function retiredChild(run: TargetRun, unit: RunnableUnit, item: RunnableStep): string | undefined {
+  return run.retired?.get(stepId(unit.migrationId, item.index));
 }
 
 /**
@@ -436,6 +453,14 @@ async function runUnit(
   }
   if (unitMode(unit) === "committed") {
     if (only === undefined) return;
+    if (retiredChild(run, unit, only) !== undefined) {
+      // Also removes the marker of a run that stopped here before the partition was recorded.
+      const journal = postgresStepJournal(connection, run.schema ?? "public");
+      await lock
+        .waiter(`${unit.migrationId} step ${String(only.index + 1)}`)
+        .run(() => journal.complete(committedOf(unit, only)));
+      return;
+    }
     await runCommitted(connection, unit, only, run, session, lock);
     return;
   }
@@ -451,6 +476,7 @@ async function runUnit(
         if (run.beforeStatements !== undefined) await run.beforeStatements(connection, unit);
         for (const item of unit.steps) {
           current = item.index;
+          if (retiredChild(run, unit, item) !== undefined) continue;
           await armGuard(connection, item, run, true);
           await executePlanStep(connection, item, run, session, unit);
         }
