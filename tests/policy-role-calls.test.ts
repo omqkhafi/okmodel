@@ -40,11 +40,21 @@ async function inProject(
     write: (using: string) => Promise<Catalog>;
     okm: (...args: string[]) => Promise<void>;
     read: (suffix: string) => string;
+    /** Rewrites the newest file that ends in `suffix`. */
+    edit: (suffix: string, change: (text: string) => string) => void;
     hash: () => string;
   }) => Promise<void>,
 ): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "okm-policy-calls-"));
   const migrations = join(dir, "migrations");
+  const newest = (suffix: string): string =>
+    join(
+      migrations,
+      readdirSync(migrations)
+        .filter((entry) => entry.endsWith(suffix))
+        .sort()
+        .at(-1) ?? suffix,
+    );
   let version = 0;
   try {
     mkdirSync(migrations);
@@ -67,12 +77,12 @@ export default defineConfig({ schema: "./schema.ts", migrations: "./migrations",
         const ran = await runOkm(dir, args);
         expect(ran.status, `okm ${args.join(" ")}\n${ran.out}`).toBe(0);
       },
-      read(suffix) {
-        const file = readdirSync(migrations)
-          .filter((entry) => entry.endsWith(suffix))
-          .sort()
-          .at(-1);
-        return readFileSync(join(migrations, file ?? suffix), "utf8");
+      read: (suffix) => readFileSync(newest(suffix), "utf8"),
+      edit(suffix, change) {
+        const text = readFileSync(newest(suffix), "utf8");
+        const next = change(text);
+        expect(next).not.toBe(text);
+        writeFileSync(newest(suffix), next);
       },
       hash: () => readFileSync(join(dir, ".okm/catalog.hash"), "utf8").trim(),
     });
@@ -103,5 +113,17 @@ test("a policy that starts to call a function is changed after the function is c
     const changed = text.search(/^(?:alter|create) policy/m);
     expect(made).toBeGreaterThanOrEqual(0);
     expect(changed).toBeGreaterThan(made);
+  });
+});
+
+test("a snapshot that lost the calls gets one migration with no SQL", async () => {
+  await inProject(async ({ write, okm, read, edit }) => {
+    await write(CALLS);
+    await okm("generate", "init");
+    edit(".catalog.json", (text) => text.replace(/"calls":\[\{.*?\}\],/s, ""));
+    expect(read(".catalog.json")).not.toContain('"calls"');
+    await okm("generate", "repair");
+    expect(read(".catalog.json")).toContain('"calls":[{');
+    expect(read(".sql")).not.toMatch(/^(?:alter|create|drop) /m);
   });
 });
