@@ -7,6 +7,7 @@
  * declaration is relocatable.
  */
 
+import { decodeUnicodeNames } from "../../dialects/sql-scan.js";
 import { OkmError } from "../../contracts/error.js";
 import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import {
@@ -343,7 +344,8 @@ function unquoted(quoted: string | undefined, bare: string | undefined): string 
  * @param sql - One statement
  * @returns The statement, or `undefined` when it is not about an extension
  */
-export function extensionStatement(sql: string): ExtensionStatement | undefined {
+export function extensionStatement(source: string): ExtensionStatement | undefined {
+  const sql = decodeUnicodeNames(source);
   const created = CREATE_EXTENSION.exec(sql);
   if (created !== null) {
     const clause = SCHEMA_CLAUSE.exec(sql);

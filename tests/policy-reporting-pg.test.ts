@@ -343,3 +343,102 @@ postgresTest(
   },
   300_000,
 );
+
+type Lookup = {
+  /** The `grants` of `other`. */
+  readonly grants: string;
+  readonly to?: string;
+  /** Reads `other` in a function with this security in place of in the policy. */
+  readonly through?: "definer" | "invoker";
+};
+
+/** `notes` shows a row when `other` holds its key. */
+function lookupSchema({ grants, to = "", through }: Lookup): string {
+  const body = "select exists (select 1 from other o where o.k = x)";
+  const found =
+    through === undefined
+      ? "exists (select 1 from other o where o.k = a)"
+      : '"public"."has_key"(a)';
+  const declared =
+    through === undefined
+      ? ""
+      : `const hasKey = fn("has_key", { arguments: [{ name: "x", type: t.integer() }], returns: t.boolean(), language: "sql", volatility: "stable", grants: { app: ["execute"], reporting: ["execute"] }, security: "${through}", ${through === "definer" ? 'searchPath: "public", ' : ""}body: sql\`${body}\` });`;
+  return `import { schema, table, t, sql } from ${source("dialects/pg/index.ts")};
+import { fn } from ${source("dialects/pg/fn/index.ts")};
+import ${source("dialects/pg/policy.ts")};
+${declared}
+export default schema({
+  ${through === undefined ? "" : "functions: [hasKey],"}
+  tables: [
+    table("other", { id: t.integer().primaryKey(), k: t.integer() }, { grants: ${grants} }),
+    table("notes", { id: t.integer().primaryKey(), a: t.integer() }, { policies: () => ({ seen: { for: "select", ${to}using: sql\`${found}\` } }) }),
+  ],
+});
+`;
+}
+
+/** `okm check` on a fresh database, and a read of `notes` by the reporting role. */
+async function lookup(project: Project, text: string): Promise<{ check: string; read: string }> {
+  const { dir, roles, spare } = project;
+  const url = await spare();
+  writeFileSync(join(dir, "schema.ts"), text);
+  writeConfig(dir, as(url, roles.mig), roles);
+  await okm(dir, ["push"]);
+  const check = await okm(dir, ["check"]);
+  const admin = openPostgres(url);
+  try {
+    await admin.unsafe("insert into other (id, k) values (1, 7)");
+    await admin.unsafe("insert into notes (id, a) values (1, 7), (2, 8)");
+  } finally {
+    await admin.end({ timeout: 5 });
+  }
+  const reader = openPostgres(as(url, roles.report));
+  try {
+    const rows = await reader.unsafe("select id from notes");
+    return { check, read: rows.map((row) => String(row.id)).join() };
+  } catch (error) {
+    return { check, read: (error as Error).message };
+  } finally {
+    await reader.end({ timeout: 5 });
+  }
+}
+
+postgresTest(
+  gate,
+  "a policy that reads what the reporting role cannot warns, and names the grant",
+  async () => {
+    await withProject(async (project) => {
+      const writes = (reporting: string): string => `{ app: "write"${reporting} }`;
+      const column = writes(', reporting: { select: ["id"] }');
+      const covered = writes(', reporting: { select: ["id", "k"] }');
+      const denied = "permission denied for table other";
+
+      const missingColumn = await lookup(project, lookupSchema({ grants: column }));
+      expect(missingColumn.read).toBe(denied);
+      expect(missingColumn.check).toContain("OKM2136");
+      expect(missingColumn.check).toContain("notes.seen");
+      expect(missingColumn.check).toContain("reads other.k");
+      expect(missingColumn.check).toContain('reporting: { select: ["id", "k"] }');
+
+      const missingTable = await lookup(project, lookupSchema({ grants: writes("") }));
+      expect(missingTable.read).toBe(denied);
+      expect(missingTable.check).toContain("OKM2136");
+      expect(missingTable.check).toContain('grants: { reporting: { select: ["k"] } }');
+
+      const invoker = await lookup(project, lookupSchema({ grants: column, through: "invoker" }));
+      expect(invoker.read).toBe(denied);
+      expect(invoker.check).toContain("reads other.k");
+
+      for (const clean of [{ grants: covered }, { grants: column, through: "definer" as const }]) {
+        const got = await lookup(project, lookupSchema(clean));
+        expect(got.read).toBe("1");
+        expect(got.check).not.toContain("OKM2136");
+      }
+      // The policy names another role, so the reporting role does not run it.
+      const named = await lookup(project, lookupSchema({ grants: column, to: 'to: "app", ' }));
+      expect(named.read).toBe("");
+      expect(named.check).not.toContain("OKM2136");
+    });
+  },
+  300_000,
+);

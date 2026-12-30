@@ -13,7 +13,8 @@ import { quoteLiteral } from "../../dialects/pg/quote.js";
 import { strictestClass } from "./classify.js";
 import { readOnlyTarget } from "./data-probe.js";
 import type { StoredMigration } from "./files.js";
-import { asLedgerReader, ledgerExists, ledgerTables } from "./ledger.js";
+import { asMigrationRole } from "./as-role.js";
+import { ledgerExists, ledgerTables } from "./ledger.js";
 import { parseCreateIndex, parseDropIndex } from "./pg-probe.js";
 import type { MigrationPlan } from "./plan.js";
 
@@ -59,7 +60,7 @@ export async function withLeftoverDrops(
   if (drops.length === 0) return plan;
   const { history } = ledgerTables(schema);
   const left = await readOnlyTarget(url, schema, [], (query) =>
-    asLedgerReader(query, target.role, async () => {
+    asMigrationRole(query, target.role, async () => {
       await query("savepoint okm_leftover");
       try {
         const [present] = await query(`select ${ledgerExists(history)}`);

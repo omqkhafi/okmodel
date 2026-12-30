@@ -159,7 +159,12 @@ async function checkOpened(
     );
   }
   assertSnapshots(cwd, opened.config, opened.built.catalog);
-  await assertLiveExternal(target.url, opened.built.catalog, loadSnapshots(cwd, opened.config));
+  await assertLiveExternal(
+    target.url,
+    opened.built.catalog,
+    loadSnapshots(cwd, opened.config),
+    opened.config.roles?.migration.name,
+  );
   const history = readHistory(directory);
   const sibling = await siblings();
   const previous = previousFailures(history);

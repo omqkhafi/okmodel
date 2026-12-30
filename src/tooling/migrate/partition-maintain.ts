@@ -36,7 +36,7 @@ import { driverUrl } from "./driver-url.js";
 import { lockWaiter, type LockTally } from "./lock-wait.js";
 import { refusePooler } from "./pooler.js";
 import { catalogNamespaces, tableSchema } from "./namespaces.js";
-import { asLedgerReader } from "./ledger.js";
+import { asMigrationRole } from "./as-role.js";
 import {
   expectedChildren,
   readRetired,
@@ -121,7 +121,7 @@ export async function ensurePartitionWindow(input: {
   const sql = client(input.url);
   try {
     for (const table of tables) {
-      await asLedgerReader(
+      await asMigrationRole(
         (text) => sql.unsafe(text),
         input.migrationRole,
         () =>
@@ -136,7 +136,7 @@ export async function ensurePartitionWindow(input: {
           ),
       );
     }
-    await asLedgerReader(
+    await asMigrationRole(
       (text) => sql.unsafe(text),
       input.migrationRole,
       () => finishIndexes(sql, input),
@@ -262,11 +262,14 @@ export async function partitionDoctorLines(
   url: string,
   catalog: Catalog,
   schema: string,
+  role?: string,
 ): Promise<readonly string[]> {
   const tables = managedTables(catalog);
   if (tables.length === 0) return [];
   const sql = client(url);
-  try {
+  const run = (text: string) => sql.unsafe(text);
+  // `retired:` rows are read from `okm_meta`, which the migration role owns.
+  const read = async (): Promise<readonly string[]> => {
     const lines: string[] = [];
     const unrecordable: string[] = [];
     const namespaces = catalogNamespaces(catalog, schema);
@@ -299,7 +302,6 @@ export async function partitionDoctorLines(
       lines.push(...(await childGrantLines(sql, home, table.identity.name, live)));
     }
     if (unrecordable.length > 0) {
-      const run = (text: string) => sql.unsafe(text);
       const retired = await readRetired(run, namespaces);
       const gone = (await readUnrecorded(run, catalog, schema, retired)).filter((child) =>
         unrecordable.includes(child.parent),
@@ -307,6 +309,9 @@ export async function partitionDoctorLines(
       lines.push(...unrecordedNotes(gone).map((note) => `OKM2130 ${note}`));
     }
     return lines;
+  };
+  try {
+    return await asMigrationRole(run, role, read);
   } finally {
     await sql.end({ timeout: 5 });
   }
@@ -331,12 +336,17 @@ export async function adoptExistingChildren(
   schema: string,
   before: Catalog,
   after: Catalog,
+  role?: string,
 ): Promise<Catalog> {
   const tables = managedTables(after);
   if (tables.length === 0) return before;
   const sql = client(url);
   try {
-    const retired = await readRetired((text) => sql.unsafe(text), catalogNamespaces(after, schema));
+    const retired = await asMigrationRole(
+      (text) => sql.unsafe(text),
+      role,
+      () => readRetired((text) => sql.unsafe(text), catalogNamespaces(after, schema)),
+    );
     const adopted = new Map<string, readonly PartitionChild[]>();
     for (const table of tables) {
       const key = identityKey(table.identity);

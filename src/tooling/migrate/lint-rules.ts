@@ -22,9 +22,11 @@ import { volatileDefault } from "./safe.js";
 import { statementOutsideTransaction } from "./runner.js";
 import { sqlStatements, transactionControl } from "./sql-lex.js";
 import { dropsColumn } from "../../dialects/ddl.js";
+import { policyCreatePlan } from "../../dialects/pg/ddl.js";
 import {
   foldSqlWords,
   literalEnd,
+  decodeUnicodeNames,
   qualifiedNameAt,
   readAlterTableHead,
   relationAt,
@@ -105,11 +107,13 @@ export const STEP_RULES: readonly StepRule[] = [
   rule("OKM1511", "destructive", "error", "Dropping a table destroys its rows.", (input) =>
     hit(matches(input.step, "drop-table", /^drop table\b/), "drops a table"),
   ),
-  rule("OKM1512", "destructive", "error", "Dropping a column destroys its values.", (input) =>
-    hit(
-      dropsColumn(input.step.sql, input.step.kind) || input.step.kind === "drop-column",
-      "drops a column",
-    ),
+  rule(
+    "OKM1512",
+    "destructive",
+    "error",
+    "Dropping a column destroys its values.",
+    (input) => (generatedComesBack(input) ? [] : dropsAColumn(input)),
+    generatedComesBack,
   ),
   rule(
     "OKM1513",
@@ -307,8 +311,8 @@ export const STEP_RULES: readonly StepRule[] = [
     "destructive",
     "error",
     "Disabling row-level security, dropping a policy, creating or altering one that is not the emitted tenant predicate, granting BYPASSRLS, or changing the owner of a tenant table removes the rlsTenancy backstop.",
-    (input) => (leavesWithTable(input) ? [] : weakensRls(input)),
-    leavesWithTable,
+    (input) => (leavesWithTable(input) || policyComesBack(input) ? [] : weakensRls(input)),
+    (input) => leavesWithTable(input) || policyComesBack(input),
   ),
   rule(
     "OKM1551",
@@ -580,7 +584,7 @@ function cachedSql(sql: string, mask: boolean): string {
   if (cached !== undefined) return cached;
   // A leading `--` line is a note for the reader, not part of the statement.
   const stripped = sql.replace(/^(?:\s*--[^\n]*(?:\n|$))+/, "");
-  const out = foldSqlWords(stripped, mask ? { mask: true } : undefined)
+  const out = foldSqlWords(decodeUnicodeNames(stripped), mask ? { mask: true } : undefined)
     .trim()
     .replace(/\s+/g, " ");
   // A rule reads the same earlier steps again for every later step.
@@ -609,6 +613,128 @@ function leavesWithTable(input: StepInput): boolean {
     const drop = /^drop table\s+(?:if exists\s+)?/.exec(next);
     return drop !== null && relationAt(next, drop[0].length)?.text === table;
   });
+}
+
+function dropsAColumn(input: StepInput): readonly string[] {
+  return hit(
+    dropsColumn(input.step.sql, input.step.kind) || input.step.kind === "drop-column",
+    "drops a column",
+  );
+}
+
+/**
+ * Whether a step drops or creates a policy that is away for one transaction and comes back the
+ * same: the same command, kind, roles, and predicate, in the catalog and in the statement.
+ */
+function policyComesBack(input: StepInput): boolean {
+  const text = normalizedSql(input.step.sql);
+  const creates = /^create policy\b/.test(text);
+  if (!creates && !/^drop policy\b/.test(text)) return false;
+  const statement = policyNamed(text);
+  if (statement === undefined) return false;
+  const { name, table } = statement;
+  const was = samePolicy(input.before, table, name);
+  const next = samePolicy(input.after, table, name);
+  if (was === undefined || next === undefined || was.text !== next.text) return false;
+  // The create has to be the one that writes the stored policy, not a hand-edited one.
+  const writes = (sql: string): boolean => {
+    const written = normalizedSql(sql);
+    const relation = policyNamed(written)?.relation;
+    if (relation === undefined) return false;
+    const schema = relation.slice(0, relation.lastIndexOf(".")).replaceAll('"', "");
+    return policyCreatePlan(next.policy, schema || "public").some(
+      (step) => normalizedSql(step.sql) === written,
+    );
+  };
+  if (creates && !writes(input.step.sql)) return false;
+  const others = creates ? input.earlier.toReversed() : input.later;
+  for (const other of others) {
+    if (!sharesTransaction(other)) return false;
+    const sql = normalizedSql(other.sql);
+    if (!(creates ? /^drop policy\b/ : /^create policy\b/).test(sql)) continue;
+    const named = policyNamed(sql);
+    if (named?.name === name && named.table === table) return creates || writes(other.sql);
+  }
+  return false;
+}
+
+/** The policy a `create policy` or `drop policy` names, and its table. */
+function policyNamed(
+  text: string,
+): { readonly name: string; readonly table: string; readonly relation: string } | undefined {
+  const header = /^(?:create|drop) policy\s+(?:if exists\s+)?/.exec(text);
+  const policy = header === null ? undefined : qualifiedNameAt(text, header[0].length);
+  const on = policy === undefined ? null : /^\s*on\s+/.exec(text.slice(policy.end));
+  if (policy === undefined || on === null) return undefined;
+  const relation = relationAt(text, policy.end + on[0].length)?.text;
+  const table = lastName(relation);
+  const name = lastName(policy.text);
+  if (relation === undefined || table === undefined || name === undefined) return undefined;
+  return { name, table, relation };
+}
+
+/** One policy of a catalog, when exactly one has the name, with what decides the rows it passes. */
+function samePolicy(
+  catalog: Catalog,
+  table: string,
+  name: string,
+): { readonly policy: PolicyObject; readonly text: string } | undefined {
+  const found = catalog.objects.filter(
+    (object): object is PolicyObject =>
+      object.kind === "policy" &&
+      object.identity.parent.name === table &&
+      object.identity.name === name,
+  );
+  const [policy] = found;
+  if (found.length !== 1 || policy === undefined) return undefined;
+  const { command, restrictive, checkOnly, roles, expression, check } = policy.definition;
+  return {
+    policy,
+    text: JSON.stringify([command, restrictive === true, checkOnly, roles, expression, check]),
+  };
+}
+
+/** Whether apply runs a step in the same transaction as the step beside it. */
+function sharesTransaction(step: PlanStep): boolean {
+  return (
+    step.transactional && step.backfill === undefined && !statementOutsideTransaction(step.sql)
+  );
+}
+
+/**
+ * Whether a step drops a stored generated column that a later step of the same transaction adds
+ * again. The server computes its values from the row, so none is lost.
+ */
+function generatedComesBack(input: StepInput): boolean {
+  const column = droppedColumn(input.step.sql);
+  if (column === undefined) return false;
+  const generated = (catalog: Catalog): boolean =>
+    catalog.objects.some(
+      (object) =>
+        object.kind === "column" &&
+        object.identity.parent.name === column.table &&
+        object.identity.name === column.name &&
+        object.definition.generated?.stored === true,
+    );
+  if (!generated(input.before) || !generated(input.after)) return false;
+  for (const later of input.later) {
+    if (!sharesTransaction(later)) return false;
+    const added = addColumn(normalizedSql(later.sql));
+    if (added === undefined || lastName(added.table) !== column.table) continue;
+    if (lastName(added.column) === column.name) {
+      return /^.*\bgenerated always as \(.*\) stored\b/.test(added.tail);
+    }
+  }
+  return false;
+}
+
+function droppedColumn(sql: string): { readonly table: string; readonly name: string } | undefined {
+  const found = /^alter table\s+(.+?)\s+drop column\s+("(?:[^"]|"")+"|[\w$]+)\s*;?$/.exec(
+    normalizedSql(sql),
+  );
+  const table = lastName(found?.[1]);
+  const name = lastName(found?.[2]);
+  return table === undefined || name === undefined ? undefined : { table, name };
 }
 
 function weakensRls(input: StepInput): readonly string[] {

@@ -9,6 +9,7 @@
  * which are what the database was told (decision:the-snapshot-records-which-column-owns-a-sequence).
  */
 
+import { decodeUnicodeNames } from "../../dialects/sql-scan.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
 import type { Catalog, ColumnObject, SequenceObject } from "../../contracts/catalog/types.js";
 import { sequenceUsers } from "../../dialects/pg/sequence-home.js";
@@ -192,7 +193,7 @@ export function replayOwners(owners: Owners, steps: readonly { readonly sql: str
     for (const [name, owner] of owners) if (from(owner)) owners.set(name, to(owner));
   };
   for (const step of steps) {
-    const sql = step.sql.trim();
+    const sql = decodeUnicodeNames(step.sql).trim();
     const owned = OWNED.exec(sql);
     if (owned !== null) {
       const name = unquoted(owned[2]);

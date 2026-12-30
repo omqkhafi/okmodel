@@ -516,7 +516,7 @@ A policy with no `to` applies to `app`. When it covers `SELECT` (`for: "select"`
 | no `to`, `for` `insert`, `update`, or `delete` | `to "app"` | `to "app"` |
 | `to: "app"` | `to "app"` | `to "app"`, and `okm check` warns (OKM2135) if it covers `SELECT` |
 
-A `SELECT` policy that reaches `app` and not the reporting role makes the two clients read different rows: the reporting role reads more under a restrictive policy and fewer under a permissive one. A subquery in a policy that now applies to the reporting role needs that role to hold `SELECT` on the tables it reads, so keep them in its `grants`.
+A `SELECT` policy that reaches `app` and not the reporting role makes the two clients read different rows: the reporting role reads more under a restrictive policy and fewer under a permissive one. A subquery in a policy that now applies to the reporting role needs that role to hold `SELECT` on the tables it reads, so keep them in its `grants`. `okm check` warns (OKM2136) when it does not.
 
 A project that already declares `roles.reporting` gets one `alter policy` step per affected policy in its next migration. The policy is never dropped. `connect()` does not know the roles config, so the catalog hash it compares does not change.
 

@@ -27,11 +27,13 @@ import { scratchTypes } from "./scratch-types.js";
  *
  * @param source - Catalog whose generated columns are checked
  * @param url - Provisioned database. Omitted uses the in-memory scratch database
+ * @param role - Migration role, which creates on `url` when the login cannot
  * @returns The expressions that were not checked, with the command that checks them
  */
 export async function assertGeneratedImmutable(
   source: Catalog,
   url?: string,
+  role?: string,
 ): Promise<readonly Unverified[]> {
   sealGenerated(source);
   const tables: ScratchTable[] = [];
@@ -88,7 +90,7 @@ export async function assertGeneratedImmutable(
       return `create table ${quoteIdent(`okm_g_${String(index)}`)} (${columns.join(", ")})`;
     }),
   ];
-  const verdict = await checkScratchOn(standInStatements(source, statements), url);
+  const verdict = await checkScratchOn(standInStatements(source, statements), url, role);
   if (!verdict.ok) {
     const noExtension =
       /^create extension\b/i.test(verdict.statement) &&

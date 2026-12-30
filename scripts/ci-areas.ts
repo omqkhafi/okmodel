@@ -142,7 +142,7 @@ export const AREAS: readonly Area[] = [
       "src/dialects/pg/role/**",
       dialect("policy,policy-compile,policy-slot,forbidden"),
       migrate(
-        "roles-cli,roles-cmd,roles-schema,policy,policy-plan,policy-rules,protect,protected-store,access-cmd,purpose-url,set-option,sandbox,public-grant",
+        "roles-cli,roles-cmd,roles-schema,policy,policy-plan,policy-rules,protect,protected-store,access-cmd,purpose-url,set-option,sandbox,public-grant,as-role,policy-reads",
       ),
     ],
     tests: [
@@ -172,7 +172,7 @@ export const AREAS: readonly Area[] = [
     name: "planner",
     owns: [
       migrate(
-        "plan,authored-text,routine-names,stable,plan-json,composite-plan,range-plan,key-swap,generated-swap,generated-rebuild,generated-check,generated-probe,classify,acted-class,safe,adopt-step,equal,snapshot,schema-facts,schema-rules,sql-template,sql-lex,values,expr-sql,data-check,data-probe,data-splice,data-questions,data-loss,row-violations,type-order,sequence-owners,optional-read,plural,escape-regexp,text,fingerprint,allows,confirm-allow,procedure-rules,event-check,use-order,live-uses,scratch-functions,names-identifier,requirements,server-requirements,weight,weight-rate",
+        "plan,authored-text,routine-names,stable,plan-json,composite-plan,range-plan,key-swap,generated-swap,generated-rebuild,column-readers,generated-check,generated-probe,classify,acted-class,safe,adopt-step,equal,snapshot,schema-facts,schema-rules,sql-template,sql-lex,values,expr-sql,data-check,data-probe,data-splice,data-questions,data-loss,row-violations,type-order,sequence-owners,optional-read,plural,escape-regexp,text,fingerprint,allows,confirm-allow,procedure-rules,event-check,use-order,live-uses,scratch-functions,names-identifier,requirements,server-requirements,weight,weight-rate",
       ),
       "src/dialects/{ddl,ddl-step,step-class,sql-scan,extension-type,type-name}.ts",
       dialect(

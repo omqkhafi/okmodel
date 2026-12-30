@@ -143,7 +143,7 @@ const EXTRACT_FIELD = /(\bextract\s*\(\s*)(?:"(?:[^"]|"")*"|[a-z_]+)(?=\s+from\b
  * Whether SQL text names the column. A function of the same name, a cast to a type
  * of that name, the body of a string, and the field of `extract` are not the column.
  */
-function mentions(sql: string | undefined, column: string): boolean {
+export function mentions(sql: string | undefined, column: string): boolean {
   if (sql === undefined) return false;
   const text = sql.replace(EXTRACT_FIELD, "$1");
   if (sqlIdentifiers(text).some((item) => item.quoted && item.text === column)) return true;

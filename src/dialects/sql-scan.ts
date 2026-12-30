@@ -7,6 +7,8 @@
  * whole, so `tstzrange("a", "b", '[)')` is one element.
  */
 
+import { OkmError } from "../contracts/error.js";
+
 /** Where a scanned span ends, and whether its closing quote or comment was never found. */
 export type Span = { readonly index: number; readonly open: boolean };
 
@@ -662,4 +664,104 @@ export function isEscapeString(sql: string, index: number): boolean {
   if (code !== 69 && code !== 101) return false;
   if (sql.charCodeAt(index + 1) !== 39) return false;
   return !(index > 0 && isWordChar(sql.charCodeAt(index - 1)));
+}
+
+/**
+ * Writes each `U&"..."` name as the plain `"..."` name PostgreSQL reads it as, without its
+ * `uescape`.
+ *
+ * A guard that compares a name reads the text through this, so an escape does not hide one.
+ * A `U&"..."` inside a comment, a string, or a dollar quote is left as text. A caller that
+ * reads such a body as code calls this on the body too.
+ *
+ * @param sql - SQL text
+ * @returns The same statements, with every Unicode name decoded
+ * @throws OkmError when an escape cannot be read, so no guard passes a name it has not seen
+ */
+export function decodeUnicodeNames(sql: string): string {
+  if (!/u&"/i.test(sql)) return sql;
+  let out = "";
+  let index = 0;
+  while (index < sql.length) {
+    const unicode =
+      sql.slice(index, index + 3).toLowerCase() === 'u&"' &&
+      !(index > 0 && NAME_CHAR.test(sql[index - 1] ?? ""));
+    if (unicode) {
+      const name = takeIdent(sql, index + 3);
+      if (!name.open) {
+        const clause = unicodeEscape(sql, name.index);
+        const text = sql.slice(index + 3, name.index - 1).replaceAll('""', '"');
+        const decoded = clause && decodeEscapes(text, clause.escape);
+        if (clause === undefined || decoded === undefined) {
+          throw new OkmError(
+            "invalid",
+            `okm cannot read the escapes of the name ${sql.slice(index, name.index)}.`,
+            { fix: { summary: 'Write the name plainly, as "name".' } },
+          );
+        }
+        out += `"${decoded.replaceAll('"', '""')}"`;
+        index = clause.end;
+        continue;
+      }
+    }
+    let end = index + 1;
+    if (sql.startsWith("--", index)) end = lineCommentEnd(sql, index + 2);
+    else if (sql.startsWith("/*", index)) end = blockComment(sql, index + 2).index;
+    else end = literalAt(sql, index)?.index ?? end;
+    out += sql.slice(index, end);
+    index = end;
+  }
+  return out;
+}
+
+/** The escape character of the name that ends at `index`, and where its `uescape` ends. */
+function unicodeEscape(
+  sql: string,
+  index: number,
+): { readonly escape: string; readonly end: number } | undefined {
+  const word = triviaEnd(sql, index);
+  const after = word + "uescape".length;
+  if (sql.slice(word, after).toLowerCase() !== "uescape" || NAME_CHAR.test(sql[after] ?? "")) {
+    return { escape: "\\", end: index };
+  }
+  const quote = triviaEnd(sql, after);
+  const escape = sql[quote + 1] ?? "";
+  // PostgreSQL takes one character that is no hex digit, `+`, quote, or space.
+  if (sql[quote] !== "'" || sql[quote + 2] !== "'" || /^[0-9a-f+'"\s]?$/i.test(escape)) {
+    return undefined;
+  }
+  return { escape, end: quote + 3 };
+}
+
+/** `text` with `\XXXX`, `\+XXXXXX`, and `\\` read, or `undefined` when an escape is none of them. */
+function decodeEscapes(text: string, escape: string): string | undefined {
+  const units: number[] = [];
+  let out = "";
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] !== escape) {
+      out += text[index] ?? "";
+      continue;
+    }
+    if (text[index + 1] === escape) {
+      out += escape;
+      index += 1;
+      continue;
+    }
+    const long = text[index + 1] === "+";
+    const start = index + (long ? 2 : 1);
+    const length = long ? 6 : 4;
+    const hex = text.slice(start, start + length);
+    const code = Number.parseInt(hex, 16);
+    if (hex.length !== length || /[^0-9a-f]/i.test(hex) || code === 0 || code > 0x10ffff) {
+      return undefined;
+    }
+    out += String.fromCodePoint(code);
+    units.push(code);
+    index = start + length - 1;
+  }
+  // A surrogate is half of a character, and only a pair makes one.
+  if (units.some((code) => code >= 0xd800 && code <= 0xdfff) && /\p{Surrogate}/u.test(out)) {
+    return undefined;
+  }
+  return out;
 }

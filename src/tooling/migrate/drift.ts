@@ -26,7 +26,7 @@ import type {
 import { identityKey } from "../../contracts/catalog/identity.js";
 import { routineSchema } from "../../dialects/pg/ddl.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
-import { asLedgerReader } from "./ledger.js";
+import { asMigrationRole } from "./as-role.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import type { CatalogObject, FunctionObject } from "../../contracts/catalog/types.js";
 import {
@@ -165,7 +165,7 @@ export async function assertAuthorDrift(
     }
     // Retired partitions and declared tables are ledger rows. The scratch work below stays with
     // the login.
-    const [retired, wasDeclared] = await asLedgerReader(
+    const [retired, wasDeclared] = await asMigrationRole(
       (text) => sql.unsafe(text),
       roles?.migration.name,
       async () =>
@@ -183,7 +183,12 @@ export async function assertAuthorDrift(
     refuseUnprovenMoves(unproven);
     const omitted = omitRetired(
       await sealStoredChecks(runner, read),
-      await sealAuthored(runner, author, schema, typed),
+      // A scratch schema needs CREATE on the database, which a `noinherit` login has as the role.
+      await asMigrationRole(
+        (text) => sql.unsafe(text),
+        roles?.migration.name,
+        () => sealAuthored(runner, author, schema, typed),
+      ),
       retired,
     );
     const authorOnServer = omitted.author;
@@ -240,7 +245,13 @@ export async function assertAuthorDrift(
       ? "If a migration already drops this index, run okm generate, which plans the drop again, then okm migrate apply."
       : undefined;
     const unrecorded = unrecordedNotes(
-      (await readUnrecorded((text) => sql.unsafe(text), author, schema, retired)).filter((child) =>
+      (
+        await asMigrationRole(
+          (text) => sql.unsafe(text),
+          roles?.migration.name,
+          () => readUnrecorded((text) => sql.unsafe(text), author, schema, retired),
+        )
+      ).filter((child) =>
         statements.some((statement) => statement.includes(quoteIdent(child.name))),
       ),
     );

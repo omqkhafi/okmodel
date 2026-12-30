@@ -28,6 +28,7 @@ import { postgresStepEngine } from "./pg-probe.js";
 import { headTenancy, loadConfig } from "./project.js";
 import type { PlanStep } from "./plan.js";
 import { writeTenancyRecord, type TenancyRecord } from "./tenancy-record.js";
+import { asMigrationRole } from "./as-role.js";
 import { ledgerExists, ledgerTables, type DeclaredTables } from "./ledger.js";
 import { postgresStepJournal } from "./step-journal.js";
 import { stepId, stepSqlHash, type CommittedStep } from "./step-engine.js";
@@ -194,7 +195,11 @@ async function resolveOnTarget(input: {
     const step = committed(input);
     const present = await connection.execute(`select ${ledgerExists(ledgerTables(schema).steps)}`);
     const marker = String(present.rows[0]?.[0]).startsWith("t")
-      ? await postgresStepJournal(connection, schema).read(input.migrationId, input.stepIndex)
+      ? await asMigrationRole(
+          (text) => connection.execute(text),
+          input.roles?.migration.name,
+          () => postgresStepJournal(connection, schema).read(input.migrationId, input.stepIndex),
+        )
       : undefined;
     if (marker === undefined) {
       if (input.action === "retry") {

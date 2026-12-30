@@ -2808,6 +2808,32 @@
     ]
   },
   {
+    "code": "OKM2136",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A policy that applies to roles.reporting reads a table or column that role has no select on. PostgreSQL checks that read as the role, so reading the table with the read-only client fails with permission denied.",
+    "fix": "Grant the reporting role select on what the policy reads, in the grants of that table, or move the read into a security definer function.",
+    "retryable": false,
+    "safeAlternatives": [
+      {
+        "text": "Name the table and its columns in grants for reporting.",
+        "docs": "docs/errors/OKM2136.md#page"
+      },
+      {
+        "text": "Read the other table in a security definer function.",
+        "docs": "docs/errors/OKM2136.md#page"
+      }
+    ],
+    "docs": "docs/errors/OKM2136.md",
+    "escapeHatches": [
+      {
+        "name": "ignore",
+        "requiresHumanReason": true,
+        "docs": "docs/errors/OKM2136.md#escape"
+      }
+    ]
+  },
+  {
     "code": "OKM2213",
     "kind": "invalid",
     "category": "input",

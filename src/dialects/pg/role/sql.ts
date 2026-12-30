@@ -5,6 +5,7 @@
  * once, outside the plan (D119).
  */
 
+import { decodeUnicodeNames } from "../../sql-scan.js";
 import { identityKey } from "../../../contracts/catalog/identity.js";
 import { OkmError } from "../../../contracts/error.js";
 import type {
@@ -217,7 +218,9 @@ export function privilegeSql(
  * @returns The role, or `undefined` when the statement is not `CREATE ROLE`
  */
 export function createdRoleName(sql: string): string | undefined {
-  const match = /^\s*create\s+role\s+(?:"([^"]+)"|([A-Za-z_][\w$]*))/i.exec(sql);
+  const match = /^\s*create\s+role\s+(?:"([^"]+)"|([A-Za-z_][\w$]*))/i.exec(
+    decodeUnicodeNames(sql),
+  );
   const quoted = match?.[1];
   if (quoted !== undefined) return quoted.replaceAll('""', '"');
   return match?.[2];

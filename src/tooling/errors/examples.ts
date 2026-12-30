@@ -4102,6 +4102,36 @@ reported(
     ),
 );
 
+function lookupCodes(select: readonly string[] | undefined): readonly string[] {
+  const built = schema({
+    tables: [
+      table("other", { k: t.integer() }),
+      table(
+        "notes",
+        { id: t.integer().primaryKey() },
+        {
+          policies: () => ({
+            own: {
+              to: ["app", "reporting"],
+              using: sqlText`exists (select 1 from other o where o.k = id)`,
+            },
+          }),
+        },
+      ),
+    ],
+  });
+  const declared = { ...roles, reporting: { name: "okm_read" } };
+  const grants = { app: "write", ...(select !== undefined && { reporting: { select } }) };
+  const catalog = attachRoles(built.catalog, declared, undefined, new Map([["other", grants]]));
+  return adviceCodes({ ...built, catalog }, declared);
+}
+
+reported(
+  "OKM2136",
+  () => lookupCodes(undefined),
+  () => lookupCodes(["k"]),
+);
+
 reported(
   "OKM2133",
   () =>

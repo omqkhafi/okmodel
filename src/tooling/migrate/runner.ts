@@ -8,6 +8,7 @@
  * `okm_backfill` after each commit.
  */
 
+import { decodeUnicodeNames } from "../../dialects/sql-scan.js";
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { runnableSql } from "../../dialects/pg/create-schema.js";
@@ -984,7 +985,7 @@ export async function assertSchemaUsageLanded(
   connection: DriverConnection,
   sql: string,
 ): Promise<void> {
-  const match = SCHEMA_USAGE.exec(sql.trim());
+  const match = SCHEMA_USAGE.exec(decodeUnicodeNames(sql).trim());
   if (match === null) return;
   const schema = (match[1] ?? match[2] ?? "").replaceAll('""', '"');
   const role = (match[3] ?? match[4] ?? "").replaceAll('""', '"');
@@ -1402,7 +1403,7 @@ function parseRevoke(sql: string):
       readonly role: string;
     }
   | undefined {
-  const text = sql.trim();
+  const text = decodeUnicodeNames(sql).trim();
   if (!/^revoke\s/i.test(text)) return undefined;
   const match =
     /^revoke\s+([a-z_]+)(?:\s*\([^)]*\))?\s+on\s+(table|sequence|function|schema)\s+(.+?)\s+from\s+("[^"]+"|[a-z_][\w$]*)$/i.exec(

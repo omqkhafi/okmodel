@@ -125,7 +125,11 @@ export async function pullProject(
         : await defaultSchemas(cwd, config, query);
     const read = await readCatalog(sql, chosen.schemas, base, chosen.declared);
     // Tenancy is written back as `tenancy`, so the files declare tables without its key.
-    const stored = await readTenancyRecord((text) => sql.unsafe(text), base);
+    const stored = await readTenancyRecord(
+      (text) => sql.unsafe(text),
+      base,
+      config.roles?.migration.name,
+    );
     const reading = recognizeTenancy(
       read.catalog,
       stored.state === "record" ? stored.record : undefined,

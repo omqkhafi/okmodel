@@ -17,6 +17,7 @@ import { identityKey, identityLabel } from "../../contracts/catalog/identity.js"
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
+import { asMigrationRole } from "./as-role.js";
 import { attachCliDetail } from "../errors/shape.js";
 import { untrustedText } from "../untrusted.js";
 import { createSchemaIfMissing } from "../../dialects/pg/create-schema.js";
@@ -145,7 +146,11 @@ export async function runBaseline(
     await enterCatalogSchema(connection, namespace);
     await lockDatabase(driverLock(connection));
     locked = true;
-    const existing = await readExisting(connection, namespace);
+    const existing = await asMigrationRole(
+      (sql) => connection.execute(sql),
+      config.roles?.migration.name,
+      () => readExisting(connection, namespace),
+    );
     if (existing !== undefined) {
       if (existing.migrationId === mark && existing.catalogHash === catalogHash) {
         const unmanaged = await listUnmanaged(url, model, namespace, config.roles);
@@ -321,9 +326,13 @@ export async function compareLive(
       await sql.unsafe(`set search_path to ${quoteIdent(namespace)}`);
     }
     const runner = catalogQuery(sql);
-    const authorOnServer = await sealTriggerWhens(
-      runner,
-      await sealStoredChecks(runner, await sealViews(runner, model, namespace)),
+    const asRole = <T>(work: () => Promise<T>): Promise<T> =>
+      asMigrationRole((text) => sql.unsafe(text), roles?.migration.name, work);
+    const authorOnServer = await asRole(async () =>
+      sealTriggerWhens(
+        runner,
+        await sealStoredChecks(runner, await sealViews(runner, model, namespace)),
+      ),
     );
     const found = omitNamesakes(
       withDeclaredRoutines(
@@ -337,7 +346,7 @@ export async function compareLive(
         model,
       ),
       model,
-      await readDeclaredTables((text) => sql.unsafe(text), namespace),
+      await asRole(() => readDeclaredTables((text) => sql.unsafe(text), namespace)),
     );
     const live = omitManagedObjects(found.live);
     const modelKeys = new Set(authorOnServer.objects.map((object) => identityKey(object.identity)));
