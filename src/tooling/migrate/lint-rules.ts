@@ -25,6 +25,7 @@ import { dropsColumn } from "../../dialects/ddl.js";
 import {
   foldSqlWords,
   literalEnd,
+  decodeUnicodeNames,
   qualifiedNameAt,
   readAlterTableHead,
   relationAt,
@@ -580,7 +581,7 @@ function cachedSql(sql: string, mask: boolean): string {
   if (cached !== undefined) return cached;
   // A leading `--` line is a note for the reader, not part of the statement.
   const stripped = sql.replace(/^(?:\s*--[^\n]*(?:\n|$))+/, "");
-  const out = foldSqlWords(stripped, mask ? { mask: true } : undefined)
+  const out = foldSqlWords(decodeUnicodeNames(stripped), mask ? { mask: true } : undefined)
     .trim()
     .replace(/\s+/g, " ");
   // A rule reads the same earlier steps again for every later step.

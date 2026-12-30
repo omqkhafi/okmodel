@@ -15,7 +15,7 @@ import {
   refuseGeneratedProbe,
   type ProbeCount,
 } from "./data-probe.js";
-import { closingParen } from "../../dialects/sql-scan.js";
+import { closingParen, decodeUnicodeNames } from "../../dialects/sql-scan.js";
 import { driverUrl } from "./driver-url.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
@@ -212,7 +212,7 @@ type Parsed =
     };
 
 function parseGeneratedStep(sql: string, fallbackSchema: string): Parsed | undefined {
-  const text = sql.trim();
+  const text = decodeUnicodeNames(sql).trim();
   const set = /^alter\s+table\s+(\S+)\s+alter\s+column\s+(\S+)\s+set\s+expression\s+as\s+\(/i.exec(
     text,
   );

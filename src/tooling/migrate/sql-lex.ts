@@ -10,11 +10,14 @@
  * stays in that statement: a semicolon inside it does not split, and
  * `CASE ... END` does not close the body. `BEGIN ATOMIC` elsewhere still
  * splits. An unterminated string, quoted identifier, block comment, dollar
- * quote, or atomic body is one opaque tail. This function does not throw.
+ * quote, or atomic body is one opaque tail. A `U&"..."` name is written as the
+ * plain name it means ({@link decodeUnicodeNames}), and one whose escape cannot
+ * be read throws. Nothing else here throws.
  */
 
 import {
   blockComment,
+  decodeUnicodeNames,
   dollarAt,
   isEscapeString,
   isIdentCont,
@@ -29,7 +32,7 @@ import {
 
 /** Statements of `sql`, comments removed, with no trailing semicolon. */
 export function sqlStatements(sql: string): readonly string[] {
-  return scan(sql).statements;
+  return scan(decodeUnicodeNames(sql)).statements;
 }
 
 /**
@@ -273,7 +276,8 @@ type SqlName = {
  * @param sql - Function body or view query
  * @returns Identifiers in source order
  */
-export function sqlIdentifiers(sql: string): readonly SqlName[] {
+export function sqlIdentifiers(source: string): readonly SqlName[] {
+  const sql = decodeUnicodeNames(source);
   const names: SqlName[] = [];
   let index = 0;
   while (index < sql.length) {

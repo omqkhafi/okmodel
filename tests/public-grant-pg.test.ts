@@ -277,7 +277,11 @@ async function applyHandWritten(
   );
   await project.must("generate", name);
   const file = migrationFile(project.dir, name);
-  const step = `-- class: expand\n-- kind: raw-sql\n-- action: ddl\n-- lock: ACCESS EXCLUSIVE\n-- transactional: true\n${statement};\n`;
+  // A `do` block has a lint finding of its own, which is not the guard under test.
+  const allow = statement.startsWith("do ")
+    ? "-- okm-allow OKM1542: the test runs this block\n"
+    : "";
+  const step = `${allow}-- class: expand\n-- kind: raw-sql\n-- action: ddl\n-- lock: ACCESS EXCLUSIVE\n-- transactional: true\n${statement};\n`;
   writeFileSync(file, `${readFileSync(file, "utf8")}\n${step}`);
   const ran = await project.run("migrate", "apply");
   if (ran.code !== 0) {
@@ -409,4 +413,59 @@ postgresTest(
     });
   },
   120_000,
+);
+
+/** PUBLIC as a `U&"..."` name. PostgreSQL reads each as `"public"`. */
+const HIDDEN = ['U&"p\\0075blic"', "U&\"p!0075blic\" uescape '!'"] as const;
+
+postgresTest(
+  gate,
+  'a grant or a revoke to PUBLIC written as a U&"..." name is OKM1850, and the table stays closed',
+  async () => {
+    await withProject(async (project) => {
+      await added(project);
+      await project.sql.unsafe("create table inv (id integer)");
+      // Apply stops at the first refused file, so each statement gets a file that is removed.
+      let at = 0;
+      for (const role of HIDDEN) {
+        const shapes = [
+          `grant select on "public"."inv" to ${role}`,
+          `revoke select on "public"."inv" from ${role}`,
+          `do $$ begin grant select on inv to ${role}; end $$`,
+          `do $$ begin revoke select on inv from ${role}; end $$`,
+          `alter default privileges in schema public grant select on tables to ${role}`,
+          `alter default privileges in schema public revoke select on tables from ${role}`,
+        ];
+        for (const statement of shapes) {
+          const ran = await applyHandWritten(project, `hidden_${String(at++)}`, statement);
+          expect(ran.code, statement).not.toBe(0);
+          expect(ran.stderr, statement).toContain("OKM1850");
+        }
+      }
+      const open = await project.sql.unsafe<{ open: boolean }[]>(
+        "select has_table_privilege('public', 'inv', 'select') as open",
+      );
+      expect(open[0]?.open).toBe(false);
+      // Roles whose names only look like PUBLIC are granted without the flag.
+      const suffix = crypto.randomUUID().slice(0, 8);
+      const names = [`publicx_${suffix}`, "PUBLIC"];
+      await project.sql.unsafe(`create role "${names[0] ?? ""}"`);
+      await project.sql.unsafe('create role "PUBLIC"').catch(() => undefined);
+      try {
+        // One file: an applied table stays, so a second would read as a rename.
+        const ran = await applyHandWritten(
+          project,
+          "named",
+          `grant select on "public"."inv" to "${names[0] ?? ""}", "PUBLIC", U&"PU\\0042LIC"`,
+        );
+        expect(ran.stderr).not.toContain("OKM1850");
+        expect(ran.code, ran.stderr).toBe(0);
+      } finally {
+        await project.sql.unsafe("drop table inv");
+        await project.sql.unsafe(`drop role if exists "${names[0] ?? ""}"`);
+        await project.sql.unsafe('drop role if exists "PUBLIC"').catch(() => undefined);
+      }
+    });
+  },
+  240_000,
 );
