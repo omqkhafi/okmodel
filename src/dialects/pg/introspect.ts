@@ -52,6 +52,7 @@ import type { PartitionChild, TablePartition } from "../../contracts/catalog/typ
 import { withUnvalidatedNotNull } from "../../contracts/catalog/not-null.js";
 import { unvalidatedNotNullSql } from "./not-null.js";
 import { closingParen, literalEnd, splitTop, unwrapGroup } from "../sql-scan.js";
+import { routineGrantName } from "./role/grant-name.js";
 import { columnPrivilege } from "./role/sql.js";
 import type {
   Namespace,
@@ -276,6 +277,16 @@ export type CatalogQuery = {
 };
 
 const PROVENANCE_NAME = "database";
+
+/**
+ * A function's argument types, for `pg_proc p`, in the text {@link splitTypes} reads.
+ *
+ * Types only. Argument names are left out, and `pg_proc` holds no length or precision.
+ */
+export const FUNCTION_ARG_TYPES = `(
+      select coalesce(string_agg(format_type(t.oid, null), '|' order by t.ord), '')
+      from unnest(p.proargtypes) with ordinality as t(oid, ord)
+    )`;
 
 /**
  * The foreign keys that stand on a relation by themselves, adopted by no parent's key.
@@ -1140,14 +1151,14 @@ export async function introspectSchema(
         objects,
         options.managedRoles,
         options.declaredUsage,
-        storedType,
+        storedTypes,
         options.routineSchemas,
       )),
     );
   }
   await includeOutsideReferences(runner, logical, provenance, objects);
   alignCompositeNulls(objects);
-  applyComments(objects, comments);
+  applyComments(objects, comments, namespace, storedTypes);
   const read = catalog(objects);
   return options?.keepSeries === true ? read : foldSeries(read);
 }
@@ -1504,14 +1515,6 @@ const RELATION_GRANTS = `select c.relname as name,
       where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e'
     )`;
 
-/**
- * A function's argument types as a grant names them, for `pg_proc p`.
- *
- * Types only, comma-separated, no space after a comma. A type name keeps its own spaces, as in
- * `double precision`. Argument names are left out.
- */
-export const FUNCTION_ARG_TYPES = "replace(oidvectortypes(p.proargtypes), ', ', ',')";
-
 const FUNCTION_GRANTS = `select p.proname as name,
   ${FUNCTION_ARG_TYPES} as args,
   r.rolname as role, a.privilege_type as privilege
@@ -1597,7 +1600,7 @@ async function readPrivileges(
   built: readonly CatalogObject[],
   managedRoles: readonly string[],
   declaredUsage: ReadonlyMap<string, readonly string[]> | undefined,
-  storedType: (printed: string) => string,
+  storedTypes: (printed: string) => readonly string[],
   routineSchemas: ReadonlyMap<string, string> = new Map(),
 ): Promise<CatalogObject[]> {
   const managed = new Set(managedRoles);
@@ -1674,8 +1677,10 @@ async function readPrivileges(
   for (const { rows, home, schemaName } of routineGrants) {
     for (const row of rows) {
       const privilege = text(row, "privilege").toUpperCase();
-      const args = text(row, "args").split(",").map(storedType).join(",");
-      const name = `${text(row, "name")}(${args})`;
+      const name = routineGrantName({
+        name: text(row, "name"),
+        argTypes: storedTypes(text(row, "args")),
+      });
       const target = built.find(
         (object) =>
           object.kind === "function" &&
@@ -1836,7 +1841,7 @@ function privilegeTarget(object: CatalogObject): string {
     return `${object.kind}:${object.identity.name}`;
   }
   if (object.kind === "function") {
-    return `function:${object.identity.name}(${object.identity.argTypes.join(",")})`;
+    return `function:${routineGrantName(object.identity)}`;
   }
   if (object.kind === "type") return `type:${object.identity.name}`;
   return "";
@@ -1944,7 +1949,8 @@ function splitList(text: string): string[] {
   return parts.filter((item) => item.length > 0);
 }
 
-function splitTypes(value: string): string[] {
+/** The types in {@link FUNCTION_ARG_TYPES}, as the server prints them. */
+export function splitTypes(value: string): string[] {
   return value.length === 0 ? [] : value.split("|");
 }
 
@@ -3654,7 +3660,7 @@ const COMMENTS = `
   join pg_attribute a on a.attrelid = c.oid and a.attnum = d.objsubid
   where n.nspname = $1 and d.classoid = 'pg_class'::regclass and d.objsubid > 0
   union all
-  select 'function', p.proname, '', d.description
+  select 'function', p.proname, ${FUNCTION_ARG_TYPES}, d.description
   from pg_description d
   join pg_proc p on p.oid = d.objoid
   join pg_namespace n on n.oid = p.pronamespace
@@ -3682,14 +3688,30 @@ const COMMENTS = `
     and con.contype in ('c', 'f')
 `;
 
+/**
+ * Puts each comment on its object.
+ *
+ * @param namespace - Where the catalog stores the schema the comments were read from
+ * @param storedTypes - Reads {@link FUNCTION_ARG_TYPES} the way a function's identity was read
+ */
 function applyComments(
   objects: CatalogObject[],
   rows: readonly Readonly<Record<string, unknown>>[],
+  namespace: Namespace,
+  storedTypes: (printed: string) => readonly string[],
 ): void {
   const textOf = new Map<string, string>();
   for (const row of rows) {
     const description = text(row, "description");
     if (description.length === 0) continue;
+    if (text(row, "kind") === "function") {
+      const argTypes = storedTypes(text(row, "extra"));
+      textOf.set(
+        identityKey({ kind: "function", namespace, name: text(row, "name"), argTypes }),
+        description,
+      );
+      continue;
+    }
     textOf.set(`${text(row, "kind")}\t${text(row, "name")}\t${text(row, "extra")}`, description);
   }
   if (textOf.size === 0) return;
@@ -3740,7 +3762,7 @@ function commentLookup(
     case "sequence":
       return textOf.get(`sequence\t${object.identity.name}\t`);
     case "function":
-      return textOf.get(`function\t${object.identity.name}\t`);
+      return textOf.get(identityKey(object.identity));
     case "trigger":
       return textOf.get(`trigger\t${object.identity.parent.name}\t${object.identity.name}`);
     case "type":
@@ -3918,10 +3940,7 @@ const FUNCTIONS = `
     p.prokind as kind, p.proargnames as arg_names,
     coalesce(p.proargmodes::text, '') as arg_modes,
     coalesce(pg_get_expr(p.proargdefaults, 0), '') as arg_defaults,
-    (
-      select coalesce(string_agg(format_type(t.oid, null), '|' order by t.ord), '')
-      from unnest(p.proargtypes) with ordinality as t(oid, ord)
-    ) as identity_types,
+    ${FUNCTION_ARG_TYPES} as identity_types,
     (
       select coalesce(string_agg(format_type(t.oid, null), '|' order by t.ord), '')
       from unnest(coalesce(p.proallargtypes, p.proargtypes)) with ordinality as t(oid, ord)
@@ -3945,10 +3964,7 @@ const TRIGGERS = `
       select 1 from pg_depend d
       where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e'
     ))::text as own_function,
-    (
-      select coalesce(string_agg(format_type(x.oid, null), '|' order by x.ord), '')
-      from unnest(p.proargtypes) with ordinality as x(oid, ord)
-    ) as arg_types,
+    ${FUNCTION_ARG_TYPES} as arg_types,
     case
       when t.tgqual is null then ''
       else coalesce(
@@ -4011,10 +4027,7 @@ const VIEWS = `
 
 const FUNCTION_DEPS = `
   select p.proname as name,
-    (
-      select coalesce(string_agg(format_type(t.oid, null), '|' order by t.ord), '')
-      from unnest(p.proargtypes) with ordinality as t(oid, ord)
-    ) as arg_types,
+    ${FUNCTION_ARG_TYPES} as arg_types,
     c.relname as table, coalesce(a.attname, '') as column, tn.nspname as schema
   from pg_depend d
   join pg_proc p on p.oid = d.objid and d.classid = 'pg_proc'::regclass

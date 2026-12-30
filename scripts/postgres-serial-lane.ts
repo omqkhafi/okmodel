@@ -40,6 +40,11 @@ export const POSTGRES_SERIAL_LANE: readonly PostgresSerialFile[] = [
   { file: "tests/replica-failover-pg.test.ts", reason: CONTAINER },
   { file: "tests/replica-proof-pg.test.ts", reason: CONTAINER },
   { file: "tests/replication.test.ts", reason: REPLAY },
+  {
+    file: "tests/roles-pg.test.ts",
+    reason:
+      "bounds the wall time of provisioning several databases, which a file that creates many databases stretches",
+  },
   { file: "tests/scoped-commit-clear-pg.test.ts", reason: CATCH_UP },
   { file: "tests/topology-conformance.test.ts", reason: CONTAINER },
   { file: "tests/topology-primary-routes-pg.test.ts", reason: CATCH_UP },

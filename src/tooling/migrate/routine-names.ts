@@ -19,6 +19,7 @@ import type {
   ObjectIdentity,
   TriggerCall,
 } from "../../contracts/catalog/types.js";
+import { routineGrantName } from "../../dialects/pg/role/grant-name.js";
 import { routineTypeName } from "../../dialects/type-name.js";
 
 /** Declared function identities by the key of the function in one spelling. */
@@ -44,7 +45,7 @@ export function withDeclaredRoutines(source: Catalog, declared: Catalog): Catalo
     const key = identityKey(identity);
     if (identityKey(next) === key) continue;
     spelled.set(key, next);
-    grants.set(grantKey(identity.namespace, grantName(identity)), grantName(next));
+    grants.set(grantKey(identity.namespace, routineGrantName(identity)), routineGrantName(next));
   }
   if (spelled.size === 0) return source;
   return {
@@ -63,11 +64,6 @@ function declaredRoutines(declared: Catalog): Spelled {
 
 function routineKey(identity: FunctionIdentity): string {
   return identityKey({ ...identity, argTypes: identity.argTypes.map(routineTypeName) });
-}
-
-/** How a grant names a function: `since(integer,double precision)`. */
-function grantName(identity: FunctionIdentity): string {
-  return `${identity.name}(${identity.argTypes.join(",")})`;
 }
 
 function grantKey(namespace: Namespace, name: string): string {

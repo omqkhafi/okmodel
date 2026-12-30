@@ -17,7 +17,9 @@ import type {
 import { qualify, routineSchema } from "../ddl.js";
 import { quoteIdent } from "../quote.js";
 import type { TypeHome } from "../../ddl.js";
+import { routineTypeName } from "../../type-name.js";
 import { typeInHome } from "../type-home.js";
+import { readRoutineGrant } from "./grant-name.js";
 
 /** Statements the planner inserts around the rest of the catalog. */
 type PrivilegeSql = {
@@ -400,15 +402,10 @@ function grantTargetKey(object: GrantObjectRef): string | undefined {
     return identityKey({ kind: "type", namespace: object.namespace, name: object.name });
   }
   if (object.kind !== "function" && object.kind !== "procedure") return undefined;
-  const open = object.name.lastIndexOf("(");
-  if (open < 0 || !object.name.endsWith(")")) return undefined;
-  const name = object.name.slice(0, open);
-  const args = object.name.slice(open + 1, -1);
   return identityKey({
     kind: "function",
     namespace: object.namespace,
-    name,
-    argTypes: args.length === 0 ? [] : args.split(","),
+    ...readRoutineGrant(object.name),
   });
 }
 
@@ -424,22 +421,19 @@ function grantTarget(object: GrantObjectRef, schema: string, types: TypeHome): s
   return `table ${qualify(schema, object.name)}`;
 }
 
+/** The function a grant names, with each type as the server knows it: no length or precision. */
 function routineTarget(
   kind: "function" | "procedure",
-  name: string,
+  grantName: string,
   schema: string,
   types: TypeHome,
 ): string {
-  const open = name.lastIndexOf("(");
-  if (open < 0 || !name.endsWith(")")) return `${kind} ${qualify(schema, name)}()`;
-  const fn = name.slice(0, open);
-  // A part of `numeric(10,2)` names no type, so splitting on the comma changes nothing there.
-  const args = name
-    .slice(open + 1, -1)
-    .split(",")
-    .map((type) => typeInHome(type, types))
-    .join(",");
-  return `${kind} ${qualify(schema, fn)}(${args})`;
+  const { name, argTypes } = readRoutineGrant(grantName);
+  const args = argTypes.map((type) => {
+    const managed = typeInHome(type, types);
+    return managed === type ? routineTypeName(type) : managed;
+  });
+  return `${kind} ${qualify(schema, name)}(${args.join(",")})`;
 }
 
 function objectKindSql(kind: string): string {

@@ -6,9 +6,17 @@
 
 import type { DriverPool } from "../../../contracts/driver.js";
 import { OkmError } from "../../../contracts/error.js";
-import type { CatalogObject, GrantObject } from "../../../contracts/catalog/types.js";
-import { FUNCTION_ARG_TYPES } from "../introspect.js";
+import {
+  CATALOG_VERSION,
+  type CatalogObject,
+  type GrantObject,
+} from "../../../contracts/catalog/types.js";
+import { visibleExtensionType } from "../../extension-type.js";
+import { routineTypeName } from "../../type-name.js";
+import { FUNCTION_ARG_TYPES, splitTypes, storedTypeName } from "../introspect.js";
+import { typeHome } from "../type-home.js";
 import { normalizeRoles } from "./config.js";
+import { readRoutineGrant } from "./grant-name.js";
 import type { RolesInput } from "./index.js";
 
 /** A pool or a reserved connection. Both can run one statement. */
@@ -44,10 +52,11 @@ export async function assertRoleHealth(
       );
     }
   }
+  const storedType = typeReader(objects);
   for (const object of objects) {
     if (object.kind !== "grant") continue;
     if (!named.has(object.identity.role) && object.identity.role !== "public") continue;
-    await assertGrant(runner, object);
+    await assertGrant(runner, object, storedType);
   }
 }
 
@@ -97,20 +106,38 @@ export async function roleExists(runner: Runner, name: string): Promise<boolean>
   return result.rows.length > 0;
 }
 
-async function assertGrant(runner: Runner, object: GrantObject): Promise<void> {
+/** Reads a type the server printed as the schema names it. */
+type TypeReader = (printed: string) => string;
+
+/**
+ * The type reader of a catalog.
+ *
+ * The server adds the schema of a managed type, or of an extension's type, when the search path
+ * misses it, and the schema names both bare.
+ */
+function typeReader(objects: readonly CatalogObject[]): TypeReader {
+  const type = objects.find((object) => object.kind === "type");
+  const schema =
+    type?.identity.namespace.form === "static" ? type.identity.namespace.name : "public";
+  const managed = [typeHome([{ version: CATALOG_VERSION, objects }], schema)];
+  const extensions = objects.flatMap((object) =>
+    object.kind === "extension" ? [object.definition.schema] : [],
+  );
+  return (printed) => extensions.reduce(visibleExtensionType, storedTypeName(printed, managed));
+}
+
+async function assertGrant(
+  runner: Runner,
+  object: GrantObject,
+  storedType: TypeReader,
+): Promise<void> {
   const target = object.identity.object;
   const schema = target.namespace.form === "static" ? target.namespace.name : "public";
   const privilege = object.identity.privilege;
   if (target.kind === "function" || target.kind === "procedure") {
-    const open = target.name.lastIndexOf("(");
-    const fn = open < 0 ? target.name : target.name.slice(0, open);
-    const args = open < 0 ? "" : target.name.slice(open + 1, -1);
-    if (!(await functionExists(runner, schema, fn, args))) return;
-    const allowed = await runner.execute(
-      "select has_function_privilege($1, format('%I.%I(%s)', $2::text, $3::text, $4::text), $5)",
-      [object.identity.role, schema, fn, args, privilege],
-    );
-    if (!truthy(allowed.rows[0]?.[0])) missing(object, `${schema}.${fn}`);
+    const { name, argTypes } = readRoutineGrant(target.name);
+    const held = await routinePrivilege(runner, object, schema, name, argTypes, storedType);
+    if (held === false) missing(object, `${schema}.${name}`);
     return;
   }
   if (target.kind === "namespace") {
@@ -195,20 +222,32 @@ async function relationExists(
   return result.rows.length > 0;
 }
 
-async function functionExists(
+/**
+ * Whether the role holds the privilege on one function, or `undefined` when there is no such
+ * function yet.
+ *
+ * The schema writes `timestamp` or `varchar(20)` and the server prints
+ * `timestamp without time zone` and `character varying`, so both sides are compared in one form.
+ */
+async function routinePrivilege(
   runner: Runner,
+  object: GrantObject,
   schema: string,
   name: string,
-  args: string,
-): Promise<boolean> {
-  const result = await runner.execute(
-    `select 1 from pg_proc p
+  argTypes: readonly string[],
+  storedType: TypeReader,
+): Promise<boolean | undefined> {
+  const { rows } = await runner.execute(
+    `select ${FUNCTION_ARG_TYPES}, has_function_privilege($3::name, p.oid, $4)
+     from pg_proc p
      join pg_namespace n on n.oid = p.pronamespace
-     where n.nspname = $1 and p.proname = $2
-       and ${FUNCTION_ARG_TYPES} = $3`,
-    [schema, name, args],
+     where n.nspname = $1 and p.proname = $2`,
+    [schema, name, object.identity.role, object.identity.privilege],
   );
-  return result.rows.length > 0;
+  const key = (list: readonly string[]): string => JSON.stringify(list.map(routineTypeName));
+  const wanted = key(argTypes);
+  const found = rows.find((row) => key(splitTypes(String(row[0])).map(storedType)) === wanted);
+  return found === undefined ? undefined : truthy(found[1]);
 }
 
 function truthy(value: unknown): boolean {
