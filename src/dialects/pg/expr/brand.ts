@@ -16,13 +16,14 @@ export const EXPR = Symbol.for("okmodel.expr");
 export const EXPR_PRINT = Symbol.for("okmodel.expr.print");
 
 /**
- * Prints the nodes `okmodel/expr` makes: a node, the SQL of a `col` key, and a printer for a
- * `where` object nested in `and()`.
+ * Prints the nodes `okmodel/expr` makes: a node, the SQL of a `col` key, a printer for a `where`
+ * object nested in `and()`, and the SQL of a node that carries a typed call.
  */
 export type ExprPrinter = (
   node: Node,
   column: (name: string) => string,
   cond: (part: Cond) => string,
+  typed?: (node: Node) => string | undefined,
 ) => string;
 
 /** Output name set by `Expr.as`. Not enumerable, so node equality ignores it. */

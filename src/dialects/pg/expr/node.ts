@@ -2,10 +2,10 @@
  * Plain data behind an `okmodel/expr` value.
  *
  * `okmodel/migrate` prints it. The helpers on `okmodel/expr` are the public way
- * to build one. This union is plumbing.
+ * to build one. This union is plumbing. A node of a signed session handle also carries the getter
+ * it calls, which `callMark` reads. A helper keeps an operand's node as it is and never copies it.
  */
 
-import type { CallMark } from "../fn/call-mark.js";
 import type { CastTypes, Cond, ExtractField, SettingTypes } from "./index.js";
 
 type CastTo = keyof CastTypes;
@@ -63,7 +63,5 @@ export type Node =
       readonly name: string;
       /** The SQL type of a result builder that is an array, such as `text[]`. */
       readonly array?: string;
-      /** The getter a signed handle names, kept by `includes()` so a policy links to it. */
-      readonly mark?: CallMark;
     }
   | { readonly k: "includes"; readonly list: Node; readonly value: Node };

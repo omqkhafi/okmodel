@@ -5,7 +5,12 @@
  * function it names. A policy has to store that function, as a trigger does, so the call carries
  * a record under a `WeakMap` key. The index printer reads it from here and does not import
  * `fn()`, so a schema without a function loads nothing.
+ *
+ * An `okmodel/expr` value, such as a handle of a signed session, carries the record on its node. A
+ * helper keeps the nodes of its operands, so the record is there inside any expression.
  */
+
+import { isExpr, nodeOf } from "../expr/brand.js";
 
 /** One argument of a call, as the printer needs it. */
 export type CallArg =
@@ -41,15 +46,20 @@ function put(target: object, key: symbol, value: unknown): void {
   Object.defineProperty(target, key, { value, enumerable: false, configurable: true });
 }
 
+/** The object that holds the record: the node of an expression, or the value itself. */
+function holder(value: object): object {
+  return isExpr(value) ? nodeOf(value) : value;
+}
+
 /**
  * Records the function a call names.
  *
- * @param call - The value `fn()` returned for the call
+ * @param call - The value `fn()` returned for the call, or an expression
  * @param mark - Function and arguments
  * @returns `call`
  */
 export function markCall<T extends object>(call: T, mark: CallMark): T {
-  put(call, CALL, mark);
+  put(holder(call), CALL, mark);
   return call;
 }
 
@@ -64,19 +74,19 @@ export function markCall<T extends object>(call: T, mark: CallMark): T {
  * @returns `call`
  */
 export function markCallWhen<T extends object>(call: T, read: () => CallMark | undefined): T {
-  Object.defineProperty(call, CALL, { get: read, enumerable: false, configurable: true });
+  Object.defineProperty(holder(call), CALL, { get: read, enumerable: false, configurable: true });
   return call;
 }
 
 /**
  * Reads the record of a typed call.
  *
- * @param value - Any value
+ * @param value - Any value, or the node of an expression
  * @returns The record, or `undefined` when `value` is not a typed call
  */
 export function callMark(value: unknown): CallMark | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  return (value as { readonly [CALL]?: CallMark })[CALL];
+  return (holder(value) as { readonly [CALL]?: CallMark })[CALL];
 }
 
 /**

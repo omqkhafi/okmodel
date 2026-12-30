@@ -21,7 +21,6 @@
 import type { TextSearchLanguage } from "../operators.js";
 import { OkmError } from "../../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../../contracts/option.js";
-import { callMark } from "../fn/call-mark.js";
 import { isColumnHandle } from "../handles.js";
 import type { ColumnHandle } from "../table.js";
 import { arrayElement } from "../quote.js";
@@ -911,17 +910,13 @@ export function includes<
   const L extends Expr<readonly (string | null)[], boolean, Volatility> | ColumnHandle,
   const V extends Expr<string, boolean, Volatility> | ColumnHandle | string,
 >(list: L, value: V): Expr<boolean, Any<NullOf<L> | NullOf<V>>, Worst<VolOf<L> | VolOf<V>>> {
-  let node = lift(list);
-  if (node.k === "call") {
-    if (node.array === undefined) {
-      throw new OkmError("OKM1120", `includes() needs the array type of ${node.name}.`, {
-        fix: {
-          summary: `Give call() an array result builder, such as call("${node.name}", t.text().array()).`,
-        },
-      });
-    }
-    const mark = callMark(list);
-    if (mark !== undefined) node = { ...node, mark };
+  const node = lift(list);
+  if (node.k === "call" && node.array === undefined) {
+    throw new OkmError("OKM1120", `includes() needs the array type of ${node.name}.`, {
+      fix: {
+        summary: `Give call() an array result builder, such as call("${node.name}", t.text().array()).`,
+      },
+    });
   }
   return make({ k: "includes", list: node, value: lift(value) });
 }

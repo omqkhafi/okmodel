@@ -97,6 +97,25 @@ function printCallArg(arg: CallArg, name: string, sqlName: NameOf, columnName: N
   }
 }
 
+/**
+ * Prints what holds a typed call: an `fn()` call, an expression, or a node of one. The one place
+ * that reads the mark.
+ *
+ * @returns The SQL, or `undefined` when `value` carries no call
+ */
+function printTyped(value: unknown, sqlName: NameOf, columnName: NameOf): string | undefined {
+  const call = callMark(value);
+  return call === undefined ? undefined : printCall(call, sqlName, columnName);
+}
+
+/** Prints a typed call or an expression. `undefined` for any other value. */
+function printMade(value: unknown, sqlName: NameOf, columnName: NameOf): string | undefined {
+  return (
+    printTyped(value, sqlName, columnName) ??
+    (isExpr(value) ? printExpr(value, sqlName, columnName) : undefined)
+  );
+}
+
 /** Prints an expression value with the printer it carries. */
 function printExpr(
   value: Parameters<typeof nodeOf>[0],
@@ -141,9 +160,8 @@ export function printIndexText(
   if (value === true) return "true";
   if (value === false) return "false";
   if (isSqlText(value)) return filled(value.text, what);
-  const call = callMark(value);
-  if (call !== undefined) return printCall(call, sqlName, columnName);
-  if (isExpr(value)) return printExpr(value, sqlName, columnName);
+  const made = printMade(value, sqlName, columnName);
+  if (made !== undefined) return made;
   if (value !== null && typeof value === "object") {
     return printWhere(value as Readonly<Record<string, unknown>>, sqlName, columnName);
   }
@@ -166,9 +184,8 @@ function printWhere(
 function printClause(column: string, value: unknown, sqlName: NameOf, columnName: NameOf): string {
   const quoted = quoteIdent(column);
   if (value === null) return `${quoted} is null`;
-  const call = callMark(value);
-  if (call !== undefined) return `${quoted} = ${printCall(call, sqlName, columnName)}`;
-  if (isExpr(value)) return `${quoted} = ${printExpr(value, sqlName, columnName)}`;
+  const made = printMade(value, sqlName, columnName);
+  if (made !== undefined) return `${quoted} = ${made}`;
   if (!isOperator(value)) return `${quoted} = ${printLiteral(value)}`;
   const name = operatorName(value);
   const operand = operatorValue(value);
@@ -200,18 +217,15 @@ function printClause(column: string, value: unknown, sqlName: NameOf, columnName
 
 /** One member of an `or` or `and` operand: a where object, or a value. */
 function printPart(item: unknown, sqlName: NameOf, columnName: NameOf): string {
-  const call = callMark(item);
-  if (call !== undefined) return printCall(call, sqlName, columnName);
-  return item !== null && typeof item === "object" && !isExpr(item)
+  const made = printMade(item, sqlName, columnName);
+  if (made !== undefined) return made;
+  return item !== null && typeof item === "object"
     ? printWhere(item as Readonly<Record<string, unknown>>, sqlName, columnName)
-    : printOperand(item, sqlName, columnName);
+    : printLiteral(item);
 }
 
 function printOperand(value: unknown, sqlName: NameOf, columnName: NameOf): string {
-  const call = callMark(value);
-  if (call !== undefined) return printCall(call, sqlName, columnName);
-  if (isExpr(value)) return printExpr(value, sqlName, columnName);
-  return printLiteral(value);
+  return printMade(value, sqlName, columnName) ?? printLiteral(value);
 }
 
 function printLiteral(value: unknown): string {
@@ -223,6 +237,8 @@ function printLiteral(value: unknown): string {
 }
 
 function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
+  const typed = printTyped(node, sqlName, columnName);
+  if (typed !== undefined) return typed;
   switch (node.k) {
     case "col":
       return quoteIdent(columnName(node.name));
@@ -246,17 +262,19 @@ function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
       return `case ${node.branches
         .map(
           ([when, then]) =>
-            `when ${printWhere(when, sqlName, columnName)} then ${printNode(then, sqlName, columnName)}`,
+            `when ${printPart(when, sqlName, columnName)} then ${printNode(then, sqlName, columnName)}`,
         )
         .join(" ")} else ${printNode(node.otherwise, sqlName, columnName)} end`;
-    case "includes":
-      // A signed list handle prints as a typed call, so the policy links to the getter and
-      // placement moves it. Every other list prints with the rest of the expression.
-      if (node.list.k === "call" && node.list.mark !== undefined) {
-        const getter = printCall(node.list.mark, sqlName, columnName);
-        return `${printNode(node.value, sqlName, columnName)} = any (${getter}::${node.list.array})`;
+    case "includes": {
+      // The element beside a signed list has always printed here, and beside any other list with
+      // the carried printer. The two spell a cast differently, and a policy in a database holds
+      // that text, so each keeps its own.
+      const list = node.list.k === "call" ? printTyped(node.list, sqlName, columnName) : undefined;
+      if (node.list.k !== "call" || list === undefined) {
+        return printCarried(node, sqlName, columnName);
       }
-      return printCarried(node, sqlName, columnName);
+      return `${printNode(node.value, sqlName, columnName)} = any (${list}::${node.list.array})`;
+    }
     case "concat":
     case "range":
     case "setting":
@@ -265,13 +283,8 @@ function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
       return printCarried(node, sqlName, columnName);
     case "and":
     case "or": {
-      const each = (part: Node | Readonly<Record<string, unknown>>): string => {
-        const call = callMark(part);
-        if (call !== undefined) return printCall(call, sqlName, columnName);
-        return isNode(part)
-          ? printNode(part, sqlName, columnName)
-          : printWhere(part, sqlName, columnName);
-      };
+      const each = (part: Node | Readonly<Record<string, unknown>>): string =>
+        isNode(part) ? printNode(part, sqlName, columnName) : printPart(part, sqlName, columnName);
       // An `or` part is parenthesised so a where object of several keys stays one operand.
       const wrapped = (part: Node | Readonly<Record<string, unknown>>): string =>
         isNode(part) && (part.k === "and" || part.k === "or" || part.k === "op")
@@ -292,7 +305,8 @@ function printCarried(node: Node, sqlName: NameOf, columnName: NameOf): string {
   return carried(
     node,
     (name) => quoteIdent(columnName(name)),
-    (part) => printWhere(part, sqlName, columnName),
+    (part) => printPart(part, sqlName, columnName),
+    (part) => printTyped(part, sqlName, columnName),
   );
 }
 
