@@ -5,12 +5,14 @@
  */
 
 import { tenantPolicyExpression } from "../src/contracts/catalog/policy.js";
+import type { Catalog } from "../src/contracts/catalog/types.js";
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { t, schema, table } from "../src/dialects/pg/index.js";
+import "../src/dialects/pg/policy.js";
+import { t, schema, sql, table } from "../src/dialects/pg/index.js";
 import { global, rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { readMigrationPlan } from "../src/tooling/migrate/files.js";
 import { lintPlan, type Finding } from "../src/tooling/migrate/lint.js";
@@ -142,4 +144,96 @@ test("OKM1550 passes a drop policy only when a later step drops that table", () 
   expect(codes(drop)).toContain("OKM1550");
   // A file generated before this carries the allow, and it still matches its step.
   expect(codes(`-- okm-allow OKM1550: reviewed\n${then("notes")}`)).toEqual([]);
+});
+
+/** `notes` with one restrictive policy, and `other` with the tenant policies alone. */
+function restricted(owner: "a" | "b") {
+  return schema({
+    casing: "snake",
+    tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),
+    tables: [
+      table(
+        "notes",
+        { id: t.id({ supplied: true }), owner: t.text() },
+        {
+          policies: () => ({
+            mine: {
+              as: "restrictive",
+              for: "select",
+              to: "public",
+              using: owner === "a" ? sql`owner = 'a'` : sql`owner = 'b'`,
+            },
+          }),
+        },
+      ),
+      table("other", { id: t.id({ supplied: true }), owner: t.text() }),
+    ],
+  }).catalog;
+}
+
+/** `restricted("a")` where the stored `mine` is permissive, which a schema cannot declare. */
+function permissive(): Catalog {
+  const source = restricted("a");
+  return {
+    ...source,
+    objects: source.objects.map((object) => {
+      if (object.kind !== "policy" || object.identity.name !== "mine") return object;
+      const { restrictive: _r, ...definition } = object.definition;
+      return { ...object, definition };
+    }),
+  };
+}
+
+function against(before: Catalog, statements: string): readonly string[] {
+  return lintPlan(parsePlan(`-- class: expand\n\n${statements}\n`), before, restricted("b"))
+    .filter((item) => item.code === "OKM1550")
+    .map((item) => item.reason);
+}
+
+const AWAY = "widens a policy away from the tenant predicate";
+
+test("a planned change of a restrictive policy is an alter and not OKM1550", () => {
+  const [before, after] = [restricted("a"), restricted("b")];
+  const plan = planMigration({ before, after, name: "0002_owner" });
+  expect(plan.steps.map((step) => step.sql)).toEqual([
+    expect.stringContaining('alter policy "mine" on "public"."notes"'),
+  ]);
+  expect(lintPlan(plan, before, after).some((item) => item.code === "OKM1550")).toBe(false);
+});
+
+test("OKM1550 reads from the stored catalog whether an altered policy is restrictive", () => {
+  const alter = "alter policy mine on notes using (owner = 'b')";
+  expect(against(restricted("a"), alter)).toEqual([]);
+  expect(against(permissive(), alter)).toEqual([AWAY]);
+  // The schema after the plan has the policy. The stored catalog does not.
+  expect(against(built.catalog, alter)).toEqual([AWAY]);
+  // The same name on a table where the stored catalog has no such policy.
+  expect(against(restricted("a"), "alter policy mine on other using (owner = 'b')")).toEqual([
+    AWAY,
+  ]);
+});
+
+test("OKM1550 still refuses the tenant policies and using (true) beside a restrictive policy", () => {
+  const before = restricted("a");
+  for (const name of ["notes_tenant", "notes_unscoped_select"]) {
+    expect(against(before, `alter policy ${name} on notes using (owner = 'b')`)).toEqual([AWAY]);
+  }
+  expect(against(before, "alter policy mine on notes using (true)")).toEqual([
+    "widens a policy to match every row",
+  ]);
+});
+
+test("OKM1550 does not trust the stored kind once an earlier step gave the name away", () => {
+  const alter = "alter policy mine on notes using (owner = 'b')";
+  const allow = "-- class: expand\n-- okm-allow OKM1550: reviewed\n";
+  const then = (first: string): string => `${first};\n\n-- class: expand\n${alter};`;
+  expect(
+    against(restricted("a"), then(`${allow}create policy mine on notes using (owner = 'c')`)),
+  ).toContain(AWAY);
+  expect(against(restricted("a"), then("alter policy open on notes rename to mine"))).toEqual([
+    AWAY,
+  ]);
+  expect(against(restricted("a"), then("alter table old_notes rename to notes"))).toEqual([AWAY]);
+  // Another policy on the table changes nothing about this one.
+  expect(against(restricted("a"), then("alter policy open on notes rename to shut"))).toEqual([]);
 });

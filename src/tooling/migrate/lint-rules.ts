@@ -10,6 +10,7 @@ import type {
   Catalog,
   ColumnObject,
   ConstraintObject,
+  PolicyObject,
   TypeObject,
 } from "../../contracts/catalog/types.js";
 import { checkRejectsNull, defaultViolatesCheck } from "./check-value.js";
@@ -629,21 +630,17 @@ function weakensRls(input: StepInput): readonly string[] {
  * A create or alter policy on a tenant table that is not the emitted predicate.
  *
  * `USING (true)` and `WITH CHECK (true)` keep their own reasons. Any other
- * expression, an extra policy name, or `AS RESTRICTIVE` is the same rule.
+ * expression or an extra policy name is the same rule. A restrictive policy
+ * under its own name passes, because it can only narrow what the tenant policy
+ * allows. A `create` says `AS RESTRICTIVE`, an `alter` is read from the stored catalog.
  * A known policy may omit `WITH CHECK`. An alter that does not touch the
  * expression is left alone.
  */
 function policyDrift(input: StepInput, text: string): string | undefined {
-  const header = /^(create|alter) policy\s+/.exec(text);
-  const kind = header?.[1];
-  const policy = header === null ? undefined : qualifiedNameAt(text, header[0].length);
-  const on = policy === undefined ? null : /^\s*on\s+/.exec(text.slice(policy.end));
-  const tableName =
-    policy === undefined || on === null ? undefined : relationAt(text, policy.end + on[0].length);
-  const table = lastName(tableName?.text);
-  if (kind === undefined || table === undefined) return undefined;
+  const target = policyTarget(text);
+  if (target === undefined) return undefined;
+  const { kind, name, table } = target;
   if (!hasPolicy(input.before, table) && !hasPolicy(input.after, table)) return undefined;
-  const name = lastName(policy?.text) ?? "";
   const using = clause(text, "using");
   const check = clause(text, "with check");
   if (isTrue(using) || isTrue(check)) {
@@ -663,13 +660,66 @@ function policyDrift(input: StepInput, text: string): string | undefined {
   if (
     name !== `${table}_tenant` &&
     name !== `${table}_unscoped_select` &&
-    /\bas restrictive\b/.test(text)
+    (kind === "create" ? /\bas restrictive\b/.test(text) : storedRestrictive(input, table, name))
   ) {
     return undefined;
   }
   return kind === "alter"
     ? "widens a policy away from the tenant predicate"
     : "creates a policy that is not the tenant predicate";
+}
+
+/** The policy and table a `create policy` or `alter policy` names, and the text after them. */
+function policyTarget(text: string):
+  | {
+      readonly kind: "create" | "alter";
+      readonly name: string;
+      readonly table: string;
+      readonly rest: string;
+    }
+  | undefined {
+  const header = /^(create|alter) policy\s+/.exec(text);
+  const policy = header === null ? undefined : qualifiedNameAt(text, header[0].length);
+  const on = policy === undefined ? null : /^\s*on\s+/.exec(text.slice(policy.end));
+  if (header === null || policy === undefined || on === null) return undefined;
+  const relation = relationAt(text, policy.end + on[0].length);
+  const table = lastName(relation?.text);
+  if (relation === undefined || table === undefined) return undefined;
+  return {
+    kind: header[1] === "create" ? "create" : "alter",
+    name: lastName(policy.text) ?? "",
+    table,
+    rest: text.slice(relation.end).trim(),
+  };
+}
+
+/**
+ * Whether the policy an `alter policy` names is restrictive in the stored catalog.
+ *
+ * PostgreSQL has no `ALTER POLICY ... AS`, so the stored kind is still the kind after the
+ * statement. An earlier step that gives the name to another policy or table ends that.
+ */
+function storedRestrictive(input: StepInput, table: string, name: string): boolean {
+  const stored = input.before.objects.filter(
+    (object): object is PolicyObject =>
+      object.kind === "policy" &&
+      object.identity.parent.name === table &&
+      object.identity.name === name,
+  );
+  // The rule compares table names without a schema, so every match has to be restrictive.
+  if (stored.length === 0 || stored.some((policy) => policy.definition.restrictive !== true)) {
+    return false;
+  }
+  return !input.earlier.some((step) => {
+    if (lastName(tableRename(step)?.to) === table) return true;
+    const target = policyTarget(normalizedSql(step.sql));
+    if (target === undefined || target.table !== table) return false;
+    if (target.kind === "create") return target.name === name;
+    const rename = /^rename to\s+/.exec(target.rest);
+    return (
+      rename !== null && lastName(qualifiedNameAt(target.rest, rename[0].length)?.text) === name
+    );
+  });
 }
 
 function matchesEmitted(

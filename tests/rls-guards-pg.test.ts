@@ -7,7 +7,14 @@
  */
 
 import { expect } from "bun:test";
-import { appendFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -412,6 +419,64 @@ postgresTest(
   180_000,
 );
 
+postgresTest(
+  gate,
+  "a changed restrictive policy applies with no ack and still filters by tenant and policy",
+  async () => {
+    await withProject(async (cwd, url) => {
+      writeRestricted(cwd, "a");
+      await capture(cwd, ["generate"]);
+      await capture(cwd, ["migrate", "apply"]);
+      const admin = postgres(url, { max: 1, onnotice() {} });
+      const role = `restrict_${databaseName(url)}`.slice(0, 63);
+      try {
+        await admin.unsafe(
+          `create role ${role} login password '${PASSWORD}' nosuperuser nobypassrls`,
+        );
+        await admin.unsafe(`grant usage on schema public to ${role}`);
+        await admin.unsafe(`grant select on notes to ${role}`);
+        await admin.unsafe(
+          `insert into notes (id, owner, tenant_id)
+           select gen_random_uuid(), owner, tenant::uuid
+           from unnest(array['a', 'b']) owner, unnest(array['${TENANT_A}', '${TENANT_B}']) tenant`,
+        );
+        const visible = async (tenant: string): Promise<unknown> => {
+          const client = postgres(roleUrl(url, role), { max: 1, onnotice() {} });
+          try {
+            await client`select set_config('app.tenant', ${tenant}, false)`;
+            return [...(await client`select owner, tenant_id from notes`)];
+          } finally {
+            await client.end({ timeout: 5 });
+          }
+        };
+        expect(await visible(TENANT_A)).toEqual([{ owner: "a", tenant_id: TENANT_A }]);
+
+        writeRestricted(cwd, "b");
+        await capture(cwd, ["generate"]);
+        const files = readdirSync(join(cwd, "migrations")).filter((name) => name.endsWith(".sql"));
+        expect(files).toHaveLength(2);
+        const written = readFileSync(join(cwd, "migrations", files.sort()[1]!), "utf8");
+        expect(written).toContain('alter policy "mine"');
+        expect(written).not.toContain("okm-allow");
+        await capture(cwd, ["migrate", "apply"]);
+        expect((await capture(cwd, ["check"])).trimEnd().endsWith("ok")).toBe(true);
+        expect(await visible(TENANT_A)).toEqual([{ owner: "b", tenant_id: TENANT_A }]);
+        expect(await visible(TENANT_B)).toEqual([{ owner: "b", tenant_id: TENANT_B }]);
+
+        // `okm push` reads the kind of the policy from the live database.
+        writeRestricted(cwd, "a");
+        await capture(cwd, ["push"]);
+        expect(await visible(TENANT_A)).toEqual([{ owner: "a", tenant_id: TENANT_A }]);
+      } finally {
+        await admin.unsafe(`drop owned by ${role}`).catch(() => undefined);
+        await admin.unsafe(`drop role if exists ${role}`).catch(() => undefined);
+        await admin.end({ timeout: 5 });
+      }
+    });
+  },
+  60_000,
+);
+
 async function savepointCase(db: Root): Promise<void> {
   await db.for({ tenantId: TENANT_A }).tx(async (tx) => {
     try {
@@ -629,14 +694,34 @@ async function withProject(body: (cwd: string, url: string) => Promise<void>): P
   }
 }
 
+async function capture(cwd: string, argv: readonly string[]): Promise<string> {
+  const lines: string[] = [];
+  await run(argv, { cwd, stdout: (text) => lines.push(text) });
+  return lines.join("");
+}
+
 function writeSchema(cwd: string): void {
+  writeTable(cwd, 'table("notes", { id: t.id({ supplied: true }), title: t.text() })');
+}
+
+/** `notes` with a restrictive policy that shows the rows of one owner. */
+function writeRestricted(cwd: string, owner: string): void {
+  writeTable(
+    cwd,
+    `table("notes", { id: t.id({ supplied: true }), owner: t.text() }, { policies: () => ({
+      mine: { as: "restrictive", for: "select", to: "public", using: sql\`owner = '${owner}'\` },
+    }) })`,
+  );
+}
+
+function writeTable(cwd: string, notesTable: string): void {
   const source = (path: string): string => JSON.stringify(join(root, path));
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+      `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
       `import { rlsTenancy } from ${source("src/runtime/tenancy/index.ts")};`,
-      'const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });',
+      `const notes = ${notesTable};`,
       'export const app = schema({ casing: "snake", tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }), tables: [notes] });',
       "",
     ].join("\n"),

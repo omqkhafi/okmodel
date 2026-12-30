@@ -196,6 +196,8 @@ The old constraint is still dropped first, so the table has no such key until th
 
 A `drop policy` on a table that a later step of the same migration drops is not OKM1550: OKM1511 already asks about the table. The planner turns row security off only on a table that stays.
 
+A restrictive policy under its own name is not OKM1550, because it only narrows what the tenant policy allows. A `create policy` says `as restrictive`. For an `alter policy`, which cannot say it, the lint reads the stored catalog: a policy that is permissive there, or that is not there, is still OKM1550. So is `using (true)`.
+
 Reference rows are not migration steps, so OKM1542 does not see them. See [Required rows](/docs/schema/required-rows).
 
 ## In a workflow
