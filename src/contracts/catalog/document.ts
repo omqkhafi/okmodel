@@ -223,14 +223,14 @@ export function serializeCatalog(source: Catalog): string {
  */
 export function catalogHash(source: Catalog): string {
   for (const object of source.objects) {
-    if (
-      object.kind === "column" &&
-      object.definition.generated !== undefined &&
-      heldIndex(object.definition.generated.expression) !== undefined
-    ) {
+    if (object.kind !== "column") continue;
+    const { generated, series } = object.definition;
+    const held = (text: string | undefined): boolean =>
+      text !== undefined && heldIndex(text) !== undefined;
+    if (held(generated?.expression) || held(series?.when)) {
       catalogError(
         "OKM1020",
-        `Column ${object.identity.parent.name}.${object.identity.name} still has an unprinted generated expression.`,
+        `Column ${object.identity.parent.name}.${object.identity.name} still has an unprinted ${held(series?.when) ? "counter condition" : "generated expression"}.`,
       );
     }
   }

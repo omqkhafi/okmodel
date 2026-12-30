@@ -504,10 +504,9 @@ function handlesOf(
 /**
  * A handle of a signed session: a call to the getter of its key.
  *
- * A policy prints it as `(select "ns"."okm_ctx_x"())` and links the policy to the function. A list
- * inside `includes()` prints with `::text[]` after the subselect. The
- * expression keeps the unqualified `public` name for a query, which is where the catalog is by
- * default.
+ * A policy prints it as `(select "ns"."okm_ctx_x"())` and links the policy to the function. A view
+ * and a query print the same call from the record, with `public` unquoted (`getterSql`). A list
+ * inside `includes()` prints with `::text[]` after the subselect.
  */
 function signedHandle(entry: Entry): Expr<unknown, boolean, "stable"> {
   const name = `okm_ctx_${entry.key.replace(/[A-Z]/g, (char) => `_${char.toLowerCase()}`)}`;

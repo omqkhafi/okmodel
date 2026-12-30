@@ -21,12 +21,13 @@ import { functionObject } from "../src/contracts/catalog/routine.js";
 import { OkmError } from "../src/contracts/error.js";
 import { compileCatalog } from "../src/dialects/pg/catalog-compile.js";
 import { compileInputOf, effectiveTable } from "../src/dialects/pg/constraint-index.js";
-import { add } from "../src/dialects/pg/expr/index.js";
+import { add, coalesce, or } from "../src/dialects/pg/expr/index.js";
 import { sealGenerated } from "../src/dialects/pg/generated-print.js";
 import { schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { foldSeries, seriesMarker } from "../src/dialects/pg/seq/engine.js";
 import { numbered, sequence } from "../src/dialects/pg/seq/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
+import { describe } from "../src/tooling/migrate/schema-api.js";
 import {
   recordedOwners,
   replayOwners,
@@ -327,6 +328,63 @@ test("a when expression containing $okm$ does not close the dollar quote", () =>
   expect(assign?.sql).toContain("$okm$");
   expect(assign?.sql).toContain("as $okm1$");
   expect(assign?.sql.endsWith("$okm1$")).toBe(true);
+});
+
+/** A counter condition, and the test its trigger function runs. The hash is what main gives. */
+const CONDITIONS = [
+  {
+    name: "or()",
+    when: (c: { readonly n: never }) => or([sql`${c.n} > 1`]),
+    printed: 'if not (((NEW."n" > 1))) then',
+  },
+  {
+    name: "coalesce()",
+    when: (c: { readonly b: never }) => coalesce(c.b, false),
+    printed: 'if not (coalesce(NEW."b", false)) then',
+  },
+  {
+    name: "a sql fragment",
+    when: (c: { readonly n: never }) => sql`${c.n} > 1`,
+    printed: 'if not (NEW."n" > 1) then',
+    hash: "787908f7173d2bc56c808262e495cb876eb7f01cd45aaa386da67102798fdc34",
+  },
+];
+
+/** A schema with one scoped counter and the condition. */
+function conditional(when: unknown) {
+  return schema({
+    tables: [
+      table("docs", {
+        team: t.text(),
+        n: t.integer(),
+        b: t.boolean().nullable(),
+        num: sequence().column({ scope: ["team"], when: when as never }),
+      }),
+    ],
+  });
+}
+
+test.each(CONDITIONS)("a counter when with $name is printed in the trigger", (condition) => {
+  const built = conditional(condition.when);
+  const plan = planMigration({ before: empty, after: built.catalog, name: "when" });
+  const text = plan.steps.map((step) => step.sql).join("\n");
+  expect(text).toContain(condition.printed);
+  expect(text).not.toContain("#");
+  if (condition.hash !== undefined) expect(catalogHash(built.catalog)).toBe(condition.hash);
+});
+
+test("describe() prints a counter condition written with a helper", () => {
+  const built = conditional((c: { readonly b: never }) => coalesce(c.b, false));
+  const text = JSON.stringify(describe(built));
+  expect(text).toContain('coalesce(\\"b\\", false)');
+  expect(text).not.toContain("\ue000");
+});
+
+test("a counter condition that was not printed has no catalog hash", () => {
+  const built = conditional((c: { readonly b: never }) => coalesce(c.b, false));
+  expect(() => catalogHash(built.catalog)).toThrow(/unprinted counter condition/);
+  sealGenerated(built.catalog);
+  expect(catalogHash(built.catalog)).toHaveLength(64);
 });
 
 test("ALTER SEQUENCE, a trigger, and a unique index on an existing table do not block readers", () => {
