@@ -5,7 +5,7 @@
  * database is built by `generate` and `migrate apply`, and another by `push`.
  */
 
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "bun:test";
@@ -86,6 +86,7 @@ for (const [title, column] of ENUM_DEFAULTS) {
     async () => {
       await settles(
         program(`const d = table("d", { id: t.identity(), v: ${column} });`, "tables: [d]"),
+        true,
       );
     },
     120_000,
@@ -99,6 +100,7 @@ postgresTest(
     const column = 't.enum("mood", ["ok", "bad"]).default(sql`cast(\'ok\' as public.mood)`)';
     await settles(
       program(`const d = table("d", { id: t.identity(), v: ${column} });`, "tables: [d]"),
+      true,
     );
   },
   120_000,
@@ -184,13 +186,57 @@ async function onProject(
   }
 }
 
-/** The SQL of the generated migration whose file name holds `name`. */
-function migration(project: LoopProject, name: string): string {
+/** The path of the generated migration whose file name holds `name`. */
+function migrationPath(project: LoopProject, name: string): string {
   const directory = join(project.dir, "migrations");
   const file = readdirSync(directory).find(
     (entry) => entry.includes(name) && entry.endsWith(".sql"),
   );
-  return readFileSync(join(directory, file ?? `${name}.sql`), "utf8");
+  return join(directory, file ?? `${name}.sql`);
+}
+
+function migration(project: LoopProject, name: string): string {
+  return readFileSync(migrationPath(project, name), "utf8");
+}
+
+for (const [home, config] of [
+  ["public", undefined],
+  ["app", 'namespace: "app"'],
+] as const) {
+  postgresTest(
+    gate,
+    `verify reads a default and a domain check that name their enum in ${home}, and reports another default`,
+    async () => {
+      const type = `"${home}"."mood"`;
+      const source = program(
+        `const d = table("d", { id: t.identity(), v: t.enum("mood", ["ok", "bad"]).default(sql\`'ok'::${type}\`), w: t.domain("calm", t.text(), sql\`value <> ('bad'::${type})::text\`) });`,
+        "tables: [d]",
+      );
+      await onProject(
+        source,
+        async (project) => {
+          await run(project, "generate", "init");
+          // Before apply only the scratch schema has the type.
+          await run(project, "migrate", "verify");
+          await run(project, "migrate", "apply");
+          await settled(project);
+          await run(project, "migrate", "verify");
+
+          const path = migrationPath(project, "init");
+          const text = readFileSync(path, "utf8");
+          expect(text).toContain(`default 'ok'::${type}`);
+          writeFileSync(path, text.replace(`default 'ok'::${type}`, `default 'bad'::${type}`));
+          const verified = await project.run("migrate", "verify");
+          expect(verified.status).not.toBe(0);
+          expect(verified.out).toContain("OKM1547");
+          expect(verified.out).toContain("set default 'ok'");
+        },
+        ["create schema if not exists app"],
+        config,
+      );
+    },
+    120_000,
+  );
 }
 
 async function indexText(sql: ReturnType<typeof openPostgres>): Promise<string> {

@@ -10,6 +10,8 @@ import postgres, { type ISql } from "postgres";
 
 import { catalog } from "../../contracts/catalog/build.js";
 import { identityKey } from "../../contracts/catalog/identity-key.js";
+import { isDomain } from "../../contracts/catalog/enum.js";
+import { isRange } from "../../contracts/catalog/range.js";
 import { rewriteSearchLanguageUses } from "../../contracts/catalog/search-language.js";
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
@@ -73,7 +75,7 @@ type CheckMigration = {
 
 /** What the catalogs declare, each as `schema\0name`. */
 type Declared = {
-  /** Relations and functions, for a reference a reprint wrote without quotes. */
+  /** Relations, functions, and types, for a reference a reprint or an author wrote without quotes. */
   readonly members: ReadonlySet<string>;
   /** Text search configurations, which SQL also names inside a literal. */
   readonly configurations: ReadonlySet<string>;
@@ -408,7 +410,16 @@ function retargetText(
     );
   }
   // Postgres reprints `"app"."n"` as `app.n`, and a generated view or policy carries that text.
-  return renameQualifiers(next, (named, name) => {
+  return retargetNames(next, scratches, names);
+}
+
+/** Aims each `schema.name` of a declared object at its scratch schema, quoted or not. */
+function retargetNames(
+  sql: string,
+  scratches: ReadonlyMap<string, string>,
+  names: Declared,
+): string {
+  return renameQualifiers(sql, (named, name) => {
     const scratch = names.members.has(`${named}\u0000${name}`) ? scratches.get(named) : undefined;
     return scratch === undefined ? undefined : quoteIdent(scratch);
   });
@@ -426,6 +437,7 @@ function declaredNames(catalogs: readonly Catalog[]): Declared {
         object.kind !== "materializedView" &&
         object.kind !== "function" &&
         object.kind !== "sequence" &&
+        object.kind !== "type" &&
         object.kind !== "searchLanguage"
       ) {
         continue;
@@ -434,14 +446,17 @@ function declaredNames(catalogs: readonly Catalog[]): Declared {
       if (namespace.form !== "static") continue;
       const found = object.kind === "searchLanguage" ? configurations : members;
       found.add(`${namespace.name}\u0000${name}`);
+      if (object.kind === "type" && isRange(object.definition)) {
+        found.add(`${namespace.name}\u0000${object.definition.multirange}`);
+      }
     }
   }
   return { members, configurations };
 }
 
 /**
- * The catalog with each policy's text, each trigger's `WHEN`, and each part of a table that calls
- * a declared function aimed at the scratch schemas.
+ * The catalog with each policy's text, each trigger's `WHEN`, and each part of a table and
+ * each domain check that names a declared function or type aimed at the scratch schemas.
  *
  * A policy that calls `"oke"."f"()` is stored with that name. The replay creates the function
  * in a scratch schema, so the stored text has to name the scratch one or the server cannot
@@ -462,6 +477,7 @@ function retargetStoredText(
   names: Declared,
 ): Catalog {
   const routines = scratchRoutineSchemas(source, scratch, logical);
+  const scratches = new Map([[logical, scratch], ...routines]);
   let changed = false;
   const objects = source.objects.map((object) => {
     if (object.kind === "function" && object.provenance.name === SESSION_PROVENANCE) {
@@ -482,12 +498,20 @@ function retargetStoredText(
       return { ...object, definition: { ...object.definition, when } };
     }
     if (object.kind === "column" || object.kind === "constraint" || object.kind === "index") {
-      // A typed call is stored with the schema of its function, as in a policy.
-      if (object.uses === undefined) return object;
+      // A typed call is stored with the schema of its function, as in a policy. Text the author
+      // wrote can name a declared object with its schema too, as in `'ok'::"public"."mood"`.
       changed = true;
       return mapPartText(object, (text) =>
-        retargetText(text, scratch, logical, routines, names, true),
+        object.uses === undefined
+          ? retargetNames(text, scratches, names)
+          : retargetText(text, scratch, logical, routines, names, true),
       );
+    }
+    if (object.kind === "type" && isDomain(object.definition)) {
+      const check = retargetNames(object.definition.check, scratches, names);
+      if (check === object.definition.check) return object;
+      changed = true;
+      return { ...object, definition: { ...object.definition, check } };
     }
     if (object.kind !== "policy") return object;
     const { expression, check } = object.definition;

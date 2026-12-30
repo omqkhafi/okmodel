@@ -22,6 +22,7 @@ import { OkmError } from "../../../contracts/error.js";
 import { SESSION_PROVENANCE } from "../../../contracts/catalog/policy.js";
 import { quoteIdent } from "../quote.js";
 import { type NormalizedRole, type RolesInput, normalizeRoles } from "./config.js";
+import { routineGrantName } from "./grant-name.js";
 import { grantSlotKind, readGrants } from "./grant-slot.js";
 import { readTypeGrant } from "../composite-mark.js";
 import { expandGrants, type GrantWarning } from "./grants.js";
@@ -475,7 +476,7 @@ function grantRef(object: CatalogObject): GrantObjectRef | undefined {
     return {
       kind: object.definition.routine === "procedure" ? "procedure" : "function",
       namespace: object.identity.namespace,
-      name: `${object.identity.name}(${object.identity.argTypes.join(",")})`,
+      name: routineGrantName(object.identity),
     };
   }
   if (object.kind === "type") {
