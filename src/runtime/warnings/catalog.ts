@@ -626,6 +626,23 @@ export const WARNING_RULES: readonly WarningRule[] = [
     escapeHatches: [hatch("OKM2135")],
   },
   {
+    code: "OKM2136",
+    rule: "policy-reporting-read",
+    title: "Policy reads what reporting cannot",
+    summary:
+      "A policy that applies to roles.reporting reads a table or column that role has no select on. PostgreSQL checks that read as the role, so reading the table with the read-only client fails with permission denied.",
+    fix: "Grant the reporting role select on what the policy reads, in the grants of that table, or move the read into a security definer function.",
+    defaultLevel: "warn",
+    severity: "high",
+    phase: "check",
+    evidence: "static",
+    safeAlternatives: [
+      alt("OKM2136", "Name the table and its columns in grants for reporting."),
+      alt("OKM2136", "Read the other table in a security definer function."),
+    ],
+    escapeHatches: [hatch("OKM2136")],
+  },
+  {
     code: "OKM2213",
     rule: "scratch-unverified",
     title: "Expression not checked here",
