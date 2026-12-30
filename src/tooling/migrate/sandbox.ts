@@ -266,6 +266,9 @@ function extensionVersionDrift(
 /**
  * Compares a head snapshot with a full replay. Both run in rolled-back transactions.
  *
+ * Roles belong to the cluster, and the two reads are apart in time, so only the roles the
+ * catalog declares or the migrations create are compared.
+ *
  * @param url - Target URL
  * @param provided - Scratch schema for the snapshot
  * @param replayed - Scratch schema for the history
@@ -343,7 +346,31 @@ export async function proveCheckSnapshot(
     await restoreSession(sql, session);
     return introspectReplay(sql, replayed, logical, config, session, head.catalog, true);
   });
-  return snapshotDifference(installed, again);
+  const roles = ownRoles(history);
+  return snapshotDifference(onlyRoles(installed, roles), onlyRoles(again, roles));
+}
+
+/** The roles the head catalog declares, and those a migration creates. */
+function ownRoles(history: readonly CheckMigration[]): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const object of history.at(-1)?.catalog.objects ?? []) {
+    if (object.kind === "role") names.add(object.identity.name);
+  }
+  for (const migration of history) {
+    for (const step of migration.steps) {
+      const created = createdRoleName(step.sql);
+      if (created !== undefined) names.add(created);
+    }
+  }
+  return names;
+}
+
+/** `source` without the role rows of other roles. */
+function onlyRoles(source: Catalog, roles: ReadonlySet<string>): Catalog {
+  const objects = source.objects.filter(
+    (object) => object.kind !== "role" || roles.has(object.identity.name),
+  );
+  return { version: source.version, objects };
 }
 
 /**
@@ -1224,7 +1251,7 @@ async function introspectReplay(
   config: MigrateConfig,
   session: Session,
   stored: Catalog,
-  declaredPolicies = false,
+  twoReplays = false,
 ): Promise<Catalog> {
   const hosted = new Map<string, Hosted>();
   for (const [name, host] of session.hosted) {
@@ -1249,8 +1276,8 @@ async function introspectReplay(
     ...scratchRoutineSchemas(stored, concrete, logical).keys(),
   ]);
   let changed = false;
-  // The verifier and getters of a signed session are compared in scratch names, which
-  // {@link retargetStoredText} puts in the stored catalog.
+  // The history check compares the verifier and getters of a signed session in scratch names,
+  // which {@link retargetStoredText} puts in the stored catalog. Two replays have two.
   const signed = new Set(
     stored.objects
       .filter((object) => object.provenance.name === SESSION_PROVENANCE)
@@ -1260,7 +1287,7 @@ async function introspectReplay(
     // A body is stored as written, and the replay ran it with its quoted schema names aimed
     // at the scratch schemas. A watch function and the audit function also name their tables
     // in the schema they were created in.
-    if (object.kind === "function" && !signed.has(identityKey(object.identity))) {
+    if (object.kind === "function" && (twoReplays || !signed.has(identityKey(object.identity)))) {
       const body = declaredBody(
         object.definition.atomic === true
           ? declared(object.definition.body)
@@ -1282,13 +1309,13 @@ async function introspectReplay(
     }
     // Two replays have two scratch names, so comparing them needs the declared ones in a
     // policy and a trigger too. The history check compares both in scratch names instead.
-    if (object.kind === "trigger" && declaredPolicies && object.definition.when !== undefined) {
+    if (object.kind === "trigger" && twoReplays && object.definition.when !== undefined) {
       const when = declared(object.definition.when);
       if (when === object.definition.when) return object;
       changed = true;
       return { ...object, definition: { ...object.definition, when } };
     }
-    if (object.kind === "policy" && declaredPolicies) {
+    if (object.kind === "policy" && twoReplays) {
       const { expression, check } = object.definition;
       const nextExpression = declared(expression);
       const nextCheck = check === undefined ? undefined : declared(check);

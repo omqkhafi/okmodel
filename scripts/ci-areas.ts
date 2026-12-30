@@ -315,6 +315,7 @@ export const AREAS: readonly Area[] = [
       "advisory-lock-wait-pg",
       "estimate*",
       "migrate-check*",
+      "verify-provision-*",
       "migrate-api-pg",
       "migrate-push-check*",
       "migrate-session-lost-pg",

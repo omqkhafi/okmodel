@@ -110,21 +110,44 @@ async function completeMarker(
 ): Promise<void> {
   await connection.execute("begin");
   try {
-    await connection.execute(
-      `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, $2, $3, $4)`,
-      [step.migrationId, String(step.stepIndex), step.stepClass, step.catalogHash],
-    );
-    await connection.execute(
-      `delete from ${ledger.steps} where migration_id = $1 and step_index = $2`,
-      [step.migrationId, String(step.stepIndex)],
-    );
-    if (step.finishes) {
-      await recordHead((sql, params) => connection.execute(sql, [...params]), ledger.meta, step);
-    }
+    await writeHistory(connection, ledger, step);
     await connection.execute("commit");
   } catch (error) {
     await connection.execute("rollback").catch(() => undefined);
     throw error;
+  }
+}
+
+/**
+ * The writes of {@link StepJournal.complete}, for a caller that holds the transaction.
+ *
+ * @param connection - Connection inside a transaction
+ * @param schema - Catalog schema
+ * @param step - The step that is done
+ */
+export async function recordStep(
+  connection: DriverConnection,
+  schema: string,
+  step: CommittedStep,
+): Promise<void> {
+  await writeHistory(connection, ledgerTables(schema), step);
+}
+
+async function writeHistory(
+  connection: DriverConnection,
+  ledger: Ledger,
+  step: CommittedStep,
+): Promise<void> {
+  await connection.execute(
+    `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, $2, $3, $4)`,
+    [step.migrationId, String(step.stepIndex), step.stepClass, step.catalogHash],
+  );
+  await connection.execute(
+    `delete from ${ledger.steps} where migration_id = $1 and step_index = $2`,
+    [step.migrationId, String(step.stepIndex)],
+  );
+  if (step.finishes) {
+    await recordHead((sql, params) => connection.execute(sql, [...params]), ledger.meta, step);
   }
 }
 

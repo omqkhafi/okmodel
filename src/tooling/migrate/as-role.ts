@@ -82,6 +82,35 @@ export async function asMigrationRole<T>(
   }
 }
 
+/**
+ * {@link asMigrationRole} for a write: `work` runs in one transaction, so a refused attempt
+ * leaves nothing behind and the next one starts over. `work` opens no transaction of its own.
+ *
+ * @param run - Runs one statement on the session `work` uses
+ * @param role - Migration role. Omitted when the config names none
+ * @param work - The writes that commit together
+ */
+export async function writeAsMigrationRole(
+  run: Run,
+  role: string | undefined,
+  work: () => Promise<void>,
+): Promise<void> {
+  await asMigrationRole(run, role, async () => {
+    await run("begin");
+    try {
+      await work();
+      await run("commit");
+    } catch (error) {
+      try {
+        await run("rollback");
+      } catch {
+        // The first failure is the one to report.
+      }
+      throw error;
+    }
+  });
+}
+
 /** The refusal when no role of this session may create a schema, with the grant that fixes it. */
 async function refusedCreate(
   run: Run,

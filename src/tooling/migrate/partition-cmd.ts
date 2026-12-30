@@ -65,6 +65,7 @@ export async function partitionsCommand(
       recordDropped: parsed.recordDropped,
       lockTimeoutMs: parsed.lockTimeoutMs ?? DEFAULT_LOCK_MS,
       lockWaitMs: parsed.lockWaitMs ?? DEFAULT_LOCK_WAIT_MS,
+      ...(config.roles === undefined ? {} : { migrationRole: config.roles.migration.name }),
     });
     const data = {
       table: table.identity.name,

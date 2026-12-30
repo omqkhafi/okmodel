@@ -7,9 +7,13 @@
  */
 
 import { expect } from "bun:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 
 import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { asMigrationRole } from "../src/tooling/migrate/as-role.js";
+import { loadMigrations } from "../src/tooling/migrate/files.js";
+import { stepSqlHash } from "../src/tooling/migrate/step-engine.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { withLoopProject, type LoopProject } from "./closed-loop.js";
@@ -375,4 +379,118 @@ postgresTest(
     );
   },
   60_000,
+);
+
+/** The objects of \x60booked\x60 in place, made by the migration role, with no ledger. */
+async function withoutLedger({ migration, rows, run }: Context): Promise<void> {
+  await run("generate", "init");
+  await run("migrate", "apply");
+  await rows("drop table okm_history, okm_meta, okm_steps, okm_backfill");
+  expect(
+    await rows("select pg_get_userbyid(relowner) as owner from pg_class where relname = 'notes'"),
+  ).toEqual([{ owner: migration }]);
+}
+
+postgresTest(
+  gate,
+  "a noinherit login baselines, again too, and the ledger is the migration role's",
+  async () => {
+    await withLogin({ inherit: false, program: booked() }, async (context) => {
+      await withoutLedger(context);
+      const { migration, rows, run } = context;
+      expect(await run("migrate", "baseline", "--dry-run")).toContain("would baseline");
+      expect(await run("migrate", "baseline")).toContain("baselined baselined@");
+      expect(await run("migrate", "baseline")).toContain("already baselined");
+      expect(
+        await rows(
+          "select distinct pg_get_userbyid(relowner) as owner from pg_class where relname in ('okm_history', 'okm_meta')",
+        ),
+      ).toEqual([{ owner: migration }]);
+      expect(await run("migrate", "status")).toContain("current");
+    });
+  },
+  180_000,
+);
+
+postgresTest(
+  gate,
+  "a noinherit login resolves a step made by hand, and retries one",
+  async () => {
+    await withLogin({ inherit: false, program: booked() }, async (context) => {
+      await withoutLedger(context);
+      const { project, migration, rows, run } = context;
+      const [first] = readdirSync(join(project.dir, "migrations"))
+        .filter((file) => file.endsWith(".sql"))
+        .map((file) => file.slice(0, -".sql".length));
+      // The first step of a database with no ledger: resolve creates it.
+      const ran = await run("migrate", "resolve", `${first}:0`, "applied");
+      expect(ran).toContain(`recorded ${first}:0`);
+      expect(
+        await rows(
+          "select distinct pg_get_userbyid(relowner) as owner from pg_class where relname in ('okm_history', 'okm_meta')",
+        ),
+      ).toEqual([{ owner: migration }]);
+
+      // And the rest of the file, where the ledger is already there.
+      const count = loadMigrations(join(project.dir, "migrations"))[0]!.steps.length;
+      for (let index = 1; index < count; index += 1) {
+        await run("migrate", "resolve", `${String(first)}:${String(index)}`, "applied");
+      }
+      expect(await run("migrate", "status")).toContain("current");
+
+      // A committed step left in flight is marked for a retry.
+      project.write(booked(", title: t.text().nullable()"));
+      await run("generate", "title");
+      const next = readdirSync(join(project.dir, "migrations"))
+        .filter((file) => file.endsWith("_title.sql"))
+        .map((file) => file.slice(0, -".sql".length))[0];
+      const [step] = loadMigrations(join(project.dir, "migrations")).at(-1)!.steps;
+      await rows(
+        `insert into okm_steps (migration_id, step_index, kind, sql_hash, state, attempt, started_at) values ('${String(next)}', 0, 'add-column', '${stepSqlHash(step!.sql)}', 'started', 1, now())`,
+      );
+      expect(await run("migrate", "resolve", `${String(next)}:0`, "retry")).toContain("retry");
+      expect(await rows("select state from okm_steps")).toEqual([{ state: "retry" }]);
+    });
+  },
+  180_000,
+);
+
+postgresTest(
+  gate,
+  "a noinherit login maintains a partition",
+  async () => {
+    await withLogin({ inherit: false, program: booked() }, async ({ rows, run }) => {
+      await run("generate", "init");
+      await run("migrate", "apply");
+      const children = () =>
+        rows(
+          "select inhrelid::regclass::text as name from pg_inherits where inhparent = 'bookings'::regclass order by 1",
+        );
+      const all = await children();
+      await rows(`drop table ${String(all.at(-1)?.["name"])}`);
+      expect(await run("partitions", "maintain", "bookings", "--dry-run")).toContain(
+        "create table",
+      );
+      expect(await run("partitions", "maintain", "bookings")).toContain("create table");
+      expect(await children()).toEqual(all);
+    });
+  },
+  180_000,
+);
+
+postgresTest(
+  gate,
+  "a login that is not a member of the migration role is still refused, and baseline writes nothing",
+  async () => {
+    await withLogin({ inherit: false, program: booked() }, async (context) => {
+      await withoutLedger(context);
+      const { project, login, migration, rows } = context;
+      await rows(`revoke ${quoteIdent(migration)} from ${quoteIdent(login)}`);
+      const refused = await project.run("migrate", "baseline");
+      expect(refused.status).not.toBe(0);
+      expect(refused.out).toContain("permission denied");
+      expect(await rows("select relname from pg_class where relname like 'okm\\_%'")).toEqual([]);
+    });
+  },
+  180_000,
 );
