@@ -37,6 +37,7 @@ import {
 } from "../../contracts/catalog/view.js";
 import { VIEW_DEPENDENCIES, viewDependencyEdges } from "./view/depend.js";
 import { indexBody, qualify, typeRef } from "./ddl.js";
+import { forStandIns } from "./type-home.js";
 import { indexBodySql } from "./index-body.js";
 import {
   livePartitionKey,
@@ -904,6 +905,8 @@ export async function introspectSchema(
     }
   };
   readRoutines(functions, functionDeps, namespace);
+  // The comments of each other schema a function is read from, with where the catalog stores it.
+  const routineComments: RoutineComments[] = [];
   // The namespace each schema is stored as, for a function that lives outside the one read.
   const calledHomes = new Map(options?.calledSchemas);
   for (const [named, read] of options?.routineSchemas ?? []) calledHomes.set(read, named);
@@ -924,11 +927,13 @@ export async function introspectSchema(
   };
   for (const [named, read] of options?.routineSchemas ?? []) {
     if (read === concrete) continue;
-    const [rows, deps] = await Promise.all([
+    const [rows, deps, described] = await Promise.all([
       runner.query(FUNCTIONS, [read]),
       runner.query(FUNCTION_DEPS, [read]),
+      runner.query(COMMENTS, [read]),
     ]);
     readRoutines(rows, deps, staticNamespace(named));
+    routineComments.push({ namespace: staticNamespace(named), rows: described });
   }
   const eventTriggers = options?.omitEventTriggers === true ? [] : databaseEventTriggers;
   // A trigger's function outside what was read above. It is plpgsql, so it has no atomic edges.
@@ -950,12 +955,17 @@ export async function introspectSchema(
     elsewhere.set(schema, (elsewhere.get(schema) ?? new Set()).add(name));
   }
   for (const [schema, names] of elsewhere) {
-    const rows = await runner.query(FUNCTIONS, [schema]);
+    const [rows, described] = await Promise.all([
+      runner.query(FUNCTIONS, [schema]),
+      runner.query(COMMENTS, [schema]),
+    ]);
+    const home = staticNamespace(calledHomes.get(schema) as string);
     readRoutines(
       rows.filter((row) => names.has(text(row, "name"))),
       [],
-      staticNamespace(calledHomes.get(schema) as string),
+      home,
     );
+    routineComments.push({ namespace: home, rows: described });
   }
   for (const row of triggers) {
     const bits = Number(text(row, "tgtype"));
@@ -1158,7 +1168,7 @@ export async function introspectSchema(
   }
   await includeOutsideReferences(runner, logical, provenance, objects);
   alignCompositeNulls(objects);
-  applyComments(objects, comments, namespace, storedTypes);
+  applyComments(objects, { namespace, rows: comments }, routineComments, storedTypes);
   const read = catalog(objects);
   return options?.keepSeries === true ? read : foldSeries(read);
 }
@@ -2187,6 +2197,8 @@ export type ReprintType = {
   readonly subtype?: string;
   readonly subtypeDiff?: string;
   readonly multirange?: string;
+  /** Where a managed type is. Scratch text that names it with this schema means the stand-in. */
+  readonly schema?: string;
 };
 
 /**
@@ -2241,10 +2253,8 @@ async function reprintCheckOnce(
     reprintCheckOnce(query, expression, columns, types, next),
   );
   if (redirected !== undefined) return redirected.value;
-  return await onScratchTable(runner, "okm_expr", columns, types, extensions, async (table) => {
-    await runner.query(
-      `alter table pg_temp.${table} add constraint okm_expr_check check (${expression})`,
-    );
+  const check = async (table: string, sql: string): Promise<string> => {
+    await runner.query(`alter table pg_temp.${table} add constraint okm_expr_check check (${sql})`);
     const rows = await runner.query(
       `select pg_get_expr(conbin, conrelid) as definition
          from pg_constraint
@@ -2252,13 +2262,14 @@ async function reprintCheckOnce(
       [`pg_temp.${table}`],
     );
     return storedCheckExpression(text(rows[0] ?? {}, "definition"));
-  });
+  };
+  return await onScratchTable(runner, "okm_expr", columns, types, extensions, expression, check);
 }
 
 /**
  * Runs `use` against a temporary table with the given columns.
  *
- * The stand-ins for the types the columns name are created first and dropped
+ * The stand-ins for the types the columns and the expression name are created first and dropped
  * with the table. A read-only session is OKM1896.
  *
  * @param runner - Database connection
@@ -2266,7 +2277,8 @@ async function reprintCheckOnce(
  * @param columns - Scratch columns. Empty means `id integer`
  * @param types - Enums and domains the columns may name
  * @param extensions - Extension type name to its schema
- * @param use - Receives the table name, without a schema
+ * @param expression - The text that goes into the scratch object
+ * @param use - Receives the table name, without a schema, and the text as the stand-ins read it
  * @param columnSql - The column definition. Defaults to name and stand-in type
  * @param named - Quoted name for the table, in place of a random one
  * @returns Whatever `use` returns
@@ -2277,15 +2289,19 @@ async function onScratchTable<T>(
   columns: readonly ReprintCheckColumn[],
   types: readonly ReprintType[],
   extensions: ExtensionTypes,
-  use: (table: string) => Promise<T>,
-  columnSql: (column: ReprintCheckColumn, standIn: string) => string = (column, standIn) =>
-    `${quoteIdent(column.name)} ${standIn}`,
+  expression: string,
+  use: (table: string, expression: string) => Promise<T>,
+  columnSql: (column: ReprintCheckColumn, standIn: string, expression: string) => string = (
+    column,
+    standIn,
+  ) => `${quoteIdent(column.name)} ${standIn}`,
   named?: string,
 ): Promise<T> {
   const table = named ?? scratchName(prefix);
   const standIns = await createStandIns(
     runner,
     columns.map((column) => column.dataType),
+    expression,
     types,
     extensions,
   );
@@ -2294,16 +2310,18 @@ async function onScratchTable<T>(
     const defs =
       columns.length > 0
         ? columns
-            .map((column) => columnSql(column, standInType(column.dataType, types, extensions)))
+            .map((column) =>
+              columnSql(column, standInType(column.dataType, types, extensions), standIns.text),
+            )
             .join(", ")
         : "id integer";
     await runner.query(`create temp table ${table} (${defs})`);
-    return await use(table);
+    return await use(table, standIns.text);
   } catch (error) {
     throw readOnlyReprint(error) ?? error;
   } finally {
     try {
-      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns]);
+      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns.drops]);
     } finally {
       await restoreSearchPath();
     }
@@ -2340,18 +2358,19 @@ export async function reprintPolicy(
   types: readonly ReprintType[] = [],
   extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): Promise<string> {
-  const reprint = (standIns: readonly ReprintType[]): Promise<string> =>
+  const reprint = (query: CatalogQuery, standIns: readonly ReprintType[]): Promise<string> =>
     reprintUntilStable(expression, (current) =>
-      reprintPolicyOnce(runner, current, kind, table, columns, standIns, extensions),
+      reprintPolicyOnce(query, current, kind, table, columns, standIns, extensions),
     );
   try {
     try {
-      return await reprint(types);
+      // `okm migrate verify` reprints inside its own transaction, and a refusal would abort it.
+      return await isolated(runner, (query) => reprint(query, types));
     } catch (error) {
       // A subquery compares a column with another table's column of the same enum or domain,
       // and a stand-in is a different type. The installed types compare.
       if (errorCode(error) !== "42883" || types.length === 0) throw error;
-      return await reprint([]);
+      return await isolated(runner, (query) => reprint(query, []));
     }
   } catch (error) {
     const code = errorCode(error);
@@ -2383,11 +2402,10 @@ async function reprintPolicyOnce(
     columns,
     types,
     extensions,
-    async (table) => {
+    expression,
+    async (table, sql) => {
       const clause =
-        kind === "using"
-          ? `for select using (${expression})`
-          : `for insert with check (${expression})`;
+        kind === "using" ? `for select using (${sql})` : `for insert with check (${sql})`;
       await runner.query(`create policy okm_policy on pg_temp.${table} ${clause}`);
       const rows = await runner.query(
         `select coalesce(pg_get_expr(${kind === "using" ? "p.polqual" : "p.polwithcheck"}, p.polrelid), '') as definition
@@ -2412,10 +2430,6 @@ async function reprintPolicyOnce(
  * does it. A default that names an object the scratch table does not have (a
  * sequence, a function in the catalog) is returned as written.
  *
- * A default can name its own enum with a schema (`'ok'::"public"."mood"`). That is the installed
- * type, not the stand-in the scratch column has, so the column is made again with the installed
- * type. A label the installed enum does not have yet keeps the text as written.
- *
  * @param runner - Database connection
  * @param expression - Default expression without the `DEFAULT` keyword
  * @param dataType - Type of the column
@@ -2430,21 +2444,62 @@ export async function reprintDefault(
   types: readonly ReprintType[] = [],
   extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): Promise<string> {
-  const reprint = (query: CatalogQuery, standIns: readonly ReprintType[]): Promise<string> =>
-    reprintUntilStable(expression, (current) =>
-      reprintDefaultOnce(query, current, dataType, standIns, extensions),
+  return reprintStoredDefault(runner, expression, types, (query, current, standIns) =>
+    reprintDefaultOnce(query, current, dataType, standIns, extensions),
+  );
+}
+
+/**
+ * Reprints a function or procedure argument default the way this server stores it.
+ *
+ * `'a'` on a `text` argument is stored as `'a'::text`. The default is applied to a temporary
+ * function with one argument of that type and read back from `pg_proc`. It is kept as written
+ * in the same cases {@link reprintDefault} keeps one.
+ *
+ * @param runner - Database connection
+ * @param expression - Default expression without the `DEFAULT` keyword
+ * @param dataType - Type of the argument
+ * @param types - Enums, composites, ranges, and domains the argument may name
+ * @param extensions - Extension type name to the schema that owns it
+ * @returns The reprinted expression
+ */
+export async function reprintArgumentDefault(
+  runner: CatalogQuery,
+  expression: string,
+  dataType: string,
+  types: readonly ReprintType[] = [],
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
+): Promise<string> {
+  return reprintStoredDefault(runner, expression, types, (query, current, standIns) =>
+    reprintArgumentDefaultOnce(query, current, dataType, standIns, extensions),
+  );
+}
+
+/**
+ * The passes and refusals a column default and an argument default share.
+ *
+ * A default that calls an installed function returning a managed type cannot go on a stand-in
+ * (`42804`), so it is tried again with the installed types. A label the installed enum does not
+ * have yet keeps the text as written.
+ */
+async function reprintStoredDefault(
+  runner: CatalogQuery,
+  expression: string,
+  types: readonly ReprintType[],
+  once: (query: CatalogQuery, current: string, standIns: readonly ReprintType[]) => Promise<string>,
+): Promise<string> {
+  // `okm migrate verify` reprints inside its own transaction, and a refusal would abort it.
+  const reprint = (standIns: readonly ReprintType[]): Promise<string> =>
+    isolated(runner, (query) =>
+      reprintUntilStable(expression, (current) => once(query, current, standIns)),
     );
   try {
     try {
-      // `okm migrate verify` reprints inside its own transaction, and a refused stand-in would
-      // abort it. Only a text with a dot can name a schema.
-      return types.length > 0 && expression.includes(".") && runner.isolate !== undefined
-        ? await runner.isolate((query) => reprint(query, types))
-        : await reprint(runner, types);
+      return await reprint(types);
     } catch (error) {
       if (errorCode(error) !== "42804" || types.length === 0) throw error;
       try {
-        return await reprint(runner, []);
+        return await reprint([]);
       } catch (installed) {
         if (errorCode(installed) === "22P02") return expression;
         throw installed;
@@ -2452,10 +2507,55 @@ export async function reprintDefault(
     }
   } catch (error) {
     const code = errorCode(error);
-    if (code === "42P01" || code === "42883" || code === "42704" || code === "42703") {
+    if (
+      code === "42P01" ||
+      code === "42883" ||
+      code === "42704" ||
+      code === "42703" ||
+      code === "3F000"
+    ) {
       return expression;
     }
     throw error;
+  }
+}
+
+/** Runs `run` so a statement the server refuses leaves an open transaction usable. */
+function isolated<T>(runner: CatalogQuery, run: (query: CatalogQuery) => Promise<T>): Promise<T> {
+  return runner.isolate === undefined ? run(runner) : runner.isolate(run);
+}
+
+async function reprintArgumentDefaultOnce(
+  runner: CatalogQuery,
+  expression: string,
+  dataType: string,
+  types: readonly ReprintType[],
+  extensions: ExtensionTypes,
+): Promise<string> {
+  const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
+    reprintArgumentDefaultOnce(query, expression, dataType, types, next),
+  );
+  if (redirected !== undefined) return redirected.value;
+  const fn = scratchName("okm_arg");
+  const standIns = await createStandIns(runner, [dataType], expression, types, extensions);
+  const restoreSearchPath = await revealExtensionSchemas(runner, extensions);
+  try {
+    await runner.query(
+      `create function pg_temp.${fn}(value ${standInType(dataType, types, extensions)} default ${standIns.text}) returns void language plpgsql as 'begin end'`,
+    );
+    const rows = await runner.query(
+      `select pg_get_expr(proargdefaults, 0) as definition from pg_proc where oid = $1::regproc`,
+      [`pg_temp.${fn}`],
+    );
+    return text(rows[0] ?? {}, "definition");
+  } catch (error) {
+    throw readOnlyReprint(error) ?? error;
+  } finally {
+    try {
+      await runDrops(runner, [`drop function if exists pg_temp.${fn}`, ...standIns.drops]);
+    } finally {
+      await restoreSearchPath();
+    }
   }
 }
 
@@ -2476,6 +2576,7 @@ async function reprintDefaultOnce(
     [{ name: "value", dataType }],
     types,
     extensions,
+    expression,
     async (table) => {
       const rows = await runner.query(
         `select pg_get_expr(d.adbin, d.adrelid) as definition
@@ -2486,7 +2587,7 @@ async function reprintDefaultOnce(
       // `default NULL` stores no default, as an older snapshot may still say. It stays as written.
       return rows[0] === undefined ? expression : text(rows[0], "definition");
     },
-    (column, standIn) => `${quoteIdent(column.name)} ${standIn} default ${expression}`,
+    (column, standIn, sql) => `${quoteIdent(column.name)} ${standIn} default ${sql}`,
   );
 }
 
@@ -2700,6 +2801,7 @@ async function onScratchIndex(
   const standIns = await createStandIns(
     runner,
     columns.map((column) => column.dataType),
+    made.body,
     types,
     extensions,
   );
@@ -2717,7 +2819,7 @@ async function onScratchIndex(
     await runner.query(`create temp table ${table} (${defs})`);
     const unique = made.unique ? "unique " : "";
     await runner.query(
-      `create ${unique}index ${quoteIdent(index)} on pg_temp.${table}${made.body}`,
+      `create ${unique}index ${quoteIdent(index)} on pg_temp.${table}${standIns.text}`,
     );
     await restoreSearchPath();
     const rows = await runner.query(
@@ -2733,7 +2835,7 @@ async function onScratchIndex(
     throw readOnlyReprint(error) ?? error;
   } finally {
     try {
-      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns]);
+      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns.drops]);
     } finally {
       await restoreSearchPath();
     }
@@ -2789,6 +2891,7 @@ export async function reprintTriggerWhen(
   const standIns = await createStandIns(
     runner,
     columns.map((column) => column.dataType),
+    expression,
     types,
     extensions,
   );
@@ -2808,7 +2911,7 @@ export async function reprintTriggerWhen(
       `create function pg_temp.${fn}() returns trigger language plpgsql as 'begin return null; end'`,
     );
     await runner.query(
-      `create trigger okm_when_trigger ${trigger.timing === "instead" ? "instead of" : trigger.timing} ${trigger.events.join(" or ")} on pg_temp.${table} for each ${trigger.level} when (${expression}) execute function pg_temp.${fn}()`,
+      `create trigger okm_when_trigger ${trigger.timing === "instead" ? "instead of" : trigger.timing} ${trigger.events.join(" or ")} on pg_temp.${table} for each ${trigger.level} when (${standIns.text}) execute function pg_temp.${fn}()`,
     );
     const rows = await runner.query(
       `select pg_get_triggerdef(oid) as definition
@@ -2827,7 +2930,7 @@ export async function reprintTriggerWhen(
       await runDrops(runner, [
         `drop table if exists pg_temp.${table}`,
         `drop function if exists pg_temp.${fn}()`,
-        ...standIns,
+        ...standIns.drops,
       ]);
     } finally {
       await restoreSearchPath();
@@ -2876,11 +2979,11 @@ async function reprintDomainCheckOnce(
   );
   if (redirected !== undefined) return redirected.value;
   const domain = scratchName("okm_expr_domain");
-  const standIns = await createStandIns(runner, [base], types, extensions);
+  const standIns = await createStandIns(runner, [base], expression, types, extensions);
   const restoreSearchPath = await revealExtensionSchemas(runner, extensions);
   try {
     await runner.query(
-      `create domain pg_temp.${domain} as ${standInType(base, types, extensions)} check (${expression})`,
+      `create domain pg_temp.${domain} as ${standInType(base, types, extensions)} check (${standIns.text})`,
     );
     const rows = await runner.query(
       `select pg_get_constraintdef(c.oid) as definition
@@ -2893,7 +2996,7 @@ async function reprintDomainCheckOnce(
     throw readOnlyReprint(error) ?? error;
   } finally {
     try {
-      await runDrops(runner, [`drop domain if exists pg_temp.${domain}`, ...standIns]);
+      await runDrops(runner, [`drop domain if exists pg_temp.${domain}`, ...standIns.drops]);
     } finally {
       await restoreSearchPath();
     }
@@ -2948,6 +3051,7 @@ async function reprintGeneratedOnce(
   const standIns = await createStandIns(
     runner,
     [column.dataType, ...columns.map((item) => item.dataType)],
+    expression,
     types,
     extensions,
   );
@@ -2957,7 +3061,7 @@ async function reprintGeneratedOnce(
       ...columns.map(
         (item) => `${quoteIdent(item.name)} ${standInType(item.dataType, types, extensions)}`,
       ),
-      `${quoteIdent(column.name)} ${standInType(column.dataType, types, extensions)} generated always as (${expression}) stored`,
+      `${quoteIdent(column.name)} ${standInType(column.dataType, types, extensions)} generated always as (${standIns.text}) stored`,
     ].join(", ");
     await runner.query(`create temp table ${table} (${defs})`);
     const rows = await runner.query(
@@ -2972,7 +3076,7 @@ async function reprintGeneratedOnce(
     throw readOnlyReprint(error) ?? error;
   } finally {
     try {
-      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns]);
+      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns.drops]);
     } finally {
       await restoreSearchPath();
     }
@@ -3306,23 +3410,32 @@ export function standInStatements(
 }
 
 /**
- * Creates a temporary enum or domain for each type the data types name.
+ * Creates a temporary enum or domain for each type the data types and the expression name.
  *
  * The temporary schema is searched before the target schema for types, so a
  * column resolves to the stand-in even when the schema has an older copy of
- * the type.
+ * the type. {@link forStandIns} gives the expression the same name for it, so every scratch
+ * object takes its text from here.
  *
- * @returns The `DROP` statements for what was created, in the order to run them
+ * @returns The expression as the stand-ins read it, and the `DROP` statements for what was
+ * created, in the order to run them
  */
 async function createStandIns(
   runner: CatalogQuery,
   dataTypes: readonly string[],
+  expression: string,
   types: readonly ReprintType[],
   extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
-): Promise<readonly string[]> {
+): Promise<{ readonly text: string; readonly drops: readonly string[] }> {
+  // A replay renames the schema in stored text to its scratch schema, which is the current one.
+  const rows =
+    types.length > 0 && expression.includes(".")
+      ? await runner.query(`select current_schema() as name`)
+      : [];
+  const read = forStandIns(expression, types, rows[0] && text(rows[0], "name"));
   const created: string[] = [];
   try {
-    for (const item of standInStatements(dataTypes, types, extensions)) {
+    for (const item of standInStatements([...dataTypes, ...read.named], types, extensions)) {
       await runner.query(item.create);
       created.unshift(...item.drop);
     }
@@ -3330,7 +3443,7 @@ async function createStandIns(
     await runDrops(runner, created);
     throw error;
   }
-  return created;
+  return { text: read.text, drops: created };
 }
 
 async function runDrops(runner: CatalogQuery, statements: readonly string[]): Promise<void> {
@@ -3688,31 +3801,43 @@ const COMMENTS = `
     and con.contype in ('c', 'f')
 `;
 
+/** {@link COMMENTS} of one schema, and where the catalog stores that schema. */
+type RoutineComments = {
+  readonly namespace: Namespace;
+  readonly rows: readonly Readonly<Record<string, unknown>>[];
+};
+
 /**
  * Puts each comment on its object.
  *
- * @param namespace - Where the catalog stores the schema the comments were read from
+ * @param own - The comments of the schema that was read
+ * @param routines - The comments of each other schema functions were read from. Only those on
+ * functions are used
  * @param storedTypes - Reads {@link FUNCTION_ARG_TYPES} the way a function's identity was read
  */
 function applyComments(
   objects: CatalogObject[],
-  rows: readonly Readonly<Record<string, unknown>>[],
-  namespace: Namespace,
+  own: RoutineComments,
+  routines: readonly RoutineComments[],
   storedTypes: (printed: string) => readonly string[],
 ): void {
   const textOf = new Map<string, string>();
-  for (const row of rows) {
-    const description = text(row, "description");
-    if (description.length === 0) continue;
-    if (text(row, "kind") === "function") {
-      const argTypes = storedTypes(text(row, "extra"));
-      textOf.set(
-        identityKey({ kind: "function", namespace, name: text(row, "name"), argTypes }),
-        description,
-      );
-      continue;
+  for (const { namespace, rows } of [own, ...routines]) {
+    for (const row of rows) {
+      const description = text(row, "description");
+      if (description.length === 0) continue;
+      if (text(row, "kind") === "function") {
+        const argTypes = storedTypes(text(row, "extra"));
+        textOf.set(
+          identityKey({ kind: "function", namespace, name: text(row, "name"), argTypes }),
+          description,
+        );
+        continue;
+      }
+      // Anything else in another schema belongs to a table, which that schema's own read covers.
+      if (namespace !== own.namespace) continue;
+      textOf.set(`${text(row, "kind")}\t${text(row, "name")}\t${text(row, "extra")}`, description);
     }
-    textOf.set(`${text(row, "kind")}\t${text(row, "name")}\t${text(row, "extra")}`, description);
   }
   if (textOf.size === 0) return;
   for (let index = 0; index < objects.length; index += 1) {

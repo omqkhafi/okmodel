@@ -116,6 +116,7 @@ export async function assertIndexImmutable(catalog: Catalog): Promise<readonly U
         ]),
       ],
       undefined,
+      [indexText(object)],
     );
     if (used.needsDatabase) {
       unchecked.push({ what: `index ${object.identity.name}`, fix: EXTENSION_TYPE });
@@ -131,7 +132,7 @@ export async function assertIndexImmutable(catalog: Catalog): Promise<readonly U
             `${quoteIdent(column.identity.name)} ${used.type(column.definition.dataType)}`,
         )
         .join(", ")})`,
-      called.aim(createIndexSql(renamed(object), "public")),
+      used.read(called.aim(createIndexSql(renamed(object), "public"))),
     ];
     const verdict = await checkScratch(standInStatements(catalog, statements));
     if (!verdict.ok) throw verdict.error;

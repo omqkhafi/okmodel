@@ -112,15 +112,118 @@ function nameAt(
   index: number,
   names: ReadonlySet<string>,
 ): { readonly name: string; readonly end: number } | undefined {
+  const found = identifierAt(sql, index);
+  return found !== undefined && names.has(found.name) ? found : undefined;
+}
+
+/** A type a reprint stands in for. `schema` is where a managed type is, and is absent otherwise. */
+type StandIn = {
+  readonly name: string;
+  readonly multirange?: string;
+  readonly schema?: string;
+};
+
+/**
+ * SQL as a scratch object reads it: a managed type by its name alone.
+ *
+ * A stand-in is a temporary type of the same name. `"public"."mood"` would be the installed type,
+ * which is another one and may not exist yet, so the schema is taken off and the name finds the
+ * stand-in. Text in a string, a comment, or a dollar quote is left alone, and so are a call and a
+ * column of a table that happens to have the name.
+ *
+ * @param sql - An expression, or the body of a scratch statement
+ * @param types - The types the scratch object can stand in for
+ * @param current - The schema unqualified names are created in, which a replay renames
+ * @returns The text, and the managed types it names, which need a stand-in as a column's type does
+ */
+export function forStandIns(
+  sql: string,
+  types: readonly StandIn[],
+  current: string | undefined,
+): { readonly text: string; readonly named: readonly string[] } {
+  const schemas = new Map<string, string>();
+  for (const type of types) {
+    if (type.schema === undefined) continue;
+    schemas.set(type.name, type.schema);
+    if (type.multirange !== undefined) schemas.set(type.multirange, type.schema);
+  }
+  if (schemas.size === 0) return { text: sql, named: [] };
+  const named = new Set<string>();
+  let out = "";
+  let copied = 0;
+  let index = 0;
+  // Whether the next name is where a type goes: after `::`, or the `as` of a `CAST`.
+  let cast = false;
+  while (index < sql.length) {
+    if (sql.startsWith("--", index)) {
+      index = lineCommentEnd(sql, index + 2);
+      continue;
+    }
+    if (sql.startsWith("/*", index)) {
+      index = blockComment(sql, index + 2).index;
+      continue;
+    }
+    if (sql.startsWith("::", index)) {
+      cast = true;
+      index = skipSpace(sql, index + 2);
+      continue;
+    }
+    const literal = sql[index] === '"' ? undefined : literalAt(sql, index);
+    if (literal !== undefined) {
+      cast = false;
+      index = literal.index;
+      continue;
+    }
+    const first = identifierAt(sql, index);
+    if (first === undefined) {
+      if (!/\s/.test(sql[index] ?? "")) cast = false;
+      index += 1;
+      continue;
+    }
+    const dot = skipSpace(sql, first.end);
+    if (sql[dot] !== ".") {
+      if (cast && schemas.has(first.name)) named.add(first.name);
+      cast = first.name === "as";
+      index = first.end;
+      continue;
+    }
+    cast = false;
+    const start = skipSpace(sql, dot + 1);
+    const second = identifierAt(sql, start);
+    const schema = second === undefined ? undefined : schemas.get(second.name);
+    if (
+      second === undefined ||
+      schema === undefined ||
+      (first.name !== schema && first.name !== current) ||
+      /^[.(]/.test(sql.slice(skipSpace(sql, second.end)))
+    ) {
+      index = start;
+      continue;
+    }
+    named.add(second.name);
+    out += sql.slice(copied, index);
+    copied = start;
+    index = second.end;
+  }
+  return { text: out + sql.slice(copied), named: [...named] };
+}
+
+/** The identifier at `index`, folded the way Postgres folds it. */
+function identifierAt(
+  sql: string,
+  index: number,
+): { readonly name: string; readonly end: number } | undefined {
   if (sql[index] === '"') {
     const quoted = literalAt(sql, index);
     if (quoted === undefined || quoted.open) return undefined;
-    const name = sql.slice(index + 1, quoted.index - 1).replaceAll('""', '"');
-    return names.has(name) ? { name, end: quoted.index } : undefined;
+    return {
+      name: sql.slice(index + 1, quoted.index - 1).replaceAll('""', '"'),
+      end: quoted.index,
+    };
   }
   WORD.lastIndex = index;
   const word = WORD.exec(sql)?.[0];
   if (word === undefined) return undefined;
-  const folded = word.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
-  return names.has(folded) ? { name: folded, end: index + word.length } : undefined;
+  const name = word.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return { name, end: index + word.length };
 }

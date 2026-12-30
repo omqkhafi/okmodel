@@ -273,6 +273,7 @@ export const AREAS: readonly Area[] = [
       "trigger-*",
       "check-columns-pg",
       "check-reprint*",
+      "reprint-home*",
       "check-value",
       "checks",
       "own-column-check-pg",

@@ -38,6 +38,7 @@ import {
   reprintDeclaredIndex,
   reprintIndex,
   reprintDefault,
+  reprintArgumentDefault,
   reprintPolicy,
   reprintTriggerWhen,
   type CatalogQuery,
@@ -525,6 +526,7 @@ export async function sealStoredChecks(runner: CatalogQuery, source: Catalog): P
 }
 
 async function reprintStored(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+  const routines = await sealArgumentDefaults(runner, source);
   return sealPolicies(
     runner,
     await sealExclusions(
@@ -537,7 +539,7 @@ async function reprintStored(runner: CatalogQuery, source: Catalog): Promise<Cat
             runner,
             await sealColumnDefaults(
               runner,
-              await sealTableChecks(runner, await sealDomainChecks(runner, source)),
+              await sealTableChecks(runner, await sealDomainChecks(runner, routines)),
             ),
           ),
         ),
@@ -655,6 +657,51 @@ export async function sealColumnDefaults(runner: CatalogQuery, source: Catalog):
       ...object,
       definition: { ...object.definition, defaultExpression: next },
     });
+  }
+  return changed ? { version: source.version, objects } : source;
+}
+
+/**
+ * Reprints each argument default of a function or procedure the way this server stores it.
+ *
+ * `default "a"` on a `text` argument is `'a'::text` in the database. Both catalogs go through the
+ * server, in every namespace. The catalog hash still uses the author text.
+ *
+ * @param runner - Database connection
+ * @param source - Catalog whose argument defaults may still be author SQL
+ * @returns A catalog whose argument defaults carry the server reprint
+ */
+async function sealArgumentDefaults(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+  const types = reprintTypes(source);
+  const extensions = extensionTypeSchemas(source);
+  const printed = new Map<string, string>();
+  const objects: CatalogObject[] = [];
+  let changed = false;
+  for (const object of source.objects) {
+    if (object.kind !== "function") {
+      objects.push(object);
+      continue;
+    }
+    const next: FunctionObject["definition"]["arguments"][number][] = [];
+    let rewritten = false;
+    for (const argument of object.definition.arguments) {
+      const expression = argument.default;
+      if (expression === undefined) {
+        next.push(argument);
+        continue;
+      }
+      const key = `${argument.type}\u0000${expression}`;
+      const reprinted =
+        printed.get(key) ??
+        (await reprintArgumentDefault(runner, expression, argument.type, types, extensions));
+      printed.set(key, reprinted);
+      rewritten ||= reprinted !== expression;
+      next.push({ ...argument, default: reprinted });
+    }
+    changed ||= rewritten;
+    objects.push(
+      rewritten ? { ...object, definition: { ...object.definition, arguments: next } } : object,
+    );
   }
   return changed ? { version: source.version, objects } : source;
 }

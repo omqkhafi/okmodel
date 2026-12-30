@@ -67,6 +67,7 @@ export async function assertGeneratedImmutable(
       ]),
     ],
     url,
+    tables.flatMap((table) => table.columns.flatMap((column) => column.expression ?? [])),
   );
   const skipped = (fix: string): readonly Unverified[] =>
     tables.map((table) => ({ what: `generated column ${table.label}`, fix }));
@@ -81,7 +82,7 @@ export async function assertGeneratedImmutable(
           `${quoteIdent(column.name)} ${used.type(column.type)}${
             column.expression === undefined
               ? ""
-              : ` generated always as (${called.aim(column.expression)}) stored`
+              : ` generated always as (${used.read(called.aim(column.expression))}) stored`
           }`,
       );
       return `create table ${quoteIdent(`okm_g_${String(index)}`)} (${columns.join(", ")})`;
