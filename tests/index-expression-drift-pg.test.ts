@@ -98,6 +98,60 @@ for (const home of ["public", "extensions"]) {
   );
 }
 
+/** Partial indexes on plain keys. The server prints a list on a `varchar` in two ways. */
+const PARTIAL: Readonly<Record<string, string>> = {
+  listed: "index(c.id).where(sql`st in ('a','b')`)",
+  excluded: "index(c.id).where(sql`st not in ('a','b')`)",
+  single: "index(c.id).unique().where(sql`st in ('a','b')`)",
+  pair: "index(c.id, c.st).where(sql`st in ('a','b')`)",
+};
+
+postgresTest(
+  gate,
+  "a partial index with a list on a varchar column is not drift, and a changed list is",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const cwd = mkdtempSync(join(tmpdir(), "okm-index-partial-"));
+    try {
+      config(cwd, database.url);
+      partialFile(cwd, PARTIAL);
+      await capture(cwd, ["generate"]);
+      await capture(cwd, ["migrate", "apply"]);
+      expect((await capture(cwd, ["check"])).trimEnd().endsWith("ok")).toBe(true);
+      expect(await capture(cwd, ["generate"])).toContain("no changes");
+
+      for (const name of Object.keys(PARTIAL)) {
+        partialFile(cwd, { ...PARTIAL, [name]: PARTIAL[name]!.replace("'b'", "'c'") });
+        const plan = await capture(cwd, ["migrate", "plan"]);
+        expect(plan).toContain(`index concurrently "${name}"`);
+        expect(plan).toContain("'c'");
+        for (const kept of Object.keys(PARTIAL)) {
+          if (kept !== name) expect(plan).not.toContain(`"${kept}"`);
+        }
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+      await database.close();
+    }
+  },
+  120_000,
+);
+
+function partialFile(cwd: string, indexes: Readonly<Record<string, string>>): void {
+  const declared = Object.entries(indexes).map(([name, call]) => `${call}.name("${name}")`);
+  writeFileSync(
+    join(cwd, "schema.ts"),
+    [
+      `import { index, schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
+      "export const app = schema({ tables: [",
+      '  table("notes", { id: t.identity(), st: t.varchar(10) },',
+      `    { indexes: (c) => [${declared.join(",\n")}] }),`,
+      "] });",
+      "",
+    ].join("\n"),
+  );
+}
+
 function source(path: string): string {
   return JSON.stringify(join(root, path));
 }

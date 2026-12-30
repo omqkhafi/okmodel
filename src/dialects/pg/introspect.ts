@@ -2439,7 +2439,10 @@ export type ReprintedIndex = {
  *
  * `lower( email )` reprints as `lower(email)`. A pure expression has no key
  * column, so `columns` comes back empty even when the declaration named the
- * column the expression uses.
+ * column the expression uses. A plain column prints no expression, so
+ * `expression` comes back empty. Both texts are repeated until they stop
+ * changing, because `st in ('a')` on a `varchar` is printed in another way
+ * when its own text is read back.
  *
  * The table is temporary, with a random name, and so is each stand-in for a
  * type in `types`. Nothing is created in the target schema. The expression is
@@ -2466,11 +2469,12 @@ export async function reprintIndex(
     columns: [],
     predicate: options?.predicate ?? "",
   };
+  let key = expression;
   for (let pass = 0; pass < REPRINT_PASSES; pass += 1) {
-    if (printed.expression.length === 0) return printed;
+    if (key.length === 0) return printed;
     const next = await reprintIndexOnce(
       runner,
-      printed.expression,
+      key,
       columns,
       types,
       {
@@ -2488,6 +2492,9 @@ export async function reprintIndex(
       return next;
     }
     printed = next;
+    // A plain column prints no expression. It is stable as given, and the predicate may not be.
+    if (next.expression.length > 0) key = next.expression;
+    else if (next.predicate.length === 0) return next;
   }
   return printed;
 }
