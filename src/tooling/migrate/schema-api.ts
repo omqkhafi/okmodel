@@ -19,6 +19,7 @@ import {
 } from "../../contracts/catalog/document.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { sealGenerated } from "../../dialects/pg/generated-print.js";
+import { declaredPlacement, placeCatalog } from "../../dialects/pg/place-catalog.js";
 import {
   MIN_POSTGRES_FIX,
   isPostgresMajor,
@@ -67,7 +68,8 @@ export type SchemaRequirements = {
  * JSON description of one schema.
  *
  * `logical` names the schema. It is not the catalog hash. `catalog` is the
- * catalog document: no functions, and object keys in sorted order.
+ * catalog document: no functions, and object keys in sorted order. A table that sets
+ * `namespace` is in that schema.
  * `minPostgres` is the lowest major that supports every feature the schema
  * uses. `extensions` lists each required extension and why it is needed.
  * `catalogHash` and `startupHash` are the two hashes of that catalog, with
@@ -88,7 +90,9 @@ export type SchemaDescription = {
    * The hash `okm_meta` and `okm_history` store: {@link catalogHash} of the startup
    * copy, which has no roles, grants, or default privileges and writes every
    * owner back to `managed`. After `okm migrate` applies this schema,
-   * `okm_meta.catalog_hash` equals it. A startup check compares it with that column.
+   * `okm_meta.catalog_hash` equals it. A startup check compares it with that column. A
+   * `namespace` in the config, or an `external()` table outside `public`, is not known here
+   * and changes that column.
    */
   readonly startupHash: string;
   /**
@@ -127,8 +131,12 @@ const DESCRIBE_FIX = "Pass the value schema() returns. Load stored JSON with bui
  * Describes a schema as JSON.
  *
  * The logical identity is `public`. Placing the same catalog into another
- * namespace does not change it. The catalog document keeps the namespaces
- * the catalog already has, so the catalog hash still changes with placement.
+ * namespace does not change it. In the catalog document, a table that sets
+ * `namespace` is in that schema, with its columns, constraints, indexes, policies,
+ * triggers, and owned sequences, and every reference to it says so. Everything else
+ * is in `public`, except a function with `fn({ namespace })` and what `auditDdl()` creates.
+ * The `namespace` of `defineConfig` and the schema of an `external()` table are not known
+ * here: `okm` places the catalog there, and its hash differs.
  * The hashes are always recomputed. Stored JSON is loaded with {@link buildCatalog}.
  *
  * @param schema - A `schema()` result. `{ catalog }`, an earlier description, and an object that
@@ -138,7 +146,7 @@ const DESCRIBE_FIX = "Pass the value schema() returns. Load stored JSON with bui
  */
 export function describe(schema: SchemaValue, options?: DescribeOptions): SchemaDescription {
   const value = assertSchema(schema);
-  const source = printedCatalog(schemaCatalog(value));
+  const source = printedCatalog(declaredCatalog(value));
   assertNotEnforcedDeclared(source, value.requires?.postgres);
   assertVirtualDeclared(source, value.requires?.postgres);
   const document = JSON.parse(serializeCatalog(source)) as Json;
@@ -225,6 +233,27 @@ function readMinPostgres(options: DescribeOptions | undefined): PostgresMajor | 
 }
 
 /**
+ * The catalog with each table in the schema its `namespace` names, as `connect()` and
+ * `okm migrate` place it. A schema that sets none keeps its catalog, so its hashes do not move.
+ *
+ * @param schema - The `schema()` result
+ * @returns The schema's own catalog when nothing moves, otherwise a placed copy
+ */
+function declaredCatalog(schema: SchemaValue): Catalog {
+  const source = schemaCatalog(schema);
+  if (!hasModel(schema)) return source;
+  // The schema itself, not a copy: its function list is a hidden property.
+  const declared = declaredPlacement(schema);
+  return placeCatalog(source, "public", new Map(), declared.functions, declared.tables);
+}
+
+function hasModel(
+  schema: SchemaValue,
+): schema is SchemaValue & { readonly model: NonNullable<SchemaValue["model"]> } {
+  return schema.model !== undefined;
+}
+
+/**
  * The catalog with every generated expression printed, as `connect()` and `okm migrate` hash it.
  *
  * An expression written with a helper is held in this process until it is printed, so a held
@@ -232,7 +261,7 @@ function readMinPostgres(options: DescribeOptions | undefined): PostgresMajor | 
  * is on a copy, so the schema's own catalog keeps the held text. A catalog with no generated
  * column is returned as it is.
  *
- * @param source - The catalog of the schema
+ * @param source - The catalog of the schema, placed
  * @returns The catalog to describe
  */
 function printedCatalog(source: Catalog): Catalog {
@@ -249,8 +278,8 @@ function printedCatalog(source: Catalog): Catalog {
  * Builds the catalog from stored JSON.
  *
  * This is the way to load a description `describe()` wrote. `describe()` does
- * not read that JSON: pass `JSON.parse(stored)` here. The result has the same
- * catalog hash as `schema.catalog`.
+ * not read that JSON: pass `JSON.parse(stored)` here. The catalog hash of the result
+ * is the description's `catalogHash`.
  *
  * @param description - Description from {@link describe}, including one read back from JSON
  * @returns The catalog `okm` plans
