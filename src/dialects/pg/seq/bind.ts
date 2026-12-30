@@ -8,10 +8,12 @@
 import { identitySequenceName } from "../../../contracts/catalog/identifier.js";
 import { sequence } from "../../../contracts/catalog/object.js";
 import type { ObjectIdentity, SeriesDefinition } from "../../../contracts/catalog/types.js";
-import { holdGenerated } from "../generated-hold.js";
+import { holdOnce } from "../generated-hold.js";
 import { definition } from "../misuse.js";
 import { nextvalDefault } from "../sequence-home.js";
-import { counterSeries, viaSeries, type SeriesCompiler, type SeriesDraft } from "../series-slot.js";
+import { counterSeries, viaSeries, type SeriesCompiler } from "../series-slot.js";
+
+const holdWhen = holdOnce();
 
 /** The compiler `okmodel/seq` installs. */
 export const compileSeries: SeriesCompiler = (input) => {
@@ -21,13 +23,11 @@ export const compileSeries: SeriesCompiler = (input) => {
       ? input.draft.name
       : identitySequenceName(input.sqlName, input.columnSql);
   if (!counter) {
-    (input.column.state as { defaultSql?: string }).defaultSql = nextvalDefault(seqName);
     const identity: ObjectIdentity = {
       kind: "sequence",
       namespace: input.namespace,
       name: seqName,
     };
-    input.tableDependencies.push(identity);
     if (
       !input.objects.some(
         (object) => object.kind === "sequence" && object.identity.name === seqName,
@@ -49,31 +49,17 @@ export const compileSeries: SeriesCompiler = (input) => {
         }),
       );
     }
-    input.finish([identity]);
+    input.finish({ defaultSql: nextvalDefault(seqName) }, [identity]);
     return;
   }
   if (input.draft.grants !== undefined) {
     definition(`Sequence ${seqName} is a counter and does not take grants.`);
   }
-  (input.column.state as { series?: SeriesDefinition }).series = seriesRecord(
-    input.tableName,
-    seqName,
-    input.draft,
-    input.options,
-    input.columns,
-    input.handles,
-  );
-  input.finish();
+  input.finish({ series: seriesRecord(seqName, input) });
 };
 
-function seriesRecord(
-  tableName: string,
-  name: string,
-  draft: SeriesDraft,
-  options: object | undefined,
-  columns: ReadonlyMap<string, { readonly sqlName: string; readonly dataType: string }>,
-  handles: Readonly<Record<string, { readonly name: string }>>,
-): SeriesDefinition {
+function seriesRecord(name: string, input: Parameters<SeriesCompiler>[0]): SeriesDefinition {
+  const { tableName, draft, options, columns, handles, column } = input;
   const tenantKeys =
     (options as { readonly tenantKeys?: readonly string[] } | undefined)?.tenantKeys ?? [];
   const extra = draft.scope ?? [];
@@ -120,7 +106,8 @@ function seriesRecord(
   const when =
     draft.when === undefined
       ? undefined
-      : holdGenerated(
+      : holdWhen(
+          column,
           (draft.when as (columns: typeof handles) => unknown)(handles),
           (field) => columns.get(field)?.sqlName ?? field,
         );

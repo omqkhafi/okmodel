@@ -38,7 +38,7 @@ import {
   refuseTemporal,
 } from "./floor.js";
 import { noteSources, sourcesOf } from "./fn/call-mark.js";
-import { holdGenerated } from "./generated-hold.js";
+import { holdOnce } from "./generated-hold.js";
 import { linkUses } from "./links.js";
 import { definition } from "./misuse.js";
 import { declaredRlsSchemas, readEventCompiler } from "./event/slot.js";
@@ -46,6 +46,8 @@ import { readPolicyCompiler } from "./policy-slot.js";
 import { rememberGrants } from "./role/grant-slot.js";
 import { refuseUnlistedLanguages } from "./search-slot.js";
 import { readSeriesCompiler } from "./series-slot.js";
+
+const holdExpression = holdOnce();
 
 /**
  * Compiles one schema's catalog.
@@ -280,7 +282,6 @@ function emitTable(input: CatalogCompileInput, item: CompileTable, objects: Cata
       name: item.sqlName,
       provenance: item.provenance,
       ...(item.options?.comment !== undefined ? { comment: item.options.comment } : {}),
-      ...(item.tableDependencies.length > 0 ? { dependencies: item.tableDependencies } : {}),
       ...(partition !== undefined ? { partition } : {}),
       ...(storage !== undefined ? { storage } : {}),
     }),
@@ -363,10 +364,10 @@ function firstFeature<T>(input: CatalogCompileInput, name: "watch" | "partition"
 function emitColumn(
   input: CatalogCompileInput,
   item: CompileTable,
-  column: CompileColumn,
+  declared: CompileColumn,
   objects: CatalogObject[],
 ): void {
-  const generated = bindGenerated(column, item);
+  const { column, value: generated } = bindGenerated(declared, item);
   const identity = column.state.identity;
   const draft = column.state.seriesDraft;
   if (identity !== undefined) {
@@ -406,7 +407,7 @@ function emitColumn(
       tableName: item.tsName,
       sqlName: item.sqlName,
       columnSql: column.sqlName,
-      column,
+      column: declared,
       draft,
       options: item.options,
       namespace: input.namespace,
@@ -415,10 +416,9 @@ function emitColumn(
       columnProvenance: column.provenance,
       columns: item.byField,
       handles: item.handles,
-      tableDependencies: item.tableDependencies,
       objects,
-      finish: (dependencies) =>
-        pushCompiled(objects, column, {
+      finish: (set, dependencies) =>
+        pushCompiled(objects, withState(column, set), {
           generated,
           parent: item.parent,
           name: column.sqlName,
@@ -442,19 +442,30 @@ function emitCheck(objects: CatalogObject[], check: HeldCheck): void {
   objects.push(made);
 }
 
-/** Stores the text of a generated expression, and returns what the author's callback gave. */
-function bindGenerated(column: CompileColumn, item: CompileTable): unknown {
+/**
+ * The column with the text of its generated expression, and what the author's callback gave.
+ *
+ * The column state is what `schema()` was built from, and another schema can share it, so the
+ * compiler writes to a copy.
+ */
+function bindGenerated(
+  column: CompileColumn,
+  item: CompileTable,
+): { readonly column: CompileColumn; readonly value?: unknown } {
   const generated = column.state.generated;
-  if (generated?.build === undefined) return undefined;
-  // The column state may be shared with a schema that already bound it.
+  if (generated?.build === undefined) return { column };
   const value = generated.build(item.handles);
-  if (generated.expression === undefined) {
-    (generated as { expression: string }).expression = holdGenerated(
-      value,
-      (field) => item.byField.get(field)?.sqlName ?? field,
-    );
-  }
-  return value;
+  if (generated.expression !== undefined) return { column, value };
+  const expression = holdExpression(
+    column,
+    value,
+    (field) => item.byField.get(field)?.sqlName ?? field,
+  );
+  return { column: withState(column, { generated: { ...generated, expression } }), value };
+}
+
+function withState(column: CompileColumn, set: Partial<CompileColumn["state"]>): CompileColumn {
+  return { ...column, state: { ...column.state, ...set } };
 }
 
 function pushCompiled(

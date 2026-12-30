@@ -24,7 +24,6 @@ import type { ConstraintInput, IndexInput } from "../../contracts/catalog/object
 import type {
   Catalog,
   CatalogObject,
-  ObjectIdentity,
   ObjectRef,
   Provenance,
 } from "../../contracts/catalog/types.js";
@@ -582,8 +581,6 @@ type Prepared = {
   readonly handles: Readonly<Record<string, ColumnHandle>>;
   /** Table options. The compiler reads the comment. Series reads tenancy off the same object. */
   readonly options: StoredOptions | undefined;
-  /** Series identities. Empty when the table object is built, then filled by the compiler. */
-  readonly tableDependencies: ObjectIdentity[];
   readonly primaryKey?: ConstraintInput;
   readonly exclusions: readonly ConstraintInput[];
   readonly namedUniques: readonly ConstraintInput[];
@@ -1305,7 +1302,6 @@ function compileTable(
       ? { origin: "file", name: item.name }
       : { origin: "file", name: item.name, source: item.source };
   const parent: ObjectRef = { namespace, name: sqlName };
-  const tableDependencies: ObjectIdentity[] = [];
 
   const columns: PreparedColumn[] = [];
   const columnPrimary: string[] = [];
@@ -1495,7 +1491,6 @@ function compileTable(
     ...(options?.foreignKeys !== undefined ? { foreignKeys: options.foreignKeys } : {}),
     handles,
     options,
-    tableDependencies,
     ...(primaryKey !== undefined ? { primaryKey } : {}),
     exclusions,
     namedUniques,

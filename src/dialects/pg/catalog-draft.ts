@@ -5,12 +5,7 @@
  */
 
 import type { ConstraintInput, IndexInput } from "../../contracts/catalog/object.js";
-import type {
-  Namespace,
-  ObjectIdentity,
-  ObjectRef,
-  Provenance,
-} from "../../contracts/catalog/types.js";
+import type { Namespace, ObjectRef, Provenance } from "../../contracts/catalog/types.js";
 import type { Names } from "./casing.js";
 import type { ColumnState } from "./column.js";
 import type { AnyTable, ColumnHandle } from "./table.js";
@@ -58,8 +53,6 @@ export type CompileTable = {
     { readonly sqlName: string; readonly dataType: string; readonly state: ColumnState<unknown> }
   >;
   readonly handles: Readonly<Record<string, ColumnHandle>>;
-  /** Filled by a series while the compiler runs. Empty when the table object is built. */
-  readonly tableDependencies: ObjectIdentity[];
   readonly primaryKey?: ConstraintInput;
   readonly exclusions: readonly ConstraintInput[];
   readonly namedUniques: readonly ConstraintInput[];
