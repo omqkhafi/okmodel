@@ -12,6 +12,7 @@
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { startFrameProxy } from "../packages/harness/src/frame-proxy.js";
 import { openPostgres } from "../packages/harness/src/postgres.js";
+import { primaryUrl } from "../packages/harness/src/topology.js";
 
 const notes = table("cf_notes", { id: t.integer().primaryKey(), body: t.text() });
 const app = schema({ casing: "snake", tables: [notes] });
@@ -22,9 +23,7 @@ await admin.unsafe(
   "drop table if exists cf_notes; create table cf_notes (id int primary key, body text not null)",
 );
 
-const relay = await startFrameProxy(
-  process.env.OKM_PRIMARY_URL ?? "postgres://okm:okm@127.0.0.1:55432/okm",
-);
+const relay = await startFrameProxy(primaryUrl());
 const connect =
   driver === "bun"
     ? (await import("../src/runtime/pg/bun.js")).connect
