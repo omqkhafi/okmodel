@@ -166,6 +166,7 @@ export async function replayCheckHistory(
     skips.length = 0;
     reprints.length = 0;
     stop = undefined;
+    const xid = await readXid(sql);
     const connection = driverOf(sql);
     await assertUuidV7Available(connection, history);
     await assertTemporalKeysAvailable(connection, history);
@@ -186,6 +187,8 @@ export async function replayCheckHistory(
         historyOutside,
         names,
       );
+      // A step that committed leaves no transaction for the reprints below.
+      if ((await readXid(sql)) !== xid) throw xidChanged();
       await restoreSession(sql, session);
       const runner = catalogQuery(sql);
       const live = await introspectReplay(

@@ -11,6 +11,7 @@ import {
   rewriteSearchLanguageUses,
   searchLanguageLiteral,
 } from "../../contracts/catalog/search-language.js";
+import { identityKey } from "../../contracts/catalog/identity.js";
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 
 /** Configurations every supported major ships. */
@@ -108,21 +109,31 @@ export async function withSearchStandIns(
   const swaps = swapsOf(source);
   if (swaps.length === 0) return reprint(source);
   const swapped = definitions(source, swapText(swaps));
-  const functions = new Map<CatalogObject, CatalogObject | undefined>(
-    swapped.objects.flatMap((object, index) =>
-      object.kind === "function" ? [[object, source.objects[index]] as const] : [],
-    ),
+  // By identity: a reprint that rewrites an argument default returns a new object.
+  const functions = new Map(
+    swapped.objects.flatMap((object, index) => {
+      const given = source.objects[index];
+      return object.kind === "function" && given?.kind === "function"
+        ? [[identityKey(object.identity), { swapped: object, given }] as const]
+        : [];
+    }),
   );
   const printed = await reprint(swapped);
   const restore = restoreText(swaps);
+  const restored = (object: CatalogObject): CatalogObject =>
+    definitions({ version: printed.version, objects: [object] }, restore).objects[0] ?? object;
   return {
     version: printed.version,
-    objects: printed.objects.map(
-      (object) =>
-        functions.get(object) ??
-        definitions({ version: printed.version, objects: [object] }, restore).objects[0] ??
-        object,
-    ),
+    objects: printed.objects.map((object) => {
+      const held =
+        object.kind === "function" ? functions.get(identityKey(object.identity)) : undefined;
+      if (object.kind !== "function" || held === undefined) return restored(object);
+      // A reprinted body is restored. One the reprint left alone comes back as it was given.
+      if (object.definition.body !== held.swapped.definition.body) return restored(object);
+      if (object === held.swapped) return held.given;
+      const { arguments: list } = (restored(object) as typeof object).definition;
+      return { ...held.given, definition: { ...held.given.definition, arguments: list } };
+    }),
   };
 }
 

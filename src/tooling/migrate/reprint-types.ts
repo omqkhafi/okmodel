@@ -57,8 +57,15 @@ export function reprintTypes(source: Catalog): readonly ReprintType[] {
   const types: ReprintType[] = [];
   for (const object of source.objects) {
     if (object.kind !== "type") continue;
+    // A type okm manages has a schema the text may name. Another keeps it: nothing requalifies it.
+    const { namespace } = object.identity;
+    const placed =
+      object.owner === "external" || object.owner === "ignored" || namespace.form !== "static"
+        ? {}
+        : { schema: namespace.name };
     if (isRange(object.definition)) {
       types.push({
+        ...placed,
         name: object.identity.name,
         subtype: object.definition.subtype,
         multirange: object.definition.multirange,
@@ -70,6 +77,7 @@ export function reprintTypes(source: Catalog): readonly ReprintType[] {
     }
     if (isComposite(object.definition)) {
       types.push({
+        ...placed,
         name: object.identity.name,
         fields: object.definition.fields.map((field) => ({
           name: field.name,
@@ -80,8 +88,8 @@ export function reprintTypes(source: Catalog): readonly ReprintType[] {
     }
     types.push(
       isDomain(object.definition)
-        ? { name: object.identity.name, base: object.definition.base }
-        : { name: object.identity.name, labels: object.definition.labels },
+        ? { ...placed, name: object.identity.name, base: object.definition.base }
+        : { ...placed, name: object.identity.name, labels: object.definition.labels },
     );
   }
   return types;
