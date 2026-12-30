@@ -31,6 +31,7 @@ import { isDomain } from "../../contracts/catalog/enum.js";
 import type { CatalogObject, FunctionObject } from "../../contracts/catalog/types.js";
 import {
   introspectNamespaces,
+  readLivePartitions,
   reprintCheck,
   reprintDomainCheck,
   reprintGenerated,
@@ -65,8 +66,13 @@ import { finishQuiet, sessionFailure } from "./lost.js";
 import { driverUrl } from "./driver-url.js";
 import { readDeclaredTables } from "./ledger.js";
 import { namesakeNotice, omitNamesakes, refuseUnprovenMoves } from "./namesakes.js";
-import { invalidIndexRepair, invalidIndexReport } from "./invalid-index.js";
-import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
+import {
+  invalidIndexRepair,
+  invalidIndexReport,
+  splitUnfinished,
+  unfinishedRepair,
+} from "./invalid-index.js";
+import { catalogNamespaces, outsideSchemas, tableSchema } from "./namespaces.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 
@@ -137,6 +143,7 @@ export async function assertAuthorDrift(
       ...liveIntrospectOptions(roles, author),
       ...(skipped.size > 0 ? { omit: skipped } : {}),
       refuseReserved: true,
+      unfinishedIndexes: true,
     };
     // Before any plan: a move or an upgrade the migration role cannot run is not proposed.
     await assertInstalledExtensions(
@@ -185,7 +192,13 @@ export async function assertAuthorDrift(
       commentAuthority,
       schema,
     );
-    const invalid = await invalidIndexReport(runner, namespaces);
+    const livePartitions = await readLivePartitions(runner, namespaces);
+    const { rest: invalid, unfinished } = splitUnfinished(
+      await invalidIndexReport(runner, namespaces),
+      author,
+      livePartitions,
+      (table) => tableSchema(author, table, schema),
+    );
     // Pull lists policies and does not write them. After baseline, okm_meta
     // exists, so a full plan would drop that security. A schema with no
     // policy leaves the live policies in place. rlsTenancy declares policies
@@ -202,6 +215,7 @@ export async function assertAuthorDrift(
       after: authorOnServer,
       name: "check",
       schema,
+      livePartitions,
       ...(outside.size > 0 ? { placed: true as const } : {}),
     };
     let plan = planMigration(compared);
@@ -217,12 +231,24 @@ export async function assertAuthorDrift(
     const weaker = unvalidatedNotNull(live, authorOnServer);
     const statements = plan.steps.map((step) => step.sql);
     const repair = invalid.indexes.length > 0 ? invalidIndexRepair(invalid, statements) : undefined;
+    const stopped = unfinished.indexes.length > 0 ? unfinishedRepair(unfinished) : undefined;
+    // 0.12.4 recorded this drop as applied when PostgreSQL had refused it.
+    const undropped = plan.steps.some(
+      (step) => step.kind === "drop-index" && /^drop index (?!concurrently )/.test(step.sql),
+    )
+      ? "If a migration already drops this index, run okm generate, which plans the drop again, then okm migrate apply."
+      : undefined;
     const unrecorded = unrecordedNotes(
       (await readUnrecorded((text) => sql.unsafe(text), author, schema, retired)).filter((child) =>
         statements.some((statement) => statement.includes(quoteIdent(child.name))),
       ),
     );
-    const lines = [...(repair?.lines ?? []), ...calls, statements.join("\n")];
+    const lines = [
+      ...(repair?.lines ?? []),
+      ...(stopped?.lines ?? []),
+      ...calls,
+      statements.join("\n"),
+    ];
     throw new OkmError(
       "OKM1520",
       `The database differs from the schema.\n${lines.filter((line) => line.length > 0).join("\n")}${weaker}`,
@@ -230,7 +256,8 @@ export async function assertAuthorDrift(
         fix: {
           summary: [
             ...unrecorded,
-            repair?.fix ?? "Change the schema or the database so okm check reports no difference.",
+            [repair?.fix, stopped?.fix, undropped].filter((line) => line !== undefined).join(" ") ||
+              "Change the schema or the database so okm check reports no difference.",
           ].join(" "),
         },
       },

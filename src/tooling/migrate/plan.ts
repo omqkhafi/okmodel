@@ -132,10 +132,13 @@ import {
   type StepOwner,
 } from "./use-order.js";
 import {
+  livePartitionKey,
   requireLowered,
   type DdlDialect,
   type DdlEmulatedNote,
   type DdlStep,
+  type LivePartition,
+  type LivePartitions,
   type TypeHome,
   type LogicalChange,
 } from "../../dialects/ddl.js";
@@ -332,6 +335,11 @@ export type PlanRequest = {
    * them, and the plan drops the ones a partition's new foreign key would collide with.
    */
   readonly heldForeignKeys?: ReadonlySet<string>;
+  /**
+   * The partitioned tables of the one database this plan is for. `okm push` and `okm check` read
+   * them, so an index an interrupted build left invalid goes on from what is there.
+   */
+  readonly livePartitions?: LivePartitions;
 };
 
 /** One column removed and one column added on the same table. */
@@ -443,6 +451,8 @@ export function planMigration(
   const dropKeys = new Set<string>();
   const createKeys = new Set<string>();
   const changedOnConverts = new Set<string>();
+  // Indexes the plan drops before it converts a table.
+  const indexesGone = new Set<string>();
   const replaces: (
     | {
         readonly kind: "trigger";
@@ -505,6 +515,11 @@ export function planMigration(
     if (parentIsConverting(item.object, request.before, request.after, dialect)) {
       if (item.object.kind === "constraint")
         changedOnConverts.add(identityKey(item.object.identity));
+      // The conversion copies the old index, so a changed one is dropped before it and built after.
+      if (item.object.kind === "index") {
+        dropKeys.add(item.key);
+        createKeys.add(item.key);
+      }
       continue;
     }
     if (
@@ -621,7 +636,8 @@ export function planMigration(
     if (
       previous.kind === "index" &&
       item.object.kind === "index" &&
-      indexStorageOnly(previous, item.object)
+      indexStorageOnly(previous, item.object) &&
+      partitionedParent(request.after, item.object) === undefined
     ) {
       storageReplaces.push({ before: previous, after: item.object });
       continue;
@@ -828,7 +844,11 @@ export function planMigration(
       }),
     ),
   );
-  steps.push(...keptNames.map((item) => renameShapeStep(item, schema, dialect)));
+  steps.push(
+    ...keptNames.flatMap((item) =>
+      renameShapeSteps(item, schema, dialect, partitionedParent(renamed, item.from)),
+    ),
+  );
   steps.push(...enumAddSteps(enums, schema, dialect));
   steps.push(...domainCheckSteps(beforeBy, afterBy, schema, dialect));
   steps.push(
@@ -950,22 +970,32 @@ export function planMigration(
     }
     if (object.kind === "index") {
       const onExistingTable = hasTable(renamed, object.identity.parent.name);
-      const lowered = owned(
-        { before: object },
-        take(dialect.lower({ op: "drop-index", index: object, schema, onExistingTable })),
-      );
       // A different name can be built first. The old index stays until that
       // build finishes, so the swap is not a blocking rebuild. A same-name
       // change still drops first: Postgres will not create the name twice.
       // An index that reads a rebuilt column goes before the statement that drops the column.
-      if (
+      const late =
         onExistingTable &&
         !rebuilt.replaced.has(key) &&
         !readsDroppedColumn(object, dropKeys, beforeBy) &&
-        deferIndexDrop(object, createKeys, afterBy)
-      ) {
-        replacementDrops.push(...lowered);
-      } else steps.push(...lowered);
+        deferIndexDrop(object, createKeys, afterBy);
+      if (!late) indexesGone.add(key);
+      // A plain table that this plan partitions is partitioned when a late drop runs.
+      const partitioned = partitionedParent(late ? request.after : renamed, object) !== undefined;
+      (late ? replacementDrops : steps).push(
+        ...owned(
+          { before: object },
+          take(
+            dialect.lower({
+              op: "drop-index",
+              index: object,
+              schema,
+              onExistingTable,
+              ...(partitioned ? { partitioned } : {}),
+            }),
+          ),
+        ),
+      );
       return;
     }
     if (object.kind === "function") {
@@ -1105,6 +1135,12 @@ export function planMigration(
   steps.push(...lateSequenceDrops);
 
   const emitted = new Set<string>();
+  const beforeConverts: Catalog = {
+    ...request.before,
+    objects: request.before.objects.filter(
+      (object) => !indexesGone.has(identityKey(object.identity)),
+    ),
+  };
   for (const change of converts) {
     const table = change.table.identity.name;
     const changed = changedConstraints(change.table, request.after, changedOnConverts);
@@ -1115,7 +1151,7 @@ export function planMigration(
           schema,
           table: change.table,
           catalog: request.after,
-          before: request.before,
+          before: beforeConverts,
           attach: change.attach,
           others: change.others,
           changed,
@@ -1336,6 +1372,31 @@ export function planMigration(
     }
     steps.push(...lateColumnDrops);
   }
+  const livePartition = (table: TableObject): LivePartition | undefined =>
+    request.livePartitions?.get(livePartitionKey(homeOf(table.identity.name), table.identity.name));
+  // An index whose build stopped is in both catalogs. What is left of the build is not.
+  for (const object of request.after.objects) {
+    if (object.kind !== "index") continue;
+    const key = identityKey(object.identity);
+    const partitioned = partitionedParent(request.after, object);
+    const live = partitioned === undefined ? undefined : livePartition(partitioned);
+    const held = live?.indexes.find((item) => item.name === object.identity.name);
+    if (partitioned === undefined || live === undefined || held?.valid !== false) continue;
+    if (createKeys.has(key) || dropKeys.has(key)) continue;
+    steps.push(
+      ...take(
+        dialect.lower({
+          op: "create-index",
+          index: object,
+          schema,
+          onExistingTable: true,
+          partitioned,
+          live,
+          resume: true,
+        }),
+      ),
+    );
+  }
   const waiting: (ColumnObject | ConstraintObject)[] = [];
   for (const object of uniqueBeforeForeignKey(creationOrder(request.after))) {
     if (
@@ -1373,9 +1434,8 @@ export function planMigration(
     }
     if (object.kind === "index") {
       const onExistingTable = !tableIsNew && parent !== undefined && hasTable(renamed, parent);
-      const partitionChildren = onExistingTable
-        ? partitionChildNames(request.after, parent, dialect)
-        : undefined;
+      const partitioned = onExistingTable ? partitionedParent(request.after, object) : undefined;
+      const live = partitioned === undefined ? undefined : livePartition(partitioned);
       steps.push(
         ...owned(
           { after: object },
@@ -1385,7 +1445,8 @@ export function planMigration(
               index: object,
               schema,
               onExistingTable,
-              ...(partitionChildren !== undefined ? { partitionChildren } : {}),
+              ...(partitioned !== undefined ? { partitioned } : {}),
+              ...(live !== undefined ? { live } : {}),
             }),
           ),
         ),
@@ -2547,21 +2608,23 @@ function withoutNameKey(value: object): Record<string, unknown> {
   return copy;
 }
 
-function renameShapeStep(
+function renameShapeSteps(
   pair: { readonly from: CatalogObject; readonly to: CatalogObject },
   schema: string,
   dialect: DdlDialect,
-): PlanStep {
+  partitioned: TableObject | undefined,
+): readonly PlanStep[] {
   if (pair.from.kind === "index" && pair.to.kind === "index") {
-    const [planned] = take(
+    const planned = take(
       dialect.lower({
         op: "rename-index",
         schema,
         from: pair.from.identity.name,
         to: pair.to.identity.name,
+        ...(partitioned === undefined ? {} : { partitioned }),
       }),
     );
-    if (planned === undefined) {
+    if (planned.length === 0) {
       throw new OkmError("invalid", "An index rename did not lower to a statement.", {
         fix: { summary: "The dialect returns one rename statement for an index." },
       });
@@ -2587,7 +2650,7 @@ function renameShapeStep(
       fix: { summary: "The dialect returns one rename statement for a constraint." },
     });
   }
-  return planned;
+  return [planned];
 }
 
 /**
@@ -4641,18 +4704,9 @@ function partitionKeyTypeChanged(
   );
 }
 
-function partitionChildNames(
-  catalog: Catalog,
-  table: string | undefined,
-  dialect: DdlDialect,
-): readonly string[] | undefined {
-  if (table === undefined || dialect.partitionChildName === undefined) return undefined;
-  const object = catalog.objects.find(
-    (item): item is TableObject => item.kind === "table" && item.identity.name === table,
-  );
-  const partition = object?.definition.partition;
-  if (partition === undefined || partition.ownership === "external") return undefined;
-  const children = partition.children ?? [];
-  if (children.length === 0 || dialect.partitionChildName === undefined) return undefined;
-  return children.map((child) => dialect.partitionChildName?.(table, child.suffix) ?? child.suffix);
+/** The parent table of an index, when the catalog has it partitioned. */
+function partitionedParent(catalog: Catalog, object: CatalogObject): TableObject | undefined {
+  if (object.kind !== "index") return undefined;
+  const parent = findTable(catalog, object.identity.parent.name);
+  return parent?.definition.partition === undefined ? undefined : parent;
 }

@@ -229,7 +229,7 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp | ((text: string) => boolean)>>
   "create-table": /^create (?:unlogged )?table\b/,
   "set-reloptions": /^alter table\b.*\b(?:set|reset)\s*\(/,
   "set-persistence": /^alter table\b.*\bset (?:unlogged|logged)\b/,
-  "attach-partition": /^alter table\b.*\battach partition\b/,
+  "attach-partition": /^alter (?:table|index)\b.*\battach partition\b/,
   "drop-table": /^drop table\b/,
   "add-column": /^alter table\b.*\badd column\b/,
   "add-column-required": /^alter table\b.*\badd column\b/,
@@ -530,6 +530,8 @@ type LogicalOperation =
       readonly schema: string;
       readonly from: string;
       readonly to: string;
+      /** The parent table, when it is partitioned. Its partitions' indexes are renamed too. */
+      readonly partitioned?: TableObject;
     }
   | {
       readonly op: "drop-table";
@@ -595,8 +597,12 @@ type LogicalOperation =
        * The dialect chooses a non-blocking build when it can.
        */
       readonly onExistingTable: boolean;
-      /** Child tables when the parent is already partitioned. */
-      readonly partitionChildren?: readonly string[];
+      /** The parent table, when it is partitioned at this point of the plan. */
+      readonly partitioned?: TableObject;
+      /** That table as the target has it, for a plan of one database. */
+      readonly live?: LivePartition;
+      /** `live` has this index, and a build that stopped left it invalid. The plan finishes it. */
+      readonly resume?: boolean;
     }
   | {
       readonly op: "attach-partition";
@@ -645,6 +651,8 @@ type LogicalOperation =
        * still decides whether that drop waits for a replacement build.
        */
       readonly onExistingTable: boolean;
+      /** True when the parent table is partitioned at this point of the plan. */
+      readonly partitioned?: boolean;
     }
   | {
       readonly op: "alter-column";
@@ -1148,15 +1156,38 @@ export type DdlDialect = {
     before: Catalog,
     changed: ReadonlySet<string>,
   ): readonly string[];
-  /**
-   * Physical name of one partition child.
-   *
-   * @param table - Parent table name
-   * @param suffix - Child suffix, such as `2026_01` or `h0`
-   * @returns The child table name
-   */
-  partitionChildName?(table: string, suffix: string): string;
 };
+
+/** One index a relation of a partitioned table has now. */
+export type LiveIndex = {
+  readonly name: string;
+  readonly valid: boolean;
+  /** The definition with no name and no table, so two levels of one index compare equal. */
+  readonly body: string;
+  /** The index one level up that it is attached to. */
+  readonly parent?: string;
+};
+
+/** A partitioned table or one partition of it, as the database has it. */
+export type LivePartition = {
+  readonly name: string;
+  readonly partitioned: boolean;
+  readonly parts: readonly LivePartition[];
+  readonly indexes: readonly LiveIndex[];
+};
+
+/** Each partitioned table of a database, by {@link livePartitionKey}. */
+export type LivePartitions = ReadonlyMap<string, LivePartition>;
+
+/**
+ * Key of a table in {@link LivePartitions}.
+ *
+ * @param schema - Concrete schema
+ * @param table - Table name
+ */
+export function livePartitionKey(schema: string, table: string): string {
+  return JSON.stringify([schema, table]);
+}
 
 /** What a partition declaration change means. The planner does not import a dialect file to learn it. */
 type PartitionPlan =

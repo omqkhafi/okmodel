@@ -39,6 +39,7 @@ import {
   pointsAtItself,
   relationConstraint,
 } from "./partition-compile.js";
+import { partName } from "./partition-index.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 
 /** One statement the lowering turns into a plan step. */
@@ -615,59 +616,12 @@ function firstPlain(table: TableObject): string | undefined {
   return child === undefined ? undefined : childName(table.identity.name, child.suffix);
 }
 
-/** The name of a parent's key or foreign key on one partition. Two long names stay apart. */
-function partName(partition: string, name: string): string {
-  return fitIdentifier(`${partition}_${name}`);
-}
-
 function onPartition(constraint: ConstraintObject, partition: string): ConstraintObject {
   const { identity } = constraint;
   return {
     ...constraint,
     identity: { ...identity, parent: { ...identity.parent, name: partition } },
   };
-}
-
-/**
- * `create index on only` plus one concurrent index per child, then attach.
- *
- * @param index - Parent index
- * @param schema - Concrete schema
- * @param children - Child table names
- * @returns The parent index, then each child index and its attach
- */
-export function partitionedIndexStatements(
-  index: IndexObject,
-  schema: string,
-  children: readonly string[],
-): readonly PartitionStatement[] {
-  const parentSql = createIndexSql(index, schema).replace(
-    ` on ${qualify(schema, index.identity.parent.name)}`,
-    ` on only ${qualify(schema, index.identity.parent.name)}`,
-  );
-  const steps: PartitionStatement[] = [
-    { sql: parentSql, kind: "create-index", lock: SHARE_UPDATE },
-  ];
-  for (const child of children) {
-    const indexName = renamed(child, index.identity.name);
-    const sql = createIndexSql(index, schema)
-      .replace(quoteIdent(index.identity.name), quoteIdent(indexName))
-      .replace(qualify(schema, index.identity.parent.name), qualify(schema, child))
-      .replace(/^create unique index /i, "create unique index concurrently ")
-      .replace(/^create index /i, "create index concurrently ");
-    steps.push({
-      sql,
-      kind: "create-index",
-      lock: SHARE_UPDATE,
-      transactional: false,
-    });
-    steps.push({
-      sql: `alter index ${qualify(schema, index.identity.name)} attach partition ${qualify(schema, indexName)}`,
-      kind: "attach-partition",
-      lock: SHARE_UPDATE,
-    });
-  }
-  return steps;
 }
 
 function moveDependents(
