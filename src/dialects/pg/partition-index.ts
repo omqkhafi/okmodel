@@ -8,6 +8,7 @@
  */
 
 import { fitIdentifier } from "../../contracts/catalog/identifier.js";
+import { identityKey } from "../../contracts/catalog/identity.js";
 import type { Catalog, IndexObject, TableObject } from "../../contracts/catalog/types.js";
 import { livePartitionKey, type LivePartition, type LivePartitions } from "../ddl.js";
 import { createIndexSql, qualify } from "./ddl.js";
@@ -266,8 +267,7 @@ export function unfinishedIndexes(
     const invalid = new Set(held.indexes.flatMap((item) => (item.valid ? [] : [item.name])));
     return catalog.objects.flatMap((index) =>
       index.kind === "index" &&
-      index.identity.parent.name === table.identity.name &&
-      index.identity.parent.namespace === table.identity.namespace &&
+      identityKey({ kind: "table", ...index.identity.parent }) === identityKey(table.identity) &&
       invalid.has(index.identity.name)
         ? [{ table, index, schema, live: held }]
         : [],

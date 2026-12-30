@@ -109,30 +109,42 @@ const ROWS = `insert into ev (id, at, kind, code) values
 async function withProject(
   shape: Shape,
   fn: (project: LoopProject, url: string) => Promise<void>,
-  options: { readonly push?: boolean; readonly indexes?: readonly string[] } = {},
+  options: {
+    readonly push?: boolean;
+    readonly indexes?: readonly string[];
+    /** Extra `defineConfig` keys. */
+    readonly config?: string;
+    /** Where the config places a table with no `namespace` of its own. */
+    readonly placed?: string;
+  } = {},
 ): Promise<void> {
   const database = await createIsolatedDatabase();
   try {
-    await withLoopProject(database.url, source(options.indexes ?? [], shape), async (project) => {
-      if (options.push === true) await ok(project, "push");
-      else {
-        await ok(project, "generate", "init");
-        await ok(project, "migrate", "apply");
-      }
-      if (shape.retain !== undefined) {
-        const rows = [0, -1].map(
-          (offset) => `(${String(9 + offset)}, '${month(offset)}Z', 'a', 'x')`,
-        );
-        await seedRows(database.url, [
-          `insert into ev (id, at, kind, code) values ${rows.join(", ")}`,
-        ]);
-      } else if (shape.external !== true) {
-        await seedRows(database.url, [
-          ROWS.replace("into ev", `into "${shape.namespace ?? "public"}".ev`),
-        ]);
-      }
-      await fn(project, database.url);
-    });
+    await withLoopProject(
+      database.url,
+      source(options.indexes ?? [], shape),
+      async (project) => {
+        if (options.push === true) await ok(project, "push");
+        else {
+          await ok(project, "generate", "init");
+          await ok(project, "migrate", "apply");
+        }
+        if (shape.retain !== undefined) {
+          const rows = [0, -1].map(
+            (offset) => `(${String(9 + offset)}, '${month(offset)}Z', 'a', 'x')`,
+          );
+          await seedRows(database.url, [
+            `insert into ev (id, at, kind, code) values ${rows.join(", ")}`,
+          ]);
+        } else if (shape.external !== true) {
+          await seedRows(database.url, [
+            ROWS.replace("into ev", `into "${shape.namespace ?? options.placed ?? "public"}".ev`),
+          ]);
+        }
+        await fn(project, database.url);
+      },
+      options.config,
+    );
   } finally {
     await database.close();
   }
@@ -268,6 +280,35 @@ for (const [label, shape] of [
           }
         },
         { push: true },
+      );
+    },
+    240_000,
+  );
+}
+
+for (const [label, shape, namespace, config] of [
+  ["public", {}, "public", undefined],
+  ["the config namespace", {}, "app", `namespace: "app"`],
+  ["a table's own namespace", { namespace: "shop" }, "shop", undefined],
+] as const) {
+  postgresTest(
+    gate,
+    `${label}: a partition made before apply gets the new index`,
+    async () => {
+      await withProject(
+        shape,
+        async (project, url) => {
+          project.write(source([PLAIN], shape));
+          await generate(project, "add");
+          await seedRows(url, [
+            `create table "${namespace}".ev_mar partition of "${namespace}".ev
+             for values from ('2026-03-01Z') to ('2026-04-01Z')`,
+          ]);
+          await ok(project, "migrate", "apply");
+          await expectIndexes(url, ["ev_plain"], namespace);
+          await ok(project, "check");
+        },
+        { placed: namespace, ...(config === undefined ? {} : { config }) },
       );
     },
     240_000,
