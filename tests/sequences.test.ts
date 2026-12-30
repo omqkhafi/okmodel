@@ -8,6 +8,7 @@
 import { expect, test } from "bun:test";
 
 import { catalog } from "../src/contracts/catalog/build.js";
+import type { CatalogObject } from "../src/contracts/catalog/types.js";
 import { staticNamespace } from "../src/contracts/catalog/identity.js";
 import {
   catalogHash,
@@ -18,6 +19,10 @@ import {
 import { column, table as catalogTable } from "../src/contracts/catalog/object.js";
 import { functionObject } from "../src/contracts/catalog/routine.js";
 import { OkmError } from "../src/contracts/error.js";
+import { compileCatalog } from "../src/dialects/pg/catalog-compile.js";
+import { compileInputOf, effectiveTable } from "../src/dialects/pg/constraint-index.js";
+import { add } from "../src/dialects/pg/expr/index.js";
+import { sealGenerated } from "../src/dialects/pg/generated-print.js";
 import { schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { foldSeries, seriesMarker } from "../src/dialects/pg/seq/engine.js";
 import { numbered, sequence } from "../src/dialects/pg/seq/index.js";
@@ -27,8 +32,133 @@ import {
   replayOwners,
   withOwners,
 } from "../src/tooling/migrate/sequence-owners.js";
+import { everyOption } from "./catalog-every-option.js";
 
 const empty = catalog([]);
+
+/** Schemas whose catalog is read more than once, with the hash 0.12.4 gave the first read. */
+const REREAD: readonly (readonly [string, () => ReturnType<typeof schema>, string | undefined])[] =
+  [
+    [
+      "a plain sequence",
+      () => schema({ tables: [table("docs", { num: sequence({ start: 1000 }).column() })] }),
+      "80bc171128070d7ae124ff68237d40e5b3579f4038a76404db09433600d32035",
+    ],
+    [
+      "a named shared sequence",
+      () =>
+        schema({
+          tables: [
+            table("a", { num: sequence("shared").column() }),
+            table("b", { num: sequence("shared").column() }),
+          ],
+        }),
+      "c8e16cdfb25393b7d528b8c68c0328313c6e8e2bcf2a48faec750b39ddb48cdf",
+    ],
+    [
+      "a counter with scope and reset",
+      () =>
+        schema({
+          tables: [
+            table("docs", {
+              team: t.text(),
+              issued: t.date(),
+              num: sequence({ reset: "year" }).column({ scope: ["team"], resetBy: "issued" }),
+            }),
+          ],
+        }),
+      "aa68dc5e40e6ab3c566f6b53c75ed98902a245362c24eef4737cc4cd992aa0b3",
+    ],
+    [
+      "a counter with a held when expression",
+      () =>
+        schema({
+          tables: [
+            table("docs", {
+              n: t.integer(),
+              num: sequence().column({ when: (c) => add(c.n as never, 1) }),
+            }),
+          ],
+        }),
+      undefined,
+    ],
+    [
+      "an identity column",
+      () => schema({ tables: [table("docs", { id: t.identity({ start: 5 }) })] }),
+      "1bbe75948f1b93d4d54a0c4ca6637867deff25df7ec4174e3414be007e14d70d",
+    ],
+    [
+      "a generated column",
+      () =>
+        schema({
+          tables: [
+            table("items", {
+              a: t.integer(),
+              total: t.integer().generated((c) => add(c.a!, c.a!)),
+            }),
+          ],
+        }),
+      "ef3825b26c93cebd377b5de6f3ff7ec660e1403ab1e20257ee2c0171bd0ea92a",
+    ],
+    [
+      "a table with every option",
+      everyOption,
+      "7c3c4a657e94641537c5385bb5015273e63657c370791eec19cf9640d2e34d51",
+    ],
+  ];
+
+test.each(REREAD)("%s compiles to the same catalog each time", (_name, build, hash) => {
+  const built = build();
+  // `schema.catalog` keeps its first compile. `connect()` compiles again from the same input.
+  const again = () => compileCatalog(compileInputOf(built)!);
+  const reads = [built.catalog, again(), again()];
+  const texts = reads.map((read) => serializeCatalog(read));
+  expect(texts[1]).toBe(texts[0]!);
+  expect(texts[2]).toBe(texts[0]!);
+  // A `when` expression stays a process-wide slot number, so its hash is not a constant.
+  if (hash === undefined) return;
+  // A second schema, because a catalog keeps the hash of the text it was first serialized as.
+  const first = build().catalog;
+  sealGenerated(first);
+  expect(catalogHash(first)).toBe(hash);
+});
+
+test("compiling a catalog does not write to the column state", () => {
+  const built = schema({
+    tables: [
+      table("docs", {
+        n: t.integer(),
+        num: sequence().column(),
+        held: sequence().column({ scope: ["n"] }),
+        twice: t.integer().generated((c) => add(c.n!, c.n!)),
+      }),
+    ],
+  });
+  const state = () =>
+    [...effectiveTable(built, "docs")!.byField.values()].map((column) => ({
+      ...column.state,
+      generated: { ...column.state.generated },
+    }));
+  const before = state();
+  void built.catalog;
+  expect(state()).toEqual(before);
+});
+
+test("a table shared by two schemas prints each schema's own column names", () => {
+  const items = table("items", {
+    unitPrice: t.integer(),
+    total: t.integer().generated((c) => add(c.unitPrice!, c.unitPrice!)),
+  });
+  const expression = (built: ReturnType<typeof schema>) => {
+    sealGenerated(built.catalog);
+    const found = built.catalog.objects.find(
+      (object: CatalogObject) => object.kind === "column" && object.identity.name === "total",
+    );
+    return found?.kind === "column" ? found.definition.generated?.expression : undefined;
+  };
+  expect(expression(schema({ tables: [items] }))).toContain("unitPrice");
+  expect(expression(schema({ tables: [items], casing: "snake" }))).toContain("unit_price");
+});
 
 test("numbered grows past the pad", () => {
   expect(numbered("number", { prefix: "INV-", pad: 6 }).text).toBe(

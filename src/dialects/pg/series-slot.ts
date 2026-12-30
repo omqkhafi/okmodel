@@ -10,6 +10,7 @@ import type {
   ObjectIdentity,
   ObjectRef,
   Provenance,
+  SeriesDefinition,
 } from "../../contracts/catalog/types.js";
 
 export type { SeriesDraft, SeriesResetDraft } from "./series-counter.js";
@@ -29,9 +30,12 @@ export type SeriesCompiler = (input: {
   readonly columnProvenance: Provenance;
   readonly columns: ReadonlyMap<string, { readonly sqlName: string; readonly dataType: string }>;
   readonly handles: Readonly<Record<string, { readonly name: string }>>;
-  readonly tableDependencies: ObjectIdentity[];
   readonly objects: CatalogObject[];
-  finish(dependencies?: readonly ObjectIdentity[]): void;
+  /** Emits the column with `set` added to its state. The declared state is left as it was. */
+  finish(
+    set: { readonly defaultSql?: string; readonly series?: SeriesDefinition },
+    dependencies?: readonly ObjectIdentity[],
+  ): void;
 }) => void;
 
 let compiler: SeriesCompiler | undefined;

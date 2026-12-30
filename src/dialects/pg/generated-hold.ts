@@ -36,3 +36,18 @@ export function holdGenerated(value: unknown, names: (field: string) => string):
   heldGenerated.push({ value, names });
   return heldToken(id);
 }
+
+/**
+ * {@link holdGenerated} that keeps the text per owner, so a second compile of one
+ * column reads the same placeholder and holds nothing new.
+ *
+ * @returns A holder with its own memory
+ */
+export function holdOnce(): (owner: object, ...held: Parameters<typeof holdGenerated>) => string {
+  const texts = new WeakMap<object, string>();
+  return (owner, value, names) => {
+    let text = texts.get(owner);
+    if (text === undefined) texts.set(owner, (text = holdGenerated(value, names)));
+    return text;
+  };
+}
