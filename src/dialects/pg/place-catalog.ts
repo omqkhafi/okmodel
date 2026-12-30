@@ -17,7 +17,7 @@ import { grantSlotKind, moveGrants } from "./role/grant-slot.js";
 import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
 import { declaredFunctions } from "./constraint-index.js";
 import { namesNamespace } from "./fn/call-mark.js";
-import { callsPlaced, mapPartText } from "./part-text.js";
+import { callsPlaced, gettersPlaced, mapPartText } from "./part-text.js";
 import { quoteIdent } from "./quote.js";
 import { qualifyDefaults, sequenceUsers } from "./sequence-home.js";
 import { isWatchFunctionName } from "./watch-path.js";
@@ -486,6 +486,10 @@ function relocateUses(
   const uses = relocateEdges(object.uses, homes, namespace, pinned);
   if (uses === object.uses) return object;
   const moved = { ...object, uses };
+  if (moved.kind === "view" || moved.kind === "materializedView") {
+    const query = gettersPlaced(moved.definition.query, uses);
+    return { ...moved, definition: { ...moved.definition, query } } as CatalogObject;
+  }
   return moved.kind === "column" || moved.kind === "constraint" || moved.kind === "index"
     ? mapPartText(moved, (text) => callsPlaced(text, uses))
     : moved;
