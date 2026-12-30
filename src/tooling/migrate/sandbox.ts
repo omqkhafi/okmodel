@@ -18,6 +18,7 @@ import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import { isConnectionLost } from "../../contracts/connection.js";
 import type { DriverConnection, ExecuteResult, WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
+import { orAsRole } from "./as-role.js";
 import { mapPartText } from "../../dialects/pg/part-text.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { renameQualifiers } from "../../dialects/pg/qualifier.js";
@@ -160,7 +161,11 @@ export async function replayCheckHistory(
   const logical = config.namespace ?? "public";
   const historyOutside = historyNamespaces(history, logical);
   const names = declaredNames(history.map((migration) => migration.catalog));
-  await inCheckTransaction(url, scratch, config, allowPooler, async (sql) => {
+  await replayAsNeeded(url, scratch, config, allowPooler, async (sql) => {
+    // A second attempt, as the migration role, starts over.
+    skips.length = 0;
+    reprints.length = 0;
+    stop = undefined;
     const connection = driverOf(sql);
     await assertUuidV7Available(connection, history);
     await assertTemporalKeysAvailable(connection, history);
@@ -277,7 +282,7 @@ export async function proveCheckSnapshot(
   const head = history.at(-1);
   if (head === undefined) return undefined;
   const logical = config.namespace ?? "public";
-  const installed = await inCheckTransaction(url, provided, config, allowPooler, async (sql) => {
+  const installed = await replayAsNeeded(url, provided, config, allowPooler, async (sql) => {
     const connection = driverOf(sql);
     const session = await openSession(connection);
     const planned = planMigration({
@@ -314,7 +319,7 @@ export async function proveCheckSnapshot(
   });
   const historyOutside = historyNamespaces(history, logical);
   const names = declaredNames(history.map((migration) => migration.catalog));
-  const again = await inCheckTransaction(url, replayed, config, allowPooler, async (sql) => {
+  const again = await replayAsNeeded(url, replayed, config, allowPooler, async (sql) => {
     const connection = driverOf(sql);
     await assertUuidV7Available(connection, history);
     await assertTemporalKeysAvailable(connection, history);
@@ -578,31 +583,54 @@ function scratchRoutineSchemas(
  * schema it writes. `okm migrate apply` creates no schema, so only the replay does.
  *
  * @param error - Failure from `create schema`
+ * @param role - Migration role, which the replay also tried
  * @returns A forbidden error that names the grant, or `undefined` for any other failure
  */
-function scratchDenied(error: unknown): OkmError | undefined {
+function scratchDenied(error: unknown, role: string | undefined): OkmError | undefined {
   const message = error instanceof Error ? error.message : "";
   const database = /^permission denied for database (.+)$/.exec(message)?.[1];
   if (database === undefined) return undefined;
   return new OkmError(
     "forbidden",
-    `okm migrate verify replays into a scratch schema, and this role has no CREATE on the database ${database}.`,
+    `okm migrate verify replays into a scratch schema, and ${
+      role === undefined ? "this role has" : `neither this login nor the migration role ${role} has`
+    } no CREATE on the database ${database}.`,
     {
       kind: "forbidden",
       cause: error,
       fix: {
-        summary: `Run GRANT CREATE ON DATABASE ${quoteIdent(database)} TO the role, or verify with a role that has it. okm migrate apply does not need it.`,
+        summary: `Run GRANT CREATE ON DATABASE ${quoteIdent(database)} TO ${
+          role === undefined ? "the role" : quoteIdent(role)
+        }, or verify with a role that has it. okm migrate apply does not need it.`,
       },
     },
   );
 }
 
+/** {@link inCheckTransaction} as the login, or as the migration role when the login is refused. */
+function replayAsNeeded<T>(
+  url: string,
+  scratch: string,
+  config: MigrateConfig,
+  allowPooler: boolean,
+  run: (sql: ISql) => Promise<T>,
+): Promise<T> {
+  // The transaction rolls back, so a refused replay starts again as the migration role.
+  return orAsRole(
+    config.roles?.migration.name,
+    () => inCheckTransaction(url, scratch, config, allowPooler, run, undefined),
+    (role) => inCheckTransaction(url, scratch, config, allowPooler, run, role),
+  );
+}
+
+/** @param as - Role the whole session has, so `reset role` returns to it. Omitted for the login */
 async function inCheckTransaction<T>(
   url: string,
   scratch: string,
   config: MigrateConfig,
   allowPooler: boolean,
   run: (sql: ISql) => Promise<T>,
+  as: string | undefined,
 ): Promise<T> {
   refusePooler(await resolvePooler(url, allowPooler), allowPooler);
   const sql = postgres(driverUrl(url), {
@@ -610,8 +638,12 @@ async function inCheckTransaction<T>(
     connect_timeout: 5,
     idle_timeout: 1,
     onnotice: () => {},
+    ...(as === undefined ? {} : { connection: { role: as } }),
   });
-  const reserved = await sql.reserve();
+  const reserved = await sql.reserve().catch(async (error: unknown) => {
+    await finishQuiet(() => sql.end({ timeout: 5 }));
+    throw error;
+  });
   const lost = { on: false };
   refuseWhenLost(reserved, lost);
   let open = false;
@@ -633,7 +665,9 @@ async function inCheckTransaction<T>(
     } catch (error) {
       // An event trigger on this database sees the scratch schema like any other DDL.
       const named = describeEventTriggers(events, error);
-      throw named === undefined ? (scratchDenied(error) ?? error) : withNote(error, named);
+      throw named === undefined
+        ? (scratchDenied(error, config.roles?.migration.name) ?? error)
+        : withNote(error, named);
     }
     created = true;
     await reserved.unsafe(`set local search_path to ${quoteIdent(scratch)}`);

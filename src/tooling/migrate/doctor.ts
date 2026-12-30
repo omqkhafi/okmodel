@@ -96,6 +96,7 @@ export async function doctorProject(
       opened.built,
       directory,
       opened.config.namespace ?? "public",
+      opened.config.roles?.migration.name,
     );
   }
   if (opened.config.roles !== undefined) {
@@ -152,6 +153,7 @@ export async function doctorProject(
         target.url,
         opened.built.catalog,
         opened.config.namespace ?? "public",
+        opened.config.roles?.migration.name,
       );
       if (lines.length > 0) partitions = `${lines.join("\n")}\n`;
     } catch {

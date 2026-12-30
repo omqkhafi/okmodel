@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { open } from "../../adapters/pg/postgresjs.js";
 import { driverUrl } from "./driver-url.js";
 import { catalogNamespace } from "./export.js";
+import { asMigrationRole } from "./as-role.js";
 import { ledgerTables } from "./ledger.js";
 import { finishQuiet } from "./lost.js";
 import { projectPath } from "./paths.js";
@@ -37,14 +38,23 @@ async function staleCatalog(opened: Opened, target: TargetRecord): Promise<strin
   const pool = open({ url: driverUrl(target.url), max: 1 });
   try {
     const ledger = ledgerTables(catalogNamespace(opened.config));
-    const meta = await pool.execute(`select catalog_hash from ${ledger.meta} where id = 'head'`);
-    const head = meta.rows[0]?.[0];
-    if (head === undefined || head === null || head === hash) return "";
-    const history = await pool.execute(
-      `select 1 from ${ledger.history} where catalog_hash = $1 limit 1`,
-      [hash],
+    const applied = await asMigrationRole(
+      (text) => pool.execute(text),
+      opened.config.roles?.migration.name,
+      async () => {
+        const meta = await pool.execute(
+          `select catalog_hash from ${ledger.meta} where id = 'head'`,
+        );
+        const head = meta.rows[0]?.[0];
+        if (head === undefined || head === null || head === hash) return true;
+        const history = await pool.execute(
+          `select 1 from ${ledger.history} where catalog_hash = $1 limit 1`,
+          [hash],
+        );
+        return history.rows.length > 0;
+      },
     );
-    if (history.rows.length > 0) return "";
+    if (applied) return "";
     return "catalog: .okm/catalog.hash belongs to a migration that is not applied or not on disk, so connect() fails with OKM1520. Run okm migrate apply if a migration is pending. Otherwise run okm build.\n";
   } catch {
     // No okm_meta: nothing has been applied, and the other checks say so.

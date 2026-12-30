@@ -41,7 +41,8 @@ import { appliedHistoryDetail, appliedHistoryGap } from "./applied-history.js";
 import { markGap, markGapBlocks } from "./siblings.js";
 import { expandProvisioned, isRestampHistoryId, provisionHistoryIsKnown } from "./snapshot.js";
 import { postgresHasProbe } from "./pg-probe.js";
-import { asLedgerReader, ledgerExists, ledgerTables } from "./ledger.js";
+import { asMigrationRole } from "./as-role.js";
+import { ledgerExists, ledgerTables } from "./ledger.js";
 import { nextApplyAction, stepId, type MarkerState } from "./step-engine.js";
 
 /** One status row. `protected` is its own column, not a state. */
@@ -372,7 +373,7 @@ export async function inspectTargetHistory(
   readonly backfills: readonly BackfillProgress[];
   readonly steps: readonly StepProgress[];
 }> {
-  return asLedgerReader(execute, role, () => readHistoryFacts(execute, migrations, schema));
+  return asMigrationRole(execute, role, () => readHistoryFacts(execute, migrations, schema));
 }
 
 async function readHistoryFacts(

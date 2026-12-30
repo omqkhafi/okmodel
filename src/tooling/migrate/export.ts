@@ -12,6 +12,7 @@ import { isAbsolute, join } from "node:path";
 import { startupHash } from "../../contracts/catalog/document.js";
 import type { Catalog, CatalogObject, ColumnObject } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
+import { asMigrationRole } from "./as-role.js";
 import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import { unvalidatedNotNullSql } from "../../dialects/pg/not-null.js";
 import type { MigrateConfig } from "./config.js";
@@ -277,6 +278,7 @@ export async function assertLiveExternal(
   url: string,
   source: Catalog,
   snapshots: readonly LoadedSnapshot[],
+  role?: string,
 ): Promise<void> {
   if (snapshots.length === 0 && externalTables(source).length === 0) return;
   const postgres = (await (postgresModule ??= import("postgres"))).default;
@@ -293,7 +295,7 @@ export async function assertLiveExternal(
     for (const table of externalTables(source)) {
       const found = findTable(snapshots, table.namespace, table.name);
       if (found === undefined) continue;
-      await assertLiveTable(sql, found.path, found.snapshot, table);
+      await assertLiveTable(sql, found.path, found.snapshot, table, role);
     }
   } finally {
     await sql.end({ timeout: 5 });
@@ -478,8 +480,13 @@ async function assertLiveTable(
   path: string,
   snapshot: CatalogSnapshot,
   table: ExternalTable,
+  role: string | undefined,
 ): Promise<void> {
-  const hash = await liveHash(sql, table.namespace);
+  const hash = await asMigrationRole(
+    (text) => sql.unsafe(text),
+    role,
+    () => liveHash(sql, table.namespace),
+  );
   if (hash !== undefined && hash !== snapshot.catalogHash) {
     throw snapshotError(
       path,

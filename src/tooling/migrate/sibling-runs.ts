@@ -9,6 +9,7 @@
  */
 
 import { quoteLiteral } from "../../dialects/pg/quote.js";
+import { asMigrationRole } from "./as-role.js";
 import { ledgerTables } from "./ledger.js";
 import { catalogNamespace } from "./export.js";
 import { OPTIONAL_CONNECT_SECONDS } from "./optional-read.js";
@@ -54,8 +55,13 @@ export async function readSiblingRuns(config: MigrateConfig): Promise<SiblingRun
           runs.set(target.name, new Set());
           continue;
         }
-        const rows = await sql.unsafe<{ migration_id: string }[]>(
-          `select distinct migration_id from ${history}`,
+        const rows = await asMigrationRole(
+          (text) => sql.unsafe(text),
+          config.roles?.migration.name,
+          async () =>
+            await sql.unsafe<{ migration_id: string }[]>(
+              `select distinct migration_id from ${history}`,
+            ),
         );
         runs.set(
           target.name,
