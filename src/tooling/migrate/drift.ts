@@ -768,6 +768,63 @@ export async function sealPolicies(runner: CatalogQuery, source: Catalog): Promi
 }
 
 /**
+ * `live` with the text `author` has for each policy that is unchanged under a new column type.
+ *
+ * A server stores an expression for the types its columns have: `"st" = 'a'` on a `varchar` is
+ * `((st)::text = 'a'::text)`, and on `text` it is not. So the author's expression is printed on
+ * the columns of `live`, and a policy that prints as `live` has it did not change.
+ *
+ * @param runner - Database connection
+ * @param live - Sealed catalog of the database
+ * @param author - Sealed catalog of the schema
+ * @returns `live`, with those policies written as `author` writes them
+ */
+export async function asAuthoredPolicies(
+  runner: CatalogQuery,
+  live: Catalog,
+  author: Catalog,
+): Promise<Catalog> {
+  const written = new Map(
+    author.objects.map((object) => [identityKey(object.identity), object] as const),
+  );
+  const others = live.objects.filter((object) => object.kind !== "policy");
+  const objects: CatalogObject[] = [];
+  for (const object of live.objects) {
+    const own = written.get(identityKey(object.identity));
+    if (object.kind !== "policy" || own?.kind !== "policy") {
+      objects.push(object);
+      continue;
+    }
+    // An expression the old type does not accept is a changed one.
+    const printed = await sealPolicies(runner, {
+      version: live.version,
+      objects: [...others, own],
+    }).then(
+      (sealed) => sealed.objects.at(-1),
+      () => undefined,
+    );
+    const { expression, check } = object.definition;
+    const same =
+      printed?.kind === "policy" &&
+      printed.definition.expression === expression &&
+      printed.definition.check === check;
+    objects.push(
+      same
+        ? {
+            ...object,
+            definition: {
+              ...object.definition,
+              expression: own.definition.expression,
+              ...(own.definition.check === undefined ? {} : { check: own.definition.check }),
+            },
+          }
+        : object,
+    );
+  }
+  return { version: live.version, objects };
+}
+
+/**
  * Reprints each exclusion expression element and `WHERE` the way this server stores them.
  *
  * `tstzrange(a, b, '[)')` is stored as `tstzrange(a, b, '[)'::text)`. Each

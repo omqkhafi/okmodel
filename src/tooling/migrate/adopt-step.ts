@@ -19,14 +19,12 @@ import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { errorDoc } from "../errors/registry.js";
 import { attachCliDetail } from "../errors/shape.js";
 import { untrustedText } from "../untrusted.js";
-import { ensureMigrationTables } from "./apply.js";
 import { compareLive } from "./baseline.js";
 import { loadHeadSnapshot, type StoredMigration } from "./files.js";
 import { ledgerExists, ledgerTables } from "./ledger.js";
 import { postgresStepEngine } from "./pg-probe.js";
 import type { PlanStep } from "./plan.js";
 import { expandProvisioned } from "./snapshot.js";
-import { postgresStepJournal } from "./step-journal.js";
 import { stepId, type CommittedStep } from "./step-engine.js";
 
 /** What the proof and the record need. */
@@ -42,21 +40,19 @@ export type AdoptRequest = {
 };
 
 /**
- * Proves a step that never ran is already in the database, and records it.
+ * Proves a step that never ran is already in the database. Writes nothing.
  *
- * Nothing is written when the step is refused, including the ledger tables.
+ * The caller records it, so a refused step leaves no ledger tables either.
  *
  * @param connection - Locked connection
  * @param request - The step, its migrations, and the target
  */
-export async function adoptStep(
+export async function proveAdopted(
   connection: DriverConnection,
   request: AdoptRequest,
 ): Promise<void> {
   await assertNext(connection, request);
   await prove(connection, request);
-  await ensureMigrationTables((sql) => connection.execute(sql), request.schema);
-  await postgresStepJournal(connection, request.schema).complete(request.step);
 }
 
 /** Refuses a step history already has, and a step whose earlier steps it does not have. */

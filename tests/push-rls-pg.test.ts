@@ -80,6 +80,59 @@ postgresTest(
   120_000,
 );
 
+/** A table whose policy compares `st`, a column whose type the pushes change. */
+function compared(column: string, value: string): string {
+  return [
+    `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+    `import ${JSON.stringify(join(root, "src/dialects/pg/policy.ts"))};`,
+    `const notes = table("notes", { id: t.integer().primaryKey(), st: ${column} }, { policies: () => ({ own: { for: "select", to: "public", using: { st: ${value} } } }) });`,
+    "export const app = schema({ tables: [notes] });",
+  ].join("\n");
+}
+
+for (const [name, from, to, value, changed] of [
+  ["varchar to text", "t.varchar(10)", `t.text()`, `"a"`, `"b"`],
+  ["integer to bigint", "t.integer()", "t.bigint()", "1", "2"],
+] as const) {
+  postgresTest(
+    gate,
+    `okm push changes a column from ${name} under a policy that stays, and not under one that changes`,
+    async () => {
+      const database = await createIsolatedDatabase();
+      const sql = openPostgres(database.url);
+      const cwd = mkdtempSync(join(tmpdir(), "okm-push-rls-"));
+      const type = async (): Promise<unknown> =>
+        (
+          await sql.unsafe(
+            "select format_type(atttypid, atttypmod) as type from pg_attribute where attrelid = 'public.notes'::regclass and attname = 'st'",
+          )
+        )[0]?.["type"];
+      try {
+        writeConfig(cwd, database.url);
+        writeFileSync(join(cwd, "schema.ts"), compared(from, value));
+        await cli(cwd, ["push"]);
+        const before = await type();
+
+        writeFileSync(join(cwd, "schema.ts"), compared(to, changed));
+        const refused = await failure(cwd, ["push"]);
+        expect(refused).toContain("OKM1550");
+        expect(await type()).toBe(before);
+
+        writeFileSync(join(cwd, "schema.ts"), compared(to, value));
+        expect(await cli(cwd, ["push"])).toMatch(/applied push-2/);
+        expect(await type()).not.toBe(before);
+        expect(await policyNames(sql)).toEqual(["own"]);
+        expect(await cli(cwd, ["push"])).toContain("no changes");
+      } finally {
+        rmSync(cwd, { recursive: true, force: true });
+        await sql.end({ timeout: 5 });
+        await database.close();
+      }
+    },
+    120_000,
+  );
+}
+
 type Sql = ReturnType<typeof openPostgres>;
 
 async function policyNames(sql: Sql): Promise<readonly string[]> {

@@ -192,6 +192,8 @@ export async function maintainPartitions(input: {
   readonly recordDropped?: boolean;
   readonly lockTimeoutMs: number;
   readonly lockWaitMs: number;
+  /** Migration role, for a login that reaches the ledger and the tables only as that role. */
+  readonly migrationRole?: string;
 }): Promise<{ readonly statements: readonly string[]; readonly ran: boolean }> {
   const { resolvePooler } = await (poolerProbeModule ??= import("./pooler-probe.js"));
   refusePooler(await resolvePooler(input.url), false);
@@ -208,40 +210,48 @@ export async function maintainPartitions(input: {
   try {
     await lockDatabase(sqlLock(sql));
     locked = true;
+    const run = (text: string) => sql.unsafe(text);
     const home = tableSchema(input.catalog, input.table, input.schema);
-    await assertPartitioned(sql, home, input.table);
-    const namespaces = catalogNamespaces(input.catalog, input.schema);
-    const retired = await readRetired((text) => sql.unsafe(text), namespaces);
-    const missing = await missingChildren(sql, namespaces, home, input.table);
-    const parent = input.table.identity.name;
-    const absent = new Set(missing.map((child) => childName(parent, child.suffix)));
-    const recorded =
-      input.recordDropped === true
-        ? (
-            await readUnrecorded((text) => sql.unsafe(text), input.catalog, input.schema, retired)
-          ).filter((child) => child.parent === parent && absent.has(child.name))
-        : [];
-    const names = new Set(recorded.map((child) => child.name));
-    const groups: StatementGroup[] = [
-      ...recorded.map((child) => [retireStatement(input.schema, child)]),
-      ...attachStatements(
-        input.table,
-        input.catalog,
-        home,
-        missing.filter((child) => !names.has(childName(parent, child.suffix))),
-      ),
-      ...(await keepStatements(
-        sql,
-        input.schema,
-        home,
-        input.table,
-        partition,
-        retired,
-        input.allowProtected,
-      )),
-    ];
+    const groups = await asMigrationRole(run, input.migrationRole, async () => {
+      await assertPartitioned(sql, home, input.table);
+      const namespaces = catalogNamespaces(input.catalog, input.schema);
+      const retired = await readRetired(run, namespaces);
+      const missing = await missingChildren(sql, namespaces, home, input.table);
+      const parent = input.table.identity.name;
+      const absent = new Set(missing.map((child) => childName(parent, child.suffix)));
+      const recorded =
+        input.recordDropped === true
+          ? (await readUnrecorded(run, input.catalog, input.schema, retired)).filter(
+              (child) => child.parent === parent && absent.has(child.name),
+            )
+          : [];
+      const names = new Set(recorded.map((child) => child.name));
+      return [
+        ...recorded.map((child) => [retireStatement(input.schema, child)]),
+        ...attachStatements(
+          input.table,
+          input.catalog,
+          home,
+          missing.filter((child) => !names.has(childName(parent, child.suffix))),
+        ),
+        ...(await keepStatements(
+          sql,
+          input.schema,
+          home,
+          input.table,
+          partition,
+          retired,
+          input.allowProtected,
+        )),
+      ] satisfies StatementGroup[];
+    });
     if (!input.dryRun) {
-      await runStatements(sql, groups, input.lockTimeoutMs, input.lockWaitMs);
+      // Each group is one transaction, so a refused one leaves nothing to run again over.
+      for (const group of groups) {
+        await asMigrationRole(run, input.migrationRole, () =>
+          runStatements(sql, [group], input.lockTimeoutMs, input.lockWaitMs),
+        );
+      }
     }
     return { statements: groups.flat(), ran: !input.dryRun };
   } finally {

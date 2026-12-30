@@ -119,6 +119,7 @@ import { assertSchemasCreatable, mayCreate, schemaNotCreatable } from "./schema-
 import { REPEAT_NOTE } from "./step-failure.js";
 import type { StepBoundary } from "./step-engine.js";
 import {
+  asAuthoredPolicies,
   catalogQuery,
   liveIntrospectOptions,
   typedViews,
@@ -1153,7 +1154,11 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         const postgres = Math.floor(Number(version[0]?.v ?? "0") / 10_000);
         if (postgres >= 17) plan = planStatements({ ...input, postgres });
       }
-      const weakened = lintPlan(plan, live, author).filter((item) => item.code === "OKM1550");
+      const weakening = (before: Catalog) =>
+        lintPlan(plan, before, author).filter((item) => item.code === "OKM1550");
+      let weakened = weakening(live);
+      // A column that changes type prints an unchanged policy differently on each side.
+      if (weakened.length > 0) weakened = weakening(await asAuthoredPolicies(runner, live, author));
       if (weakened.length > 0) throw lintRefusal(weakened, PUSH_RLS_FIX);
       refuseUnpulledDrops(unpulledDropLabels(plan.steps, live, request.unpulled, schema));
       planSteps = plan.steps;

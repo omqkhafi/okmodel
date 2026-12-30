@@ -17,7 +17,7 @@ import { identityKey, identityLabel } from "../../contracts/catalog/identity.js"
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { asMigrationRole } from "./as-role.js";
+import { asMigrationRole, writeAsMigrationRole } from "./as-role.js";
 import { attachCliDetail } from "../errors/shape.js";
 import { untrustedText } from "../untrusted.js";
 import { createSchemaIfMissing } from "../../dialects/pg/create-schema.js";
@@ -141,6 +141,8 @@ export async function runBaseline(
     });
   }
   const connection = await pool.reserve();
+  const write = (work: () => Promise<void>): Promise<void> =>
+    writeAsMigrationRole((sql) => connection.execute(sql), config.roles?.migration.name, work);
   let locked = false;
   try {
     await enterCatalogSchema(connection, namespace);
@@ -155,14 +157,16 @@ export async function runBaseline(
       if (existing.migrationId === mark && existing.catalogHash === catalogHash) {
         const unmanaged = await listUnmanaged(url, model, namespace, config.roles);
         if (flags.dryRun !== true) {
-          await writeDeclaredTables(
-            recorder(connection),
-            ledgerTables(namespace).meta,
-            declaredTablesOf(head.catalog),
-          );
-          if (tenancy !== undefined) {
-            await writeTenancyRecord(recorder(connection), namespace, tenancy);
-          }
+          await write(async () => {
+            await writeDeclaredTables(
+              recorder(connection),
+              ledgerTables(namespace).meta,
+              declaredTablesOf(head.catalog),
+            );
+            if (tenancy !== undefined) {
+              await writeTenancyRecord(recorder(connection), namespace, tenancy);
+            }
+          });
         }
         return {
           target: target.name,
@@ -212,9 +216,8 @@ export async function runBaseline(
     };
     if (flags.dryRun === true) return report;
     const ledger = ledgerTables(namespace);
-    await ensureMigrationTables((sql) => connection.execute(sql), namespace);
-    await connection.execute("begin");
-    try {
+    await write(async () => {
+      await ensureMigrationTables((sql) => connection.execute(sql), namespace);
       await connection.execute(
         `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)`,
         [mark, catalogHash],
@@ -227,19 +230,14 @@ export async function runBaseline(
       if (tenancy !== undefined) {
         await writeTenancyRecord(recorder(connection), namespace, tenancy);
       }
-      await connection.execute("commit");
-    } catch (error) {
-      await connection.execute("rollback").catch(() => undefined);
-      throw error;
-    }
-    const session: { setRole?: string } = {};
-    await grantMetaReaders(
-      connection,
-      config.roles?.app.name,
-      otherMetaReaders(config.roles),
-      session,
-      namespace,
-    );
+      await grantMetaReaders(
+        connection,
+        config.roles?.app.name,
+        otherMetaReaders(config.roles),
+        {},
+        namespace,
+      );
+    });
     return report;
   } catch (error) {
     throw sessionFailure(error) ?? error;

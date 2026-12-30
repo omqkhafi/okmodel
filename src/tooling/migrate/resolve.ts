@@ -28,9 +28,9 @@ import { postgresStepEngine } from "./pg-probe.js";
 import { headTenancy, loadConfig } from "./project.js";
 import type { PlanStep } from "./plan.js";
 import { writeTenancyRecord, type TenancyRecord } from "./tenancy-record.js";
-import { asMigrationRole } from "./as-role.js";
+import { asMigrationRole, writeAsMigrationRole } from "./as-role.js";
 import { ledgerExists, ledgerTables, type DeclaredTables } from "./ledger.js";
-import { postgresStepJournal } from "./step-journal.js";
+import { postgresStepJournal, recordStep } from "./step-journal.js";
 import { stepId, stepSqlHash, type CommittedStep } from "./step-engine.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
@@ -193,14 +193,27 @@ async function resolveOnTarget(input: {
     const schema = input.searchPath ?? "public";
     const id = stepId(input.migrationId, input.stepIndex);
     const step = committed(input);
-    const present = await connection.execute(`select ${ledgerExists(ledgerTables(schema).steps)}`);
-    const marker = String(present.rows[0]?.[0]).startsWith("t")
-      ? await asMigrationRole(
-          (text) => connection.execute(text),
-          input.roles?.migration.name,
-          () => postgresStepJournal(connection, schema).read(input.migrationId, input.stepIndex),
-        )
-      : undefined;
+    const run = (text: string) => connection.execute(text);
+    const role = input.roles?.migration.name;
+    // Reads and probes may run twice. The record is one transaction, with the ledger tables.
+    const read = <T>(work: () => Promise<T>): Promise<T> => asMigrationRole(run, role, work);
+    const write = (work: () => Promise<void>): Promise<void> =>
+      writeAsMigrationRole(run, role, async () => {
+        await ensureMigrationTables(run, schema);
+        await work();
+      });
+    const recordApplied = (): Promise<void> =>
+      write(async () => {
+        await recordStep(connection, schema, step);
+        await record(connection, schema, input.tenancy);
+      });
+    const marker = await read(async () => {
+      const present = await connection.execute(
+        `select ${ledgerExists(ledgerTables(schema).steps)}`,
+      );
+      if (!String(present.rows[0]?.[0]).startsWith("t")) return undefined;
+      return postgresStepJournal(connection, schema).read(input.migrationId, input.stepIndex);
+    });
     if (marker === undefined) {
       if (input.action === "retry") {
         throw new OkmError("invalid", `Step ${id} has no okm_steps row.`, {
@@ -210,26 +223,27 @@ async function resolveOnTarget(input: {
           },
         });
       }
-      const { adoptStep } = await (adoptStepModule ??= import("./adopt-step.js"));
-      await adoptStep(connection, { ...input, schema, step });
-      await record(connection, schema, input.tenancy);
+      const { proveAdopted } = await (adoptStepModule ??= import("./adopt-step.js"));
+      await read(() => proveAdopted(connection, { ...input, schema, step }));
+      await recordApplied();
       return { target: input.target, step: id, action: "applied", result: "recorded" };
     }
-    await ensureMigrationTables((sql) => connection.execute(sql), schema);
     if (marker.sqlHash !== step.sqlHash) {
       throw new OkmError("OKM1556", `Step ${id} changed after it started.`, {
         fix: { summary: registryFix("OKM1556") },
       });
     }
     if (input.action === "retry") {
-      await connection.execute(
-        `update ${ledgerTables(schema).steps} set state = 'retry' where migration_id = $1 and step_index = $2`,
-        [input.migrationId, String(input.stepIndex)],
-      );
+      await write(async () => {
+        await connection.execute(
+          `update ${ledgerTables(schema).steps} set state = 'retry' where migration_id = $1 and step_index = $2`,
+          [input.migrationId, String(input.stepIndex)],
+        );
+      });
       return { target: input.target, step: id, action: "retry", result: "retry" };
     }
-    await acceptApplied(connection, schema, step, input.planStep.probe, input.acceptUnverified);
-    await record(connection, schema, input.tenancy);
+    await read(() => proveApplied(connection, step, input.planStep.probe, input.acceptUnverified));
+    await recordApplied();
     return { target: input.target, step: id, action: "applied", result: "recorded" };
   } catch (error) {
     throw sessionFailure(error) ?? error;
@@ -251,9 +265,9 @@ async function record(
   await writeTenancyRecord((sql, params) => connection.execute(sql, [...params]), schema, tenancy);
 }
 
-async function acceptApplied(
+/** Refuses a committed step its probe does not show applied. Writes nothing. */
+async function proveApplied(
   connection: DriverConnection,
-  schema: string,
   step: CommittedStep,
   probe: string | undefined,
   acceptUnverified: boolean,
@@ -285,7 +299,6 @@ async function acceptApplied(
       );
     }
   }
-  await postgresStepJournal(connection, schema).complete(step);
 }
 
 function committed(input: {
