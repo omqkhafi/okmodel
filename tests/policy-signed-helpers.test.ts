@@ -1,6 +1,6 @@
 /**
  * A signed handle inside every helper of `okmodel/expr`: the policy links to the getter, and the
- * getter's name follows the namespace.
+ * getter's name follows the namespace. A view and a `select` print the same call.
  *
  * The two tables below are checked against the source, so a node kind or a helper added later
  * fails here until it has a row. The closed loop on Postgres is `policy-signed-list-pg.test.ts`.
@@ -10,14 +10,19 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { catalogHash } from "../src/contracts/catalog/document.js";
+import type { DriverPool } from "../src/contracts/driver.js";
 import { nodeOf } from "../src/dialects/pg/expr/brand.js";
 import * as helpers from "../src/dialects/pg/expr/index.js";
 import type { Expr } from "../src/dialects/pg/expr/index.js";
 import type { Node } from "../src/dialects/pg/expr/node.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
+import { sealGenerated } from "../src/dialects/pg/generated-print.js";
 import { ident, schema, sql, t, table } from "../src/dialects/pg/index.js";
 import { placeCatalog } from "../src/dialects/pg/place-catalog.js";
 import "../src/dialects/pg/policy.js";
+import { view } from "../src/dialects/pg/view/index.js";
+import { createClient } from "../src/runtime/client.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
 import { rlsTenancy } from "../src/runtime/tenancy/rls.js";
 
@@ -261,4 +266,98 @@ test("the text of a policy that already worked is the same", () => {
   expect(text(coalesce(call("auth.uid", t.uuid()), currentUser()))).toBe(
     "coalesce((select auth.uid()), (select current_user))",
   );
+});
+
+/** The one view of a signed schema, placed where a config's `namespace` puts it. */
+function viewOf(where: unknown, namespace: string) {
+  const notes = table("notes", { id: t.integer().primaryKey(), body: t.text() });
+  const built = schema({
+    tenancy,
+    session,
+    tables: [notes],
+    views: [view("mine", { tables: [notes] }, (q) => q.notes.find({ where: where as never }))],
+  });
+  sealGenerated(built.catalog);
+  const found = placeCatalog(built.catalog, namespace, new Map()).objects.find(
+    (object) => object.kind === "view",
+  );
+  if (found?.kind !== "view") throw new Error("missing view");
+  return {
+    hash: catalogHash(built.catalog),
+    text: found.definition.query.replace(/^.* where /, ""),
+    edges: (found.uses ?? []).flatMap(({ target }) =>
+      target.kind === "function" && target.namespace.form === "static"
+        ? [`${target.namespace.name}.${target.name}`]
+        : [],
+    ),
+  };
+}
+
+/** A view body's filter, and what it prints with `$` where the getter call goes. */
+const VIEWS: readonly (readonly [string, unknown, string, string])[] = [
+  ["a handle", { body: scope }, 't."body" = $', "okm_ctx_scope"],
+  ["coalesce()", { body: coalesce(scope, "x") }, `t."body" = coalesce($, 'x')`, "okm_ctx_scope"],
+  ["and([...])", and([{ body: scope }]), '(t."body" = $)', "okm_ctx_scope"],
+  [
+    "includes()",
+    includes(h.scopes, col<string>("body")),
+    't."body" = any ($::text[])',
+    "okm_ctx_scopes",
+  ],
+  ["tenancy.tenant", { tenantId: tenancy.tenant }, 't."tenantId" = $', "okm_ctx_tenant"],
+];
+
+for (const [name, where, text, getter] of VIEWS) {
+  test(`a view with ${name} calls the getter in the config's schema and links to it`, () => {
+    for (const [namespace, call] of [
+      ["public", `(select public.${getter}())`],
+      ["app", `(select "app"."${getter}"())`],
+    ] as const) {
+      const made = viewOf(where, namespace);
+      expect(made.text).toBe(text.replace("$", call));
+      expect(made.edges).toContain(`${namespace}.${getter}`);
+    }
+  });
+}
+
+test("a view in public keeps the catalog hash it had", () => {
+  expect(viewOf({ body: scope }, "public").hash).toBe(
+    "33f40a89caaad19214eb4293f0736f64faacef116cb4336d111cb81a8a509174",
+  );
+});
+
+/** A pool that records each statement, on a server new enough to connect to. */
+function recording(seen: string[]): DriverPool {
+  const none = { rows: [], count: 0, notices: [] };
+  return {
+    capabilities: { transactions: "full", stream: false, listen: false, cancel: false },
+    execute(text: string) {
+      seen.push(text);
+      const version = text.includes("server_version_num");
+      return Promise.resolve(
+        version ? { ...none, rows: [["170000", "PostgreSQL 17", null]] } : none,
+      );
+    },
+    batch(statements: readonly { readonly text: string }[]) {
+      seen.push(...statements.map((item) => item.text));
+      return Promise.resolve(statements.map(() => none));
+    },
+    stats: () => ({ size: 0, idle: 0, inflight: 0, waiting: 0 }),
+    close: () => Promise.resolve(),
+  } as unknown as DriverPool;
+}
+
+test("a select calls the getter in the schema the client's catalog is in", async () => {
+  const notes = table("notes", { id: t.integer().primaryKey() });
+  const built = schema({ session, tables: [notes] });
+  for (const [searchPath, call] of [
+    ["public", "(select public.okm_ctx_scope())"],
+    ["app", '(select "app"."okm_ctx_scope"())'],
+  ] as const) {
+    const seen: string[] = [];
+    const db = createClient(built, recording(seen), { searchPath, session } as never);
+    // Not a typed `select` yet, so the client is called without its types.
+    await (db as any).notes.find({ select: [h.scope.as("p")], limit: 1 });
+    expect(seen.join("\n")).toContain(`select (${call})::text from "${searchPath}"."notes"`);
+  }
 });

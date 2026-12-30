@@ -11,6 +11,7 @@ import type {
   DependencyEdge,
   IndexObject,
 } from "../../contracts/catalog/types.js";
+import { getterSql } from "./fn/call-mark.js";
 import { quoteIdent } from "./quote.js";
 
 type TablePart = ColumnObject | ConstraintObject | IndexObject;
@@ -23,7 +24,7 @@ type TablePart = ColumnObject | ConstraintObject | IndexObject;
  */
 export function mapPartText(object: TablePart, map: (text: string) => string): TablePart {
   if (object.kind === "column") {
-    const { defaultExpression, generated } = object.definition;
+    const { defaultExpression, generated, series } = object.definition;
     return {
       ...object,
       definition: {
@@ -32,6 +33,7 @@ export function mapPartText(object: TablePart, map: (text: string) => string): T
         ...(generated === undefined
           ? {}
           : { generated: { ...generated, expression: map(generated.expression) } }),
+        ...(series?.when === undefined ? {} : { series: { ...series, when: map(series.when) } }),
       },
     };
   }
@@ -91,6 +93,24 @@ export function callsPlaced(text: string, uses: readonly DependencyEdge[]): stri
     next = next.replaceAll(
       `${quoteIdent("public")}.${name}(`,
       `${quoteIdent(target.namespace.name)}.${name}(`,
+    );
+  }
+  return next;
+}
+
+/**
+ * {@link callsPlaced} for a view, which writes a signed getter as {@link getterSql} does.
+ *
+ * @param query - A view body
+ * @param uses - What the view uses, already placed
+ */
+export function gettersPlaced(query: string, uses: readonly DependencyEdge[]): string {
+  let next = query;
+  for (const { target } of uses) {
+    if (target.kind !== "function" || target.namespace.form !== "static") continue;
+    next = next.replaceAll(
+      getterSql("public", target.name),
+      getterSql(target.namespace.name, target.name),
     );
   }
   return next;

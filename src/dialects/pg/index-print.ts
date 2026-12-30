@@ -219,6 +219,8 @@ function printClause(column: string, value: unknown, sqlName: NameOf, columnName
 function printPart(item: unknown, sqlName: NameOf, columnName: NameOf): string {
   const made = printMade(item, sqlName, columnName);
   if (made !== undefined) return made;
+  // A fragment is an object with a `text` key, which is not a column.
+  if (isSqlText(item)) return filled(item.text, "A sql fragment");
   return item !== null && typeof item === "object"
     ? printWhere(item as Readonly<Record<string, unknown>>, sqlName, columnName)
     : printLiteral(item);

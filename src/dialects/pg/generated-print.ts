@@ -30,7 +30,13 @@ type GeneratedColumn = {
 export function sealGenerated(catalog: Catalog): void {
   const columns: GeneratedColumn[] = [];
   for (const object of catalog.objects) {
-    if (object.kind !== "column" || object.definition.generated === undefined) continue;
+    if (object.kind !== "column") continue;
+    // A counter's condition is held the same way, and a trigger function prints it.
+    const series = object.definition.series;
+    if (series?.when !== undefined) {
+      (series as { when: string }).when = callsPlaced(expand(series.when), object.uses ?? []);
+    }
+    if (object.definition.generated === undefined) continue;
     const generated = object.definition.generated;
     refuseLimitedVirtual(
       object.definition.dataType,
