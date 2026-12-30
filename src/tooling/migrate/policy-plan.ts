@@ -1,5 +1,6 @@
 /**
- * Row-security enable and force steps for a migration.
+ * Row-security steps for a migration: the enable and force toggles, and the statements that stay
+ * in one transaction while a policy is away.
  *
  * Generated tenant policies already carry enable and force in their own
  * SQL. This plans the toggle for every other table. The planner file does
@@ -58,6 +59,42 @@ export function rlsToggleSteps(
     }
   }
   return steps;
+}
+
+/** What waits for an index or a constraint that is built outside the transaction. */
+const WAITS =
+  /^(?:alter table .*\b(?:add constraint|validate constraint|drop constraint|set not null)\b|comment on (?:index|constraint)\b)/is;
+
+/**
+ * Keeps the statements between the drop and the create of a policy in one transaction.
+ *
+ * Apply commits before a statement that cannot run in a transaction, and a stop there would leave
+ * the table with its policy away. A concurrent index drop moves before the drop of the policy.
+ * The other such statements, and what waits for them, move after the create.
+ *
+ * @param steps - The plan
+ * @param away - Statements that drop a policy the plan creates again
+ * @param back - Statements that create it
+ * @returns The plan, unchanged when nothing commits in between
+ */
+export function keepTogether(
+  steps: readonly PlanStep[],
+  away: readonly PlanStep[],
+  back: readonly PlanStep[],
+): PlanStep[] {
+  const first = steps.findIndex((step) => away.includes(step));
+  const last = steps.findLastIndex((step) => back.includes(step));
+  if (first < 0 || last < first) return [...steps];
+  const ahead: PlanStep[] = [];
+  const held: PlanStep[] = [];
+  const behind: PlanStep[] = [];
+  for (const step of steps.slice(first, last + 1)) {
+    const commits = !step.transactional || step.backfill !== undefined;
+    if (commits && step.kind?.startsWith("drop-index") === true) ahead.push(step);
+    else if (commits || (behind.length > 0 && WAITS.test(step.sql))) behind.push(step);
+    else held.push(step);
+  }
+  return [...steps.slice(0, first), ...ahead, ...held, ...behind, ...steps.slice(last + 1)];
 }
 
 function legacyRlsTables(

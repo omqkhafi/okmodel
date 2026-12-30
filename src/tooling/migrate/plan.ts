@@ -46,7 +46,8 @@ import {
   sequenceUsers,
 } from "./series-plan.js";
 import { firstReader, sequenceDrops } from "./sequence-owners.js";
-import { rlsToggleSteps } from "./policy-plan.js";
+import { createsRowSecurity } from "../../dialects/pg/ddl.js";
+import { keepTogether, rlsToggleSteps } from "./policy-plan.js";
 import {
   outsideHomes,
   placedDialect,
@@ -110,6 +111,7 @@ import {
   type SafeStep,
 } from "./safe.js";
 import { planKeySwaps } from "./key-swap.js";
+import { columnReaders } from "./column-readers.js";
 import { rebuildDependents, rebuildsGenerated } from "./generated-rebuild.js";
 import {
   assertGeneratedSwap,
@@ -692,9 +694,24 @@ export function planMigration(
     storageReplaces,
     postgres: request.postgres,
   });
+  const readers = columnReaders({
+    alters,
+    rebuilds,
+    beforeBy,
+    afterBy,
+    dropKeys,
+    createKeys,
+    renames,
+    unmanaged: (object) => handsOff(object) || childOfHandsOff(object, afterBy),
+  });
+  // Generated columns that are dropped and added in their own statements.
+  const remade = [...createKeys].flatMap((key) => {
+    const object = dropKeys.has(key) ? afterBy.get(key) : undefined;
+    return object?.kind === "column" && object.definition.generated !== undefined ? [object] : [];
+  });
   // Before names are paired: an index that leaves with its column cannot be renamed.
   const rebuilt = rebuildDependents(
-    rebuilds.map((change) => change.after),
+    [...rebuilds.map((change) => change.after), ...remade],
     beforeBy,
     afterBy,
     dropKeys,
@@ -713,7 +730,15 @@ export function planMigration(
   recreateRoutineDependents(afterList, dropKeys, createKeys);
   recreatePolicyDependents(afterList, dropKeys, createKeys);
   recreateViewDependents(afterList, dropKeys, createKeys);
-  refuseRoutineDrops(beforeBy, afterBy, dropKeys);
+  const defaults = readers.defaults.filter((column) =>
+    column.uses?.some((edge) => dropKeys.has(identityKey(edge.target))),
+  );
+  refuseRoutineDrops(
+    beforeBy,
+    afterBy,
+    dropKeys,
+    new Set(defaults.map((column) => identityKey(column.identity))),
+  );
   omitOwnedSequences(createKeys, afterBy, request.after);
   omitOwnedSequences(dropKeys, beforeBy, request.before);
   releaseHandsOff(dropKeys, beforeBy, afterBy);
@@ -932,7 +957,11 @@ export function planMigration(
   const held = releasesFunctions(policyAlters, beforeBy, dropKeys, createKeys);
   const heldDrops: PlanStep[] = [];
   const dropsInto = (object: CatalogObject): PlanStep[] =>
-    held && !createKeys.has(identityKey(object.identity)) ? heldDrops : steps;
+    held &&
+    !createKeys.has(identityKey(object.identity)) &&
+    !readers.keys.has(identityKey(object.identity))
+      ? heldDrops
+      : steps;
   const emitDrop = (object: CatalogObject): void => {
     const key = identityKey(object.identity);
     if (!dropKeys.has(key) || deferred.has(key) || covered(object, droppedTables)) return;
@@ -951,7 +980,10 @@ export function planMigration(
       return;
     }
     if (object.kind === "column") {
-      const late = rewritten.has(object.identity.parent.name) && !createKeys.has(key);
+      const late =
+        rewritten.has(object.identity.parent.name) &&
+        !createKeys.has(key) &&
+        !readers.keys.has(key);
       if (late || swaps.columns.has(key)) columnsDroppedLate.push(object);
       (swaps.columns.has(key) ? keyColumnDrops : late ? lateColumnDrops : steps).push(
         ...owned({ before: object }, take(dialect.lower({ op: "drop-column", object, schema }))),
@@ -1032,18 +1064,50 @@ export function planMigration(
       );
     }
   };
+  // The statements that take a policy away for a while, and the ones that bring it back.
+  const away: PlanStep[] = [];
+  const back: PlanStep[] = [];
+  const createPolicy = (object: PolicyObject): void => {
+    const added = take(dialect.lower({ op: "create-policy", object, schema }));
+    if (dropKeys.has(identityKey(object.identity))) back.push(...added);
+    steps.push(...added);
+  };
   // A policy drops before anything it reads. Row security is not turned off on a table that
   // goes too: the statement would name a table that is gone.
   const dropPolicy = (object: PolicyObject): void => {
     const lowered = take(dialect.lower({ op: "drop-policy", object, schema }));
-    const gone = droppedTables.has(object.identity.parent.name);
-    steps.push(...(gone ? lowered.filter((step) => step.kind === "drop-policy") : lowered));
+    const key = identityKey(object.identity);
+    // A policy that comes back leaves row security on.
+    const next = createKeys.has(key) ? afterBy.get(key) : undefined;
+    const only =
+      droppedTables.has(object.identity.parent.name) ||
+      (next !== undefined && createsRowSecurity(next));
+    const added = only ? lowered.filter((step) => step.kind === "drop-policy") : lowered;
+    if (createKeys.has(key)) away.push(...added);
+    steps.push(...added);
   };
   for (const object of reverse) {
     if (object.kind !== "policy" || plainGenerated(object)) continue;
     const key = identityKey(object.identity);
     if (!dropKeys.has(key) || deferred.has(key)) continue;
     dropPolicy(object);
+  }
+  // A default that calls a routine which is dropped leaves first, and is set again after it.
+  for (const column of defaults) {
+    const bare = withoutDefault(column);
+    steps.push(
+      ...take(
+        dialect.lower({
+          op: "alter-column",
+          before: column,
+          after: bare,
+          schema,
+          catalogs: [renamed, request.after],
+        }),
+      ),
+    );
+    const after = afterBy.get(identityKey(column.identity));
+    if (after?.kind === "column") lateDefaults.push({ before: bare, after });
   }
   // Event triggers drop first. The function they call cannot go while they exist.
   for (const object of reverse) {
@@ -1105,7 +1169,8 @@ export function planMigration(
   const usedLate = stillUsed(removals, [...stays, ...columnsDroppedLate], schema, qualify);
   const lastDrops: PlanStep[] = [];
   for (const object of removals) {
-    const into = usedLate.has(identityKey(object.identity)) ? lastDrops : dropsInto(object);
+    const key = identityKey(object.identity);
+    const into = usedLate.has(key) && !readers.keys.has(key) ? lastDrops : dropsInto(object);
     if (object.kind === "function") {
       into.push(
         ...owned({ before: object }, take(dialect.lower({ op: "drop-function", object, schema }))),
@@ -1548,7 +1613,11 @@ export function planMigration(
     schema,
     ...(roleAlters.has(object) ? { toOnly: true as const } : {}),
   });
-  for (const object of policyAlters) {
+  // One that is dropped and created again takes no alter between them.
+  const alteredInPlace = policyAlters.filter(
+    (object) => !dropKeys.has(identityKey(object.identity)),
+  );
+  for (const object of alteredInPlace) {
     // A policy that now calls a function waits for it, with the authored ones.
     if (callsFunction(object)) continue;
     steps.push(...take(dialect.lower(alterPolicy(object))));
@@ -1558,7 +1627,7 @@ export function planMigration(
     const key = identityKey(object.identity);
     if (!createKeys.has(key) || emitted.has(key)) continue;
     emitted.add(key);
-    steps.push(...take(dialect.lower({ op: "create-policy", object, schema })));
+    createPolicy(object);
   }
   for (const change of replaces) {
     if (sameDefinition(change.before, change.after, extensionSchemas)) continue;
@@ -1635,7 +1704,7 @@ export function planMigration(
       ),
     );
   }
-  for (const object of policyAlters) {
+  for (const object of alteredInPlace) {
     if (!callsFunction(object)) continue;
     steps.push(...take(dialect.lower(alterPolicy(object))));
   }
@@ -1644,7 +1713,7 @@ export function planMigration(
     const key = identityKey(object.identity);
     if (!createKeys.has(key) || emitted.has(key)) continue;
     emitted.add(key);
-    steps.push(...take(dialect.lower({ op: "create-policy", object, schema })));
+    createPolicy(object);
   }
   steps.push(...heldDrops);
   for (const object of eventEnables) {
@@ -1721,6 +1790,7 @@ export function planMigration(
   if (request.after.objects.some(hasUses) || renamed.objects.some(hasUses)) {
     steps = orderByUses(steps, owners, { before: renamed, after: request.after, schema, dialect });
   }
+  steps = keepTogether(steps, away, back);
   return {
     name: request.name ?? "migration",
     class: overall(steps),
@@ -3100,10 +3170,11 @@ function refuseRoutineDrops(
   beforeBy: ReadonlyMap<string, CatalogObject>,
   afterBy: ReadonlyMap<string, CatalogObject>,
   dropKeys: ReadonlySet<string>,
+  released: ReadonlySet<string>,
 ): void {
   for (const after of afterBy.values()) {
     const key = identityKey(after.identity);
-    if (dropKeys.has(key)) continue;
+    if (dropKeys.has(key) || released.has(key)) continue;
     if (
       after.kind !== "trigger" &&
       after.kind !== "eventTrigger" &&

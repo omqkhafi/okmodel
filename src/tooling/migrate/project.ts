@@ -5,6 +5,7 @@
  * `.catalog`, which runs that validation. Generate writes SQL only.
  */
 
+import { withAuthoredText } from "./authored-text.js";
 import {
   existsSync,
   mkdirSync,
@@ -375,6 +376,7 @@ async function shapePlan(
   readonly before: Catalog;
   readonly after: Catalog;
   readonly unreachable: boolean;
+  readonly written?: LintCatalogs;
   readonly empty: ReadonlyMap<string, ProbeCount>;
   readonly fills: readonly Fill[];
   readonly lines: readonly string[];
@@ -480,6 +482,7 @@ async function shapePlan(
     before: compared.before,
     after: compared.after,
     unreachable: compared.unreachable,
+    ...(compared.written === undefined ? {} : { written: compared.written }),
     empty: decided.empty,
     fills: decided.fills,
     lines: [
@@ -1209,12 +1212,22 @@ export async function projectHead(project: string | ProjectContext): Promise<{
   };
 }
 
-function lintPrepared(prepared: {
-  readonly plan: MigrationPlan;
-  readonly before: Catalog;
-  readonly after: Catalog;
-}): readonly Finding[] {
-  return lintPlan(prepared.plan, prepared.before, prepared.after);
+type LintCatalogs = { readonly before: Catalog; readonly after: Catalog };
+
+/**
+ * Lints a plan against the text its statements are printed from, the text apply lints it with. A
+ * server's reprint of an expression differs under a column that changes type.
+ */
+function lintPrepared(
+  prepared: LintCatalogs & { readonly plan: MigrationPlan; readonly written?: LintCatalogs },
+): readonly Finding[] {
+  const { plan, before, after, written } = prepared;
+  if (written === undefined) return lintPlan(plan, before, after);
+  return lintPlan(
+    plan,
+    withAuthoredText(before, written.before),
+    withAuthoredText(after, written.after),
+  );
 }
 
 /**
@@ -1314,10 +1327,7 @@ async function lintOpened(opened: {
   readonly config: MigrateConfig;
 }): Promise<readonly Finding[]> {
   const compared = await comparedPlan(opened, "check");
-  return [
-    ...lintPlan(compared.plan, compared.before, compared.after),
-    ...lintCatalog(opened.built.catalog),
-  ];
+  return [...lintPrepared(compared), ...lintCatalog(opened.built.catalog)];
 }
 
 /**
@@ -1356,6 +1366,8 @@ async function comparedPlan(
   readonly before: Catalog;
   readonly after: Catalog;
   readonly unreachable: boolean;
+  /** The two catalogs as written, when the plan was compared on a server. */
+  readonly written?: LintCatalogs;
 }> {
   const input = {
     before: opened.previous,
@@ -1403,6 +1415,7 @@ async function comparedPlan(
     before: sealed.before,
     after: sealed.after,
     unreachable: false,
+    written: { before: opened.previous, after: opened.built.catalog },
   };
 }
 
