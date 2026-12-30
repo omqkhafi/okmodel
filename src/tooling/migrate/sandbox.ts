@@ -18,7 +18,7 @@ import { SESSION_PROVENANCE } from "../../contracts/catalog/policy.js";
 import { isConnectionLost } from "../../contracts/connection.js";
 import type { DriverConnection, ExecuteResult, WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { orAsRole } from "./as-role.js";
+import { notAsRole, orAsRole } from "./as-role.js";
 import { mapPartText } from "../../dialects/pg/part-text.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { renameQualifiers } from "../../dialects/pg/qualifier.js";
@@ -615,7 +615,8 @@ function replayAsNeeded<T>(
   allowPooler: boolean,
   run: (sql: ISql) => Promise<T>,
 ): Promise<T> {
-  // The transaction rolls back, so a refused replay starts again as the migration role.
+  // The transaction rolls back, so a refused replay starts again as the migration role. A
+  // refused step is not tried again: it already ran as that role.
   return orAsRole(
     config.roles?.migration.name,
     () => inCheckTransaction(url, scratch, config, allowPooler, run, undefined),
@@ -912,7 +913,12 @@ async function runSteps(
       }
     } catch (error) {
       const named = describeEventTriggers(session.events, error);
-      throw failStep(migration.id, index, named === undefined ? error : withNote(error, named));
+      const failed = failStep(
+        migration.id,
+        index,
+        named === undefined ? error : withNote(error, named),
+      );
+      throw notAsRole(failed);
     }
   }
   if (

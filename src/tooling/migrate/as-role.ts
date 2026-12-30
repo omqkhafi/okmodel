@@ -14,6 +14,15 @@ import { quoteIdent } from "../../dialects/pg/quote.js";
 /** Runs one statement on the session the work uses. */
 type Run = (sql: string) => PromiseLike<unknown>;
 
+/** Refusals of work that already ran as the migration role. */
+const final = new WeakSet<Error>();
+
+/** Marks `error` as one {@link orAsRole} throws as it is: a second attempt would change nothing. */
+export function notAsRole<E extends Error>(error: E): E {
+  final.add(error);
+  return error;
+}
+
 /**
  * Runs `own`, and `as` with the migration role when `own` is refused (SQLSTATE 42501).
  *
@@ -31,6 +40,7 @@ export async function orAsRole<T>(
     return await own();
   } catch (error) {
     if (role === undefined || !denied(error)) throw error;
+    if (error instanceof Error && final.has(error)) throw error;
     try {
       return await as(role);
     } catch (again) {
