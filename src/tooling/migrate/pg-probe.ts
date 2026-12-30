@@ -16,6 +16,7 @@
  * `unknown`, never `applied`.
  */
 
+import { decodeUnicodeNames } from "../../dialects/sql-scan.js";
 import type { DriverConnection, ExecuteResult } from "../../contracts/driver.js";
 import { indexBodySql } from "../../dialects/pg/index-body.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
@@ -488,7 +489,7 @@ type IndexShape = {
  * @returns Its shape, or `undefined` when the parser cannot read it
  */
 export function parseCreateIndex(sql: string): IndexShape | undefined {
-  const text = sql.trim().replace(/;\s*$/, "");
+  const text = decodeUnicodeNames(sql).trim().replace(/;\s*$/, "");
   let cursor = keyword(text, 0, "create");
   if (cursor === undefined) return undefined;
   const uniqueAt = keyword(text, cursor, "unique");
@@ -633,7 +634,7 @@ type DropTarget = { readonly schema: string | undefined; readonly name: string }
  * @returns The index, or `undefined` for any other statement
  */
 export function parseDropIndex(sql: string): DropTarget | undefined {
-  const text = sql.trim().replace(/;\s*$/, "");
+  const text = decodeUnicodeNames(sql).trim().replace(/;\s*$/, "");
   let cursor = keyword(text, 0, "drop");
   if (cursor === undefined) return undefined;
   cursor = keyword(text, cursor, "index");

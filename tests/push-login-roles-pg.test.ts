@@ -9,6 +9,7 @@
 import { expect } from "bun:test";
 
 import { quoteIdent } from "../src/dialects/pg/quote.js";
+import { asMigrationRole } from "../src/tooling/migrate/as-role.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { withLoopProject, type LoopProject } from "./closed-loop.js";
@@ -234,13 +235,7 @@ postgresTest(
         program: booked(),
         config: (url) => `fleet: { targets: { a00: { url: ${JSON.stringify(url)} } } }`,
       },
-      async ({ project, login, rows, run }) => {
-        // `generate` reads retired partitions as the login, so it gets that read for its run.
-        const generate = async (name: string): Promise<void> => {
-          await rows(`grant select on okm_meta to ${quoteIdent(login)}`);
-          await run("generate", name);
-          await rows(`revoke select on okm_meta from ${quoteIdent(login)}`);
-        };
+      async ({ project, rows, run }) => {
         await run("generate", "init");
         await run("migrate", "apply");
         await run("migrate", "apply");
@@ -250,11 +245,11 @@ postgresTest(
 
         // With a step pending, on each path.
         project.write(booked(", title: t.text().nullable()"));
-        await generate("title");
+        await run("generate", "title");
         expect(await run("migrate", "status")).toContain("behind");
         await run("migrate", "apply");
         project.write(booked(", title: t.text().nullable(), body: t.text().nullable()"));
-        await generate("body");
+        await run("generate", "body");
         await run("migrate", "apply", "--fleet");
         expect(await run("migrate", "status", "--fleet", "--drift")).toContain("current");
         expect(
@@ -266,4 +261,118 @@ postgresTest(
     );
   },
   180_000,
+);
+
+/** A view, a materialized view, and a partitioned table. */
+function everything(extra = ""): string {
+  return `import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
+import { materializedView, view } from "okmodel/view";
+
+const notes = table("notes", { id: t.integer().primaryKey()${extra} });
+const bookings = table(
+  "bookings",
+  { id: t.integer(), startsAt: t.timestamptz() },
+  {
+    primaryKey: ["id", "startsAt"],
+    partition: partition({ by: "range", key: "startsAt", width: "month", timeZone: "UTC", origin: "2099-01-01", ahead: 2 }),
+  },
+);
+
+export default schema({
+  tables: [notes, bookings],
+  views: [
+    view("titled", { tables: [notes] }, (q) => q.notes.find({ select: ["id"] })),
+    materializedView("listed", { tables: [notes] }, (q) => q.notes.find({ select: ["id"] })),
+  ],
+});
+`;
+}
+
+postgresTest(
+  gate,
+  "a noinherit login runs every command on views and partitions",
+  async () => {
+    await withLogin(
+      {
+        inherit: false,
+        roleCreates: true,
+        program: everything(),
+        config: (url) => `fleet: { targets: { a00: { url: ${JSON.stringify(url)} } } }`,
+      },
+      async ({ project, login, migration, database, rows }) => {
+        const failures: string[] = [];
+        const step = async (...argv: string[]): Promise<void> => {
+          const ran = await project.run(...argv);
+          if (ran.status !== 0) failures.push(`okm ${argv.join(" ")}\n${ran.out}`);
+        };
+        await step("generate", "init");
+        await step("migrate", "apply");
+        await step("check");
+        await step("migrate", "status");
+        await step("migrate", "status", "--fleet", "--drift");
+        await step("migrate", "verify");
+        await step("migrate", "verify", "--provision");
+        await step("migrate", "plan");
+        project.write(everything(", title: t.text().nullable()"));
+        await step("generate", "title");
+        await step("migrate", "plan");
+        await step("migrate", "apply");
+        await step("check");
+        await step("push", "--dry-run");
+        await step("push");
+        await step("check");
+        await step("doctor");
+        expect(failures.join("\n")).toBe("");
+
+        // With neither role able to create, the refusal names both and the grant.
+        await rows(`revoke create on database "${database}" from "${migration}"`);
+        for (const argv of [["check"], ["migrate", "verify"]]) {
+          const refused = await project.run(...argv);
+          expect(refused.status).not.toBe(0);
+          expect(refused.out).toContain(migration);
+          expect(refused.out).toContain(`database ${database}`);
+          expect(refused.out.toLowerCase()).toContain("grant create on database");
+          expect(refused.out).not.toContain("permission denied");
+        }
+        const check = await project.run("check");
+        expect(check.out).toContain(
+          `neither the login ${login} nor the migration role ${migration}`,
+        );
+      },
+    );
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "the role is reset after the work, also when it throws",
+  async () => {
+    await withLogin(
+      { inherit: false, program: program() },
+      async ({ migration, login, url, rows }) => {
+        await rows(`create table held (id integer)`);
+        await rows(`alter table held owner to "${migration}"`);
+        const sql = openPostgres(url);
+        const run = (text: string) => sql.unsafe(text);
+        const who = async () =>
+          (await sql.unsafe("select current_user::text as name"))[0]?.["name"];
+        try {
+          const read = async () => sql.unsafe("select count(*)::int as n from held");
+          expect((await asMigrationRole(run, migration, read))[0]?.["n"]).toBe(0);
+          expect(await who()).toBe(login);
+          const failing = asMigrationRole(run, migration, async () => {
+            await read();
+            throw new Error("after the role was set");
+          });
+          await expect(failing).rejects.toThrow("after the role was set");
+          expect(await who()).toBe(login);
+        } finally {
+          await sql.end({ timeout: 5 });
+        }
+      },
+    );
+  },
+  60_000,
 );

@@ -117,7 +117,7 @@ export function schemaAdvice(
     ...duplicateIndexes(input.catalog),
     ...genericPlanTrap(groups, input, uses),
     ...nullableMatchSimple(input.catalog),
-    ...policyFindings(input.catalog, roles),
+    ...policyFindings(input.catalog, roles, input.tables),
     ...inheritedPrivilegeFindings(input, roles, noInherit),
     ...closedSearchFindings(input, roles),
     ...procedureFindings(input.catalog, input.tenancy),

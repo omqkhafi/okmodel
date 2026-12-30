@@ -10,6 +10,7 @@
  * The record names tables and columns by their SQL names and is not part of the catalog hash.
  */
 
+import { asMigrationRole } from "./as-role.js";
 import { startupHash } from "../../contracts/catalog/document.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { BuiltSchema } from "../../dialects/pg/schema.js";
@@ -191,6 +192,29 @@ export async function writeTenancyRecord(
 export async function readTenancyRecord(
   rows: (sql: string) => Promise<readonly Record<string, unknown>[]>,
   schema: string,
+  role?: string,
+): Promise<StoredTenancy> {
+  try {
+    return await asMigrationRole(rows, role, () => readRecord(rows, schema));
+  } catch (error) {
+    if (error instanceof Unreadable) return { state: "denied", grant: error.grant };
+    throw error;
+  }
+}
+
+/** The role may not read `okm_meta`. A 42501, so {@link asMigrationRole} reads again. */
+class Unreadable extends Error {
+  readonly code = "42501";
+  readonly grant: string;
+  constructor(grant: string) {
+    super(grant);
+    this.grant = grant;
+  }
+}
+
+async function readRecord(
+  rows: (sql: string) => Promise<readonly Record<string, unknown>[]>,
+  schema: string,
 ): Promise<StoredTenancy> {
   const literal = (text: string): string => `'${text.replaceAll("'", "''")}'`;
   // By catalog rows, not `to_regclass`, which raises on a schema the role has no USAGE on.
@@ -210,7 +234,7 @@ export async function readTenancyRecord(
       ...(usage ? [] : [`GRANT USAGE ON SCHEMA ${quoteIdent(schema)} TO ${role}`]),
       ...(readable ? [] : [`GRANT SELECT ON ${qualify(schema, "okm_meta")} TO ${role}`]),
     ];
-    return { state: "denied", grant: grants.join("; ") };
+    throw new Unreadable(grants.join("; "));
   }
   const found = await rows(
     `select id, catalog_hash as value from ${qualify(schema, "okm_meta")} where id in ('head', '${RECORD_ID}')`,

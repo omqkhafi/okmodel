@@ -9,6 +9,7 @@
 import { OkmError } from "../../contracts/error.js";
 import {
   closingParen,
+  decodeUnicodeNames,
   dollarAt,
   isEscapeString,
   literalAt,
@@ -159,7 +160,8 @@ function namesPublic(words: readonly Token[], start: number, before: "to" | "fro
 /** The tokens of code. A string gives the tokens of its text, because `execute` may run it. */
 function codeTokens(token: Token): readonly Token[] {
   const body = stringBody(token.text);
-  return body === undefined ? [token] : tokens(stripComments(body).text).flatMap(codeTokens);
+  if (body === undefined) return [token];
+  return tokens(stripComments(decodeUnicodeNames(body)).text).flatMap(codeTokens);
 }
 
 /** The text a string or a dollar quote holds, or `undefined` for any other token. */

@@ -9,7 +9,12 @@
 
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { closingParen, splitTop, unwrapGroup } from "../../dialects/sql-scan.js";
+import {
+  closingParen,
+  splitTop,
+  unwrapGroup,
+  decodeUnicodeNames,
+} from "../../dialects/sql-scan.js";
 
 /** The overlap scan stops after this many pairs. */
 const SCAN_CAP = 10_001;
@@ -64,7 +69,8 @@ export function overlapFinder(sql: string): string | undefined {
   return `select a.row_id, b.row_id ${overlapJoin(parsed)}`;
 }
 
-function parseRefusal(sql: string): ParsedExclude | undefined {
+function parseRefusal(source: string): ParsedExclude | undefined {
+  const sql = decodeUnicodeNames(source);
   if (!/\badd constraint\b/i.test(sql)) return undefined;
   if (EXCLUDE.test(sql)) return parseExclude(sql);
   return TEMPORAL_KEY.test(sql) ? parseTemporalKey(sql) : undefined;

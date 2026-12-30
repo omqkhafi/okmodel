@@ -22,6 +22,7 @@ export async function tenancyRecordNotes(
   url: string,
   built: BuiltSchema<readonly AnyTable[]>,
   namespace: string,
+  role?: string,
 ): Promise<readonly string[]> {
   if (built.tenancy === undefined) return [];
   const sql = postgres(driverUrl(url), {
@@ -31,7 +32,7 @@ export async function tenancyRecordNotes(
     onnotice: () => {},
   });
   try {
-    const stored = await readTenancyRecord((text) => sql.unsafe(text), namespace);
+    const stored = await readTenancyRecord((text) => sql.unsafe(text), namespace, role);
     const declared = tenancyRecordOf(built);
     // A role that cannot read the record has nothing to compare.
     if (stored.state === "none" || stored.state === "denied") return [];

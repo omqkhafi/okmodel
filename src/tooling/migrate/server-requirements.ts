@@ -13,6 +13,7 @@
 
 import { open } from "../../adapters/pg/postgresjs.js";
 import { OkmError } from "../../contracts/error.js";
+import { asMigrationRole } from "./as-role.js";
 import type { DriverPool, WireValue } from "../../contracts/driver.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import {
@@ -164,10 +165,15 @@ export async function assertSchemaExtensions(
   schema: RequirementsSchema,
   migrationsDirectory: string,
   ledgerSchema = "public",
+  role?: string,
 ): Promise<void> {
   const pool = open({ url: driverUrl(url), max: 1 });
   try {
-    await assertExtensionsAgainstPool(pool, schema, migrationsDirectory, ledgerSchema);
+    await asMigrationRole(
+      (text) => pool.execute(text),
+      role,
+      () => assertExtensionsAgainstPool(pool, schema, migrationsDirectory, ledgerSchema),
+    );
   } catch (error) {
     throw sessionFailure(error) ?? error;
   } finally {

@@ -59,6 +59,7 @@ const ADDED = [
   "OKM2133",
   "OKM2134",
   "OKM2135",
+  "OKM2136",
 ];
 
 function driver(message: string, fields: ConstructorParameters<typeof DriverError>[1]): OkmError {

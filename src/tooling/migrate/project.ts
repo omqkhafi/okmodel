@@ -31,6 +31,7 @@ import {
 } from "../../contracts/catalog/document.js";
 import { sha256 } from "../../contracts/sha256.js";
 import { OkmError } from "../../contracts/error.js";
+import { asMigrationRole } from "./as-role.js";
 import "../../dialects/pg/policy.js";
 import { coversSelect } from "../../contracts/catalog/policy.js";
 import { withDeclaredRoutines } from "./routine-names.js";
@@ -408,7 +409,11 @@ async function shapePlan(
   }
   const { assertGeneratedImmutable } = await (generatedCheckModule ??=
     import("./generated-check.js"));
-  const unverified = await assertGeneratedImmutable(opened.built.catalog, url);
+  const unverified = await assertGeneratedImmutable(
+    opened.built.catalog,
+    url,
+    opened.config.roles?.migration.name,
+  );
   const { parseFillFlag } = await (dataQuestionsModule ??= import("./data-questions.js"));
   const columnFills = (data?.fills ?? []).map((flag) => parseFillFlag(flag));
   const compared = await comparedPlan(
@@ -960,7 +965,11 @@ async function checkOpenedProject(
     import("./generated-check.js"));
   const unverified = [
     ...(await assertIndexImmutable(opened.built.catalog)),
-    ...(await assertGeneratedImmutable(opened.built.catalog, targetUrl(opened.config, flags))),
+    ...(await assertGeneratedImmutable(
+      opened.built.catalog,
+      targetUrl(opened.config, flags),
+      opened.config.roles?.migration.name,
+    )),
   ];
   const uses = projectFilterUses(cwd, opened.config);
   const advise = (noInherit?: ReadonlySet<string>): ReturnType<typeof schemaAdvice> =>
@@ -1032,7 +1041,12 @@ async function checkOpenedProject(
   }
   const { assertAuthorDrift, typedViews } = await (driftModule ??= import("./drift.js"));
   const allowPooler = flags?.allowPooler === true || opened.config.allowPooler === true;
-  await assertLiveExternal(target.url, opened.built.catalog, loadSnapshots(cwd, opened.config));
+  await assertLiveExternal(
+    target.url,
+    opened.built.catalog,
+    loadSnapshots(cwd, opened.config),
+    opened.config.roles?.migration.name,
+  );
   const { assertSchemaMajor, assertSchemaExtensions, noMetaComparisonNotice } =
     await (serverRequirementsModule ??= import("./server-requirements.js"));
   const directory = projectPath(cwd, opened.config.migrations ?? "migrations");
@@ -1061,6 +1075,7 @@ async function checkOpenedProject(
     opened.built,
     directory,
     opened.config.namespace ?? "public",
+    opened.config.roles?.migration.name,
   );
   const { assertPartitionManager, partitionDoctorLines } = await (partitionMaintainModule ??=
     import("./partition-maintain.js"));
@@ -1073,6 +1088,7 @@ async function checkOpenedProject(
     target.url,
     opened.built.catalog,
     opened.config.namespace ?? "public",
+    opened.config.roles?.migration.name,
   );
   await rawOnlineCheck(cwd, opened.config, target.url, allowPooler);
   await assertSessionKeysOnTarget(target.url, opened.built.catalog);
@@ -1080,7 +1096,12 @@ async function checkOpenedProject(
   findings.push(...replication.findings);
   const { tenancyRecordNotes } = await (tenancyCheckModule ??= import("./tenancy-check.js"));
   const recorded = drift.compared
-    ? await tenancyRecordNotes(target.url, opened.built, catalogNamespace(opened.config))
+    ? await tenancyRecordNotes(
+        target.url,
+        opened.built,
+        catalogNamespace(opened.config),
+        opened.config.roles?.migration.name,
+      )
     : [];
   const information = [
     ...drift.information,
@@ -1402,6 +1423,7 @@ async function comparedPlan(
     opened.previous,
     opened.built.catalog,
     opened.built,
+    opened.config.roles?.migration.name,
   );
   if (sealed === undefined) return { ...plain, unreachable: true };
   return {
@@ -1425,6 +1447,7 @@ async function sealCatalogs(
   before: Catalog,
   after: Catalog,
   built: object,
+  role: string | undefined,
 ): Promise<
   { readonly before: Catalog; readonly after: Catalog; readonly postgres: number } | undefined
 > {
@@ -1445,7 +1468,9 @@ async function sealCatalogs(
     try {
       const version = await sql<{ v: string }[]>`select current_setting('server_version_num') as v`;
       const runner = catalogQuery(sql);
-      const sealedBefore = await sealAuthored(runner, before, schema);
+      const asRole = <T>(work: () => Promise<T>): Promise<T> =>
+        asMigrationRole((text) => sql.unsafe(text), role, work);
+      const sealedBefore = await asRole(() => sealAuthored(runner, before, schema));
       const partitioned = after.objects.some(
         (object) => object.kind === "table" && object.definition.partition !== undefined,
       );
@@ -1453,9 +1478,9 @@ async function sealCatalogs(
         before: partitioned
           ? await (
               await (partitionMaintainModule ??= import("./partition-maintain.js"))
-            ).adoptExistingChildren(url, schema, sealedBefore, after)
+            ).adoptExistingChildren(url, schema, sealedBefore, after, role)
           : sealedBefore,
-        after: await sealAuthored(runner, after, schema, typedViews(built)),
+        after: await asRole(() => sealAuthored(runner, after, schema, typedViews(built))),
         postgres: Math.floor(Number(version[0]?.v ?? "0") / 10_000),
       };
     } finally {

@@ -11,6 +11,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { orAsRole } from "./as-role.js";
 import { driverUrl } from "./driver-url.js";
 
 // One `import()` per module: Bun can run the callbacks of two out of order.
@@ -32,6 +33,8 @@ export type ScratchVerdict =
 type ScratchOptions = {
   /** Provisioned database to use instead of PGlite. Nothing is kept. */
   readonly url?: string;
+  /** Migration role the session takes on `url`. Omitted for the login. */
+  readonly role?: string;
 };
 
 /** A database that is read-only (25006) or refuses a scratch table (42501) cannot host the check. */
@@ -45,16 +48,26 @@ const FALLBACK: ReadonlySet<string> = new Set(["25006", "42501"]);
  *
  * @param statements - One statement or several, each ending without `;`
  * @param url - Target database, when the project has one
+ * @param role - Migration role, for a login that may only create there as that role
  * @returns The verdict
  */
 export async function checkScratchOn(
   statements: string | readonly string[],
   url: string | undefined,
+  role?: string,
 ): Promise<ScratchVerdict> {
   if (url === undefined) return checkScratch(statements);
   let verdict: ScratchVerdict;
   try {
-    verdict = await checkScratch(statements, { url });
+    // A refusal is a verdict here, so it is thrown to reach the retry as the role.
+    verdict = await orAsRole(
+      role,
+      async () => asRefusal(await checkScratch(statements, { url })),
+      async (name) => asRefusal(await checkScratch(statements, { url, role: name })),
+    ).catch((error: unknown) => {
+      if (error instanceof Refusal) return error.verdict;
+      throw error;
+    });
   } catch {
     return checkScratch(statements);
   }
@@ -75,7 +88,8 @@ export async function checkScratch(
   options?: ScratchOptions,
 ): Promise<ScratchVerdict> {
   const list = typeof statements === "string" ? [statements] : statements;
-  const run = options?.url === undefined ? await pglite() : await provisioned(options.url);
+  const run =
+    options?.url === undefined ? await pglite() : await provisioned(options.url, options.role);
   if (run === undefined) return { ok: true, unverified: true };
   try {
     return await run.run(list);
@@ -120,9 +134,30 @@ async function pglite(): Promise<Runner | undefined> {
   };
 }
 
-async function provisioned(url: string): Promise<Runner> {
+/** A refused verdict, as the 42501 that {@link orAsRole} retries. */
+class Refusal extends Error {
+  readonly code: string;
+  readonly verdict: Extract<ScratchVerdict, { readonly ok: false }>;
+  constructor(verdict: Extract<ScratchVerdict, { readonly ok: false }>) {
+    super(verdict.error.message);
+    this.verdict = verdict;
+    this.code = verdict.sqlstate;
+  }
+}
+
+function asRefusal(verdict: ScratchVerdict): ScratchVerdict {
+  if (!verdict.ok) throw new Refusal(verdict);
+  return verdict;
+}
+
+async function provisioned(url: string, role: string | undefined): Promise<Runner> {
   const postgres = (await (postgresModule ??= import("postgres"))).default;
-  const sql = postgres(driverUrl(url), { max: 1, idle_timeout: 1, onnotice: () => {} });
+  const sql = postgres(driverUrl(url), {
+    max: 1,
+    idle_timeout: 1,
+    onnotice: () => {},
+    ...(role === undefined ? {} : { connection: { role } }),
+  });
   return {
     async run(list) {
       let current = "";

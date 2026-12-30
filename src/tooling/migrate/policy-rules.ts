@@ -8,6 +8,7 @@ import { coversSelect, isGeneratedPolicy } from "../../contracts/catalog/policy.
 import type { Catalog, PolicyObject } from "../../contracts/catalog/types.js";
 import { normalizeRoles, type RolesInput } from "../../dialects/pg/role/config.js";
 import { warningRule, type WarningRule } from "../../runtime/warnings/catalog.js";
+import { reportingReads } from "./policy-reads.js";
 
 /** One finding, before levels and ignores. */
 type PolicyFound = {
@@ -23,11 +24,13 @@ type PolicyFound = {
  *
  * @param catalog - Built catalog
  * @param roles - Roles config, when the project has one
+ * @param tables - Declared tables with their options
  * @returns Findings in rule order
  */
 export function policyFindings(
   catalog: Catalog,
   roles: RolesInput | undefined,
+  tables?: readonly { readonly name: string; readonly options?: unknown }[],
 ): readonly PolicyFound[] {
   const policies = catalog.objects.filter(
     (object): object is PolicyObject => object.kind === "policy",
@@ -167,6 +170,9 @@ export function policyFindings(
         );
       }
     }
+  }
+  for (const read of reportingReads(catalog, roles, tables)) {
+    push(found, "policy-reporting-read", read.table, read.target, read.reason);
   }
   return found;
 }

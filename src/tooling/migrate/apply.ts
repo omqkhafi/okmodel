@@ -25,6 +25,7 @@ import {
   roleExists,
 } from "../../dialects/pg/role/check.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
+import { asMigrationRole } from "./as-role.js";
 import { createsScratchSchema } from "../../dialects/pg/view/scratch.js";
 import { changesRole } from "../../dialects/pg/role/sql.js";
 import {
@@ -92,7 +93,6 @@ import {
 import { formatPlan, planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
 import {
-  asLedgerReader,
   assertLedgerOwner,
   assertLedgerTables,
   grantMetaReaders,
@@ -490,7 +490,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     locked = true;
     request.onLocked?.();
     // A `noinherit` login reads what the migration role owns only as that role.
-    const retired = await asLedgerReader(
+    const retired = await asMigrationRole(
       (sql) => connection.execute(sql),
       request.migrationRole,
       async () => {
@@ -2437,14 +2437,10 @@ async function prepareMigrationRole(
 }
 
 /** Whether the current role of a session may create a schema in this database. */
-const MAY_CREATE = "select has_database_privilege(current_database(), 'CREATE')::text as may";
-
 /**
- * Runs the scratch work of a push as a role that may create a schema.
- *
- * The login does it when it can, and the migration role when only that one can. A schema
- * with no view and no atomic function creates none, and stays in the role the session has.
- * The session is back in `assumed` afterwards, also when `work` throws.
+ * Seals the schema of a push. A scratch schema goes through {@link asMigrationRole}, so the
+ * login makes it when it can. A schema with no view and no atomic function creates none, and
+ * stays in the role the session has. The session is back in `assumed` afterwards.
  *
  * @param sql - Planning connection, as the login
  * @param request - The push
@@ -2457,47 +2453,18 @@ async function asScratchRole<T>(
   assumed: string | undefined,
   work: () => Promise<T>,
 ): Promise<T> {
-  const become = (role: string | undefined) =>
-    sql.unsafe(role === undefined ? "reset role" : `set role ${quoteIdent(role)}`);
-  const may = async () => wireTrue((await sql.unsafe(MAY_CREATE))[0]?.may);
+  const become = async (): Promise<void> => {
+    if (assumed !== undefined) await sql.unsafe(`set role ${quoteIdent(assumed)}`);
+  };
   if (!createsScratchSchema(request.after)) {
-    if (assumed !== undefined) await become(assumed);
+    await become();
     return work();
   }
   try {
-    if (!(await may())) {
-      const role = request.migrationRole;
-      // A dry run that may not take the role stays the login, and reports the right.
-      if (role !== undefined) await become(role).catch(() => undefined);
-      if (!(await may())) throw await cannotCreateSchema(sql, role);
-    }
-    return await work();
+    return await asMigrationRole((text) => sql.unsafe(text), request.migrationRole, work);
   } finally {
-    await become(assumed);
+    await become();
   }
-}
-
-/** The refusal when no role of this push may create a schema, with the grant that fixes it. */
-async function cannotCreateSchema(sql: postgres.Sql, role: string | undefined): Promise<OkmError> {
-  await sql.unsafe("reset role");
-  const [named] = await sql<{ login: string; database: string }[]>`
-    select session_user::text as login, current_database()::text as database
-  `;
-  const login = named?.login ?? "";
-  const database = named?.database ?? "";
-  const who =
-    role === undefined || role === login
-      ? `the login ${login} has no`
-      : `neither the login ${login} nor the migration role ${role} has`;
-  return new OkmError(
-    "forbidden",
-    `Push creates a schema, and ${who} CREATE on database ${database}.`,
-    {
-      fix: {
-        summary: `As the owner of the database or a superuser, run: grant create on database ${quoteIdent(database)} to ${quoteIdent(login)};`,
-      },
-    },
-  );
 }
 
 /**

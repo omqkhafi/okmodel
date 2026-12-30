@@ -9,6 +9,7 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
+import { decodeUnicodeNames } from "../src/dialects/sql-scan.js";
 import { assertPublicGrant, madeBefore } from "../src/tooling/migrate/public-grant.js";
 import type { PlanStep } from "../src/tooling/migrate/plan.js";
 
@@ -207,4 +208,85 @@ test('a revoke from "public" follows the rule of the bare word', () => {
 
 test("--allow-protected passes any PUBLIC statement", () => {
   expect(refused(() => assertPublicGrant(REVOKE, true))).toBeUndefined();
+});
+
+/** PUBLIC as a `U&"..."` name, which PostgreSQL reads as `"public"`. */
+const HIDDEN = [
+  'U&"p\\0075blic"',
+  'u&"p\\+000075blic"',
+  "U&\"p!0075blic\" uescape '!'",
+  "U&\"p!+000075blic\" /* c */ UESCAPE /* d */ '!'",
+  'U&"public"',
+] as const;
+
+/** The statement shapes a grant or a revoke stands in. */
+const SHAPES: readonly (readonly [string, (role: string) => string])[] = [
+  ["a grant", (role) => `grant select on "public"."inv" to ${role}`],
+  ["a revoke", (role) => `revoke select on "public"."inv" from ${role}`],
+  ["a grant in a list", (role) => `grant select on inv to reader, ${role}`],
+  ["a grant in a do block", (role) => `do $$ begin grant select on inv to ${role}; end $$`],
+  ["a revoke in a do block", (role) => `do $$ begin revoke select on inv from ${role}; end $$`],
+  [
+    "an execute in a do block",
+    (role) =>
+      `do $$ begin execute 'revoke select on inv from ${role.replaceAll("'", "''")}'; end $$`,
+  ],
+  [
+    "a default grant",
+    (role) => `alter default privileges in schema public grant select on tables to ${role}`,
+  ],
+  [
+    "a default revoke",
+    (role) => `alter default privileges in schema public revoke select on tables from ${role}`,
+  ],
+];
+
+test.each(SHAPES)("%s names PUBLIC however it is spelled", (_label, sql) => {
+  for (const role of HIDDEN) {
+    expect(
+      refused(() => assertPublicGrant(sql(role), false)),
+      sql(role),
+    ).toContain("PUBLIC");
+    expect(
+      refused(() => assertPublicGrant(sql(role), true)),
+      sql(role),
+    ).toBeUndefined();
+  }
+});
+
+test.each(SHAPES)("%s to a role that only looks like PUBLIC needs no flag", (_label, sql) => {
+  for (const role of [
+    "publicx",
+    '"PUBLIC"',
+    'U&"PUBLIC"',
+    'U&"publi\\0063x"',
+    'U&"p\\\\0075blic"',
+  ]) {
+    expect(
+      refused(() => assertPublicGrant(sql(role), false)),
+      sql(role),
+    ).toBeUndefined();
+  }
+});
+
+test.each([
+  'U&"p\\00zz"',
+  'U&"p\\007"',
+  'U&"p\\D800"',
+  'U&"p\\0000"',
+  'U&"p\\+110000"',
+  "U&\"p!0075\" uescape 'a'",
+  "U&\"p!0075\" uescape '!!'",
+])("a name with an escape that cannot be read is refused: %s", (role) => {
+  expect(refused(() => assertPublicGrant(`grant select on inv to ${role}`, false))).toContain(
+    "cannot read the escapes",
+  );
+});
+
+test("a Unicode name is decoded outside strings and comments only", () => {
+  expect(decodeUnicodeNames('select U&"d\\0061t""a" as xu&"b"')).toBe('select "dat""a" as xu&"b"');
+  expect(decodeUnicodeNames('select \'U&"\\zz"\' -- U&"\\zz"')).toBe(
+    'select \'U&"\\zz"\' -- U&"\\zz"',
+  );
+  expect(decodeUnicodeNames('select U&"\\D83D\\DE00"')).toBe('select "😀"');
 });
