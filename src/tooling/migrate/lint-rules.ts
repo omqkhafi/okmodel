@@ -1146,7 +1146,35 @@ function blockingIndex(input: StepInput): boolean {
   if (!/^create(?: unique)? index\b/.test(words) && input.step.kind !== "create-index")
     return false;
   if (/\bconcurrently\b/.test(words)) return false;
-  return tableExists(input);
+  return tableExists(input) && !buildsNothing(input);
+}
+
+/**
+ * Whether this is `create index ... on only` a partitioned table.
+ *
+ * It reads no row, and each partition gets its own build. On a table that is not partitioned
+ * `only` changes nothing. A conversion partitions the table earlier in the same plan, when it
+ * renames the new parent to the table's name.
+ */
+function buildsNothing(input: StepInput): boolean {
+  if (!/\son only\s/.test(normalizedSql(input.step.sql))) return false;
+  const name = statementTable(input.step);
+  const partitioned = (catalog: Catalog): boolean =>
+    catalog.objects.some(
+      (object) =>
+        object.kind === "table" &&
+        object.identity.name === name &&
+        object.definition.partition !== undefined,
+    );
+  if (partitioned(input.before)) return true;
+  return (
+    partitioned(input.after) &&
+    input.earlier.some(
+      (step) =>
+        lastName(/^rename to (.+)$/.exec(alterHead(normalizedSql(step.sql))?.rest ?? "")?.[1]) ===
+        name,
+    )
+  );
 }
 
 function checkWithoutNotValid(input: StepInput): boolean {

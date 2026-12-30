@@ -11,6 +11,9 @@ import {
   type CatalogQuery,
   type InvalidIndex,
 } from "../../dialects/pg/introspect.js";
+import type { Catalog, TableObject } from "../../contracts/catalog/types.js";
+import { livePartitionKey, type LivePartition, type LivePartitions } from "../../dialects/ddl.js";
+import { partName } from "../../dialects/pg/partition-index.js";
 import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import { ledgerTables } from "./ledger.js";
 import { parseCreateIndex } from "./pg-probe.js";
@@ -70,6 +73,91 @@ export async function invalidIndexReport(
 }
 
 /**
+ * Takes out the INVALID indexes that a plan with `livePartitions` finishes, replaces, or drops.
+ *
+ * The index of a declared partitioned table is INVALID until every partition has its own attached,
+ * so a build that stopped is not one to drop: the plan goes on with it.
+ *
+ * @param report - From {@link invalidIndexReport}
+ * @param author - Declared catalog
+ * @param live - Partitioned tables of the database
+ * @param homeOf - Concrete schema of a table
+ * @returns The rest, for {@link invalidIndexRepair}, and the parent indexes and partition indexes taken out
+ */
+export function splitUnfinished(
+  report: InvalidIndexReport,
+  author: Catalog,
+  live: LivePartitions,
+  homeOf: (table: TableObject) => string,
+): { readonly rest: InvalidIndexReport; readonly unfinished: InvalidIndexReport } {
+  const planned = new Set<string>();
+  for (const table of author.objects) {
+    if (table.kind !== "table" || table.definition.partition === undefined) continue;
+    const schema = homeOf(table);
+    const root = live.get(livePartitionKey(schema, table.identity.name));
+    if (root === undefined) continue;
+    const names = [
+      ...root.indexes.flatMap((item) => (item.valid ? [] : [item.name])),
+      ...author.objects.flatMap((item) =>
+        item.kind === "index" && item.identity.parent.name === table.identity.name
+          ? [item.identity.name]
+          : [],
+      ),
+    ];
+    const add = (relation: LivePartition, name: string, held: string): void => {
+      planned.add(livePartitionKey(schema, held));
+      for (const part of relation.parts) {
+        const attached = part.indexes.find((item) => item.parent === held);
+        add(part, name, attached?.name ?? partName(part.name, name));
+      }
+    };
+    for (const name of names) add(root, name, name);
+  }
+  const taken = (index: InvalidIndex): boolean =>
+    planned.has(livePartitionKey(index.schema, index.name));
+  return {
+    rest: { ...report, indexes: report.indexes.filter((index) => !taken(index)) },
+    unfinished: { ...report, indexes: report.indexes.filter(taken) },
+  };
+}
+
+/**
+ * What `okm check` says about an index of a partitioned table whose build stopped.
+ *
+ * @param unfinished - From {@link splitUnfinished}, with at least one index
+ * @returns The message lines, and the command that goes on with the build
+ */
+export function unfinishedRepair(unfinished: InvalidIndexReport): {
+  readonly lines: readonly string[];
+  readonly fix: string;
+} {
+  const duplicates = unfinished.indexes.some((index) => index.unique)
+    ? "Duplicate rows are the usual cause for a unique index. Remove them first. "
+    : "";
+  return {
+    lines: invalidIndexLines(unfinished),
+    fix: `${duplicates}${
+      buildsInMigration(unfinished)
+        ? "Run okm migrate apply, which goes on with the build."
+        : "Run okm migrate apply when a migration has steps left, else okm push. Each goes on with the build."
+    }`,
+  };
+}
+
+/**
+ * Whether a step of a migration, not of a push, is in flight on an index.
+ *
+ * @param report - From {@link invalidIndexReport}
+ */
+export function buildsInMigration(report: InvalidIndexReport): boolean {
+  return indexSteps(report).some((step) => !PUSH_ID.test(step.migrationId));
+}
+
+function indexSteps(report: InvalidIndexReport): readonly UnfinishedStep[] {
+  return report.steps.filter((step) => step.kind === "create-index" || step.kind === "raw-sql");
+}
+
+/**
  * One line per INVALID index, then one per step in flight.
  *
  * @param report - From {@link invalidIndexReport}
@@ -122,9 +210,7 @@ export function invalidIndexRepair(
 
 function rebuild(report: InvalidIndexReport, from: "push" | readonly string[]): string {
   const { indexes } = report;
-  const building = report.steps.filter(
-    (step) => step.kind === "create-index" || step.kind === "raw-sql",
-  );
+  const building = indexSteps(report);
   const migration = building.filter((step) => !PUSH_ID.test(step.migrationId));
   if (migration.length > 0) {
     const apply = "Then run okm migrate apply, which finishes the step.";

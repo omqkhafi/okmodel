@@ -15,7 +15,13 @@ import { OkmError } from "../../contracts/error.js";
 import { errorDoc } from "../errors/registry.js";
 import { extensionCreateDenied, hnswSharedMemory } from "./extensions.js";
 import { attachLock, readLock, type LockWaiter } from "./lock-wait.js";
-import { REPEAT_NOTE, runAgain, storedFailureCode, type StepCommand } from "./step-failure.js";
+import {
+  REPEAT_NOTE,
+  runAgain,
+  sqlstateOf,
+  storedFailureCode,
+  type StepCommand,
+} from "./step-failure.js";
 
 /** What a probe can say about a committed step. */
 export type ProbeResult = "applied" | "absent" | "partial" | "unknown";
@@ -464,6 +470,13 @@ function presentFailure(
     message = `${sentence(message)} Index ${indexLabel} may be INVALID.`;
     fix = {
       summary: `DROP INDEX CONCURRENTLY ${indexLabel}. Then ${runAgain(command)}. ${REPEAT_NOTE}`,
+    };
+  }
+  // A file 0.12.4 wrote. The step cannot change, and a database without the index passes it.
+  const partitioned = /^\s*drop\s+index\s+concurrently\s+(.+?)\s*;?\s*$/is.exec(step.sql)?.[1];
+  if (partitioned !== undefined && sqlstateOf(wrapped) === "0A000") {
+    fix = {
+      summary: `PostgreSQL has no concurrent drop for the index of a partitioned table. Run drop index ${partitioned}, then ${runAgain(command)}, which records the step.`,
     };
   }
   const denied = extensionCreateDenied(wrapped.sqlstate, step.sql);

@@ -10,7 +10,8 @@ import { expect, test } from "bun:test";
 import { DriverError } from "../src/adapters/error.js";
 import { OkmError } from "../src/contracts/error.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, table, t } from "../src/dialects/pg/index.js";
+import { planMigration } from "../src/tooling/migrate/plan.js";
 import { keyStepTarget } from "../src/tooling/migrate/pg-probe.js";
 import { warningRule } from "../src/runtime/warnings/catalog.js";
 import { ruleFires } from "../src/runtime/warnings/evaluate.js";
@@ -326,4 +327,52 @@ test("a step's target is the one partition its keys are on, and another statemen
   ]) {
     expect(keyStepTarget(sql)).toBeUndefined();
   }
+});
+
+test("an index of a partitioned table is added in parts and dropped plainly, a plain one concurrently", () => {
+  const catalog = (partitioned: boolean, indexed: boolean) =>
+    schema({
+      tables: [
+        table(
+          "ev",
+          { id: t.integer(), code: t.text() },
+          {
+            primaryKey: ["id"],
+            indexes: (c) => (indexed ? [index(c.code)] : []),
+            ...(partitioned
+              ? {
+                  partition: partition({ by: "range", key: "id" }),
+                  partitions: { one: { from: 0, to: 10 } },
+                }
+              : {}),
+          },
+        ),
+      ],
+    }).catalog;
+  const steps = (partitioned: boolean, from: boolean, to: boolean) =>
+    planMigration({
+      before: catalog(partitioned, from),
+      after: catalog(partitioned, to),
+      name: "ix",
+    }).steps.map((step) => [step.kind, step.lock, step.sql]);
+
+  expect(steps(true, false, true)).toEqual([
+    ["create-index", "SHARE", 'create index "ev_code_idx" on only "public"."ev" ("code")'],
+    [
+      "create-index",
+      "SHARE UPDATE EXCLUSIVE",
+      'create index concurrently "ev_one_ev_code_idx" on "public"."ev_one" ("code")',
+    ],
+    [
+      "attach-partition",
+      expect.any(String),
+      'alter index "public"."ev_code_idx" attach partition "public"."ev_one_ev_code_idx"',
+    ],
+  ]);
+  expect(steps(true, true, false)).toEqual([
+    ["drop-index", "ACCESS EXCLUSIVE", 'drop index "public"."ev_code_idx"'],
+  ]);
+  expect(steps(false, true, false)).toEqual([
+    ["drop-index", "SHARE UPDATE EXCLUSIVE", 'drop index concurrently "public"."ev_code_idx"'],
+  ]);
 });

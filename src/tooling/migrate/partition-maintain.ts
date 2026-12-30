@@ -25,6 +25,11 @@ import {
   partitionChange,
   sameBound,
 } from "../../dialects/pg/partition-compile.js";
+import { readLivePartitions } from "../../dialects/pg/introspect.js";
+import {
+  partitionedIndexStatements,
+  unfinishedIndexes,
+} from "../../dialects/pg/partition-index.js";
 import { liveAttachStatements } from "../../dialects/pg/partition-sql.js";
 import { LOCK_COMMAND, lockDatabase, unlockDatabase, type LockRunner } from "./database-lock.js";
 import { driverUrl } from "./driver-url.js";
@@ -98,7 +103,7 @@ export async function describePartitions(
 }
 
 /**
- * Creates missing partitions for every managed rule. Does not detach.
+ * Creates missing partitions for every managed rule, and the indexes they lack. Does not detach.
  *
  * @param input - Target, catalog, and lock budget
  */
@@ -131,9 +136,41 @@ export async function ensurePartitionWindow(input: {
           ),
       );
     }
+    await asLedgerReader(
+      (text) => sql.unsafe(text),
+      input.migrationRole,
+      () => finishIndexes(sql, input),
+    );
   } finally {
     await sql.end({ timeout: 5 });
   }
+}
+
+/**
+ * Builds an index on the partitions that no migration names.
+ *
+ * `okm partitions maintain` can add a partition between `okm generate` and `okm migrate apply`, and
+ * the parent index stays invalid until that partition has its own.
+ */
+async function finishIndexes(
+  sql: Sql,
+  input: Parameters<typeof ensurePartitionWindow>[0],
+): Promise<void> {
+  const { catalog, schema } = input;
+  const live = await readLivePartitions(
+    { query: (text, params) => sql.unsafe(text, [...(params ?? [])] as string[]) },
+    catalogNamespaces(catalog, schema),
+  );
+  const homeOf = (table: TableObject): string => tableSchema(catalog, table, schema);
+  const groups = unfinishedIndexes(catalog, live, homeOf).flatMap((item) =>
+    partitionedIndexStatements(item.table, item.index, item.schema, item.live, true),
+  );
+  await runStatements(
+    sql,
+    groups.map((statement) => [statement.sql]),
+    input.lockTimeoutMs,
+    input.lockWaitMs,
+  );
 }
 
 /**
@@ -702,7 +739,7 @@ async function runStatements(
   for (const group of groups) {
     const [first = ""] = group;
     await waiter.run(async () => {
-      if (/ concurrently$/i.test(first)) {
+      if (/ concurrently$|^(?:create (?:unique )?|drop )index concurrently /i.test(first)) {
         await sql.unsafe(`set lock_timeout = '${String(lockTimeoutMs)}ms'`);
         await sql.unsafe(first);
         return;

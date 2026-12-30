@@ -13,7 +13,6 @@ import { lowerPostgres } from "../../dialects/pg/lower.js";
 import { castsInHome, typeHome } from "../../dialects/pg/type-home.js";
 import { typeChangeKeepsStorage } from "../../dialects/pg/type-change.js";
 import {
-  childName,
   conversionBlockers,
   conversionCovers,
   partitionChange,
@@ -66,5 +65,4 @@ export const postgresDialect: DdlDialect = {
   partitionChange,
   partitionBlockers: conversionBlockers,
   partitionCovers: conversionCovers,
-  partitionChildName: childName,
 };

@@ -742,7 +742,26 @@ A new child of a live parent is a standalone table (`LIKE` the parent `INCLUDING
 
 `DETACH` and `PARTITION OF` are not planned against a live parent. Both take `ACCESS EXCLUSIVE` on the parent.
 
-A parent index is `CREATE INDEX ON ONLY`, a concurrent index on each child, then `ALTER INDEX ... ATTACH PARTITION`. The parent index stays invalid until every child is attached.
+#### Indexes on a partitioned table
+
+PostgreSQL has no `CONCURRENTLY` for the index of a partitioned table, so a new index is built one partition at a time. `CREATE INDEX ... ON ONLY` makes the parent index and builds nothing. Then each partition gets a concurrent build and an `ALTER INDEX ... ATTACH PARTITION`. The parent index is invalid until every partition is attached, and a sub-partitioned table goes from the leaves up. `okm generate` asks for no acknowledgement of these steps.
+
+```sql title="add an index"
+create index "ev_code_idx" on only "public"."ev" ("code");
+create index concurrently "ev_jan_ev_code_idx" on "public"."ev_jan" ("code");
+alter index "public"."ev_code_idx" attach partition "public"."ev_jan_ev_code_idx";
+create index concurrently "ev_feb_ev_code_idx" on "public"."ev_feb" ("code");
+alter index "public"."ev_code_idx" attach partition "public"."ev_feb_ev_code_idx";
+```
+
+- A drop is a plain `drop index`, because PostgreSQL refuses the concurrent one there. It takes `ACCESS EXCLUSIVE` on the table and its partitions, and it reads no rows. It drops the index of each partition too.
+- A changed index is a drop and an add. With a new name the new index is built first.
+- An `okm migrate apply` or `okm push` that stops goes on from the indexes that are there: a partition index that is built is attached, not built again. `okm check` names an index that is still invalid and prints the statements that finish it.
+- A partition that the database has and the declaration does not list gets its index when `okm migrate apply` ends.
+- The steps of a partition that `retain` removed are skipped and named, as they are for keys below.
+- With `children: "external"` no partition has a known name, so one `create index` on the parent builds everything under a `SHARE` lock, which blocks writes. The step is `weight: "blocking"`, and `okm generate` asks for `--ack OKM1534`.
+
+0.12.4 wrote `drop index concurrently` here. PostgreSQL refused it, and apply recorded it as done. `okm check` names such an index, and `okm generate` then plans a drop that works. A 0.12.4 file that is not applied yet stops at that step, and the error names the plain statement to run before you apply again.
 
 #### Keys and foreign keys on a partitioned table
 
