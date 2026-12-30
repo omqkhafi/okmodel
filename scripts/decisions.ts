@@ -14,7 +14,7 @@
  * `scripts/decision.ts` prints one record.
  */
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Directory of decision files, relative to the repository root. */
@@ -465,13 +465,16 @@ function walkTypeScript(dir: string): readonly string[] {
 }
 
 /**
- * Writes `INDEX.md` from loaded records.
+ * Writes `INDEX.md` from loaded records. Test files write it while others
+ * read it, so it is renamed into place and never read half written.
  *
  * @param root - Repository root
  * @param records - Loaded records
  */
 export function writeDecisionIndex(root: string, records: readonly DecisionRecord[]): void {
-  writeFileSync(join(root, DECISIONS_INDEX), renderIndex(records));
+  const next = join(root, `.decisions-index-${process.pid}.tmp`);
+  writeFileSync(next, renderIndex(records));
+  renameSync(next, join(root, DECISIONS_INDEX));
 }
 
 /**

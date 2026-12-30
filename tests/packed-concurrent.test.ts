@@ -8,6 +8,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { ensureDecisionIndex } from "../scripts/decisions.js";
 import { docsFiles, ensurePackedDocs } from "../scripts/docs-pack.js";
 import { repoRoot } from "../scripts/root.js";
 import { command } from "./doc-run.js";
@@ -28,6 +29,8 @@ async function packInProcess(): Promise<string> {
 
 test("two packs started at once succeed, match, and leave the checkout as it was", async () => {
   ensurePackedDocs(root);
+  // The index is generated and untracked, and a test file beside this one writes it.
+  ensureDecisionIndex(root);
   const before = checkout();
   const tarballs = await Promise.all([packInProcess(), packInProcess()]);
   try {

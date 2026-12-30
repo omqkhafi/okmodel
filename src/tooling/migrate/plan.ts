@@ -46,8 +46,7 @@ import {
   sequenceUsers,
 } from "./series-plan.js";
 import { firstReader, sequenceDrops } from "./sequence-owners.js";
-import { createsRowSecurity } from "../../dialects/pg/ddl.js";
-import { keepTogether, rlsToggleSteps } from "./policy-plan.js";
+import { createsRowSecurity, keepTogether, rlsToggleSteps } from "./policy-plan.js";
 import {
   outsideHomes,
   placedDialect,

@@ -13,6 +13,9 @@ import { ddlStep } from "../../dialects/ddl-step.js";
 import { createsRowSecurity, rlsStateOf, rlsTables, rlsTogglePlan } from "../../dialects/pg/ddl.js";
 import type { PlanStep } from "./plan.js";
 
+// The planner asks this and imports no dialect of its own.
+export { createsRowSecurity };
+
 const OFF = { enable: false, force: false } as const;
 
 /**
