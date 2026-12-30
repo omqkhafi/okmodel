@@ -62,7 +62,15 @@ import { loadBuiltSchema, loadConfig, projectHead } from "./project.js";
 import { loadHeadSnapshot, loadMigrations, snapshotByHash } from "./files.js";
 import { readReference, referenceInserts, type ReferenceTable } from "./reference.js";
 import { expandProvisioned, installSnapshot, provisionMark } from "./snapshot.js";
-import { omitRetired, readRetired } from "./retired.js";
+import {
+  omitRetired,
+  readRetired,
+  readUnrecorded,
+  unrecordedNotes,
+  wireRun,
+  type RetiredRun,
+} from "./retired.js";
+import { retiredSteps, type RetiredSteps } from "./retired-steps.js";
 import { withDeclaredRoutines } from "./routine-names.js";
 import {
   assertNoSiblings,
@@ -98,6 +106,7 @@ import {
 import type { StoredMigration } from "./files.js";
 import { finishQuiet } from "./lost.js";
 import { assertSchemasCreatable, mayCreate, schemaNotCreatable } from "./schema-right.js";
+import { REPEAT_NOTE } from "./step-failure.js";
 import type { StepBoundary } from "./step-engine.js";
 import {
   catalogQuery,
@@ -297,6 +306,8 @@ export type ApplyReport = {
   readonly setRole?: string;
   /** Data-loss objects applied with `--allow-data-loss`. Printed as `dropped <label>`. */
   readonly dropped?: readonly string[];
+  /** Partitions `retain` removed from this target, whose steps were recorded and not run. */
+  readonly retired?: readonly string[];
   /** Present when a step had to wait for a lock. */
   readonly lock?: { readonly attempts: number; readonly waitedMs: number };
 };
@@ -469,16 +480,21 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     locked = true;
     request.onLocked?.();
     // A `noinherit` login reads what the migration role owns only as that role.
-    await asLedgerReader(
+    const retired = await asLedgerReader(
       (sql) => connection.execute(sql),
       request.migrationRole,
       async () => {
+        const skip = await retiredSteps(
+          retiredRun(connection),
+          requestNamespaces(request),
+          request.migrations,
+        );
         await refuseMarkGap(connection, request);
         await refuseAppliedHistory(connection, request);
         await refuseEmptyRequired(connection, request);
-        await refuseHeavySteps(connection, request);
-        await refuseGeneratedApply(connection, request);
-        await refuseStoredRows(connection, request);
+        await refuseHeavySteps(connection, request, skip);
+        await refuseGeneratedApply(connection, request, skip);
+        await refuseStoredRows(connection, request, skip);
         if (request.lintDirectory !== undefined) {
           await refusePendingLint(
             connection,
@@ -489,6 +505,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
             request.otherTargets ?? [],
           );
         }
+        return skip;
       },
     );
     const session: { setRole?: string } = {};
@@ -541,9 +558,12 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
         ...(request.onProgress !== undefined ? { onProgress: request.onProgress } : {}),
         ...(request.afterBatch !== undefined ? { afterBatch: request.afterBatch } : {}),
         ...(request.failAt !== undefined ? { failAt: request.failAt } : {}),
+        retired,
       },
       session,
-    );
+    ).catch(async (error: unknown) => {
+      throw await withUnrecorded(connection, request, error);
+    });
     // With no step left, role DDL in an applied file still deferred `set role` above.
     if (session.setRole === undefined) {
       await prepareMigrationRole(connection, { ...request, migrations: [] }, session);
@@ -1074,10 +1094,12 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       );
       if (request.allowTableMove !== true) refuseUnprovenMoves(namesakeFree.unproven);
       namesakes = namesakeFree.left;
+      const readRows: RetiredRun = (text) => sql.unsafe(text);
+      const retired = await readRetired(readRows, catalogNamespaces(sealed, schema));
       const { live: read, author } = omitRetired(
         await sealStoredChecks(runner, namesakeFree.live),
         sealed,
-        await readRetired((text) => sql.unsafe(text), catalogNamespaces(sealed, schema)),
+        retired,
       );
       const { live } = omitUndeclaredFunctions(read, author, request.commentAuthority, schema);
       const invalid = await invalidIndexReport(runner, catalogNamespaces(sealed, schema));
@@ -1115,6 +1137,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       if (dryRun) preview = formatPlan(plan);
       notes = [
         ...namesakes.map(namesakeNotice),
+        ...unrecordedNotes(await readUnrecorded(readRows, sealed, schema, retired)),
         ...(plan.warnings ?? []).flatMap((item) => (item.code === undefined ? [item.summary] : [])),
       ];
       losses = dataLossObjects(plan.steps, live, schema);
@@ -1228,6 +1251,11 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
               },
             }
           : {}),
+        retired: await retiredSteps(
+          retiredRun(connection),
+          catalogNamespaces(request.after, schema),
+          [migration],
+        ),
       },
       session,
     );
@@ -1421,7 +1449,10 @@ export function formatApplyText(report: ApplyReport): string {
     report.lock === undefined
       ? ""
       : `waited for a lock: ${counted(report.lock.attempts, "attempt")}, ${span(report.lock.waitedMs)}\n`;
-  return `target ${report.target}\n${role}${restamped}${dropped}${report.applied.map((id) => `applied ${id}`).join("\n")}\n${waited}`;
+  const retired = (report.retired ?? [])
+    .map((name) => `skipped the steps on ${name}: retain removed that partition\n`)
+    .join("");
+  return `target ${report.target}\n${role}${restamped}${dropped}${report.applied.map((id) => `applied ${id}`).join("\n")}\n${retired}${waited}`;
 }
 
 /**
@@ -1859,26 +1890,72 @@ async function doneSteps(
   return expandProvisioned(migrations, history.done, history.ids);
 }
 
+/** The units that will run a statement: no applied step, and none on a retired partition. */
+async function unitsToRun(
+  connection: DriverConnection,
+  request: ApplyRequest,
+  retired: RetiredSteps,
+): Promise<readonly ApplyUnit[]> {
+  const done = await doneSteps(connection, request.migrations, concreteSchema(request));
+  const settled = new Set([...(done ?? []), ...retired.keys()]);
+  return request.migrations.flatMap((migration) => applyUnits(migration, settled));
+}
+
+function stepsOf(units: readonly ApplyUnit[]): readonly PlanStep[] {
+  return units.flatMap((unit) => unit.steps.map((item) => item.step));
+}
+
+function retiredRun(connection: DriverConnection): RetiredRun {
+  return wireRun(async (text) => (await connection.execute(text)).rows);
+}
+
+/** Schemas whose `okm_meta` can hold a retired partition. The head snapshot names them. */
+function requestNamespaces(request: ApplyRequest): readonly [string, ...string[]] {
+  const schema = concreteSchema(request);
+  const catalog = request.snapshot?.catalog;
+  return catalog === undefined ? [schema] : catalogNamespaces(catalog, schema);
+}
+
 /**
- * Stops before any step when a `blocking` or `rewrite` step would run on a
- * table over 100,000 rows and `--allow-blocking` was not passed.
+ * Adds what to run to a step that failed on a partition `retain` may have dropped.
  *
- * The count is taken here, on the real target, so a table that grew since the
- * plan was printed is counted as it is now. Nothing is written before this
- * returns: the history tables are not created yet.
+ * 0.12.4 dropped partitions and recorded none, so the first step on one does not find it.
  *
- * @param connection - Reserved connection, after the advisory lock
- * @param request - The apply request
+ * @param connection - Locked connection, after the step rolled back
+ * @param request - The run. The head snapshot has the declared partitions
+ * @param error - What the step threw
+ * @returns The same error, or a copy whose fix names the command
  */
+async function withUnrecorded(
+  connection: DriverConnection,
+  request: ApplyRequest,
+  error: unknown,
+): Promise<unknown> {
+  const catalog = request.snapshot?.catalog;
+  if (catalog === undefined || !(error instanceof OkmError)) return error;
+  if (!error.message.includes("does not exist")) return error;
+  try {
+    const run = retiredRun(connection);
+    const retired = await readRetired(run, requestNamespaces(request));
+    const gone = await readUnrecorded(run, catalog, concreteSchema(request), retired);
+    if (!gone.some((child) => error.message.includes(`${child.name}"`))) return error;
+    return new OkmError(error.code, error.message, {
+      kind: error.kind,
+      cause: error.cause ?? error,
+      fix: { summary: `${unrecordedNotes(gone).join(" ")} Then run apply again. ${REPEAT_NOTE}` },
+      ...(error.sqlstate !== undefined ? { sqlstate: error.sqlstate } : {}),
+    });
+  } catch {
+    return error;
+  }
+}
+
 async function refuseGeneratedApply(
   connection: DriverConnection,
   request: ApplyRequest,
+  retired: RetiredSteps,
 ): Promise<void> {
-  const done =
-    (await doneSteps(connection, request.migrations, concreteSchema(request))) ?? new Set<string>();
-  const steps = request.migrations.flatMap((migration) =>
-    applyUnits(migration, done).flatMap((unit) => unit.steps.map((item) => item.step)),
-  );
+  const steps = stepsOf(await unitsToRun(connection, request, retired));
   await refuseGeneratedRows(
     (text, params) => connection.execute(text, params),
     concreteSchema(request),
@@ -1894,12 +1971,9 @@ async function refuseGeneratedApply(
 async function refuseStoredRows(
   connection: DriverConnection,
   request: ApplyRequest,
+  retired: RetiredSteps,
 ): Promise<void> {
-  const done =
-    (await doneSteps(connection, request.migrations, concreteSchema(request))) ?? new Set<string>();
-  const steps = request.migrations.flatMap((migration) =>
-    applyUnits(migration, done).flatMap((unit) => unit.steps.map((item) => item.step)),
-  );
+  const steps = stepsOf(await unitsToRun(connection, request, retired));
   if (!steps.some((step) => /\bconstraint\b/i.test(step.sql))) return;
   const { refuseRowViolations } = await (rowViolationsModule ??= import("./row-violations.js"));
   await refuseRowViolations(
@@ -1909,19 +1983,29 @@ async function refuseStoredRows(
   );
 }
 
+/**
+ * Stops before any step when a `blocking` or `rewrite` step would run on a
+ * table over 100,000 rows and `--allow-blocking` was not passed.
+ *
+ * The count is taken here, on the real target, so a table that grew since the
+ * plan was printed is counted as it is now. Nothing is written before this
+ * returns: the history tables are not created yet.
+ *
+ * @param connection - Reserved connection, after the advisory lock
+ * @param request - The apply request
+ * @param retired - Steps this target skips
+ */
 async function refuseHeavySteps(
   connection: DriverConnection,
   request: ApplyRequest,
+  retired: RetiredSteps,
 ): Promise<void> {
   if (request.allowBlocking === true) return;
   if (!request.migrations.some((migration) => migration.steps.some((step) => step.weight))) return;
-  const done =
-    (await doneSteps(connection, request.migrations, concreteSchema(request))) ?? new Set<string>();
-  const units = request.migrations.flatMap((migration) => applyUnits(migration, done));
   await refuseBlocking(
     (text, params) => connection.execute(text, params),
     concreteSchema(request),
-    weightedSteps(units),
+    weightedSteps(await unitsToRun(connection, request, retired)),
     false,
   );
 }

@@ -135,6 +135,12 @@ const allowTableMove: FlagSpec = {
   hint: "Move a table that nothing shows OKModel declared into the schema a namespace names. This invocation only. No short form.",
 };
 
+const recordDropped: FlagSpec = {
+  name: "record-dropped",
+  type: "boolean",
+  hint: "Record each partition that is past retain and gone from the database as removed by retain. For drops 0.12.4 did not record.",
+};
+
 const adminEnv: FlagSpec = {
   name: "admin-env",
   type: "string",
@@ -955,7 +961,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     missing: "partitions maintain needs a table name.",
     usesDatabase: true,
     ownOut: false,
-    flags: [target, dryRun, allowProtected, lockTimeout, lockWait],
+    flags: [target, dryRun, allowProtected, recordDropped, lockTimeout, lockWait],
   }),
   spec({
     id: "access",
