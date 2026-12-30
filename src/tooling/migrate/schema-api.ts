@@ -259,16 +259,18 @@ function hasModel(
  * An expression written with a helper is held in this process until it is printed, so a held
  * one cannot be hashed, and stored JSON could not be loaded by {@link buildCatalog}. The print
  * is on a copy, so the schema's own catalog keeps the held text. A catalog with no generated
- * column is returned as it is.
+ * column and no counter condition is returned as it is.
  *
  * @param source - The catalog of the schema, placed
  * @returns The catalog to describe
  */
 function printedCatalog(source: Catalog): Catalog {
-  const generated = source.objects.some(
-    (object) => object.kind === "column" && object.definition.generated !== undefined,
+  const held = source.objects.some(
+    (object) =>
+      object.kind === "column" &&
+      (object.definition.generated !== undefined || object.definition.series?.when !== undefined),
   );
-  if (!generated) return source;
+  if (!held) return source;
   const copy = structuredClone(source);
   sealGenerated(copy);
   return copy;

@@ -18,7 +18,7 @@ import type { CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { sealViews } from "../src/dialects/pg/view/scratch.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
-import { withLoopProject, type LoopProject } from "./closed-loop.js";
+import { seedRows, withLoopProject, withProject, type LoopProject } from "./closed-loop.js";
 
 const gate = await loadPostgresGate();
 
@@ -275,4 +275,92 @@ postgresTest(
     }
   },
   120_000,
+);
+
+/** A view and a select call the signed getters in the config's schema. It was `public`. */
+const SIGNED = `import { schema, table, t } from "okmodel/pg";
+import { coalesce } from "okmodel/expr";
+import { view } from "okmodel/view";
+import { sessionSettings } from "okmodel/session";
+import { rlsTenancy } from "okmodel/tenancy";
+
+export const session = sessionSettings(
+  { principal: { type: "text" } },
+  { signed: { keys: ["view-namespace-signing-key-0123456789abcdef"] } },
+);
+const tenancy = rlsTenancy({ key: "tenantId", type: "text" });
+const notes = table("notes", { id: t.integer().primaryKey(), owner: t.text() });
+const mine = view("mine", { tables: [notes] }, (q) =>
+  q.notes.find({ select: ["id", "tenantId" as never], where: { owner: coalesce(session.handles.principal, "") } }),
+);
+const ours = view("ours", { tables: [notes] }, (q) =>
+  q.notes.find({ select: ["id", "tenantId" as never], where: { tenantId: tenancy.tenant } as never }),
+);
+export default schema({ tenancy, session, tables: [notes], views: [mine, ours] });
+`;
+
+const READ = `import { connect } from "okmodel/pg/postgresjs";
+import app, { session } from "./schema.ts";
+
+await using db = connect("READER", { schema: app, searchPath: "app" });
+const signed = db.with({ principal: "ada" }).for({ tenantId: "one" });
+const ids = async (name: "mine" | "ours") =>
+  (await signed.views[name].find({ orderBy: { id: "asc" }, limit: 10 })).map((row) => row.id);
+// A handle in \`select\` is not typed yet, so the client is called without its types.
+const picked = await (signed.notes as any).find({
+  select: [session.handles.principal.as("who")],
+  limit: 1,
+});
+console.log("OUT " + JSON.stringify([await ids("mine"), await ids("ours"), picked]));
+`;
+
+postgresTest(
+  gate,
+  "a view and a select with signed handles read through the getters of the config's schema",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const config = `import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({ schema: "./schema.ts", database: process.env.DATABASE_URL!, namespace: "app" });
+`;
+    try {
+      await withProject(
+        database.url,
+        { "okmodel.config.ts": config, "schema.ts": SIGNED },
+        async (project) => {
+          const run = async (...argv: string[]): Promise<string> => {
+            const ran = await project.run(argv);
+            expect(ran.status, ran.out).toBe(0);
+            return ran.out;
+          };
+          await run("generate", "init");
+          await run("migrate", "apply");
+          expect(await run("check")).toContain("ok");
+          await run("migrate", "verify");
+          expect(await run("generate")).toContain("no changes");
+
+          // Row-level security refuses a superuser, so the client is a role that owns nothing.
+          await seedRows(database.url, [
+            `insert into app.notes (id, "tenantId", owner) values (1, 'one', 'ada'), (2, 'one', 'bob'), (3, 'two', 'ada')`,
+            `do $$ begin create role okm_view_reader login password 'reader'; exception when duplicate_object or unique_violation then null; end $$`,
+            "grant usage on schema app to okm_view_reader",
+            "grant select on app.notes, app.mine, app.ours, app.okm_meta to okm_view_reader",
+          ]);
+          const reader = new URL(database.url);
+          reader.username = "okm_view_reader";
+          reader.password = "reader";
+          const read = await project.script(READ.replace("READER", reader.toString()));
+          expect(read.status, read.out).toBe(0);
+          const [mine, ours, picked] = JSON.parse(/^OUT (.*)$/m.exec(read.out)?.[1] ?? "[]");
+          // Row 2 is another principal's, row 3 another tenant's.
+          expect(mine).toEqual([1]);
+          expect(ours).toEqual([1, 2]);
+          expect(picked).toEqual([{ who: "ada" }]);
+        },
+      );
+    } finally {
+      await database.close();
+    }
+  },
+  240_000,
 );

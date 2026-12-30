@@ -13,6 +13,7 @@ import type { ColumnModel, QuerySchema } from "../dialects/pg/model.js";
 import { EXPR_AS, isExpr, nodeOf } from "../dialects/pg/expr/brand.js";
 import { printNode } from "../dialects/pg/expr/print.js";
 import { quoteIdent } from "../dialects/pg/quote.js";
+import { getterPrinter } from "../dialects/pg/fn/call-mark.js";
 import { readSelectFragment, type FragmentPart } from "../dialects/pg/ops/fragment.js";
 import { isWindow, type WindowCall } from "../dialects/pg/ops/window.js";
 import {
@@ -294,6 +295,8 @@ function readSpec(table: Indexed, select: unknown): Spec {
             "A where object inside an expression is not printed in select.",
             "Use a fragment, or q.sql on a view.",
           ),
+        // A signed getter is in the catalog namespace, which a placed table keeps as `catalog`.
+        getterPrinter(table.model.catalog ?? table.model.ns),
       );
       names.add(as);
       ordinals.set(as, String(items.length + 1));

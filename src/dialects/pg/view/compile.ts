@@ -11,13 +11,27 @@ import { OkmError } from "../../../contracts/error.js";
 import type { Names } from "../casing.js";
 import { ColumnBuilder, formatType, type ColumnState } from "../column.js";
 import { EXPR_AS, isExpr, nodeOf } from "../expr/brand.js";
+import type { Cond } from "../expr/index.js";
 import type { Node } from "../expr/node.js";
 import { printNode } from "../expr/print.js";
+import { getterPrinter } from "../fn/call-mark.js";
 import { isOperator, operatorName, operatorValue } from "../operators.js";
 import { toOneJoinSql } from "../path-sql.js";
 import { quoteLiteral, quoteIdent } from "../quote.js";
 import type { AnyTable, SqlText } from "../table.js";
 import { procArgOf } from "../fn/arg.js";
+
+/** `schema()` compiles `public`, and placement moves the getter calls. */
+const getters = getterPrinter("public");
+
+/** Prints an expression of a view body. */
+function printExpr(
+  node: Node,
+  column: (name: string) => string,
+  cond: (part: Cond) => string,
+): string {
+  return printNode(node, column, cond, getters);
+}
 
 /** One column of the printed view. */
 type CompiledColumn = {
@@ -317,7 +331,7 @@ function pick(
     const alias = (entry as { readonly [EXPR_AS]?: string })[EXPR_AS];
     if (typeof alias !== "string") refuse(name, "An expression in select needs .as(name).");
     const node = nodeOf(entry);
-    const sql = printNode(
+    const sql = printExpr(
       node,
       (key) => columnSql(name, from, key, names, joins, sources),
       () => refuse(name, "A where object inside an expression needs q.sql."),
@@ -455,7 +469,7 @@ function predicate(
       .join(" and ");
   }
   if (isExpr(where)) {
-    return printNode(
+    return printExpr(
       nodeOf(where),
       (key) => columnSql(name, from, key, names, joins, sources),
       (part) => predicate(name, from, part, names, joins, sources),
@@ -495,7 +509,7 @@ function compare(
   sources: readonly object[],
 ): string {
   if (isExpr(value)) {
-    const sql = printNode(
+    const sql = printExpr(
       nodeOf(value),
       (key) => columnSql(name, from, key, names, joins, sources),
       () => refuse(name, "A where object inside an expression needs q.sql."),
@@ -543,7 +557,7 @@ function operand(
   sources: readonly object[],
 ): string {
   if (isExpr(value)) {
-    return printNode(
+    return printExpr(
       nodeOf(value),
       (key) => columnSql(name, from, key, names, joins, sources),
       () => refuse(name, "A where object inside an expression needs q.sql."),

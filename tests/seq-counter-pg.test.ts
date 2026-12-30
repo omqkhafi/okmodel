@@ -11,8 +11,8 @@
 import { expect } from "bun:test";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
-import { withProject, type Project } from "./closed-loop.js";
+import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
+import { seedRows, withProject, type Project } from "./closed-loop.js";
 
 const gate = await loadPostgresGate();
 
@@ -160,6 +160,79 @@ postgresTest(
           expect(pushed.status, pushed.out).toBe(0);
           const checked = await project.run(["check"]);
           expect(checked.status, checked.out).toBe(0);
+        },
+      );
+    } finally {
+      await database.close();
+    }
+  },
+  240_000,
+);
+
+/** A counter condition written with a helper is held until it is printed (it was `#0`). */
+const CONDITIONAL = `import { schema, sql, table, t } from "okmodel/pg";
+import { coalesce, or } from "okmodel/expr";
+import { sequence } from "okmodel/seq";
+
+const big = table("big", {
+  id: t.identity(),
+  team: t.text(),
+  n: t.integer(),
+  number: sequence().column({ scope: ["team"], when: (c) => or([sql\`\${c.n} > 1\`]) }),
+});
+const billed = table("billed", {
+  id: t.identity(),
+  team: t.text(),
+  paid: t.boolean().nullable(),
+  number: sequence().column({ scope: ["team"], when: (c) => coalesce(c.paid, false) }),
+});
+export default schema({ tables: [big, billed] });
+`;
+
+postgresTest(
+  gate,
+  "a counter condition written with or() and coalesce() counts only the rows it lets in",
+  async () => {
+    const database = await createIsolatedDatabase();
+    try {
+      await withProject(
+        database.url,
+        { "okmodel.config.ts": CONFIG, "schema.ts": CONDITIONAL },
+        async (project) => {
+          const must = async (...argv: string[]): Promise<string> => {
+            const ran = await project.run(argv);
+            expect(ran.status, ran.out).toBe(0);
+            return ran.out;
+          };
+          await must("generate", "init");
+          await must("migrate", "apply");
+          expect(await must("check")).toContain("ok");
+          await must("migrate", "verify");
+          expect(await must("generate")).toContain("no changes");
+
+          await seedRows(database.url, [
+            `insert into big (team, n) values ('a', 2), ('a', 1), ('a', 3)`,
+            `insert into billed (team, paid) values ('a', true), ('a', null), ('a', false), ('a', true)`,
+          ]);
+          // `connect()` prints the conditions before it compares the catalog hash.
+          const connected = await project.script(
+            script(`console.log("OUT " + JSON.stringify({ ok: "connected" }));`),
+          );
+          expect(connected.status, connected.out).toBe(0);
+          expect(outcomes(connected.out)[0]?.ok).toBe("connected");
+
+          const sql = openPostgres(database.url);
+          try {
+            for (const [name, numbers] of [
+              ["big", ["1", null, "2"]],
+              ["billed", ["1", null, null, "2"]],
+            ] as const) {
+              const rows = await sql.unsafe(`select number::text from ${name} order by id`);
+              expect(rows.map((row) => row.number)).toEqual([...numbers]);
+            }
+          } finally {
+            await sql.end({ timeout: 5 });
+          }
         },
       );
     } finally {
