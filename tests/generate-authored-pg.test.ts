@@ -242,6 +242,23 @@ const CASES: Readonly<
       `create index concurrently "orgs_id_idx" on "public"."orgs" ("id") where s = 'q';`,
     ],
   },
+  "a type change drops and creates what reads the column in raw SQL": {
+    from: single(
+      "s: t.varchar(10), up: t.text().generated((c) => sql`upper(${c.s})`)",
+      `, { policies: () => ({ mine: { for: "select", to: "public", using: sql\`s = 'q'\` } }) }`,
+    ),
+    to: single(
+      "s: t.text(), up: t.text().generated((c) => sql`upper(${c.s})`)",
+      `, { policies: () => ({ mine: { for: "select", to: "public", using: sql\`s = 'q'\` } }) }`,
+    ),
+    sql: [
+      'drop policy "mine" on "public"."orgs";',
+      'alter table "public"."orgs" drop column "up";',
+      'alter table "public"."orgs" alter column "s" set data type text using "s"::text;',
+      'alter table "public"."orgs" add column "up" text generated always as (upper(s)) stored not null;',
+      `create policy "mine" on "public"."orgs" as permissive for select to public using (s = 'q');`,
+    ],
+  },
   "a new enum column with a new type": {
     from: single("a: t.integer()"),
     to: single('a: t.integer(), plan: t.enum("plan", ["free", "pro"]).default("free")'),
