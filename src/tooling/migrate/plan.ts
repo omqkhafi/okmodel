@@ -53,6 +53,7 @@ import {
   planMoves,
   schemaHomes,
   schemasToCreate,
+  type Moved,
 } from "./namespaces.js";
 import { assertForeignKeyTargets } from "./foreign-target.js";
 import { assertIndexRules } from "./index-rules.js";
@@ -142,6 +143,8 @@ import { visibleExtensionType } from "../../dialects/extension-type.js";
 import { canonicalIndexDefinition } from "./index-form.js";
 import { postgresDialect } from "./postgres-dialect.js";
 import { assertNoChains, type Replacement } from "./values.js";
+import { alignUnchanged, withAuthoredText } from "./authored-text.js";
+import { stable } from "./stable.js";
 
 export type { MigrationClass, StepKind };
 
@@ -287,9 +290,9 @@ export type PlanRequest = {
   /**
    * The two catalogs as authored, when `before` and `after` were sealed.
    *
-   * A sealed picklist check reads `= ANY (ARRAY[...])`, which the picklist
-   * planner does not parse. It reads the authored text instead, so a plan
-   * against a live target backfills the same way the offline plan does.
+   * `before` and `after` then decide only what changed. The statements are
+   * printed from these definitions, so a plan against a live target writes the
+   * text the offline plan writes. A table and every dependency stay as sealed.
    */
   readonly authored?: { readonly before: Catalog; readonly after: Catalog };
   /**
@@ -409,17 +412,8 @@ export function planMigration(
   dialect.prepare?.(input.after);
   assertForeignKeyTargets(input.after);
   assertIndexRules(input.after);
-  settleChecks(input.before);
-  settleChecks(input.after);
-  const beforeFolded = foldSeries(omitManagedObjects(input.before));
-  const afterFolded = foldSeries(omitManagedObjects(input.after));
-  const moved =
-    input.placed === true ? planMoves(beforeFolded, afterFolded, input.renames ?? []) : undefined;
-  const request: PlanRequest = {
-    ...input,
-    before: moved?.before ?? beforeFolded,
-    after: afterFolded,
-  };
+  const { moved, renamed, ...sides } = planSides(input);
+  const request: PlanRequest = { ...input, ...sides };
   assertSeries(request.after);
   const emulation = askDialect(dialect, [request.before, request.after]);
   const schema = request.schema ?? "public";
@@ -437,7 +431,6 @@ export function planMigration(
   const renames = request.renames ?? [];
   const replacements = request.replacements ?? [];
   assertNoChains(replacements);
-  const renamed = applyRenames(request.before, renames);
   assertSeriesKeepNames(request.before, renamed);
   const extensionSchemas = extensionSchemaIndex(renamed, request.after);
   const beforeList = index(renamed);
@@ -695,14 +688,7 @@ export function planMigration(
   // A change in place would name an object the plan creates again.
   const replaced = (object: CatalogObject): boolean =>
     rebuilt.replaced.has(identityKey(object.identity));
-  const authored =
-    request.authored === undefined
-      ? undefined
-      : {
-          before: keyed(applyRenames(omitManagedObjects(request.authored.before), renames)),
-          after: keyed(omitManagedObjects(request.authored.after)),
-        };
-  const picklists = picklistChanges(beforeBy, afterBy, request.after, authored);
+  const picklists = picklistChanges(beforeBy, afterBy, request.after);
   const enumPlans = enumEdits(beforeBy, afterBy);
   requireReplacements(picklists, enumPlans, replacements);
   const enums = foldEnumRenames(enumPlans, replacements);
@@ -1681,6 +1667,43 @@ export function planMigration(
     ...(emulation.length > 0 ? { emulation } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
   };
+}
+
+/** The two catalogs of a plan, ready to compare. */
+type PlanSides = {
+  /** The stored catalog, with its moved tables in their new schema and its old names. */
+  readonly before: Catalog;
+  readonly after: Catalog;
+  readonly moved: Moved | undefined;
+  /** `before` with the declared renames applied. This is what is compared with `after`. */
+  readonly renamed: Catalog;
+};
+
+/**
+ * Leaves out what the planner does not manage, then applies the moves and the renames.
+ *
+ * With `authored`, the sealed catalogs go through the same steps first, because they can only be
+ * compared once an object has the name and the schema it is declared with.
+ */
+function planSides(input: PlanRequest): PlanSides {
+  const renames = input.renames ?? [];
+  const sides = (stored: Catalog, declared: Catalog): PlanSides => {
+    settleChecks(stored);
+    settleChecks(declared);
+    const from = foldSeries(omitManagedObjects(stored));
+    const after = foldSeries(omitManagedObjects(declared));
+    const moved = input.placed === true ? planMoves(from, after, renames) : undefined;
+    const before = moved?.before ?? from;
+    return { before, after, moved, renamed: applyRenames(before, renames) };
+  };
+  const sealed = sides(input.before, input.after);
+  if (input.authored === undefined) return sealed;
+  const written = sides(
+    withAuthoredText(input.before, input.authored.before),
+    withAuthoredText(input.after, input.authored.after),
+  );
+  const compared = { before: sealed.renamed, after: sealed.after };
+  return { ...written, renamed: alignUnchanged(written.renamed, compared, written.after) };
 }
 
 /**
@@ -3557,17 +3580,12 @@ function picklistChanges(
   beforeBy: ReadonlyMap<string, CatalogObject>,
   afterBy: ReadonlyMap<string, CatalogObject>,
   after: Catalog,
-  authored?: {
-    readonly before: ReadonlyMap<string, CatalogObject>;
-    readonly after: ReadonlyMap<string, CatalogObject>;
-  },
 ): PicklistChange[] {
   const changes: PicklistChange[] = [];
-  for (const [key, sealed] of beforeBy) {
-    if (sealed.kind !== "constraint" || sealed.definition.constraintKind !== "check") continue;
-    const object = authored?.before.get(key) ?? sealed;
-    const next = authored?.after.get(key) ?? afterBy.get(key);
-    if (object.kind !== "constraint" || next === undefined || next.kind !== "constraint") continue;
+  for (const [key, object] of beforeBy) {
+    if (object.kind !== "constraint" || object.definition.constraintKind !== "check") continue;
+    const next = afterBy.get(key);
+    if (next === undefined || next.kind !== "constraint") continue;
     const left = parseInList(object.definition.expression ?? "");
     const right = parseInList(next.definition.expression ?? "");
     if (left === undefined || right === undefined || left.column !== right.column) continue;
@@ -4534,21 +4552,6 @@ function dropKind(object: CatalogObject): StepKind | undefined {
     default:
       return undefined;
   }
-}
-
-function stable(value: unknown): string {
-  return JSON.stringify(order(value));
-}
-
-function order(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((item) => order(item));
-  if (value !== null && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    const next: Record<string, unknown> = {};
-    for (const key of Object.keys(record).sort()) next[key] = order(record[key]);
-    return next;
-  }
-  return value;
 }
 
 /** Names of the constraints of `table` whose identity is in `keys`. */
