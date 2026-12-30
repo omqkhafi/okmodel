@@ -26,6 +26,24 @@ export function canonicalTypeName(typeName: string): string {
   return canonicalScalar(scalar) + (suffix.length === 0 ? "" : "[]");
 }
 
+/** A quoted name, or the length, precision, or scale after a type name. */
+const MODIFIER = /"(?:[^"]|"")*"|\(\d+(?:,\s*-?\d+)?\)/g;
+
+/**
+ * {@link canonicalTypeName} of a routine's argument or result.
+ *
+ * PostgreSQL stores no modifier there: `varchar(20)` is `character varying` in `pg_proc`, and two
+ * arguments that differ only in a modifier are one function.
+ *
+ * @param typeName - Type name from a routine
+ * @returns The Postgres long spelling, with no modifier
+ */
+export function routineTypeName(typeName: string): string {
+  return canonicalTypeName(
+    typeName.replace(MODIFIER, (part) => (part.startsWith('"') ? part : "")),
+  );
+}
+
 function arraySuffix(typeName: string): string {
   let end = typeName.length;
   let suffix = "";

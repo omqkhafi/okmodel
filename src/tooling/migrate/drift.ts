@@ -59,6 +59,7 @@ import {
 } from "./extensions.js";
 import { planMigration } from "./plan.js";
 import { omitRetired, readRetired, readUnrecorded, unrecordedNotes } from "./retired.js";
+import { withDeclaredRoutines } from "./routine-names.js";
 import { withoutUnpulled } from "./unpulled.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { driverUrl } from "./driver-url.js";
@@ -165,7 +166,10 @@ export async function assertAuthorDrift(
           await readDeclaredTables((text) => sql.unsafe(text), schema, snapshot),
         ] as const,
     );
-    const found = await introspectNamespaces(runner, schema, schema, introspectOptions, outside);
+    const found = withDeclaredRoutines(
+      await introspectNamespaces(runner, schema, schema, introspectOptions, outside),
+      author,
+    );
     const noInherit = noInheritRoles(found);
     const { live: read, left, unproven } = omitNamesakes(found, author, wasDeclared);
     refuseUnprovenMoves(unproven);
@@ -753,10 +757,11 @@ export async function sealExclusions(runner: CatalogQuery, source: Catalog): Pro
 /**
  * Reprints each index expression and predicate the way this server stores them.
  *
- * `lower( email )` becomes `lower(email)`. An index with an expression is
- * created on a scratch table and read back the way introspection reads it, so a
- * spelling is not a permanent change. The catalog hash still uses the author
- * text.
+ * `lower( email )` becomes `lower(email)`. An index with an expression, or with
+ * a named operator class, is created on a scratch table and read back the way
+ * introspection reads it, so a spelling is not a permanent change, and nor is
+ * the name of the class the server would take anyway. The catalog hash still
+ * uses the author text.
  *
  * @param runner - Database connection
  * @param source - Catalog whose index text may still be author SQL
@@ -774,7 +779,9 @@ export async function sealIndexExpressions(
   for (const object of source.objects) {
     if (
       object.kind !== "index" ||
-      (object.definition.expression === undefined && object.definition.predicate === undefined)
+      (object.definition.expression === undefined &&
+        object.definition.predicate === undefined &&
+        !namesOpclass(object.definition))
     ) {
       objects.push(object);
       continue;
@@ -787,7 +794,7 @@ export async function sealIndexExpressions(
         object,
         source,
         async () => {
-          if (definition.expression !== undefined) {
+          if (definition.expression !== undefined || namesOpclass(definition)) {
             return reprintDeclaredIndex(runner, definition, columns, types, extensions);
           }
           const { predicate } = await reprintIndex(
@@ -817,29 +824,34 @@ export async function sealIndexExpressions(
   return changed ? { version: source.version, objects } : source;
 }
 
+function namesOpclass(definition: IndexObject["definition"]): boolean {
+  return definition.elements?.some((element) => element.opclass !== undefined) === true;
+}
+
 /**
  * An index whose access method or operator class is not installed yet.
  *
  * Check compares the author catalog before the migration that creates the
  * extension has run. Creating the scratch index then fails with sqlstate
- * 42704. The author text stays, and the plan still reports that drift.
+ * 42704. A class that does not take the column's type fails with 42804. The author text stays,
+ * and the plan still reports that drift.
  *
  * @param definition - Index that was being reprinted
  * @param error - Failure from the scratch index
  * @returns Whether the index should be left as the author wrote it
  */
 function indexClosed(definition: IndexObject["definition"], error: unknown): boolean {
-  if (definition.method === undefined && !/^using\s/i.test(definition.expression ?? "")) {
+  if (
+    definition.method === undefined &&
+    !namesOpclass(definition) &&
+    !/^using\s/i.test(definition.expression ?? "")
+  ) {
     return false;
   }
   const message = error instanceof Error ? error.message : "";
   if (/does not exist/i.test(message)) return true;
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "42704"
-  );
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "42704" || code === "42804";
 }
 
 /**

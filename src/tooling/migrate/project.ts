@@ -31,7 +31,8 @@ import {
 import { sha256 } from "../../contracts/sha256.js";
 import { OkmError } from "../../contracts/error.js";
 import "../../dialects/pg/policy.js";
-import { coversSelect, policyObject } from "../../contracts/catalog/policy.js";
+import { coversSelect } from "../../contracts/catalog/policy.js";
+import { withDeclaredRoutines } from "./routine-names.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import { resolveRoleTokens } from "../../dialects/pg/event/tags.js";
 import { assertProjectWarnings } from "../../runtime/warnings/config.js";
@@ -298,10 +299,11 @@ export async function generateProject(
  * catalog hash and `connect()` compares it. Any other catalog difference with
  * an empty plan stays "no changes".
  *
- * @param previous - Latest snapshot
+ * @param stored - Latest snapshot
  * @param next - Catalog the schema builds
  */
-function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
+function storedOnlyChange(stored: Catalog, next: Catalog): boolean {
+  const previous = withDeclaredRoutines(stored, next);
   const records = new Map<string, string>();
   const rules = new Map<string, string>();
   const types = new Map<string, string>();
@@ -1511,24 +1513,11 @@ function renamePolicyRoles(object: PolicyObject, names: ReadonlyMap<string, stri
   if (object.definition.roles === undefined) return object;
   const next = object.definition.roles.map((role) => names.get(role) ?? role);
   if (next.every((name, index) => name === object.definition.roles?.[index])) return object;
-  return policyObject({
-    parent: object.identity.parent,
-    name: object.identity.name,
-    command: object.definition.command,
-    expression: object.definition.expression,
-    force: object.definition.force,
-    ...(object.definition.restrictive === true ? { restrictive: true as const } : {}),
-    roles: next,
-    roleKeys: object.definition.roles,
-    ...(object.definition.unaddressed === true ? { unaddressed: true as const } : {}),
-    ...(object.definition.check !== undefined ? { check: object.definition.check } : {}),
-    ...(object.definition.checkOnly === true ? { checkOnly: true as const } : {}),
-    ...(object.definition.disabled === true ? { disabled: true as const } : {}),
-    ...(object.comment !== undefined ? { comment: object.comment } : {}),
-    owner: object.owner,
-    provenance: object.provenance,
-    dependencies: object.dependencies.map((edge) => edge.target),
-  });
+  // A copy, so a field a policy gains later is not lost here.
+  return {
+    ...object,
+    definition: { ...object.definition, roles: next, roleKeys: object.definition.roles },
+  };
 }
 
 function resolveEventRoles(source: Catalog, roles: RolesInput | undefined): Catalog {

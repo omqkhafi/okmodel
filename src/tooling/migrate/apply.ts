@@ -71,6 +71,7 @@ import {
   type RetiredRun,
 } from "./retired.js";
 import { retiredSteps, type RetiredSteps } from "./retired-steps.js";
+import { withDeclaredRoutines } from "./routine-names.js";
 import {
   assertNoSiblings,
   markGap,
@@ -1067,16 +1068,19 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         sealAuthored(runner, request.after, schema, request.typedViews),
       );
       const unpulled = unpulledKeys(request.unpulled);
-      const found = await introspectNamespaces(
-        runner,
-        schema,
-        schema,
-        {
-          ...liveIntrospectOptions(request.roles, sealed),
-          ...(unpulled.size > 0 ? { omit: unpulled } : {}),
-          refuseReserved: true,
-        },
-        outsideSchemas(sealed, schema),
+      const found = withDeclaredRoutines(
+        await introspectNamespaces(
+          runner,
+          schema,
+          schema,
+          {
+            ...liveIntrospectOptions(request.roles, sealed),
+            ...(unpulled.size > 0 ? { omit: unpulled } : {}),
+            refuseReserved: true,
+          },
+          outsideSchemas(sealed, schema),
+        ),
+        sealed,
       );
       const namesakeFree = omitNamesakes(
         found,
@@ -1221,6 +1225,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
           allowBlocking: request.allowBlocking === true,
           ...(request.protection !== undefined ? { protection: request.protection } : {}),
         },
+        command: "push",
         units,
         lockWaitMs: DEFAULT_LOCK_WAIT_MS,
         lockTimeoutMs: DEFAULT_LOCK_MS,

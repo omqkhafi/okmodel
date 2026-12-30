@@ -340,7 +340,7 @@ No column says which table or role a grant names. `ddl_tx.query_text` is the sta
 
 Creating the two event triggers takes a superuser, or a role your host has granted, and `okm migrate apply` runs as the migration role. See [Privilege to create an event trigger](#privilege-to-create-an-event-trigger).
 
-The two tables carry a `reporting` grant, so the schema needs `roles` in the config. Without it, the program is refused with [OKM1910](/docs/reference/errors#okm1910).
+The two tables carry a `reporting` grant, so the schema needs `roles` in the config. Without it, the program is refused with [OKM1910](/docs/reference/errors#okm1910). `roles` with no `reporting` is accepted: then only the migration role reads the two tables.
 
 ```ts title="audit-ddl.ts"
 import { schema, table, t } from "okmodel/pg";

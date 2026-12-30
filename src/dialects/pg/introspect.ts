@@ -1433,9 +1433,10 @@ const RELATION_GRANTS = `select c.relname as name,
 /**
  * A function's argument types as a grant names them, for `pg_proc p`.
  *
- * Types only, comma-separated, no spaces. Argument names are left out.
+ * Types only, comma-separated, no space after a comma. A type name keeps its own spaces, as in
+ * `double precision`. Argument names are left out.
  */
-export const FUNCTION_ARG_TYPES = "replace(oidvectortypes(p.proargtypes), ' ', '')";
+export const FUNCTION_ARG_TYPES = "replace(oidvectortypes(p.proargtypes), ', ', ',')";
 
 const FUNCTION_GRANTS = `select p.proname as name,
   ${FUNCTION_ARG_TYPES} as args,
@@ -2331,6 +2332,10 @@ async function reprintPolicyOnce(
  * does it. A default that names an object the scratch table does not have (a
  * sequence, a function in the catalog) is returned as written.
  *
+ * A default can name its own enum with a schema (`'ok'::"public"."mood"`). That is the installed
+ * type, not the stand-in the scratch column has, so the column is made again with the installed
+ * type. A label the installed enum does not have yet keeps the text as written.
+ *
  * @param runner - Database connection
  * @param expression - Default expression without the `DEFAULT` keyword
  * @param dataType - Type of the column
@@ -2345,12 +2350,28 @@ export async function reprintDefault(
   types: readonly ReprintType[] = [],
   extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): Promise<string> {
-  try {
-    return await reprintUntilStable(expression, (current) =>
-      reprintDefaultOnce(runner, current, dataType, types, extensions),
+  const reprint = (query: CatalogQuery, standIns: readonly ReprintType[]): Promise<string> =>
+    reprintUntilStable(expression, (current) =>
+      reprintDefaultOnce(query, current, dataType, standIns, extensions),
     );
+  try {
+    try {
+      // `okm migrate verify` reprints inside its own transaction, and a refused stand-in would
+      // abort it. Only a text with a dot can name a schema.
+      return types.length > 0 && expression.includes(".") && runner.isolate !== undefined
+        ? await runner.isolate((query) => reprint(query, types))
+        : await reprint(runner, types);
+    } catch (error) {
+      if (errorCode(error) !== "42804" || types.length === 0) throw error;
+      try {
+        return await reprint(runner, []);
+      } catch (installed) {
+        if (errorCode(installed) === "22P02") return expression;
+        throw installed;
+      }
+    }
   } catch (error) {
-    const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
+    const code = errorCode(error);
     if (code === "42P01" || code === "42883" || code === "42704" || code === "42703") {
       return expression;
     }
@@ -3452,7 +3473,12 @@ const CONSTRAINTS = `
     and con.conparentid = 0
 `;
 
-/** What one `pg_index` row says. {@link indexForm} reads it. `i` is the index, `idx` its relation. */
+/**
+ * What one `pg_index` row says. {@link indexForm} reads it. `i` is the index, `idx` its relation.
+ *
+ * `opc_custom` is empty for the class the server takes when none is named. A class can be the
+ * default of its own type and not of the column's: `text_ops` on `citext`, which has `citext_ops`.
+ */
 const INDEX_FIELDS = `
     (
       select coalesce(string_agg(a.attname, ',' order by cols.ord), '')
@@ -3483,12 +3509,18 @@ const INDEX_FIELDS = `
     ) as opc,
     (
       select coalesce(string_agg(
-        case when opc.opcdefault then '' else opc.opcname end,
+        case when opc.opcdefault and not exists (
+          select 1 from pg_opclass own
+          where own.opcmethod = opc.opcmethod and own.opcdefault and own.oid <> opc.oid
+            and own.opcintype = coalesce(nullif(typ.typbasetype, 0), typ.oid)
+        ) then '' else opc.opcname end,
         ',' order by key.ord
       ), '')
       from unnest(i.indkey) with ordinality as key(attnum, ord)
       join unnest(i.indclass) with ordinality as class(opcoid, ord) on class.ord = key.ord
       join pg_opclass opc on opc.oid = class.opcoid
+      join pg_attribute col on col.attrelid = i.indrelid and col.attnum = key.attnum
+      join pg_type typ on typ.oid = col.atttypid
       where key.attnum > 0
     ) as opc_custom,
     pg_get_indexdef(i.indexrelid) as definition,

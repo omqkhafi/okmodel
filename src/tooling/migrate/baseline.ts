@@ -10,6 +10,7 @@
 
 import postgres from "postgres";
 
+import { withDeclaredRoutines } from "./routine-names.js";
 import { open } from "../../adapters/pg/postgresjs.js";
 import { modelCatalog } from "../../contracts/catalog/document.js";
 import { identityKey, identityLabel } from "../../contracts/catalog/identity.js";
@@ -325,12 +326,15 @@ export async function compareLive(
       await sealStoredChecks(runner, await sealViews(runner, model, namespace)),
     );
     const found = omitNamesakes(
-      await introspectNamespaces(
-        runner,
-        namespace,
-        namespace,
-        liveIntrospectOptions(roles, model),
-        outsideSchemas(model, namespace),
+      withDeclaredRoutines(
+        await introspectNamespaces(
+          runner,
+          namespace,
+          namespace,
+          liveIntrospectOptions(roles, model),
+          outsideSchemas(model, namespace),
+        ),
+        model,
       ),
       model,
       await readDeclaredTables((text) => sql.unsafe(text), namespace),

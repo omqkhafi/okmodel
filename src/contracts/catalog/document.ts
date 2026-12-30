@@ -340,10 +340,18 @@ function writtenObject(object: CatalogObject): CatalogObject {
 export function startupRecord(object: CatalogObject): string {
   if (object.kind === "policy") {
     // `to: ["app", "reporting"]` and no `to` print one policy, and only `reader` tells them apart.
-    return JSON.stringify([object.definition.reader, object.definition.roleKeys]);
+    // `calls` was once left out of a policy whose roles the config renames.
+    const calls = object.definition.calls?.map((call) => [
+      namespaceToJson(call.namespace),
+      call.name,
+      call.argTypes,
+    ]);
+    return JSON.stringify([object.definition.reader, object.definition.roleKeys, calls]);
   }
   if (object.kind === "function") {
-    return JSON.stringify([object.definition.bodyKeys, object.definition.fromRoles]);
+    // PostgreSQL stores no modifier of an argument, so `varchar(20)` to `varchar(30)` runs nothing.
+    const { bodyKeys, fromRoles, returns, arguments: taken } = object.definition;
+    return JSON.stringify([bodyKeys, fromRoles, returns, taken.map((item) => item.type)]);
   }
   return "";
 }

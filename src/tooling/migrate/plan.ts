@@ -120,7 +120,8 @@ import {
 import { sqlQuoteOpen } from "./sql-lex.js";
 import { compositeChanges } from "./composite-plan.js";
 import { rangeChanges } from "./range-plan.js";
-import { canonicalTypeName } from "../../dialects/type-name.js";
+import { canonicalTypeName, routineTypeName } from "../../dialects/type-name.js";
+import { withDeclaredRoutines } from "./routine-names.js";
 import { functionsFor, namesCreated, needs, neededFirst, stillUsed } from "./type-order.js";
 import {
   createsAfterUses,
@@ -1690,8 +1691,8 @@ function planSides(input: PlanRequest): PlanSides {
   const sides = (stored: Catalog, declared: Catalog): PlanSides => {
     settleChecks(stored);
     settleChecks(declared);
-    const from = foldSeries(omitManagedObjects(stored));
     const after = foldSeries(omitManagedObjects(declared));
+    const from = withDeclaredRoutines(foldSeries(omitManagedObjects(stored)), after);
     const moved = input.placed === true ? planMoves(from, after, renames) : undefined;
     const before = moved?.before ?? from;
     return { before, after, moved, renamed: applyRenames(before, renames) };
@@ -4123,14 +4124,12 @@ function sameRoutineShape(
   const beforeKind = before.definition.routine ?? "function";
   const afterKind = after.definition.routine ?? "function";
   if (beforeKind !== afterKind) return false;
-  if (
-    canonicalTypeName(before.definition.returns) !== canonicalTypeName(after.definition.returns)
-  ) {
+  if (routineTypeName(before.definition.returns) !== routineTypeName(after.definition.returns)) {
     return false;
   }
   const signature = (object: typeof before): string =>
     object.definition.arguments
-      .map((argument) => `${argument.mode ?? "in"} ${canonicalTypeName(argument.type)}`)
+      .map((argument) => `${argument.mode ?? "in"} ${routineTypeName(argument.type)}`)
       .join(",");
   return signature(before) === signature(after);
 }
@@ -4159,8 +4158,9 @@ function sameDefinition(
 /**
  * Definition compared by type spelling.
  *
- * `dataType`, function returns and arguments, trigger argument types, view
- * columns, and a domain base go through {@link canonicalTypeName}. A column
+ * `dataType`, view columns, and a domain base go through {@link canonicalTypeName}.
+ * Function returns and arguments, and trigger argument types, go through
+ * {@link routineTypeName}, which drops the modifier Postgres does not store. A column
  * default drops one trailing cast to that column's base type, so `'x'` matches
  * `'x'::text`, `'x'::character varying` on `varchar(n)`, and `'x'::bpchar` on
  * `char(n)`. The catalog stores the text
@@ -4250,10 +4250,10 @@ function forComparison(
       } = object.definition;
       return {
         ...definition,
-        returns: canonicalTypeName(definition.returns),
+        returns: routineTypeName(definition.returns),
         arguments: definition.arguments.map((argument) => ({
           ...argument,
-          type: canonicalTypeName(argument.type),
+          type: routineTypeName(argument.type),
         })),
       };
     }
@@ -4262,7 +4262,7 @@ function forComparison(
         ...object.definition,
         calls: {
           ...object.definition.calls,
-          argTypes: object.definition.calls.argTypes.map((typeName) => canonicalTypeName(typeName)),
+          argTypes: object.definition.calls.argTypes.map((typeName) => routineTypeName(typeName)),
         },
       };
     case "eventTrigger": {

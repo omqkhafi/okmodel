@@ -11,6 +11,14 @@ import { mapPostgresError } from "../../dialects/pg/errors.js";
 /** Unique, check, not-null, and foreign-key violations: the rows are the problem. */
 const DATA_STATES: ReadonlySet<string> = new Set(["23505", "23514", "23502", "23503"]);
 
+/** The command whose step failed. */
+export type StepCommand = "apply" | "push";
+
+/** What to run again, in the words of a fix. */
+export function runAgain(command: StepCommand): string {
+  return command === "push" ? "run okm push again" : "run apply again";
+}
+
 /**
  * What a rerun does, said once for every apply failure.
  *

@@ -94,9 +94,13 @@ export function alignUnchanged(
       const is = fields(match);
       const text = fields(next.get(identityKey(match.identity)));
       const definition: Record<string, unknown> = { ...object.definition };
-      for (const name of Object.keys(text)) {
-        if (name === "nameKey" || !(name in was)) continue;
-        if (sameOnServer(name, was[name], is[name])) definition[name] = text[name];
+      for (const name of new Set([...Object.keys(text), ...Object.keys(definition)])) {
+        if (name === "nameKey") continue;
+        if (sameOnServer(name, was[name], is[name])) {
+          // The server drops a part that says what it does anyway, as a default operator class.
+          if (name in text) definition[name] = text[name];
+          else delete definition[name];
+        } else if (!(name in was) || !(name in text)) continue;
         else if (stable(definition[name]) === stable(text[name])) definition[name] = was[name];
       }
       return withDefinition(object, definition);

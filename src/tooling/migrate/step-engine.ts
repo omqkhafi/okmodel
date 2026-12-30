@@ -15,7 +15,7 @@ import { OkmError } from "../../contracts/error.js";
 import { errorDoc } from "../errors/registry.js";
 import { extensionCreateDenied, hnswSharedMemory } from "./extensions.js";
 import { attachLock, readLock, type LockWaiter } from "./lock-wait.js";
-import { REPEAT_NOTE, storedFailureCode } from "./step-failure.js";
+import { REPEAT_NOTE, runAgain, storedFailureCode, type StepCommand } from "./step-failure.js";
 
 /** What a probe can say about a committed step. */
 export type ProbeResult = "applied" | "absent" | "partial" | "unknown";
@@ -289,6 +289,7 @@ export async function resumeCommittedStep(
     readonly wait: LockWaiter;
     readonly failAt?: StepBoundary;
     readonly wrap: (error: unknown) => OkmError;
+    readonly command?: StepCommand;
   },
 ): Promise<void> {
   try {
@@ -298,7 +299,7 @@ export async function resumeCommittedStep(
     if (error instanceof OkmError && (error.code === "OKM1553" || error.code === "OKM1556")) {
       throw error;
     }
-    await handleRunFailure(step, journal, engine, options.wrap, error);
+    await handleRunFailure(step, journal, engine, options, error);
   }
 }
 
@@ -373,7 +374,7 @@ async function handleRunFailure(
   step: CommittedStep,
   journal: StepJournal,
   engine: StepEngine,
-  wrap: (error: unknown) => OkmError,
+  options: { readonly wrap: (error: unknown) => OkmError; readonly command?: StepCommand },
   error: unknown,
 ): Promise<void> {
   let probe: ProbeResult | undefined;
@@ -406,7 +407,10 @@ async function handleRunFailure(
       ...(engine.indexLabel === undefined ? {} : { left: engine.indexLabel }),
     });
   }
-  const wrapped = presentFailure(step, wrap(error), probe, cleanup, engine.indexLabel);
+  const wrapped = presentFailure(step, options.wrap(error), probe, cleanup, {
+    indexLabel: engine.indexLabel,
+    command: options.command ?? "apply",
+  });
   await journal
     .fail(
       step.migrationId,
@@ -423,7 +427,10 @@ function presentFailure(
   wrapped: OkmError,
   probe: ProbeResult | undefined,
   cleanup: PartialCleanupError | undefined,
-  indexLabel?: string,
+  {
+    indexLabel,
+    command,
+  }: { readonly indexLabel: string | undefined; readonly command: StepCommand },
 ): OkmError {
   const stepNumber = step.stepIndex + 1;
   const next = nextApplyAction({
@@ -456,7 +463,7 @@ function presentFailure(
   } else if (indexLabel !== undefined && wrapped.kind === "unavailable") {
     message = `${sentence(message)} Index ${indexLabel} may be INVALID.`;
     fix = {
-      summary: `DROP INDEX CONCURRENTLY ${indexLabel}. Then run apply again. ${REPEAT_NOTE}`,
+      summary: `DROP INDEX CONCURRENTLY ${indexLabel}. Then ${runAgain(command)}. ${REPEAT_NOTE}`,
     };
   }
   const denied = extensionCreateDenied(wrapped.sqlstate, step.sql);

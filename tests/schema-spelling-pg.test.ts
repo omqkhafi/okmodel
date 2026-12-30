@@ -37,6 +37,7 @@ import {
 } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
+import { sealIndexExpressions } from "../src/tooling/migrate/drift.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
@@ -190,7 +191,8 @@ postgresTest(gate, "extension indexes round-trip with an empty plan", async () =
       await sql.unsafe(step.sql);
     }
     const live = await introspectSchema(queryOf(sql), "public", "public");
-    const again = planMigration({ before: live, after: app.catalog, name: "again" });
+    const sealed = await sealIndexExpressions(queryOf(sql), app.catalog);
+    const again = planMigration({ before: live, after: sealed, name: "again" });
     expect(indexSql(again)).toBe("");
   } finally {
     await sql.end({ timeout: 5 });

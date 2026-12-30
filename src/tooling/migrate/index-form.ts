@@ -15,20 +15,12 @@ import type { IndexDefinition, IndexElement } from "../../contracts/catalog/type
 /**
  * Rewrites a gin or gist column-key tail into `method` and `elements`.
  *
+ * An operator class stays as named. `sealIndexExpressions` asks the server which one is the default.
+ *
  * @param definition - Index definition from either catalog
  * @returns The same definition, or the column-key form
  */
-/**
- * Operator classes Postgres marks as the default for that type and method.
- * Introspection omits them. Naming one in the schema is the same index.
- */
-const DEFAULT_OPCLASS = new Set(["gin_hstore_ops", "gist_hstore_ops", "gist_ltree_ops"]);
-
 export function canonicalIndexDefinition(definition: IndexDefinition): IndexDefinition {
-  return withoutDefaultOpclass(fromExpression(definition));
-}
-
-function fromExpression(definition: IndexDefinition): IndexDefinition {
   if (definition.method !== undefined || definition.elements !== undefined) return definition;
   const expression = definition.expression;
   if (expression === undefined) return definition;
@@ -40,24 +32,6 @@ function fromExpression(definition: IndexDefinition): IndexDefinition {
     method: parsed.method,
     ...(parsed.elements !== undefined ? { elements: parsed.elements } : {}),
   };
-}
-
-function withoutDefaultOpclass(definition: IndexDefinition): IndexDefinition {
-  if (definition.elements === undefined) return definition;
-  const elements: IndexElement[] = definition.elements.map((element) => {
-    if (element.opclass === undefined || !DEFAULT_OPCLASS.has(element.opclass)) return element;
-    const { opclass: _opclass, ...rest } = element;
-    return rest;
-  });
-  const marked = elements.some(
-    (element) =>
-      element.opclass !== undefined || element.order !== undefined || element.nulls !== undefined,
-  );
-  if (!marked) {
-    const { elements: _elements, ...rest } = definition;
-    return rest;
-  }
-  return { ...definition, elements };
 }
 
 function parseColumnTail(expression: string):
