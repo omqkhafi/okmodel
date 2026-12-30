@@ -161,6 +161,7 @@ export async function replayCheckHistory(
   const historyOutside = historyNamespaces(history, logical);
   const names = declaredNames(history.map((migration) => migration.catalog));
   await inCheckTransaction(url, scratch, config, allowPooler, async (sql) => {
+    const xid = await readXid(sql);
     const connection = driverOf(sql);
     await assertUuidV7Available(connection, history);
     await assertTemporalKeysAvailable(connection, history);
@@ -181,6 +182,8 @@ export async function replayCheckHistory(
         historyOutside,
         names,
       );
+      // A step that committed leaves no transaction for the reprints below.
+      if ((await readXid(sql)) !== xid) throw xidChanged();
       await restoreSession(sql, session);
       const runner = catalogQuery(sql);
       const live = await introspectReplay(
