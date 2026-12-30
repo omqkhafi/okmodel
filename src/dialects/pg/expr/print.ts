@@ -17,42 +17,46 @@ import type { Node } from "./node.js";
  * @param node - Expression node
  * @param column - SQL text of a `col` key, already quoted
  * @param cond - Prints a where object nested in `and()`
+ * @param typed - Prints a node that carries a typed call, and returns `undefined` for any other.
+ * The policy and index printer passes it, at every depth
  * @returns SQL text
  */
 export function printNode(
   node: Node,
   column: (name: string) => string,
   cond: (part: Cond) => string,
+  typed?: (node: Node) => string | undefined,
 ): string {
+  const print = (part: Node): string => printNode(part, column, cond, typed);
+  const each = (part: Cond | Node): string => (isNode(part) ? print(part) : cond(part));
+  const call = typed?.(node);
+  if (call !== undefined) return call;
   switch (node.k) {
     case "col":
       return column(node.name);
     case "field":
-      return compositeAccess(printNode(node.e, column, cond), [node.name]);
+      return compositeAccess(print(node.e), [node.name]);
     case "lit":
       return literalSql(node.v);
     case "op":
-      return `(${printNode(node.a, column, cond)} ${node.op} ${printNode(node.b, column, cond)})`;
+      return `(${print(node.a)} ${node.op} ${print(node.b)})`;
     case "fn":
-      return `${node.name}(${node.args.map((arg) => printNode(arg, column, cond)).join(", ")})`;
+      return `${node.name}(${node.args.map(print).join(", ")})`;
     case "range":
-      return `${node.ctor}(${printNode(node.a, column, cond)}, ${printNode(node.b, column, cond)}, ${quoteLiteral(node.bounds)})`;
+      return `${node.ctor}(${print(node.a)}, ${print(node.b)}, ${quoteLiteral(node.bounds)})`;
     case "concat":
-      return `(${node.args.map((arg) => `coalesce(${printNode(arg, column, cond)}, '')`).join(" || ")})`;
+      return `(${node.args.map((arg) => `coalesce(${print(arg)}, '')`).join(" || ")})`;
     case "cast":
-      return `(${printNode(node.e, column, cond)})::${node.to}`;
+      return `(${print(node.e)})::${node.to}`;
     case "json":
-      return `(${printNode(node.e, column, cond)} ->> ${quoteLiteral(node.key)})`;
+      return `(${print(node.e)} ->> ${quoteLiteral(node.key)})`;
     case "extract":
-      return `extract(${node.field} from ${printNode(node.e, column, cond)})`;
+      return `extract(${node.field} from ${print(node.e)})`;
     case "tz":
-      return `(${printNode(node.e, column, cond)} at time zone ${quoteLiteral(node.zone)})`;
+      return `(${print(node.e)} at time zone ${quoteLiteral(node.zone)})`;
     case "case": {
-      const arms = node.branches.map(
-        ([when, then]) =>
-          `when ${condOf(when, column, cond)} then ${printNode(then, column, cond)}`,
-      );
-      return `case ${arms.join(" ")} else ${printNode(node.otherwise, column, cond)} end`;
+      const arms = node.branches.map(([when, then]) => `when ${each(when)} then ${print(then)}`);
+      return `case ${arms.join(" ")} else ${print(node.otherwise)} end`;
     }
     case "setting":
       return settingSql(node.name, node.type);
@@ -61,25 +65,15 @@ export function printNode(
     case "call":
       return `(select ${node.name}())`;
     case "includes": {
-      const list = printNode(node.list, column, cond);
+      const list = print(node.list);
       // `any ((select ...))` is a subquery of rows. The cast outside makes it an array value.
       const array = node.list.k === "call" ? `${list}::${node.list.array}` : list;
-      return `${printNode(node.value, column, cond)} = any (${array})`;
+      return `${print(node.value)} = any (${array})`;
     }
     case "and":
     case "or":
-      return node.parts
-        .map((part) => `(${isNode(part) ? printNode(part, column, cond) : cond(part)})`)
-        .join(node.k === "and" ? " and " : " or ");
+      return node.parts.map((part) => `(${each(part)})`).join(node.k === "and" ? " and " : " or ");
   }
-}
-
-function condOf(
-  when: Cond | Node,
-  column: (name: string) => string,
-  cond: (part: Cond) => string,
-): string {
-  return isNode(when) ? printNode(when, column, cond) : cond(when);
 }
 
 function settingSql(name: string, type: keyof SettingTypes): string {

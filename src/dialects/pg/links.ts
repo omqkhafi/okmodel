@@ -160,11 +160,5 @@ function walk(value: unknown, met: Met, seen: Set<object>): void {
   if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
     return;
   }
-  const { k, mark } = value as { readonly k?: unknown; readonly mark?: CallMark };
-  if (k === "call" && mark !== undefined) {
-    met.routines.push(mark);
-    walk(mark.args, met, seen);
-    return;
-  }
   for (const item of Object.values(value)) walk(item, met, seen);
 }

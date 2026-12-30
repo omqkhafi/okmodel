@@ -1092,7 +1092,7 @@ const invoices = table(
 export const app = schema({ tables: [invoices] });
 ```
 
-Under a [signed session](/docs/operate/session-settings#signed-context) the same policy is written the same way. `includes(h.scopes, "invoices:read")` then prints as `'invoices:read' = any ((select "public".okm_ctx_scopes())::text[])`, with the cast outside the subselect.
+Under a [signed session](/docs/operate/session-settings#signed-context) the same policy is written the same way. `includes(h.scopes, "invoices:read")` then prints as `'invoices:read' = any ((select "public".okm_ctx_scopes())::text[])`, with the cast outside the subselect. A handle works the same way inside any other helper, such as `includes(h.scopes, h.scope)` or `coalesce(h.scope, "none")`: the policy depends on the getter, and `defineConfig({ namespace })` moves both.
 
 `okmodel/pg` also exports an operator called `or`. It joins where objects inside a `where`, takes no expression, and is a different function. Import `or` from `okmodel/expr` for a policy or an index predicate.
 
