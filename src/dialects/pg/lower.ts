@@ -34,16 +34,21 @@ import {
   sealLowered,
   type DdlStep,
   type LogicalChange,
+  type LivePartition,
   type LoweredStep,
   type TypeHome,
 } from "../ddl.js";
 import { typeInHome } from "./type-home.js";
 import {
+  dropPartitionedIndex,
+  partitionedIndexStatements,
+  partitionIndexRenames,
+} from "./partition-index.js";
+import {
   conversionStatements,
   liveAttachStatements,
   newChildStatements,
   partitionConstraintStatements,
-  partitionedIndexStatements,
   type PartitionStatement,
 } from "./partition-sql.js";
 import { ddlStep } from "../ddl-step.js";
@@ -166,6 +171,11 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
           "ddl",
           SHARE_UPDATE,
         ),
+        ...(change.partitioned === undefined
+          ? []
+          : statementsOf(
+              partitionIndexRenames(change.partitioned, change.schema, change.from, change.to),
+            )),
       ];
     case "drop-table":
     case "drop-column":
@@ -279,12 +289,24 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
       );
     case "create-index":
       return withObjectComment(
-        createIndex(change.index, change.schema, change.onExistingTable, change.partitionChildren),
+        createIndex(
+          change.index,
+          change.schema,
+          change.onExistingTable,
+          change.partitioned,
+          change.live,
+          change.resume,
+        ),
         change.index,
         change.schema,
       );
     case "drop-index":
-      return dropIndex(change.index, change.schema, change.onExistingTable);
+      return dropIndex(
+        change.index,
+        change.schema,
+        change.onExistingTable,
+        change.partitioned === true,
+      );
     case "create-type":
       return withObjectComment(
         createType(change.object, change.schema, types),
@@ -941,10 +963,12 @@ function createIndex(
   index: IndexObject,
   schema: string,
   onExistingTable: boolean,
-  partitionChildren?: readonly string[],
+  partitioned: TableObject | undefined,
+  live: LivePartition | undefined,
+  resume: boolean | undefined,
 ): readonly DdlStep[] {
-  if (onExistingTable && partitionChildren !== undefined && partitionChildren.length > 0) {
-    return statementsOf(partitionedIndexStatements(index, schema, partitionChildren));
+  if (onExistingTable && partitioned !== undefined) {
+    return statementsOf(partitionedIndexStatements(partitioned, index, schema, live, resume));
   }
   const sql = createObjectSql(index, schema);
   if (sql === undefined) return [];
@@ -961,7 +985,12 @@ function dropIndex(
   index: IndexObject,
   schema: string,
   onExistingTable: boolean,
+  partitioned: boolean,
 ): readonly DdlStep[] {
+  if (onExistingTable && partitioned) {
+    const { sql, kind, lock } = dropPartitionedIndex(schema, index.identity.name);
+    return [ddlStep(sql, kind, "ddl", lock, true, [index.identity.parent.name])];
+  }
   const sql = dropObjectSql(index, schema);
   if (sql === undefined) return [];
   if (!onExistingTable) return [ddlStep(sql, "drop-index", "ddl", ACCESS)];

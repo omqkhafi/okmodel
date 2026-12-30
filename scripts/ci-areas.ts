@@ -237,7 +237,7 @@ export const AREAS: readonly Area[] = [
     owns: [
       "src/contracts/catalog/{not-null,enum,enum-type,composite,range,identity-key,policy,extension,event-trigger,routine}.ts",
       dialect(
-        "column,column-mark,constraint-index,index-print,exclusion,not-null,enum,casing,quote,text,keys,raw-key,type-home,introspect",
+        "column,column-mark,constraint-index,index-body,index-print,exclusion,not-null,enum,casing,quote,text,keys,raw-key,type-home,introspect",
       ),
       migrate(
         "index-rules,index-form,check-value,reprint,reprint-types,exclusion-probe,opclass-extensions,vector-sources,reference,lint-rules,pg-probe,invalid-index,filter-scan",
@@ -617,8 +617,8 @@ export const AREAS: readonly Area[] = [
   {
     name: "partitions",
     owns: [
-      dialect("partition,partition-compile,partition-sql"),
-      migrate("partition-cmd,partition-maintain,partition-probe"),
+      dialect("partition,partition-compile,partition-index,partition-sql"),
+      migrate("leftover-index,partition-cmd,partition-maintain,partition-probe"),
     ],
     tests: ["feature-values*", "partition*", "partitions*"],
     pages: ["schema/partitions.mdx"],

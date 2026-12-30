@@ -17,6 +17,7 @@
  */
 
 import type { DriverConnection, ExecuteResult } from "../../contracts/driver.js";
+import { indexBodySql } from "../../dialects/pg/index-body.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import { escapeRegExp } from "./escape-regexp.js";
 import { isLockTimeout } from "./lock-wait.js";
@@ -267,27 +268,60 @@ async function probeCreateIndex(connection: DriverConnection, sql: string): Prom
   if (row === undefined) return "absent";
   // A table, view, or sequence with this name is not ours to drop and not the index.
   if (row[0] !== "i" && row[0] !== "I") return "unknown";
-  if (!wireTrue(row[1])) return "partial";
+  // The index of a partitioned table is invalid until its partitions are attached. A concurrent
+  // build makes none, so it is not a partial result to drop.
+  if (!wireTrue(row[1])) return row[0] === "i" ? "partial" : "unknown";
   const definition = row[2];
   const schema = row[3];
   if (definition === null || definition === undefined || schema === null || schema === undefined) {
     return "unknown";
   }
   const verdict = indexDefinitionVerdict(sql, definition, schema);
-  return verdict === "match" ? "applied" : "unknown";
+  if (verdict === "match") return "applied";
+  return (await matchesParentIndex(connection, parsed)) ? "applied" : "unknown";
+}
+
+/**
+ * Whether a partition's index is the same as an index of the table above it.
+ *
+ * The migration made that one from the same definition, and PostgreSQL printed both. So this proves
+ * an expression or a predicate that the text of the step cannot.
+ */
+async function matchesParentIndex(
+  connection: DriverConnection,
+  parsed: IndexShape,
+): Promise<boolean> {
+  const found = await connection.execute(
+    `select 1
+     from pg_class c
+     join pg_namespace n on n.oid = c.relnamespace
+     join pg_index i on i.indexrelid = c.oid
+     join pg_class t on t.oid = i.indrelid and t.relname = $3
+     join pg_inherits h on h.inhrelid = t.oid
+     join pg_index above on above.indrelid = h.inhparent
+     where c.relname = $1 and n.nspname = coalesce($2, current_schema())
+       and above.indisunique = i.indisunique
+       and ${indexBodySql("above.indexrelid")} = ${indexBodySql("i.indexrelid")}`,
+    [parsed.name, parsed.schema ?? null, parsed.table],
+  );
+  return found.rows.length > 0;
 }
 
 async function probeDropIndex(connection: DriverConnection, sql: string): Promise<ProbeResult> {
   const parsed = parseDropIndex(sql);
   if (parsed === undefined) return "unknown";
+  // With no schema the statement finds the name on the search path, not in the first schema only.
   const found = await connection.execute(
-    `select 1
+    `select c.relkind::text
      from pg_class c
      join pg_namespace n on n.oid = c.relnamespace
-     where c.relkind = 'i' and c.relname = $1 and n.nspname = coalesce($2, current_schema())`,
+     where c.relname = $1 and (n.nspname = $2 or ($2::text is null and pg_table_is_visible(c.oid)))`,
     [parsed.name, parsed.schema ?? null],
   );
-  return found.rows.length === 0 ? "applied" : "absent";
+  const kind = found.rows[0]?.[0];
+  if (kind === undefined) return "applied";
+  // PostgreSQL refuses the drop of a table or a view of this name, and the index is not proved gone.
+  return kind === "i" || kind === "I" ? "absent" : "unknown";
 }
 
 async function probeAddConstraint(connection: DriverConnection, sql: string): Promise<ProbeResult> {
@@ -476,6 +510,7 @@ export function parseCreateIndex(sql: string): IndexShape | undefined {
   if (indexName === undefined) return undefined;
   cursor = keyword(text, indexName.next, "on");
   if (cursor === undefined) return undefined;
+  cursor = keyword(text, cursor, "only") ?? cursor;
   const table = readQualified(text, cursor);
   if (table === undefined) return undefined;
   cursor = table.next;
@@ -591,7 +626,13 @@ function attachedPartition(
 
 type DropTarget = { readonly schema: string | undefined; readonly name: string };
 
-function parseDropIndex(sql: string): DropTarget | undefined {
+/**
+ * Reads a `DROP INDEX` statement that names one index.
+ *
+ * @param sql - One statement
+ * @returns The index, or `undefined` for any other statement
+ */
+export function parseDropIndex(sql: string): DropTarget | undefined {
   const text = sql.trim().replace(/;\s*$/, "");
   let cursor = keyword(text, 0, "drop");
   if (cursor === undefined) return undefined;

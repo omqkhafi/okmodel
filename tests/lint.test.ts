@@ -17,6 +17,7 @@ import { extension } from "../src/dialects/pg/ext/index.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
 import { enumColumn } from "../src/dialects/pg/enum.js";
 import { index, schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
+import { partition } from "../src/dialects/pg/partition.js";
 import type { AnyTable } from "../src/dialects/pg/table.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { repoRoot } from "../scripts/root.js";
@@ -1709,6 +1710,41 @@ test("the two renames that end a conversion are not OKM1523, and a written renam
   expect(found([attach, away, 'alter table "public"."events__okm_p" rename to "other"'])).toContain(
     "OKM1523",
   );
+});
+
+test("create index on only a partitioned table is not OKM1534, and every other blocking build is", () => {
+  const catalog = (partitioned: boolean): Catalog =>
+    schema({
+      tables: [
+        table(
+          "ev",
+          { id: t.integer(), code: t.text() },
+          {
+            primaryKey: ["id"],
+            ...(partitioned
+              ? {
+                  partition: partition({ by: "range", key: "id" }),
+                  partitions: { one: { from: 0, to: 10 } },
+                }
+              : {}),
+          },
+        ),
+      ],
+    }).catalog;
+  const plain = catalog(false);
+  const split = catalog(true);
+  const found = (before: Catalog, after: Catalog, ...statements: string[]): boolean =>
+    lintPlan(stepsOf(statements), before, after).some((item) => item.code === "OKM1534");
+  const only = 'create index "i" on only "public"."ev" ("code")';
+  const whole = 'create index "i" on "public"."ev" ("code")';
+
+  expect(found(split, split, only)).toBe(false);
+  expect(found(split, split, whole)).toBe(true);
+  expect(found(plain, plain, only)).toBe(true);
+  // The table is partitioned only from the rename that ends its conversion.
+  const converted = 'alter table "public"."ev__okm_p" rename to "ev"';
+  expect(found(plain, split, converted, only)).toBe(false);
+  expect(found(plain, split, only, converted)).toBe(true);
 });
 
 const NEW_CHILD = [

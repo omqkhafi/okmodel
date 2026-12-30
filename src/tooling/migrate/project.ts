@@ -150,6 +150,7 @@ let rowViolationsModule: Promise<typeof import("./row-violations.js")> | undefin
 let dataQuestionsModule: Promise<typeof import("./data-questions.js")> | undefined;
 let generatedCheckModule: Promise<typeof import("./generated-check.js")> | undefined;
 let generatedProbeModule: Promise<typeof import("./generated-probe.js")> | undefined;
+let leftoverIndexModule: Promise<typeof import("./leftover-index.js")> | undefined;
 let dataSpliceModule: Promise<typeof import("./data-splice.js")> | undefined;
 let dataProbeModule: Promise<typeof import("./data-probe.js")> | undefined;
 let statusModule: Promise<typeof import("./status.js")> | undefined;
@@ -458,6 +459,18 @@ async function shapePlan(
       schema,
       opened.config.backfill?.batchSize,
       decided.unfilled,
+    );
+  }
+  const partitions = opened.built.catalog.objects.some(
+    (object) => object.kind === "table" && object.definition.partition !== undefined,
+  );
+  if (live !== undefined && partitions) {
+    const { withLeftoverDrops } = await (leftoverIndexModule ??= import("./leftover-index.js"));
+    const role = opened.config.roles?.migration.name;
+    plan = await withLeftoverDrops(
+      plan,
+      { url: live, schema, ...(role === undefined ? {} : { role }) },
+      loadMigrations(projectPath(opened.cwd, opened.config.migrations ?? "migrations")),
     );
   }
   return {

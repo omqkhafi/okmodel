@@ -37,6 +37,13 @@ import {
 } from "../../contracts/catalog/view.js";
 import { VIEW_DEPENDENCIES, viewDependencyEdges } from "./view/depend.js";
 import { indexBody, qualify, typeRef } from "./ddl.js";
+import { indexBodySql } from "./index-body.js";
+import {
+  livePartitionKey,
+  type LiveIndex,
+  type LivePartition,
+  type LivePartitions,
+} from "../ddl.js";
 import { visibleExtensionType } from "../extension-type.js";
 import { qualifyDefaults } from "./sequence-home.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
@@ -112,6 +119,13 @@ export type IntrospectOptions = {
    * Any other recorded column is still built, so push can refuse its drop.
    */
   readonly omit?: ReadonlySet<string>;
+  /**
+   * Also read the index of a partitioned table that is still invalid, as if it were whole.
+   *
+   * `okm check` and `okm push` pass it with {@link readLivePartitions}: the plan then goes on with
+   * the build, or drops the index when the schema no longer has it.
+   */
+  readonly unfinishedIndexes?: boolean;
   /**
    * Schemas besides the one read whose functions and procedures are read too.
    *
@@ -293,6 +307,66 @@ export async function readHeldForeignKeys(
   );
 }
 
+/**
+ * Every partitioned table with its partitions, and the indexes each of them has.
+ *
+ * The catalog has the parent's valid indexes only. A plan for this one database reads the rest here,
+ * so an index an interrupted build left goes on from what is there.
+ *
+ * @param runner - Database connection
+ * @param schemas - Concrete schema names
+ */
+export async function readLivePartitions(
+  runner: CatalogQuery,
+  schemas: readonly string[],
+): Promise<LivePartitions> {
+  const rows = await runner.query(
+    `select n.nspname as schema, root.relname as root, c.relname as name,
+       (c.relkind = 'p')::text as partitioned, coalesce(up.relname, '') as parent,
+       coalesce((
+         select json_agg(json_build_object('name', i.relname, 'valid', x.indisvalid,
+           'body', case when x.indisunique then 'unique' else '' end || ${indexBodySql("x.indexrelid")},
+           'parent', above.relname) order by i.relname)
+         from pg_index x
+         join pg_class i on i.oid = x.indexrelid
+         left join pg_inherits h on h.inhrelid = x.indexrelid
+         left join pg_class above on above.oid = h.inhparent
+         where x.indrelid = c.oid
+       ), '[]'::json)::text as indexes
+     from pg_class root
+     join pg_namespace n on n.oid = root.relnamespace
+     cross join lateral pg_partition_tree(root.oid) t
+     join pg_class c on c.oid = t.relid
+     left join pg_class up on up.oid = t.parentrelid
+     where root.relkind = 'p' and not root.relispartition
+       and n.nspname in (${schemas.map((_, index) => `$${String(index + 1)}`).join(", ")})
+     order by t.level desc, c.relname`,
+    schemas,
+  );
+  const found = new Map<string, LivePartition>();
+  // The deepest level comes first, so a relation finds its partitions already read.
+  const below = new Map<string, LivePartition[]>();
+  for (const row of rows) {
+    const [schema, root, name] = [text(row, "schema"), text(row, "root"), text(row, "name")];
+    const read = JSON.parse(text(row, "indexes")) as readonly (Omit<LiveIndex, "parent"> & {
+      readonly parent: string | null;
+    })[];
+    const relation: LivePartition = {
+      name,
+      partitioned: text(row, "partitioned") === "true",
+      parts: below.get(livePartitionKey(schema, name)) ?? [],
+      indexes: read.map(({ parent, ...item }) => (parent === null ? item : { ...item, parent })),
+    };
+    if (name === root) {
+      found.set(livePartitionKey(schema, name), relation);
+      continue;
+    }
+    const key = livePartitionKey(schema, text(row, "parent"));
+    below.set(key, [...(below.get(key) ?? []), relation]);
+  }
+  return found;
+}
+
 /** One row per token and dictionary. A configuration an extension owns is left out. */
 const SEARCH_LANGUAGES = `
   select c.cfgname as name,
@@ -385,7 +459,7 @@ export async function introspectSchema(
     runner.query(TABLES, params),
     runner.query(COLUMNS, params),
     runner.query(CONSTRAINTS, params),
-    runner.query(INDEXES, params),
+    runner.query(options?.unfinishedIndexes === true ? INDEXES_AND_UNFINISHED : INDEXES, params),
     runner.query(SEQUENCES, params),
     runner.query(ENUMS, params),
     runner.query(DOMAINS, params),
@@ -3548,6 +3622,11 @@ const INDEXES = `
     and ${member("idx.oid", "pg_class")}
 `;
 
+const INDEXES_AND_UNFINISHED = INDEXES.replace(
+  "and i.indisvalid",
+  "and (i.indisvalid or idx.relkind = 'I')",
+);
+
 const COMMENTS = `
   select 'table' as kind, c.relname as name, '' as extra, d.description
   from pg_description d
@@ -3557,7 +3636,7 @@ const COMMENTS = `
   union all
   select 'index', c.relname, '', d.description
   from pg_description d
-  join pg_class c on c.oid = d.objoid and c.relkind = 'i'
+  join pg_class c on c.oid = d.objoid and c.relkind in ('i', 'I')
   join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = $1 and d.classoid = 'pg_class'::regclass and d.objsubid = 0
   union all

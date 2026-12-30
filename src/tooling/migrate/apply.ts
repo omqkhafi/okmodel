@@ -27,10 +27,20 @@ import {
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { createsScratchSchema } from "../../dialects/pg/view/scratch.js";
 import { changesRole } from "../../dialects/pg/role/sql.js";
-import { introspectNamespaces, readHeldForeignKeys } from "../../dialects/pg/introspect.js";
+import {
+  introspectNamespaces,
+  readHeldForeignKeys,
+  readLivePartitions,
+} from "../../dialects/pg/introspect.js";
 import { withLiveUses } from "./live-uses.js";
-import { invalidIndexRepair, invalidIndexReport } from "./invalid-index.js";
-import { catalogNamespaces, outsideSchemas } from "./namespaces.js";
+import {
+  buildsInMigration,
+  invalidIndexRepair,
+  invalidIndexReport,
+  splitUnfinished,
+  unfinishedRepair,
+} from "./invalid-index.js";
+import { catalogNamespaces, outsideSchemas, tableSchema } from "./namespaces.js";
 import { batchSizeField } from "./backfill.js";
 import {
   assumeRole,
@@ -1077,6 +1087,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
             ...liveIntrospectOptions(request.roles, sealed),
             ...(unpulled.size > 0 ? { omit: unpulled } : {}),
             refuseReserved: true,
+            unfinishedIndexes: true,
           },
           outsideSchemas(sealed, schema),
         ),
@@ -1102,7 +1113,18 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
         retired,
       );
       const { live } = omitUndeclaredFunctions(read, author, request.commentAuthority, schema);
-      const invalid = await invalidIndexReport(runner, catalogNamespaces(sealed, schema));
+      const livePartitions = await readLivePartitions(runner, catalogNamespaces(sealed, schema));
+      const { rest: invalid, unfinished } = splitUnfinished(
+        await invalidIndexReport(runner, catalogNamespaces(sealed, schema)),
+        author,
+        livePartitions,
+        (table) => tableSchema(author, table, schema),
+      );
+      // A migration that stopped finishes its own index, and its next step needs the names it made.
+      if (unfinished.indexes.length > 0 && buildsInMigration(unfinished)) {
+        const { lines, fix } = unfinishedRepair(unfinished);
+        throw new OkmError("OKM1520", lines.join("\n"), { fix: { summary: fix } });
+      }
       if (invalid.indexes.length > 0) {
         const { lines, fix } = invalidIndexRepair(invalid, "push");
         throw new OkmError("OKM1520", lines.join("\n"), { fix: { summary: fix } });
@@ -1110,6 +1132,7 @@ async function pushTarget(request: PushRequest): Promise<PushReport> {
       const heldForeignKeys = await readHeldForeignKeys(runner, catalogNamespaces(sealed, schema));
       const input = {
         heldForeignKeys,
+        livePartitions,
         before: await withLiveUses(
           runner,
           unmanagedComments(live, author, request.commentAuthority).catalog,
