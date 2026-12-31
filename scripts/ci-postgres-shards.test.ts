@@ -4,7 +4,7 @@
  */
 
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -166,6 +166,52 @@ test("dist files share the build shard and no other shard holds one", () => {
       );
     }
   }
+});
+
+/** A link of the repository itself, under the name `okmodel`. */
+const REPOSITORY_LINK = /symlinkSync\(\s*(?:root|repoRoot\(\))\s*,/;
+const PACKAGE_NAME = /["'](?:node_modules\/)?okmodel["']/;
+
+/** Postgres files that link the repository and pass without `dist/`, each with why. */
+const LINK_WITHOUT_DIST: Readonly<Record<string, string>> = {
+  "tests/pull-casing-pg.test.ts": "reads the pulled schema as text and never loads it",
+  "tests/pull-identity-pg.test.ts": "rewrites the pulled imports to source before it loads them",
+  "tests/pull-out-identity-pg.test.ts":
+    "rewrites the pulled imports to source before it loads them",
+  "tests/pull-record-scratch-pg.test.ts":
+    "rewrites the pulled imports to source, and the pull passes when a pulled schema does not load",
+  "tests/pull-reserved-pg.test.ts": "rewrites the pulled imports to source before it loads them",
+  "tests/push-data-loss-pg.test.ts": "rewrites the pulled imports to source before it loads them",
+};
+
+/** Whether a test file, or a helper it imports from its own folder, links the repository. */
+function linksRepository(root: string, file: string): boolean {
+  const source = readFileSync(join(root, file), "utf8");
+  const helpers = [...source.matchAll(/from "(\.\/[^"]+)\.js"/g)]
+    .map((match) => join(dirname(file), `${match[1] ?? ""}.ts`))
+    // A test that writes a program holds import lines that name no file here.
+    .filter((path) => existsSync(join(root, path)));
+  return [source, ...helpers.map((path) => readFileSync(join(root, path), "utf8"))].some(
+    (text) => REPOSITORY_LINK.test(text) && PACKAGE_NAME.test(text),
+  );
+}
+
+test("a Postgres file that links the repository as okmodel is on the build shard or says why not", () => {
+  const root = repoRoot();
+  const linking = postgresTestFiles(root, discoverTestFiles(root)).filter((file) =>
+    linksRepository(root, file),
+  );
+  expect(linking).toContain("tests/push-index-method-pg.test.ts");
+  expect(
+    linking.filter((file) => !postgresFileNeedsBuild(file) && !(file in LINK_WITHOUT_DIST)),
+    "add each file to BUILD_FILES, or to LINK_WITHOUT_DIST with the reason",
+  ).toEqual([]);
+  // An entry that no longer links, or that needs the build after all, is stale.
+  expect(
+    Object.keys(LINK_WITHOUT_DIST).filter(
+      (file) => !linking.includes(file) || postgresFileNeedsBuild(file),
+    ),
+  ).toEqual([]);
 });
 
 test("a file needs Postgres when its import closure reads REQUIRE_DOCKER", () => {

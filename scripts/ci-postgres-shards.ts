@@ -79,6 +79,7 @@ const BUILD_FILES: ReadonlySet<string> = new Set([
   "tests/pull-adopt-pg.test.ts",
   "tests/pull-casing-fk-pg.test.ts",
   "tests/pull-pg.test.ts",
+  "tests/push-index-method-pg.test.ts",
   "tests/seed-import.test.ts",
 ]);
 
