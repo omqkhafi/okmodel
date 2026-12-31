@@ -403,7 +403,10 @@ test("a stored placeholder counter condition keeps its hash and is replaced by a
           id: t.identity(),
           team: t.text(),
           paid: t.boolean().nullable(),
-          number: sequence().column({ scope: ["team"], when: (c) => coalesce(c.paid, false) }),
+          number: sequence().column({
+            scope: ["team"],
+            when: ((c: { readonly paid: never }) => coalesce(c.paid, false)) as never,
+          }),
         }),
       ],
     }).catalog;
