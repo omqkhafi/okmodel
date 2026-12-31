@@ -297,7 +297,7 @@ const MATVIEW = `import { schema, sql, table, t } from ${pg};
 import { materializedView } from ${views};
 const notes = table("notes", { id: t.integer().primaryKey(), title: t.text() });
 export default schema({
-  minPostgres: 16,
+  minPostgres: 15,
   tables: [notes],
   views: [
     materializedView("note_titles", { tables: [notes] }, (q) =>

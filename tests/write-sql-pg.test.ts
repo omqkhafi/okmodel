@@ -147,18 +147,28 @@ for (const mode of ["plain", "signed"] as const) {
                 ],
               ],
             });
-            const merged = await acme.writeSql(
-              "merge into docs d using (values (1, 'm'), (8, 'new')) v(id, title) on d.id = v.id when matched then update set title = v.title when not matched then insert (id, tenant_id, title) values (v.id, 'acme', v.title) returning merge_action(), d.id",
-              why,
+            const merge = () =>
+              acme.writeSql(
+                "merge into docs d using (values (1, 'm'), (8, 'new')) v(id, title) on d.id = v.id when matched then update set title = v.title when not matched then insert (id, tenant_id, title) values (v.id, 'acme', v.title) returning merge_action(), d.id",
+                why,
+              );
+            const version = await db.admin(
+              "select current_setting('server_version_num')::int as n",
             );
-            expect(merged).toMatchObject({
-              command: "merge",
-              affected: 2,
-              rows: [
-                ["UPDATE", "1"],
-                ["INSERT", "8"],
-              ],
-            });
+            // `merge ... returning` is new in 17. An older server is refused before the unit opens.
+            if (Number(version[0]?.n) >= 170_000) {
+              expect(await merge()).toMatchObject({
+                command: "merge",
+                affected: 2,
+                rows: [
+                  ["UPDATE", "1"],
+                  ["INSERT", "8"],
+                ],
+              });
+            } else {
+              const refused = await refusal(merge);
+              expect([refused.code, refused.fields().reason]).toEqual(["OKM1714", "server"]);
+            }
             // The connection went back clear, and typed calls go on.
             expect(await client.with(operator).for({ tenantId: "beta" }).docs.count()).toBe(1);
           });

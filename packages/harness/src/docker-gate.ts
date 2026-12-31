@@ -32,6 +32,36 @@ export function decideDocker(input: {
   return { run: false, fail: input.required, message };
 }
 
+/** How long a required run asks again before it says the primary is down. */
+export const REQUIRED_PROBE_MS = 15_000;
+
+/** The wait between two probes of a required run. */
+const PROBE_PAUSE_MS = 500;
+
+/**
+ * Asks whether the primary answers.
+ *
+ * A run that requires Postgres asks again for {@link REQUIRED_PROBE_MS}, because one connection
+ * can be slow on a busy runner. Any other run asks once, so a test with no database skips at once.
+ *
+ * @param input - The probe, whether the run requires Postgres, and a clock for tests
+ * @returns True as soon as one probe answers
+ */
+export async function probePrimary(input: {
+  readonly probe: () => Promise<boolean>;
+  readonly required: boolean;
+  readonly now?: () => number;
+  readonly pause?: (milliseconds: number) => Promise<void>;
+}): Promise<boolean> {
+  const { probe, required, now = Date.now, pause = Bun.sleep } = input;
+  const deadline = now() + REQUIRED_PROBE_MS;
+  for (;;) {
+    if (await probe()) return true;
+    if (!required || now() >= deadline) return false;
+    await pause(PROBE_PAUSE_MS);
+  }
+}
+
 /**
  * Probes Docker and the primary, then applies {@link decideDocker}.
  *
@@ -45,12 +75,13 @@ export async function postgresDecision(url: string = primaryUrl()): Promise<Dock
   if (process.env.OKM_SKIP_POSTGRES === "1" && process.env.REQUIRE_DOCKER !== "1") {
     return { run: false, fail: false, message: "Skipping Postgres tests: OKM_SKIP_POSTGRES=1." };
   }
-  const reachable = await postgresReachable(url);
+  const required = process.env.REQUIRE_DOCKER === "1";
+  const reachable = await probePrimary({ probe: () => postgresReachable(url), required });
   const daemon = reachable ? true : await dockerDaemonRunning();
   return decideDocker({
     daemon,
     reachable,
-    required: process.env.REQUIRE_DOCKER === "1",
+    required,
   });
 }
 

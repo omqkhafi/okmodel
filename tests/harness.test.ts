@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { expect, test } from "bun:test";
 
 import { chooseTopologyPorts, publishTopologyPorts } from "../packages/harness/src/docker-cli.js";
-import { decideDocker } from "../packages/harness/src/docker-gate.js";
+import {
+  decideDocker,
+  probePrimary,
+  REQUIRED_PROBE_MS,
+} from "../packages/harness/src/docker-gate.js";
 import { ensurePgvector } from "../packages/harness/src/pgvector-install.js";
 import { withPglite, withPgliteSchema } from "../packages/harness/src/pglite.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -168,4 +172,37 @@ test("ensurePgvector leaves the event loop free while docker runs", async () => 
     clearInterval(timer);
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/** A probe that answers on call `up`, and a clock that moves only when the gate pauses. */
+function fakePrimary(up: number) {
+  let calls = 0;
+  let time = 0;
+  return {
+    probe: () => Promise.resolve(++calls >= up),
+    now: () => time,
+    pause: (milliseconds: number) => {
+      time += milliseconds;
+      return Promise.resolve();
+    },
+    calls: () => calls,
+    time: () => time,
+  };
+}
+
+test("a required run asks the primary again until it answers or the time is spent", async () => {
+  const slow = fakePrimary(3);
+  expect(await probePrimary({ ...slow, required: true })).toBe(true);
+  expect(slow.calls()).toBe(3);
+  const down = fakePrimary(Number.POSITIVE_INFINITY);
+  expect(await probePrimary({ ...down, required: true })).toBe(false);
+  expect(down.calls()).toBeGreaterThan(1);
+  expect(down.time()).toBe(REQUIRED_PROBE_MS);
+});
+
+test("a run that does not require Postgres probes once", async () => {
+  const down = fakePrimary(Number.POSITIVE_INFINITY);
+  expect(await probePrimary({ ...down, required: false })).toBe(false);
+  expect(down.calls()).toBe(1);
+  expect(down.time()).toBe(0);
 });
