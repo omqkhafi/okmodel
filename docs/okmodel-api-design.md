@@ -1430,7 +1430,7 @@ The command creates a scratch schema on the selected target, named `okm_check_` 
 
 For migration N, catalog N−1 is the previous release. Every table, column, constraint, and type in N−1 must still exist in N with the same type, and nullability must not be tightened without a default. A gap is OKM1548 unless the migration's recomputed class is `contract`. The class is recomputed from the SQL steps' kinds. A step with no kind is classified by planning N−1 to N again. A hand-edited `-- class:` line is not trusted: changing it to `expand` fails this check even when the kinds are contract. The check is schema-level. It does not prove application behaviour.
 
-The last migration's catalog must equal the current schema. A difference is OKM1549, and the fix is to run `okm generate`.
+`okm generate` must have nothing to write, decided by the same code on the verify target (server reprint and stored-only changes included). A difference is OKM1549, and the fix is to run `okm generate`.
 
 The history is linted with the same linter as apply. An error fails. An override with a reason is respected. `defineConfig({ lintFrom: "<migration id>" })` is the adoption baseline: files before that id are not linted by this command, and the id itself is linted. Apply still lints only migrations that are pending on the target.
 

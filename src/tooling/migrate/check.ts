@@ -29,7 +29,6 @@ import { checkEventTriggers } from "./event-check.js";
 import { canonicalTypeName } from "../../dialects/type-name.js";
 import { classOf, strictestClass, type MigrationClass } from "./classify.js";
 import type { MigrateConfig } from "./config.js";
-import { catalogsEqual } from "./equal.js";
 import { loadMigrations, readMigrationPlan } from "./files.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
 import {
@@ -48,7 +47,7 @@ import {
   type InvokeFlags,
 } from "./policy.js";
 import { assertLiveExternal, assertSnapshots, loadSnapshots } from "./export.js";
-import { openProject } from "./project.js";
+import { hasSchemaChange, openProject } from "./project.js";
 import { proveCheckSnapshot, replayCheckHistory } from "./sandbox.js";
 import { assertCreatableExtensions } from "./server-requirements.js";
 import { createExtensionName } from "./extensions.js";
@@ -168,7 +167,7 @@ async function checkOpened(
   const history = readHistory(directory);
   const sibling = await siblings();
   const previous = previousFailures(history);
-  const stale = staleFailure(history, opened.built.catalog);
+  const stale = await staleFailure(opened, target.url);
   const lint = lintFailure(directory, history, opened.config.lintFrom);
   if (lint.length > 0) throwFailure([...sibling, ...previous, ...stale, ...lint]);
   refuseTransactionControl(history);
@@ -363,13 +362,12 @@ function previousFailures(history: readonly HistoryEntry[]): readonly CheckFailu
   return failures;
 }
 
-function staleFailure(history: readonly HistoryEntry[], head: Catalog): readonly CheckFailure[] {
-  const last = history.at(-1)?.catalog ?? catalog([]);
-  if (catalogsEqual(last, head)) return [];
-  // Align with generate: an empty plan (external-only drift after a re-stamp)
-  // is not a stale head (B-45).
-  if (planMigration({ before: last, after: head, name: "stale", placed: true }).steps.length === 0)
-    return [];
+/** Stale is what `okm generate` would write a file for, compared on the verify target. */
+async function staleFailure(
+  opened: Awaited<ReturnType<typeof openProject>>,
+  url: string,
+): Promise<readonly CheckFailure[]> {
+  if (!(await hasSchemaChange(opened, url))) return [];
   return [
     {
       code: STALE_CODE,

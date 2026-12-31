@@ -17,6 +17,7 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 ### 🐛 Fixed
 
 - A `watch()` on a client of `testing()` is pushed a write again. The pool `testing()` wraps dropped `listen`, so every watch there polled. It also dropped `stream` and `outcome`, and a statement sent through `stream` is now counted by `expectQueries`.
+- `okm migrate verify` no longer asks for a migration that `okm generate` does not write, such as after `'oke_ar_en'::regconfig` is written `'public.oke_ar_en'::regconfig`. Both commands now compare what the server prints. Verify also fails with OKM1549 for a change that only the stored catalog holds, which `okm generate` writes a migration for and verify let pass.
 
 ## v0.12.4 — 2026-12-28
 

@@ -234,7 +234,7 @@ export async function generateProject(
   const directory = projectPath(cwd, shaped.config.migrations ?? "migrations");
   // A partition rule can change with no SQL. The migration still carries the
   // new catalog, so the hash advances.
-  if (shaped.plan.steps.length === 0 && !storedOnlyChange(opened.previous, shaped.built.catalog)) {
+  if (!writesMigration(shaped.plan, opened.previous, shaped.built.catalog)) {
     return pendingLint(directory);
   }
   let plan = shaped.plan;
@@ -288,6 +288,29 @@ export async function generateProject(
   if (firstMigration) writeGitAttributes(cwd);
   const preface = prefaceOf(sqlPath, shaped);
   return { path: sqlPath, findings, ...(preface === undefined ? {} : { preface }) };
+}
+
+/** Whether `okm generate` writes a file for this plan. `false` is its "no changes". */
+function writesMigration(plan: MigrationPlan, stored: Catalog, next: Catalog): boolean {
+  return plan.steps.length > 0 || storedOnlyChange(stored, next);
+}
+
+/**
+ * Whether `okm generate` would write a migration for the schema, compared on the server at `url`.
+ *
+ * `okm migrate verify` calls a head stale by this, so the two commands cannot disagree about two
+ * spellings of one expression. A server that does not answer leaves the plan of the written texts.
+ *
+ * @param opened - Result of {@link openProject}
+ * @param url - The database that prints both catalogs
+ * @returns `false` when there is nothing to generate
+ */
+export async function hasSchemaChange(
+  opened: Awaited<ReturnType<typeof openProject>>,
+  url: string,
+): Promise<boolean> {
+  const { plan } = await comparedPlan(opened, "stale", [], { url });
+  return writesMigration(plan, opened.previous, opened.built.catalog);
 }
 
 /**
@@ -1355,7 +1378,7 @@ async function lintOpened(opened: {
  * Plans `previous` against the schema.
  *
  * An empty plan does not connect. A first migration has nothing to compare
- * against and does not connect. One target with steps reprints both catalogs
+ * against and does not connect. One target, or the `url` of the caller, with steps reprints both catalogs
  * and plans again, so server normalisation is not a migration. That read is
  * optional (D329): a connection that fails or a missing `postgres` package
  * keeps the unsealed plan and sets `unreachable`.
@@ -1370,6 +1393,8 @@ async function comparedPlan(
   name: string,
   replacements: ReturnType<typeof parseReplace>[] = [],
   choice?: {
+    /** The database to compare on. Absent, the one configured target. */
+    readonly url?: string;
     readonly extraRenames?: readonly DeclaredRename[];
     readonly acceptSwaps?: readonly {
       readonly table: string;
@@ -1414,11 +1439,10 @@ async function comparedPlan(
     unreachable: false,
   };
   if (draft.steps.length === 0 || opened.previous.objects.length === 0) return plain;
-  const targets = listTargets(opened.config);
-  const target = targets.length === 1 ? targets[0] : undefined;
-  if (target === undefined) return plain;
+  const url = choice?.url ?? targetUrl(opened.config);
+  if (url === undefined) return plain;
   const sealed = await sealCatalogs(
-    target.url,
+    url,
     catalogNamespace(opened.config),
     opened.previous,
     opened.built.catalog,
