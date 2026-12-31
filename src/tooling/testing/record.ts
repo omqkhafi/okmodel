@@ -30,6 +30,21 @@ type Recording = {
 };
 
 /**
+ * Every member of `T`, `undefined` where the inner object has none.
+ *
+ * A wrapper is written as this type, so a member added to the driver contract fails to compile
+ * here until the wrapper passes it on.
+ */
+type EveryMember<T> = { readonly [K in keyof T]-?: T[K] | undefined };
+
+/** The members the inner object has. An absent optional member stays absent. */
+function present<T extends object>(members: EveryMember<T>): T {
+  return Object.fromEntries(
+    Object.entries(members).filter(([, member]) => member !== undefined),
+  ) as T;
+}
+
+/**
  * Reports whether `text` only frames a transaction.
  *
  * Not counted: `BEGIN`, `START TRANSACTION`, `COMMIT`, `END`, `ROLLBACK`,
@@ -95,20 +110,22 @@ export function record(pool: DriverPool): Recording {
     forwardDiscard(
       {
         ...connection,
-        execute(text: string, params?: readonly WireValue[], options?: ExecuteOptions) {
-          note({ text, ...(params !== undefined ? { params } : {}) });
-          return connection.execute(text, params, options);
-        },
-        batch(statements: readonly Statement[], options?: ExecuteOptions) {
-          for (const statement of statements) note(statement);
-          return connection.batch(statements, options);
-        },
-        release: () => connection.release(),
-        ...(connection.cancel !== undefined ? { cancel: () => connection.cancel?.() } : {}),
+        ...present<DriverConnection>({
+          execute(text: string, params?: readonly WireValue[], options?: ExecuteOptions) {
+            note({ text, ...(params !== undefined ? { params } : {}) });
+            return connection.execute(text, params, options);
+          },
+          batch(statements: readonly Statement[], options?: ExecuteOptions) {
+            for (const statement of statements) note(statement);
+            return connection.batch(statements, options);
+          },
+          release: () => connection.release(),
+          cancel: connection.cancel && (() => connection.cancel!()),
+        }),
       },
       connection,
     );
-  const wrapped: DriverPool = {
+  const wrapped = present<DriverPool>({
     capabilities: pool.capabilities,
     execute(
       text: string,
@@ -122,16 +139,24 @@ export function record(pool: DriverPool): Recording {
       for (const statement of statements) note(statement);
       return pool.batch(statements, options);
     },
+    reserve: pool.reserve && (async () => wrapConnection(await pool.reserve!())),
+    describe:
+      pool.describe &&
+      ((text: string, params?: readonly WireValue[]) => pool.describe!(text, params)),
+    stream:
+      pool.stream &&
+      ((text: string, params?: readonly WireValue[]) => {
+        note({ text, ...(params !== undefined ? { params } : {}) });
+        return pool.stream!(text, params);
+      }),
+    listen:
+      pool.listen &&
+      ((channel: string, onNotify: (payload: string) => void) => pool.listen!(channel, onNotify)),
+    cancel: pool.cancel && (() => pool.cancel!()),
+    outcome: pool.outcome && ((id: string, timeout: number) => pool.outcome!(id, timeout)),
     stats: () => pool.stats(),
     close: () => pool.close(),
-    ...(pool.reserve !== undefined
-      ? { reserve: async () => wrapConnection(await pool.reserve!()) }
-      : {}),
-    ...(pool.describe !== undefined
-      ? { describe: (text: string, params?: readonly WireValue[]) => pool.describe!(text, params) }
-      : {}),
-    ...(pool.cancel !== undefined ? { cancel: () => pool.cancel?.() } : {}),
-  };
+  });
   copyMarkers(pool, wrapped);
   return { pool: wrapped, log };
 }

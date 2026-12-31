@@ -14,6 +14,10 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+### 🐛 Fixed
+
+- A `watch()` on a client of `testing()` is pushed a write again. The pool `testing()` wraps dropped `listen`, so every watch there polled. It also dropped `stream` and `outcome`, and a statement sent through `stream` is now counted by `expectQueries`.
+
 ## v0.12.4 — 2026-12-28
 
 This patch release fixes migrations across namespaces, partitions, roles, and generated columns, so that a clean project shows no difference; adds search that finds rows with any of the words, and text search configurations declared in the schema; and verifies a signed session once per call on a read. Some upgrades need a migration or a step by hand: read the upgrade notes first. No floor moves: Bun 1.5.0, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.3. Known limits: with a `noinherit` login, `okm generate` on a partitioned table and `okm check` with a view still need more rights. That is planned for 0.12.5.
