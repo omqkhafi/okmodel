@@ -16,7 +16,7 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## v0.12.5 — 2026-12-31
 
-This patch release makes `okm generate`, `check`, `push`, and `migrate verify` agree on more schemas, so that a correct project shows no difference; adds, changes, and drops indexes on partitioned tables; changes a column's type under a policy or a generated column; and works with more limited logins. `adhoc()` is renamed to `readSql()`, and `writeSql()` runs one write an operator typed. Some upgrades need a migration or a step by hand: read the upgrade notes first. No floor moves: Bun 1.5.0, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.4. Known limit: a counter `when` that 0.12.4 stored as `#0` is not repaired by the upgrade (see the upgrade notes).
+This patch release makes `okm generate`, `check`, `push`, and `migrate verify` agree on more schemas, so that a correct project shows no difference; adds, changes, and drops indexes on partitioned tables; changes a column's type under a policy or a generated column; and works with more limited logins. `adhoc()` is renamed to `readSql()`, and `writeSql()` runs one write an operator typed. Some upgrades need a migration or a step by hand: read the upgrade notes first. No floor moves: Bun 1.5.0, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.4.
 
 ### 💥 Breaking Changes
 
@@ -27,7 +27,7 @@ This patch release makes `okm generate`, `check`, `push`, and `migrate verify` a
 - Upgrade: a policy or an index with a `sql` fragment inside `or()` or `and()` was stored with the fragment as text. The next migration corrects it: run `okm generate` and apply it (#1034).
 - Upgrade: under a signed session, a view that reads `tenancy.tenant` read the unsigned `app.tenant` setting instead. It gets a migration that replaces it, and so does a view that reads a signed handle in a schema other than `public`. Run `okm generate` and apply it (#1034).
 - Upgrade: under a signed session, a policy in `public` that used a signed handle or `tenancy.tenant` inside an `okmodel/expr` helper gets one `alter policy`. Run `okm generate` and apply it: with `tenancy.tenant` there, the old policy read the unsigned `app.tenant` setting (#1025).
-- Upgrade: a counter `when` written with an `okmodel/expr` helper was stored by 0.12.4 as `#0`, so every insert fails. The upgrade does not repair a database or a snapshot that already holds it. In a project with migration files, `okm generate` reports no changes, `connect()` refuses with OKM1520, and `okm migrate apply`, `status`, and `check` fail with OKM1020. With `okm push`, the push reports nothing to apply and the inserts still fail. A project with no such counter in a database or a snapshot is not affected (#1034).
+- Upgrade: a counter `when` written with an `okmodel/expr` helper was stored by 0.12.4 as `#0`, so every insert into such a table fails on 0.12.4. Run `okm generate` and `okm migrate apply` once, or `okm push` once: the counter function and its trigger are replaced. Upgrading the package alone does not change the database. Until that step, `connect()` on 0.12.5 refuses with OKM1520, except in an app that still reads the `.okm` files 0.12.4 wrote: it connects, and the inserts keep failing. A project with no such counter is not affected (#1034, #1041).
 - Upgrade: after `describe()` of a schema where a table sets `namespace`, `catalogHash` and `startupHash` change. No database needs a migration. If you saved those hashes, save them again (#1030).
 - Upgrade: an index that 0.12.4 recorded as dropped from a partitioned table, and did not drop, is planned again by the next `okm generate`. The drop locks the table and its partitions until it ends (#1031).
 - Upgrade: `okm check` asks for a partition that `retain` dropped under 0.12.4. Run `okm partitions maintain <table> --record-dropped` once, after reading it with `--dry-run` (#1028).
@@ -56,7 +56,7 @@ This patch release makes `okm generate`, `check`, `push`, and `migrate verify` a
 
 - A table whose default, check, generated column, or index calls a declared `fn()` is created after it, and a function that reads a view is created after the view, in migrations and `okm push`. Two objects that need each other and cannot be created in parts are refused with OKM1026, which names both (#1021).
 - A signed session handle and `tenancy.tenant` work inside any `okmodel/expr` helper in a policy, and in a view of any namespace (#1025, #1034).
-- A counter `when` written with `okmodel/expr` helpers is printed in its trigger instead of `#0`, and a `sql` fragment inside `or()` or `and()` is printed as SQL (#1034).
+- A counter `when` written with `okmodel/expr` helpers is printed in its trigger instead of `#0`, and a `sql` fragment inside `or()` or `and()` is printed as SQL. `okm generate` and `okm push` now repair a database or a snapshot in which 0.12.4 stored the `#0` (#1034, #1041).
 - A restrictive policy on an `rlsTenancy` table can be changed without `--ack OKM1550` (#1027).
 - `okm migrate apply` grants a function with an argument such as `varchar(20)` or `numeric(10, 2)`, and grants it again after a migration drops and creates it. `okm doctor` reports a lost `EXECUTE` grant for every argument type, and `okm check` reads the comment of each overload (#1032).
 

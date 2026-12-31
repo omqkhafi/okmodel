@@ -6,7 +6,7 @@
   "runtimeEntry": {
     "minBytes": 5908,
     "gzipBytes": 2274,
-    "coldImportMs": 4.194
+    "coldImportMs": 3.834
   },
   "connect": {
     "src/runtime/pg/postgresjs.ts": {
@@ -43,7 +43,7 @@
     }
   },
   "cliChunkBytes": 1993497,
-  "tarballBytes": 2212793,
+  "tarballBytes": 2209232,
   "typeCost": {
     "inferred-50": {
       "instantiations": 4042,
@@ -145,7 +145,7 @@
   "notes": [],
   "singleFileConnect": {
     "minBytes": 580808,
-    "gzipBytes": 177563,
+    "gzipBytes": 177569,
     "inputCount": 184,
     "compilerInputs": [
       "src/dialects/pg/catalog-compile.ts"
