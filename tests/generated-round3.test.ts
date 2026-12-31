@@ -101,7 +101,7 @@ test("an author expression that is exactly #0 is not a held slot", () => {
   const create = planned.steps.map((step) => step.sql).join("\n");
   expect(create).toContain("#0");
   expect(create).toContain('"n"');
-  expect(create).not.toContain("\uE000");
+  expect(create).not.toContain("\uE001");
 });
 
 test("a stored to virtual swap with an index is OKM1927 and a bare swap needs confirmation", () => {

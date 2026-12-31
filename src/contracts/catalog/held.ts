@@ -1,11 +1,17 @@
 /**
  * Placeholder for a generated expression held until the catalog is sealed.
  *
- * The token is `#` plus U+E000 plus the decimal index. An author expression
+ * The token is `#` plus U+E001 plus the decimal index. An author expression
  * does not contain that character, so a written `#0` is not a held slot.
+ *
+ * The marker is not U+E000, and must not go back to it. 0.12.4 wrote `#` plus
+ * U+E000 plus the index into snapshots and trigger functions for a counter
+ * condition. A token in a stored catalog is from another process, so it has to
+ * read as plain text: different from every printed condition, so a plan
+ * replaces it, and hashed as it was stored.
  */
 
-const PREFIX = "#\uE000";
+const PREFIX = "#\uE001";
 
 /**
  * The token stored in place of a held expression.
