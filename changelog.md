@@ -14,6 +14,92 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+## v0.12.5 — 2026-12-31
+
+This patch release makes `okm generate`, `check`, `push`, and `migrate verify` agree on more schemas, so that a correct project shows no difference; adds, changes, and drops indexes on partitioned tables; changes a column's type under a policy or a generated column; and works with more limited logins. `adhoc()` is renamed to `readSql()`, and `writeSql()` runs one write an operator typed. Some upgrades need a migration or a step by hand: read the upgrade notes first. No floor moves: Bun 1.5.0, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.4.
+
+### 💥 Breaking Changes
+
+- `adhoc()` is renamed to `readSql()`, and the type `AdhocResult` to `ReadSqlResult`. There is no alias: rename each `.adhoc(` call and type import. TypeScript reports the old name, and a call that keeps it fails because the method is gone. A guard or a rule that compares `call.method` with `"adhoc"` no longer matches and reports nothing, so compare with `"readSql"` (#1019).
+- Upgrade: a project with `roles` in the config gets one `expand` migration that says `-- no steps` when a policy of its own applies to a role whose name is not its key, or when the schema has `guardDdl` with `Guard.roles`, or a materialized view and `minPostgres` below 17 or not set. The catalog now records what `connect()` reads there. Run `okm generate` and `okm migrate apply` before the new application version starts; with `okm push`, one push. Until then `connect()` refuses with OKM1825 or OKM1520. (#1013).
+- Upgrade every `okm` that reads the same migrations directory together: a snapshot that 0.12.5 writes can hold fields that 0.12.4 refuses with OKM1020 or OKM1027 (#1013, #1015, #1021).
+- Upgrade: run `okm migrate apply` once, also when nothing is pending, or `okm push`, so that the roles in the config can read the four `okm_history` columns that `connect()` reads (#1022).
+- Upgrade: a policy or an index with a `sql` fragment inside `or()` or `and()` was stored with the fragment as text. The next migration corrects it: run `okm generate` and apply it (#1034).
+- Upgrade: under a signed session, a view that reads `tenancy.tenant` read the unsigned `app.tenant` setting instead. It gets a migration that replaces it, and so does a view that reads a signed handle in a schema other than `public`. Run `okm generate` and apply it (#1034).
+- Upgrade: under a signed session, a policy in `public` that used a signed handle or `tenancy.tenant` inside an `okmodel/expr` helper gets one `alter policy`. Run `okm generate` and apply it: with `tenancy.tenant` there, the old policy read the unsigned `app.tenant` setting (#1025).
+- Upgrade: a counter `when` written with an `okmodel/expr` helper was stored by 0.12.4 as `#0`, so every insert into such a table fails on 0.12.4. Run `okm generate` and `okm migrate apply` once, or `okm push` once: the counter function and its trigger are replaced. Upgrading the package alone does not change the database. Until that step, `connect()` on 0.12.5 refuses with OKM1520, except in an app that still reads the `.okm` files 0.12.4 wrote: it connects, and the inserts keep failing. A project with no such counter is not affected (#1034, #1041).
+- Upgrade: after `describe()` of a schema where a table sets `namespace`, `catalogHash` and `startupHash` change. No database needs a migration. If you saved those hashes, save them again (#1030).
+- Upgrade: an index that 0.12.4 recorded as dropped from a partitioned table, and did not drop, is planned again by the next `okm generate`. The drop locks the table and its partitions until it ends (#1031).
+- Upgrade: `okm check` asks for a partition that `retain` dropped under 0.12.4. Run `okm partitions maintain <table> --record-dropped` once, after reading it with `--dry-run` (#1028).
+- Upgrade: `okm push` stops with OKM1827 where it would move a table into the schema a `namespace` names and nothing shows that OKModel declared it. If the table is OKModel's, run `okm push --allow-table-move` once (#1011).
+- Upgrade: a migration that an earlier version wrote after an app role rename, that only revokes `PUBLIC` from an existing `okm_refresh_` helper, and is not applied yet, needs `--allow-protected` once (#1017).
+- `okm migrate verify` now also reports OKM1549 for a change that only the stored catalog holds, which `okm generate` writes as a migration (#1039).
+- `run()` on a named watch now rejects, and the subscription stops, when the feed cannot start because of a refusal or a missing right (#1018).
+- `.default()` with a call of a declared function, such as `.default(mk())`, is OKM1060, which names the `sql` form that works (#1021).
+
+### ✨ Added
+
+- `writeSql()` runs one `INSERT`, `UPDATE`, `DELETE`, or `MERGE` an operator typed, as the session, with a preview. Open the client with `connect({ writeSql: true })`. A refused statement is OKM1714, and OKM1713 from `readSql()` names the write command in `fields().command` (#1019).
+- `okm check` warns OKM2136 when a policy reads a table or a column that the reporting role has no `select` on (#1037).
+- `okm partitions maintain <table> --record-dropped` records partitions that 0.12.4 or earlier dropped (#1028).
+- `okm push --allow-table-move` moves a table that OKM1827 stopped on (#1011).
+- `fn({ dependsOn })` takes a view (#1021).
+
+### 🐛 Fixed
+
+#### Partitions
+
+- `okm partitions maintain` with `then: "drop"` records the partitions it drops, so `okm check` no longer asks for them, and the next run finishes one that stopped halfway. `okm migrate apply` and `okm push` skip the key and index steps on a partition that `retain` detached or dropped, and print its name (#1028).
+- An index on a partitioned table can be added, changed, and dropped with `okm generate` and `okm push`, also in the migration that partitions the table. Before, adding one failed, and a drop was recorded as applied while the index stayed (#1031).
+
+#### Functions and policies
+
+- A table whose default, check, generated column, or index calls a declared `fn()` is created after it, and a function that reads a view is created after the view, in migrations and `okm push`. Two objects that need each other and cannot be created in parts are refused with OKM1026, which names both (#1021).
+- A signed session handle and `tenancy.tenant` work inside any `okmodel/expr` helper in a policy, and in a view of any namespace (#1025, #1034).
+- A counter `when` written with `okmodel/expr` helpers is printed in its trigger instead of `#0`, and a `sql` fragment inside `or()` or `and()` is printed as SQL. `okm generate` and `okm push` now repair a database or a snapshot in which 0.12.4 stored the `#0` (#1034, #1041).
+- A restrictive policy on an `rlsTenancy` table can be changed without `--ack OKM1550` (#1027).
+- `okm migrate apply` grants a function with an argument such as `varchar(20)` or `numeric(10, 2)`, and grants it again after a migration drops and creates it. `okm doctor` reports a lost `EXECUTE` grant for every argument type, and `okm check` reads the comment of each overload (#1032).
+
+#### Differences on a clean project
+
+- A table with the same name as a declared table in another schema no longer stops `okm check`, `okm push`, or `okm pull`; it is left in place. `okm push` no longer moves a table that OKModel never declared into the schema a `namespace` names (#1011).
+- A table or column rename no longer rewrites unchanged comments, and removes the comments the schema removes with it. A rename that would change a name a counter series is written with is refused with OKM2122 (#1014).
+- `okm generate` writes the text of your schema, not PostgreSQL's reprint, also when a database answers, and renaming a column to a name PostgreSQL has to quote no longer recreates the checks, indexes, and generated columns that use it (#1026).
+- `okm check` no longer reports a partial index with `in (...)` or `not in (...)` on a `varchar` column as drift (#1027).
+- `okm check` accepts a column default that names its enum with a schema, and `okm check` and `okm push` accept an index that names its default operator class and functions with arguments such as `timestamp` or `varchar(20)`. `auditDdl()` works when `roles` has no `reporting`, and a policy that calls a function keeps that link when the config renames its role (#1029).
+- A schema with a sequence column can be connected more than once, and after `describe(schema)`, without OKM1520, and a table shared by two schemas with different casing prints each schema's own column names in generated expressions (#1033).
+- `okm check` and `okm migrate verify` no longer report drift for a function or procedure argument default, and `okm check` no longer asks again for the comment on a function in another namespace. SQL that names a managed enum, domain, composite, or range with its schema works in checks, partial indexes, policies, trigger conditions, and generated columns (#1032, #1035).
+- `okm migrate verify --provision` passes for a signed session, and ignores roles that are not the project's (#1038).
+- `okm migrate verify` no longer asks for a migration that `okm generate` does not write (#1039).
+
+#### Changes of a type, a table, or a column
+
+- Dropping a table or a column no longer drops its sequence a second time, and a plan that removes a sequence but keeps its column drops the default first (#1015).
+- `okm migrate apply` can change a column's type, or rebuild a generated column, when a policy, a generated column, a trigger, a view, or a `begin atomic` routine reads it (#1036).
+- `okm push` changes a column type under a policy that did not change (#1038).
+
+#### Roles and limited logins
+
+- `connect()` without `.okm` no longer fails with OKM1520 on a current database when `roles` uses names other than the keys, or the schema has `guardDdl` with `Guard.roles` or a materialized view below PostgreSQL 17 (#1013).
+- A migration role with no `CREATE` on the database can apply and push into a schema that already exists; a schema it cannot create is refused before any step (#1016).
+- A migration or `push` that takes `PUBLIC` off a routine it creates or replaces, every security definer included, no longer needs `--allow-protected`, and OKM1850 says whether the statement is a grant or a revoke and names the object (#1017).
+- An application that is already deployed can restart after an `expand` migration with a limited role. A role that cannot read `okm_history` gets OKM1825 with the missing grant, not OKM1520, and `okm pull` no longer counts grants on OKModel's own ledger tables (#1022).
+- A `noinherit` member of the migration role can run `okm check`, `generate`, `push`, `migrate status --drift`, `migrate verify`, `migrate baseline`, `migrate resolve`, and `partitions maintain` (#1037, #1038).
+- A `U&"..."` spelling of `PUBLIC` in a migration needs `--allow-protected`, like `public` (#1037).
+
+#### Runtime and typing
+
+- Every `okmodel/expr` helper that reads a column takes the handle a table callback gives, such as `setweight(c.doc, "A")` and `extract("year", c.at)` (#1012).
+- A named watch on `unscoped()` delivers every tenant's changes under `rlsTenancy`, `unscoped()` can make typed writes to `global()` tables there, and row handlers and `From.snapshot` on an unscoped consumer no longer fail with OKM1704 (#1018).
+- `describe()` names the Postgres schema a table declares with `namespace`, and its `startupHash` is the one the database holds for such a schema (#1030).
+- A `watch()` on a client of `testing()` is pushed a write again instead of polling, and `expectQueries` counts a statement sent through `stream` (#1039).
+
+#### Messages
+
+- `okm check` and `okm push` print the exact `drop index` statement for an INVALID index and the step that rebuilds it. The docs in the npm package name the version each feature first shipped in, the same as the handbook (#1020).
+- A failed `okm push` says to run `okm push` again (#1029).
+- OKM1522, another command holds the apply lock, no longer names a command that runs on another database of the same server (#1011).
+
 ## v0.12.4 — 2026-12-28
 
 This patch release fixes migrations across namespaces, partitions, roles, and generated columns, so that a clean project shows no difference; adds search that finds rows with any of the words, and text search configurations declared in the schema; and verifies a signed session once per call on a read. Some upgrades need a migration or a step by hand: read the upgrade notes first. No floor moves: Bun 1.5.0, postgres.js 4.2.0, `@neondatabase/serverless` 1.2.1, and PostgreSQL 15 to 19 stay as in 0.12.3. Known limits: with a `noinherit` login, `okm generate` on a partitioned table and `okm check` with a view still need more rights. That is planned for 0.12.5.

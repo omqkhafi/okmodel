@@ -1,33 +1,33 @@
 {
   "startup": {
-    "minBytes": 137843,
-    "gzipBytes": 45257
+    "minBytes": 138781,
+    "gzipBytes": 45594
   },
   "runtimeEntry": {
     "minBytes": 5908,
     "gzipBytes": 2274,
-    "coldImportMs": 4.518
+    "coldImportMs": 3.834
   },
   "connect": {
     "src/runtime/pg/postgresjs.ts": {
-      "minBytes": 72955,
-      "gzipBytes": 25224
+      "minBytes": 73134,
+      "gzipBytes": 25302
     },
     "src/runtime/pg/pglite.ts": {
-      "minBytes": 65419,
-      "gzipBytes": 22532
+      "minBytes": 65598,
+      "gzipBytes": 22606
     },
     "src/runtime/pg/pg.ts": {
-      "minBytes": 73009,
-      "gzipBytes": 25204
+      "minBytes": 73188,
+      "gzipBytes": 25276
     },
     "src/runtime/pg/bun.ts": {
-      "minBytes": 71336,
-      "gzipBytes": 24459
+      "minBytes": 71515,
+      "gzipBytes": 24548
     },
     "src/runtime/pg/neon.ts": {
-      "minBytes": 70098,
-      "gzipBytes": 24013
+      "minBytes": 70277,
+      "gzipBytes": 24103
     }
   },
   "adapters": {
@@ -42,8 +42,8 @@
       "incrementalMinBytes": 16964
     }
   },
-  "cliChunkBytes": 1906999,
-  "tarballBytes": 2132820,
+  "cliChunkBytes": 1993497,
+  "tarballBytes": 2209232,
   "typeCost": {
     "inferred-50": {
       "instantiations": 4042,
@@ -87,65 +87,66 @@
     },
     "columns-declarations": {
       "instantiations": 743,
-      "types": 1024
+      "types": 1025
     },
     "query-10": {
       "instantiations": 9014,
-      "types": 3989
+      "types": 3990
     },
     "query-50": {
       "instantiations": 13702,
-      "types": 4709
+      "types": 4710
     },
     "query-200": {
       "instantiations": 31320,
-      "types": 7409
+      "types": 7410
     },
     "query-200+extensions": {
       "instantiations": 31359,
-      "types": 7518
+      "types": 7519
     },
     "validate-input": {
       "instantiations": 1568,
-      "types": 1234
+      "types": 1235
     },
     "query-200-validate": {
       "instantiations": 33375,
-      "types": 7565
+      "types": 7566
     },
     "query-200+page": {
       "instantiations": 36864,
-      "types": 7664
+      "types": 7665
     },
     "query-200+page+aggregate": {
       "instantiations": 56683,
-      "types": 8428
+      "types": 8429
     },
     "query-200+page+aggregate+through": {
       "instantiations": 68199,
-      "types": 8633
+      "types": 8634
     },
     "query-200+presets": {
       "instantiations": 35315,
-      "types": 8327
+      "types": 8329
     },
     "query-200+tx": {
       "instantiations": 42102,
-      "types": 8173
+      "types": 8174
     },
     "query-200+batch": {
       "instantiations": 32613,
-      "types": 7889
+      "types": 7890
     },
     "query-200+routines": {
       "instantiations": 32406,
-      "types": 8332
+      "types": 8335
     }
   },
+  "notes": [],
   "singleFileConnect": {
-    "minBytes": 578938,
-    "gzipBytes": 175262,
-    "inputCount": 182,
+    "minBytes": 580808,
+    "gzipBytes": 177569,
+    "inputCount": 184,
     "compilerInputs": [
       "src/dialects/pg/catalog-compile.ts"
     ],
@@ -256,7 +257,7 @@
       },
       {
         "path": "src/contracts/catalog/document.ts",
-        "bytes": 52204
+        "bytes": 48362
       },
       {
         "path": "src/contracts/catalog/enum-type.ts",
@@ -308,7 +309,7 @@
       },
       {
         "path": "src/contracts/catalog/policy.ts",
-        "bytes": 1346
+        "bytes": 1399
       },
       {
         "path": "src/contracts/catalog/privilege.ts",
@@ -320,11 +321,11 @@
       },
       {
         "path": "src/contracts/catalog/rewrite.ts",
-        "bytes": 663
+        "bytes": 736
       },
       {
         "path": "src/contracts/catalog/routine.ts",
-        "bytes": 5781
+        "bytes": 5207
       },
       {
         "path": "src/contracts/catalog/search-language.ts",
@@ -392,7 +393,7 @@
       },
       {
         "path": "src/dialects/pg/catalog-compile.ts",
-        "bytes": 8607
+        "bytes": 8797
       },
       {
         "path": "src/dialects/pg/catalog-load.ts",
@@ -408,7 +409,7 @@
       },
       {
         "path": "src/dialects/pg/column.ts",
-        "bytes": 10563
+        "bytes": 10916
       },
       {
         "path": "src/dialects/pg/compile.ts",
@@ -452,7 +453,7 @@
       },
       {
         "path": "src/dialects/pg/expr/print.ts",
-        "bytes": 1766
+        "bytes": 1695
       },
       {
         "path": "src/dialects/pg/filter-parse.ts",
@@ -472,7 +473,7 @@
       },
       {
         "path": "src/dialects/pg/fn/call-mark.ts",
-        "bytes": 263
+        "bytes": 732
       },
       {
         "path": "src/dialects/pg/forbidden.ts",
@@ -480,11 +481,11 @@
       },
       {
         "path": "src/dialects/pg/generated-hold.ts",
-        "bytes": 294
+        "bytes": 387
       },
       {
         "path": "src/dialects/pg/generated-print.ts",
-        "bytes": 5148
+        "bytes": 5258
       },
       {
         "path": "src/dialects/pg/geometry.ts",
@@ -492,11 +493,11 @@
       },
       {
         "path": "src/dialects/pg/handles.ts",
-        "bytes": 496
+        "bytes": 608
       },
       {
         "path": "src/dialects/pg/index-print.ts",
-        "bytes": 4147
+        "bytes": 4186
       },
       {
         "path": "src/dialects/pg/index.ts",
@@ -509,6 +510,10 @@
       {
         "path": "src/dialects/pg/json.ts",
         "bytes": 619
+      },
+      {
+        "path": "src/dialects/pg/links.ts",
+        "bytes": 1897
       },
       {
         "path": "src/dialects/pg/misuse.ts",
@@ -524,7 +529,7 @@
       },
       {
         "path": "src/dialects/pg/operators.ts",
-        "bytes": 209
+        "bytes": 255
       },
       {
         "path": "src/dialects/pg/ops/bucket.ts",
@@ -543,12 +548,16 @@
         "bytes": 116
       },
       {
+        "path": "src/dialects/pg/part-text.ts",
+        "bytes": 1257
+      },
+      {
         "path": "src/dialects/pg/path-sql.ts",
         "bytes": 318
       },
       {
         "path": "src/dialects/pg/place-catalog.ts",
-        "bytes": 8000
+        "bytes": 8404
       },
       {
         "path": "src/dialects/pg/policy-slot.ts",
@@ -588,7 +597,7 @@
       },
       {
         "path": "src/dialects/pg/schema.ts",
-        "bytes": 27108
+        "bytes": 27139
       },
       {
         "path": "src/dialects/pg/search-slot.ts",
@@ -596,7 +605,7 @@
       },
       {
         "path": "src/dialects/pg/sequence-home.ts",
-        "bytes": 1131
+        "bytes": 1214
       },
       {
         "path": "src/dialects/pg/series-counter.ts",
@@ -608,7 +617,7 @@
       },
       {
         "path": "src/dialects/pg/sql-text.ts",
-        "bytes": 225
+        "bytes": 291
       },
       {
         "path": "src/dialects/pg/storage.ts",
@@ -656,7 +665,7 @@
       },
       {
         "path": "src/runtime/batch.ts",
-        "bytes": 6296
+        "bytes": 6363
       },
       {
         "path": "src/runtime/bucket-group.ts",
@@ -668,7 +677,7 @@
       },
       {
         "path": "src/runtime/client.ts",
-        "bytes": 16807
+        "bytes": 16919
       },
       {
         "path": "src/runtime/commit-clear.ts",
@@ -676,7 +685,7 @@
       },
       {
         "path": "src/runtime/compat-words.ts",
-        "bytes": 288
+        "bytes": 339
       },
       {
         "path": "src/runtime/computed.ts",
@@ -688,7 +697,7 @@
       },
       {
         "path": "src/runtime/connect-options.ts",
-        "bytes": 9770
+        "bytes": 9781
       },
       {
         "path": "src/runtime/connection-url.ts",
@@ -700,7 +709,7 @@
       },
       {
         "path": "src/runtime/drift-detail.ts",
-        "bytes": 2014
+        "bytes": 2470
       },
       {
         "path": "src/runtime/drift.ts",
@@ -784,7 +793,7 @@
       },
       {
         "path": "src/runtime/plan.ts",
-        "bytes": 20713
+        "bytes": 20723
       },
       {
         "path": "src/runtime/predicate.ts",
@@ -804,7 +813,7 @@
       },
       {
         "path": "src/runtime/raw.ts",
-        "bytes": 6279
+        "bytes": 6283
       },
       {
         "path": "src/runtime/read-stream.ts",
@@ -824,7 +833,7 @@
       },
       {
         "path": "src/runtime/sort.ts",
-        "bytes": 8921
+        "bytes": 8967
       },
       {
         "path": "src/runtime/sql-fragment.ts",
@@ -832,7 +841,7 @@
       },
       {
         "path": "src/runtime/sync.ts",
-        "bytes": 13459
+        "bytes": 13552
       },
       {
         "path": "src/runtime/tenancy/scope-pool.ts",
@@ -864,7 +873,7 @@
       },
       {
         "path": "src/runtime/tx.ts",
-        "bytes": 3106
+        "bytes": 3238
       },
       {
         "path": "src/runtime/version.ts",
@@ -872,11 +881,11 @@
       },
       {
         "path": "src/runtime/window.ts",
-        "bytes": 6495
+        "bytes": 6532
       },
       {
         "path": "src/runtime/write.ts",
-        "bytes": 39977
+        "bytes": 40039
       }
     ],
     "method": "bun build scripts/app-connect-bundle.ts --target=bun --minify (single file; gzip level 9; metafile inputs containing catalog-compile)"
