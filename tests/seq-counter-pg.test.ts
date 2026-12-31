@@ -9,9 +9,12 @@
  */
 
 import { expect } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
+import { okmWithin } from "./cli-output-harness.js";
 import { seedRows, withProject, type Project } from "./closed-loop.js";
 
 const gate = await loadPostgresGate();
@@ -238,6 +241,139 @@ postgresTest(
     } finally {
       await database.close();
     }
+  },
+  240_000,
+);
+
+/** The schema of the 0.12.4 state below. */
+const HELD = `import { schema, table, t } from "okmodel/pg";
+import { coalesce } from "okmodel/expr";
+import { sequence } from "okmodel/seq";
+
+export const billed = table("billed", {
+  id: t.identity(),
+  team: t.text(),
+  paid: t.boolean().nullable(),
+  number: sequence().column({ scope: ["team"], when: (c) => coalesce(c.paid, false) }),
+});
+export default schema({ tables: [billed] });
+`;
+
+/** The head 0.12.4 recorded for {@link HELD}: its snapshot holds the placeholder. */
+const HASH_0_12_4 = "abe6d587ed0fe300c0fc2546247483221dc496cbb34152d40d608d731cfae0a7";
+
+/**
+ * Rewrites what this version prints into what 0.12.4 wrote as the condition: `#`, U+E000, and
+ * an index. A snapshot escapes the character; the SQL and the live functions hold it raw.
+ */
+function as0124(text: string): string {
+  const printed = JSON.stringify('coalesce("paid", false)');
+  return text.startsWith("{")
+    ? text.replaceAll(printed, '"#\\ue0000"')
+    : text
+        .replaceAll(printed, '"#\ue0000"')
+        .replaceAll('not (coalesce(NEW."paid", false))', "not (#\ue0000)");
+}
+
+/**
+ * Runs a body on a fresh database and a project with {@link HELD}.
+ *
+ * Each command is its own `okm` process, because that is what these tests prove: the stored
+ * index is 0, and in a new process slot 0 is the condition of this same schema.
+ */
+async function held(
+  body: (
+    must: (...argv: string[]) => Promise<string>,
+    sql: ReturnType<typeof openPostgres>,
+    dir: string,
+  ) => Promise<void>,
+): Promise<void> {
+  const database = await createIsolatedDatabase();
+  const sql = openPostgres(database.url);
+  try {
+    await withProject(
+      database.url,
+      { "okmodel.config.ts": CONFIG, "schema.ts": HELD },
+      async (project) => {
+        const env = { DATABASE_URL: database.url, NO_COLOR: "1" };
+        const must = async (...argv: string[]): Promise<string> => {
+          const ran = await okmWithin(project.dir, argv, env, 60_000);
+          const out = `${ran.stderr}\n${ran.stdout}`;
+          expect(ran.code, out).toBe(0);
+          return out;
+        };
+        await body(must, sql, project.dir);
+      },
+    );
+  } finally {
+    await sql.end({ timeout: 5 });
+    await database.close();
+  }
+}
+
+const insertPaid = `insert into billed (team, paid) values ('a', true) returning number::text`;
+
+/** The state is the broken one: the recorded head is 0.12.4's, and no insert passes. */
+async function expectBroken(sql: ReturnType<typeof openPostgres>): Promise<void> {
+  const [head] = await sql.unsafe(`select catalog_hash from okm_meta where id = 'head'`);
+  expect(head?.catalog_hash).toBe(HASH_0_12_4);
+  const refused = await sql.unsafe(insertPaid).then(
+    () => undefined,
+    (error: Error) => error.message,
+  );
+  // The column it names is U+E000 then `0`. A terminal prints only the `0`.
+  expect(refused).toBe('column "\ue0000" does not exist');
+}
+
+postgresTest(
+  gate,
+  "migration files from 0.12.4 with a placeholder counter condition are repaired by generate",
+  async () => {
+    await held(async (must, sql, dir) => {
+      await must("generate", "init");
+      const migrations = join(dir, "migrations");
+      for (const file of ["0001_init.sql", "0001_init.catalog.json"]) {
+        const path = join(migrations, file);
+        const rewritten = as0124(readFileSync(path, "utf8"));
+        expect(rewritten).toContain(file.endsWith(".json") ? "#\\ue0000" : "#\ue0000");
+        writeFileSync(path, rewritten);
+      }
+      await must("migrate", "apply");
+      await expectBroken(sql);
+
+      expect(await must("generate")).not.toContain("no changes");
+      await must("migrate", "apply");
+      expect(await must("check")).toContain("ok");
+      expect(await must("migrate", "status")).toContain("current");
+      await must("migrate", "verify");
+      expect(await must("generate")).toContain("no changes");
+      expect((await sql.unsafe(insertPaid))[0]?.number).toBe("1");
+    });
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "okm push repairs a database from 0.12.4 with a placeholder counter condition, once",
+  async () => {
+    await held(async (must, sql) => {
+      await must("push");
+      const functions = await sql.unsafe(
+        `select pg_get_functiondef(oid) as body from pg_proc
+         where pronamespace = 'public'::regnamespace and proname like 'okm\\_%billed%'`,
+      );
+      expect(functions).toHaveLength(2);
+      // The body of 0.12.4 compiles: PL/pgSQL reads the condition when a row arrives.
+      for (const row of functions) await sql.unsafe(as0124(row.body as string));
+      await sql.unsafe(`update okm_meta set catalog_hash = '${HASH_0_12_4}' where id = 'head'`);
+      await sql.unsafe(`update okm_history set catalog_hash = '${HASH_0_12_4}'`);
+      await expectBroken(sql);
+
+      expect(await must("push")).toContain("applied");
+      expect(await must("push")).toContain("no changes");
+      expect((await sql.unsafe(insertPaid))[0]?.number).toBe("1");
+    });
   },
   240_000,
 );
