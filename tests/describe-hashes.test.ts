@@ -61,7 +61,7 @@ test("a held generated expression is described as printed, and the schema keeps 
   expect(described.startupHash).toBe(expected);
   // The schema's own catalog is as it was: still held. Stored JSON holds printed text.
   expect(JSON.stringify(built.catalog)).toBe(text);
-  expect(JSON.stringify(described.catalog)).not.toContain("\ue000");
+  expect(JSON.stringify(described.catalog)).not.toContain("\ue001");
   const stored = JSON.parse(JSON.stringify(described)) as typeof described;
   expect(catalogHash(buildCatalog(stored))).toBe(expected);
 });

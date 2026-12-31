@@ -377,7 +377,7 @@ test("describe() prints a counter condition written with a helper", () => {
   const built = conditional((c: { readonly b: never }) => coalesce(c.b, false));
   const text = JSON.stringify(describe(built));
   expect(text).toContain('coalesce(\\"b\\", false)');
-  expect(text).not.toContain("\ue000");
+  expect(text).not.toContain("\ue001");
 });
 
 test("a counter condition that was not printed has no catalog hash", () => {
@@ -385,6 +385,54 @@ test("a counter condition that was not printed has no catalog hash", () => {
   expect(() => catalogHash(built.catalog)).toThrow(/unprinted counter condition/);
   sealGenerated(built.catalog);
   expect(catalogHash(built.catalog)).toHaveLength(64);
+});
+
+/**
+ * What a 0.12.4 snapshot holds for a `coalesce()` condition, as JSON text: `#`, U+E000, and
+ * the slot it had in the process that ran `okm`. The hash is the head 0.12.4 recorded in
+ * `okm_meta` for this schema.
+ */
+const STORED_PLACEHOLDER = '"#\\ue0000"';
+const HASH_0_12_4 = "abe6d587ed0fe300c0fc2546247483221dc496cbb34152d40d608d731cfae0a7";
+
+test("a stored placeholder counter condition keeps its hash and is replaced by a plan", () => {
+  const declared = () =>
+    schema({
+      tables: [
+        table("billed", {
+          id: t.identity(),
+          team: t.text(),
+          paid: t.boolean().nullable(),
+          number: sequence().column({
+            scope: ["team"],
+            when: ((c: { readonly paid: never }) => coalesce(c.paid, false)) as never,
+          }),
+        }),
+      ],
+    }).catalog;
+  // This process holds conditions of its own, so a stored index can name one of its slots.
+  const printed = declared();
+  sealGenerated(printed);
+  const stored = parseCatalog(
+    serializeCatalog(printed).replace(
+      JSON.stringify('coalesce("paid", false)'),
+      STORED_PLACEHOLDER,
+    ),
+  );
+  expect(serializeCatalog(stored)).toContain(STORED_PLACEHOLDER);
+  expect(startupHash(stored)).toBe(HASH_0_12_4);
+  expect(catalogHash(stored)).toHaveLength(64);
+
+  const plan = planMigration({ before: stored, after: declared(), name: "repair" });
+  expect(plan.steps.map((step) => step.kind)).toEqual([
+    "replace-function",
+    "drop-trigger",
+    "replace-function",
+    "create-trigger",
+  ]);
+  const text = plan.steps.map((step) => step.sql).join("\n");
+  expect(text).toContain('if not (coalesce(NEW."paid", false)) then');
+  expect(text).not.toContain("#");
 });
 
 test("ALTER SEQUENCE, a trigger, and a unique index on an existing table do not block readers", () => {
