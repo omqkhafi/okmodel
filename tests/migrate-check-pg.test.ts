@@ -758,8 +758,11 @@ postgresTest(
       await capture(["migrate", "apply"], cwd);
 
       expect(await capture(["check"], cwd)).toBe("ok\n");
-      const history = await rejected(["migrate", "verify"], cwd);
-      expect(history.code).toBe("OKM1549");
+      // Both spellings print the same, so there is nothing to generate and verify agrees.
+      expect(await capture(["generate", "again"], cwd)).toContain("no changes");
+      expect(await capture(["migrate", "verify"], cwd)).toBe(
+        `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
+      );
     });
   },
   90_000,
