@@ -27,7 +27,7 @@ export default defineConfig({
 });
 ```
 
-`env` is the name of the variable that holds that role's URL. With `env`, `okm roles apply` creates a login role when the name is missing. Without `env`, it creates a `NOLOGIN` group. An existing role keeps the database's login flag and its password.
+`env` is the name of the variable that holds that role's URL. With `env`, `okm roles apply` creates a login role when the name is missing. Without `env`, it creates a `NOLOGIN` group. A role that exists with `env` and is `NOLOGIN` gets `LOGIN`, and `okm roles apply` prints a `login` line. Without `env`, an existing role keeps the database's login flag. `apply` never changes the password of an existing role: for a role with no password, run `okm roles set-password`.
 
 | Field | Type | Default | Effect |
 | --- | --- | --- | --- |
@@ -412,11 +412,11 @@ A non-owner refresh of a materialized view is `MAINTAIN` when `minPostgres` is 1
 
 ### Membership [feature="roles.membership"]
 
-`memberOf` makes a role a member of another role, so it holds that role's privileges. A role is named one way: by its `roles` key, or by the name of a `pg_` role such as `pg_read_all_data`. `okm roles apply` resolves the key to the SQL name, so `memberOf: ["app"]` grants the `okm_app` role. A declared role's SQL name in `memberOf` is OKM1910, and the fix names the key to write. It also says how to stop inheritance: `inherit: false` on PostgreSQL 16 and later, `alter role <login> noinherit` on 15. `okm check` gives the one for the target's major, and gives both with no server to ask. Every other command gives both. `{ role, inherit, set, admin }` sets the `INHERIT`, `SET`, and `ADMIN` options of the membership, and those options need PostgreSQL 16: `okm roles apply` refuses them on an older server with OKM1914 and changes nothing. For `inherit: false` the fix names `alter role <login> noinherit`. `roles apply` does not run it, because on PostgreSQL 15 that attribute covers every membership of the login, not the one the config names. A name that is neither a `roles` key nor a `pg_` role is OKM1910, before any grant.
+`memberOf` makes a role a member of another role, so it holds that role's privileges. A role is named one way: by its `roles` key, or by the name of a `pg_` role such as `pg_read_all_data`. `okm roles apply` resolves the key to the SQL name, so `memberOf: ["app"]` grants the `okm_app` role. A declared role's SQL name in `memberOf` is OKM1910, and the fix names the key to write. It also says how to stop inheritance, with `inherit: false`. `{ role, inherit, set, admin }` sets the `INHERIT`, `SET`, and `ADMIN` options of the membership. Those options need PostgreSQL 16, except `inherit: false` on every membership of a role (see [PostgreSQL 15](#postgresql-15)). A name that is neither a `roles` key nor a `pg_` role is OKM1910, before any grant.
 
-`okm roles apply` also keeps an existing membership in line with the config. When the live `inherit`, `set`, or `admin` option differs from one the config names, it grants the membership again with the config's options, and prints a `membership` line. An option the config leaves out is not touched. `okm roles status` lists the `inherit` and `set` options of each membership on PostgreSQL 16 and later.
+`okm roles apply` also keeps an existing membership in line with the config. When the live `inherit`, `set`, or `admin` option differs from one the config names, it grants the membership again with the config's options, and prints a `membership` line. An option the config leaves out is not touched. `okm roles status` lists the `inherit` and `set` options of each membership. On PostgreSQL 15, `inherit` is the role's `INHERIT` attribute and `set` is `true`.
 
-Membership is a floor. A role that is a member of `app` with `INHERIT` holds everything `app` holds on a table, so `grants: { app: "write", console: [] }` does not stop `console` from deleting: an empty or shorter list removes nothing. `okm check` reports it as OKM2133 (`inherited-privilege`) for a table that names the member, through a chain of memberships, and for `pg_read_all_data` and `pg_write_all_data`. On PostgreSQL 16 and later, declare the membership with `inherit: false`, which makes `console` hold only what its own list grants, or drop the key. On PostgreSQL 15, drop the key or the membership, or name the role plainly in `memberOf`, run `okm roles apply`, and run `alter role <login> noinherit` with the login's SQL name yourself. That stops the login inheriting from all its roles. When `okm check` reaches the target, it reads that attribute and drops the finding. With `--lint-only`, or with OKM2133 at level `error`, it reads no server and still reports it. `okm check` gives the fix for the target's major, and both when it has no server to ask.
+Membership is a floor. A role that is a member of `app` with `INHERIT` holds everything `app` holds on a table, so `grants: { app: "write", console: [] }` does not stop `console` from deleting: an empty or shorter list removes nothing. `okm check` reports it as OKM2133 (`inherited-privilege`) for a table that names the member, through a chain of memberships, and for `pg_read_all_data` and `pg_write_all_data`. Declare the membership with `inherit: false`, which makes `console` hold only what its own list grants, or drop the key. When `okm check` reaches a PostgreSQL 15 target, it also reads the role's `NOINHERIT` attribute and drops the finding. With `--lint-only`, or with OKM2133 at level `error`, it reads no server and goes by the config.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
@@ -436,9 +436,21 @@ export default defineConfig({
 });
 ```
 
+#### PostgreSQL 15
+
+A membership has no `INHERIT` option before PostgreSQL 16. The role has `NOINHERIT`, which covers all its memberships. When every membership of a role is `inherit: false`, with `set` and `admin` absent or at their defaults (`set: true`, `admin: false`), the two mean the same, and `okm roles apply` takes the config: it sets the role `NOINHERIT` and grants the memberships with no option. A role it creates is `NOINHERIT` from the start. A role that exists and inherits is altered before the first grant, and `apply` prints a `noinherit` line.
+
+`okm roles apply` refuses with OKM1914, before any change, when:
+
+- a role has options and one membership inherits while another does not, or names `set: false`, `admin: true`, or `inherit: true`;
+- the role is a member of a role that `memberOf` does not declare: declare it with `inherit: false`, or revoke it;
+- the role owns the current database, which makes it a member of `pg_database_owner` with no grant: `NOINHERIT` would take away its `CREATE` on `public`.
+
+Removing `inherit: false` from the config does not set the role back to `INHERIT`. Run `alter role <login> inherit` yourself.
+
 ## Verify logins [feature="grants.verify"]
 
-`okm roles status` opens one login for each role whose `env` variable is set and classifies the result. A wrong password is SQLSTATE `28P01` and is reported as `wrong`. A pooler username cannot be checked through the pooler. Any other failure is `unknown`, with the SQLSTATE as the detail. A role whose variable is not set is `skipped`. The report carries attributes and memberships, flags a managed role that is a superuser, can create roles, owns a table, or bypasses row security without a `bypassRls` reason, and never prints a URL or a password.
+`okm roles status` opens one login for each role whose `env` variable is set and classifies the result. A wrong password is SQLSTATE `28P01` and is reported as `wrong`. A pooler username cannot be checked through the pooler. Any other failure is `unknown`, with the SQLSTATE as the detail. A role whose variable is not set is `skipped`. A role with `env` that is `NOLOGIN` prints `NOLOGIN` (`nologin` in JSON) instead, and no login is tried. The report carries attributes and memberships, flags a managed role that is a superuser, can create roles, owns a table, or bypasses row security without a `bypassRls` reason, and never prints a URL or a password.
 
 ```sh title="verify-logins.sh"
 okm roles status
