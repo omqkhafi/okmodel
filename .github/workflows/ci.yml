@@ -36,8 +36,13 @@ name: CI
 # instead of cancelling it. Every edit, of the title or the body, runs
 # `lint / pull request`, and the gate takes the result of that lint and of every
 # other job of the last full run of the commit (scripts/ci-gate-mirror.ts). A
-# label other than `ci: full` is handled the same way, in its own concurrency
-# group so it never replaces a waiting run of tests.
+# label other than `ci: full` is handled the same way, but each such run has a
+# concurrency group of its own, named with its run id. It cancels no run and no
+# run cancels it, so each one records a `gate / check`. In a shared group, labels
+# added at once cancelled all but one waiting run, and a cancelled newest run
+# left the required check `expected` (#1041). A label run waits for a full run
+# that is still going, and never for another label run. `ci: full` and pushes
+# share `ci-<number>`, where a new one cancels the old.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited, labeled]
@@ -45,7 +50,7 @@ on:
 concurrency:
   group: >-
     ci-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' &&
-    github.event.label.name != 'ci: full' && '-label' || '' }}
+    github.event.label.name != 'ci: full' && format('-label-{0}', github.run_id) || '' }}
   # An edit waits for the run of this commit, then reads its jobs.
   cancel-in-progress: >-
     ${{ github.event.action != 'edited' && (github.event.action != 'labeled' || github.event.label.name == 'ci: full') }}

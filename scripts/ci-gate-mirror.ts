@@ -56,6 +56,10 @@ export function fullRun(jobs: readonly RunJob[]): boolean {
   );
 }
 
+/** Whether the jobs say the run is an edit's or a label's: it skipped `static`. */
+const mirrorRun = (jobs: readonly RunJob[]): boolean =>
+  jobs.some((job) => job.name === "static" && job.conclusion === "skipped");
+
 /**
  * The jobs of a full run that a title edit does not turn green.
  *
@@ -80,8 +84,11 @@ export type FullRun = { readonly runId: number; readonly jobs: readonly RunJob[]
  * The last full run of the commit.
  *
  * Newest first. A full run that is still going is `pending`. A queued edit run has no job that
- * ran, so it is passed over: it waits for this run, and waiting for it would hang both. A
- * cancelled full run is not passed over, so its cancelled jobs fail the gate.
+ * ran, so it is passed over: it waits for this run, and waiting for it would hang both. With no
+ * full run, an unfinished run with no job yet may be the one, so the answer is `pending`. A run
+ * that skipped `static` is never that one: two label runs run side by side, and counting each
+ * other would hang both. A cancelled full run is not passed over, so its cancelled jobs fail
+ * the gate.
  *
  * @param runs - Runs for this commit, newest first
  * @param currentRunId - This workflow run
@@ -99,7 +106,7 @@ export function selectFullRun(
     const unfinished = UNFINISHED.has(run.status ?? "");
     const jobs = jobsOf(run.id);
     if (!fullRun(jobs)) {
-      queued ||= unfinished;
+      queued ||= unfinished && !mirrorRun(jobs);
       continue;
     }
     return unfinished ? "pending" : { runId: run.id, jobs };
