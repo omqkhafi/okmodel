@@ -643,6 +643,22 @@ export const WARNING_RULES: readonly WarningRule[] = [
     escapeHatches: [hatch("OKM2136")],
   },
   {
+    code: "OKM2137",
+    rule: "generated-shows-hidden",
+    title: "Generated column shows a hidden one",
+    summary:
+      "A generated column reads a .hidden() or .sensitive() column and does not carry the mark, so it holds the same words in an ordinary column: reads return it, and logs and errors do not redact it.",
+    fix: "Put the same mark, .hidden() or .sensitive(), on the generated column. Ignore the finding with a reason when the part is meant to show, such as the last four digits of a card.",
+    defaultLevel: "warn",
+    severity: "medium",
+    phase: "check",
+    evidence: "static",
+    safeAlternatives: [
+      alt("OKM2137", "Mark the generated column .hidden() or .sensitive(), as its source is."),
+    ],
+    escapeHatches: [hatch("OKM2137")],
+  },
+  {
     code: "OKM2213",
     rule: "scratch-unverified",
     title: "Expression not checked here",

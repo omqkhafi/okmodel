@@ -2834,6 +2834,28 @@
     ]
   },
   {
+    "code": "OKM2137",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A generated column reads a .hidden() or .sensitive() column and does not carry the mark, so it holds the same words in an ordinary column: reads return it, and logs and errors do not redact it.",
+    "fix": "Put the same mark, .hidden() or .sensitive(), on the generated column. Ignore the finding with a reason when the part is meant to show, such as the last four digits of a card.",
+    "retryable": false,
+    "safeAlternatives": [
+      {
+        "text": "Mark the generated column .hidden() or .sensitive(), as its source is.",
+        "docs": "docs/errors/OKM2137.md#page"
+      }
+    ],
+    "docs": "docs/errors/OKM2137.md",
+    "escapeHatches": [
+      {
+        "name": "ignore",
+        "requiresHumanReason": true,
+        "docs": "docs/errors/OKM2137.md#escape"
+      }
+    ]
+  },
+  {
     "code": "OKM2213",
     "kind": "invalid",
     "category": "input",

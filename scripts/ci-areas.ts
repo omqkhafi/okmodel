@@ -226,6 +226,7 @@ export const AREAS: readonly Area[] = [
       "p88-*",
       "p86-*",
       "schema-rules",
+      "generated-shows-hidden",
       "comment-live-plan-pg",
       "fixtures-schema",
     ],

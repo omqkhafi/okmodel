@@ -336,6 +336,8 @@ create table "public"."notes" (
 
 `.generated((columns) => expression)` makes Postgres compute the column from other columns of the same row and store it, so a search vector or a total cannot go stale the way a value kept in application code does. Insert and update omit the column, which keeps input from setting it, and a read returns the value. Postgres rewrites the stored value whenever a source column changes. The callback receives one handle per column, and `${c.title}` prints the SQL column name.
 
+A generated column does not take its source's `.hidden()` or `.sensitive()` mark. Put the mark on it too, or [`okm check` warns](/docs/schema/visibility#generated-copies-of-a-hidden-or-sensitive-column) that it shows what the source keeps back.
+
 ```ts title="generated.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, sql, table, t } from "okmodel/pg";

@@ -4175,6 +4175,37 @@ reported(
 );
 
 reported(
+  "OKM2137",
+  () =>
+    adviceCodes(
+      schema({
+        tables: [
+          table("cards", {
+            id: t.integer().primaryKey(),
+            number: t.text().hidden(),
+            copy: t.text().generated((c) => sqlText`upper(${c.number!})`),
+          }),
+        ],
+      }),
+    ),
+  () =>
+    adviceCodes(
+      schema({
+        tables: [
+          table("cards", {
+            id: t.integer().primaryKey(),
+            number: t.text().hidden(),
+            copy: t
+              .text()
+              .hidden()
+              .generated((c) => sqlText`upper(${c.number!})`),
+          }),
+        ],
+      }),
+    ),
+);
+
+reported(
   "OKM2115",
   () =>
     adviceCodes(

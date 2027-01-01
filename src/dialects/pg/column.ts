@@ -891,6 +891,9 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
    * `hidden({ filterable: true })`: off the default row, named by `select`,
    * and still a `where` and `orderBy` key.
    *
+   * No other mark carries over. A copy of a `.hidden()` or `.sensitive()` column needs the mark
+   * too, or `okm check` warns (OKM2137).
+   *
    * @param build - Expression for this column
    * @param options - `stored: false` emits `VIRTUAL`
    * @returns The same column, generated

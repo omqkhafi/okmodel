@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `okm check` has a new `generated-shows-hidden` rule, OKM2137, a warning for a generated column that reads a `.hidden()` or `.sensitive()` column and does not carry the mark.
+
 Changed in 0.12: `okm check` has a new `tenant-key-not-indexed` rule, OKM2132, a hint for a tenant table with no index that starts with the tenant key.
 
 Changed in 0.12: `okm check` has a new `policy-reporting-role` rule, OKM2135, a warning for a `SELECT` policy that applies to `app` and not to `roles.reporting`.
@@ -90,6 +92,7 @@ These rules read the schema, the catalog, and the project source. They need no d
 | [OKM2134](/docs/reference/errors#okm2134) | `search-not-granted` | A generated `tsvector` is kept from the reporting role, so `search` on the [read-only client](/docs/operate/read-only-client#search) is refused. The finding names the column that closes it: one that is `.hidden()` or `.sensitive()`, one the table's `grants` leave out, or columns that cannot be known. |
 | [OKM2135](/docs/reference/errors#okm2135) | `policy-reporting-role` | A `SELECT` policy applies to `app` and not to `roles.reporting`, so the [read-only client](/docs/operate/read-only-client) does not read the rows the application client reads. It reads more under a restrictive policy and fewer under a permissive one. |
 | [OKM2136](/docs/reference/errors#okm2136) | `policy-reporting-read` | A policy that applies to `roles.reporting` reads a table or column that role has no `select` on, so reading the table with the [read-only client](/docs/operate/read-only-client) fails with `permission denied`. The warning names the grant to add. A read inside a `security definer` function, or through a view that is not an invoker view, runs as the owner and is not reported, and so is a policy whose `to` names other roles. The rule reads the schema: what it links, and the SQL text for columns and unquoted names. |
+| [OKM2137](/docs/reference/errors#okm2137) | `generated-shows-hidden` | A stored or virtual generated column reads a [`.hidden()`](/docs/schema/visibility#generated-copies-of-a-hidden-or-sensitive-column) column and is not `.hidden()`, or reads a `.sensitive()` column and is neither `.sensitive()` nor `.hidden()`. The finding names both columns. Put the same mark on the generated column, or ignore the finding with a reason when the part is meant to show. A column written as text in `sql` is not seen. |
 
 `okm check` prints one line per finding and one `warnings[]` entry with `place` set to the target (`orders.user_id`). It exits 0. A rule at level `error` makes it exit non-zero with that rule's code and every error finding in the message. `off` drops the rule.
 
