@@ -174,6 +174,7 @@ const PACKAGE_NAME = /["'](?:node_modules\/)?okmodel["']/;
 
 /** Postgres files that link the repository and pass without `dist/`, each with why. */
 const LINK_WITHOUT_DIST: Readonly<Record<string, string>> = {
+  "tests/pull-calls-pg.test.ts": "rewrites the pulled imports to source before it loads them",
   "tests/pull-casing-pg.test.ts": "reads the pulled schema as text and never loads it",
   "tests/pull-identity-pg.test.ts": "rewrites the pulled imports to source before it loads them",
   "tests/pull-out-identity-pg.test.ts":
