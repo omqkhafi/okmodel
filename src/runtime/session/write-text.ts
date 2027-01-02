@@ -15,7 +15,15 @@ import { readText, WRITE_COMMANDS } from "./operator-sql.js";
 export type WriteCommand = "insert" | "update" | "delete" | "merge";
 
 /** Why {@link refuseWrite} refused. */
-type Refusal = "command" | "statements" | "with" | "text" | "function" | "context" | "server";
+type Refusal =
+  | "command"
+  | "statements"
+  | "with"
+  | "text"
+  | "function"
+  | "context"
+  | "server"
+  | "expect";
 
 /** Functions that set a setting, or run a text they are given. */
 const REFUSED_CALLS = new Set([
@@ -35,17 +43,25 @@ const REFUSED_PREFIX = /^(?:dblink|crosstab)/;
 const READS = new Set(["select", "values", "table"]);
 
 /**
- * OKM1714. Nothing was changed: the text was not sent, or its unit was rolled back.
+ * OKM1714. Nothing was kept: the text was not sent, or its unit was rolled back.
  *
  * @param reason - Which rule refused, which `fields().reason` also holds
  * @param what - What was found, one sentence
  * @param fix - What to do instead
+ * @param found - What `fields()` holds beside the reason
+ * @param kept - The sentence that ends the summary
  */
-export function refuseWrite(reason: Refusal, what: string, fix: string): never {
-  throw new OkmError("OKM1714", `writeSql() refused the statement: ${what} Nothing was changed.`, {
+export function refuseWrite(
+  reason: Refusal,
+  what: string,
+  fix: string,
+  found: Readonly<Record<string, string>> = {},
+  kept = "Nothing was changed.",
+): never {
+  throw new OkmError("OKM1714", `writeSql() refused the statement: ${what} ${kept}`, {
     kind: "forbidden",
     fieldReason: reason,
-    fields: { reason },
+    fields: { reason, ...found },
     fix: { summary: fix },
   });
 }

@@ -6,7 +6,7 @@
 
 ---
 
-An admin console runs SQL an operator types. `readSql()` reads, on a read-only client. A write had no path that keeps the session: plain SQL on the application login has no tenant, so it changes 0 rows with no error, and `raw(trusted(...))` on a tenant table is OKM1702. `writeSql(text, { reason, preview, limit })` is that path. No third method takes either: a read cannot change a row by mistake, and a write is asked for by name.
+An admin console runs SQL an operator types. `readSql()` reads, on a read-only client. A write had no path that keeps the session: plain SQL on the application login has no tenant, so it changes 0 rows with no error, and `raw(trusted(...))` on a tenant table is OKM1702. `writeSql(text, { reason, preview, limit, expect })` is that path. No third method takes either: a read cannot change a row by mistake, and a write is asked for by name.
 
 - `connect({ writeSql: true })` is the opt-in, and a read-only client refuses it. The call is a lazy chunk.
 - The reason goes where the reason of `trusted()` goes, so `hatches.trusted`, a guard, a safety rule, and the write observer treat both the same.
@@ -17,7 +17,8 @@ An admin console runs SQL an operator types. `readSql()` reads, on a read-only c
 - `MERGE` needs its `RETURNING` in a CTE, so PostgreSQL 17. An older server is refused with a clear text.
 - The text cannot change who it runs as. Inside one statement, `set_config` in a materialized CTE writes the rows of another tenant, and `query_to_xml` can drop the role. So a call of `set_config`, in any spelling, and of a function that runs a text is refused before SQL. Before the end, `current_user`, `session_user`, and every setting the prelude set are compared with what it sent, and a difference rolls back. The second rule also catches a function of the application that leaves a session value changed.
 - Every refusal of the text is OKM1714 and says that nothing was changed. A database error keeps its SQLSTATE.
+- The data can change between a preview and the commit, and `affected` is known only after it. `expect` is the count the caller saw. It is compared in the unit, after the check of the session and before `commit`, with the full count, and another count rolls back: OKM1714 with reason `expect`, and both counts in `fields()`, as strings like every field. It is not taken with `preview: true`, which is what gives the count. The name is that of `.expect(n)` on a table write, which outside `tx()` throws after the commit; this one rolls back. An equal count does not prove that the rows are the same, since one may leave and another join.
 
 This is a guard against a mistake and an easy way around, for a trusted operator. It is not a sandbox: a function the application installed can do what its author wrote. Under a signed session the context of another tenant cannot be forged at all.
 
-Rejected: parsing the statement in the client, which would copy PostgreSQL's grammar; `dryRun` through `EXPLAIN`, which runs no trigger and no constraint; a `writeSql` that takes a read too, which makes a mistake one keystroke away.
+Rejected: parsing the statement in the client, which would copy PostgreSQL's grammar; `dryRun` through `EXPLAIN`, which runs no trigger and no constraint; a `writeSql` that takes a read too, which makes a mistake one keystroke away; `expect` as a check of the same rows, because only PostgreSQL 18 returns the old row version, and ids or timestamps a statement generates differ between two runs; a transaction held open while the operator reads the preview, which keeps the rows locked.

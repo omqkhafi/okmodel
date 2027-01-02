@@ -796,8 +796,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1714",
     title: "Typed-in write refused",
     summary:
-      "writeSql() refused a statement, and nothing was changed. The reason field says which rule: command (it is not an INSERT, UPDATE, DELETE, or MERGE), statements (more than one), with (a WITH that writes), text (an open quote or parenthesis, a parameter, or a Unicode-escaped name), function (it calls set_config, or a function that runs a text it is given, such as query_to_xml or dblink), server (MERGE before PostgreSQL 17), or context (the role, the login, or a setting of the session was not what the session had set when the statement ended, so it was rolled back).",
-    fix: "Pass one INSERT, UPDATE, DELETE, or MERGE, with the values in the text. A WITH in front may only read. For reason context, find the function or trigger that changes the setting and have it put the value back.",
+      "writeSql() refused a statement, and nothing was kept. The reason field says which rule: command (it is not an INSERT, UPDATE, DELETE, or MERGE), statements (more than one), with (a WITH that writes), text (an open quote or parenthesis, a parameter, or a Unicode-escaped name), function (it calls set_config, or a function that runs a text it is given, such as query_to_xml or dblink), server (MERGE before PostgreSQL 17), expect (the write changed another count than the option expect, and was rolled back; the fields expected and affected hold both), or context (the role, the login, or a setting of the session was not what the session had set when the statement ended, so it was rolled back).",
+    fix: "Pass one INSERT, UPDATE, DELETE, or MERGE, with the values in the text. A WITH in front may only read. For reason context, find the function or trigger that changes the setting and have it put the value back. For reason expect, preview the write again and pass the new count.",
   },
   {
     code: "OKM1924",

@@ -143,6 +143,16 @@ test("PGlite runs a write, a preview, and the check of the context", async () =>
     expect(await acme.writeSql(write, why)).toMatchObject({ ...row, committed: true });
     expect(await titles()).toEqual([["z"], ["two"]]);
 
+    const other = "update docs set title = 'y'";
+    const counted = await refusal(() => acme.writeSql(other, { ...why, expect: 2 }));
+    expect([counted.code, counted.fields()]).toEqual([
+      "OKM1714",
+      { reason: "expect", expected: "2", affected: "1" },
+    ]);
+    expect(counted.summary).toContain("it changed 1 row, and expect was 2.");
+    expect(await titles()).toEqual([["z"], ["two"]]);
+    expect(await acme.writeSql(write, { ...why, expect: 1 })).toMatchObject({ committed: true });
+
     const left = await refusal(() => acme.writeSql("update docs set title = leaves_user()", why));
     expect([left.code, left.fields()]).toEqual(["OKM1714", { reason: "context" }]);
     expect(left.summary).toContain("app.user_id");

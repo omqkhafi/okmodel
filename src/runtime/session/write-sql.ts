@@ -8,7 +8,7 @@
  *
  * The unit is `begin`, the prelude of every scoped unit, the statement, the deferred constraints,
  * and a check that the text left the role and the settings as the prelude sent them. Then it commits,
- * or rolls back for a preview.
+ * or rolls back for a preview, and for a count that is not the one `expect` names.
  * See decision:writesql-runs-one-typed-in-write-as-the-session.
  *
  * This module is a lazy chunk. A client that never calls `writeSql` does not load it.
@@ -33,7 +33,7 @@ import type { WriteSqlResult } from "../types.js";
 import { readLimit, readOptions, sendUnit, vetUnscoped } from "./operator-sql.js";
 import { readWrite, refuseWrite } from "./write-text.js";
 
-const OPTIONS_FIX = 'Pass { reason: "why this write runs", preview, limit }.';
+const OPTIONS_FIX = 'Pass { reason: "why this write runs", preview, limit, expect }.';
 
 /** The first server whose `MERGE` has a `RETURNING`, and that takes one in a CTE. */
 const MERGE_RETURNING = 170_000;
@@ -43,10 +43,11 @@ const MERGE_RETURNING = 170_000;
  *
  * @param held - The client's session
  * @param text - One `INSERT`, `UPDATE`, `DELETE`, or `MERGE`
- * @param options - `{ reason, preview, limit }`. `reason` is required
+ * @param options - `{ reason, preview, limit, expect }`. `reason` is required
  * @param required - Throws OKM1709 when the client skipped a required `with()`
  * @returns The command, the row count, and the returned rows as wire text
- * @throws OKM1714 for a text that is not one write, or that could change or did change the context
+ * @throws OKM1714 for a text that is not one write, that could change or did change the context, or
+ *   that changed another count than `expect`
  */
 export async function writeSql(
   held: object,
@@ -66,7 +67,7 @@ export async function writeSql(
       fix: { summary: "Call writeSql() on the client, outside the callback." },
     });
   }
-  const { reason, preview, limit } = readCall(options);
+  const { reason, preview, limit, expect } = readCall(options);
   vetRaw(session, reason, "writeSql()");
   const tenant = vetTenancy(session);
   const write = readWrite(text);
@@ -88,6 +89,7 @@ export async function writeSql(
       if (write.command === "merge") await vetMerge(conn);
       const settings = unitSettings(tenant, session.settings, session.role, session.signer);
       const result = await runUnit(conn, wrapped(write, limit), settings, run);
+      if (expect !== undefined && result.reported !== expect) refuseCount(expect, result.reported!);
       if (!preview) {
         committing = true;
         await commitAndClear(conn);
@@ -147,25 +149,52 @@ export async function writeSql(
   }
 }
 
-/** The three options, checked. The reason is trimmed, as `trusted()` trims it. */
+/** The options, checked. The reason is trimmed, as `trusted()` trims it. */
 function readCall(options: unknown): {
   readonly reason: string;
   readonly preview: boolean;
   readonly limit: number;
+  readonly expect: number | undefined;
 } {
-  readOptions("writeSql()", options, ["reason", "preview", "limit"], OPTIONS_FIX);
-  const { reason, preview } = options as { readonly reason?: unknown; readonly preview?: unknown };
+  readOptions("writeSql()", options, ["reason", "preview", "limit", "expect"], OPTIONS_FIX);
+  const { reason, preview, expect } = options as {
+    readonly reason?: unknown;
+    readonly preview?: unknown;
+    readonly expect?: unknown;
+  };
   if (typeof reason !== "string" || reason.trim() === "") {
     refuseValue("writeSql()", "the option `reason`", reason, OPTIONS_FIX);
   }
   if (preview !== undefined && typeof preview !== "boolean") {
     refuseValue("writeSql()", "the option `preview`", preview, "Pass true or false.");
   }
+  if (expect !== undefined) {
+    if (!Number.isSafeInteger(expect) || (expect as number) < 0) {
+      refuseValue("writeSql()", "the option `expect`", expect, "Pass a whole number from 0 up.");
+    }
+    if (preview === true) {
+      throw new OkmError("OKM1120", "writeSql() takes expect or preview: true, not both.", {
+        fix: { summary: "Preview first, then pass its affected as expect without preview." },
+      });
+    }
+  }
   return {
     reason: reason.trim(),
     preview: preview === true,
     limit: readLimit("writeSql()", options),
+    expect: expect as number | undefined,
   };
+}
+
+/** Refuses a write that changed another count than the caller saw. The caller rolls back. */
+function refuseCount(expected: number, affected: number): never {
+  refuseWrite(
+    "expect",
+    `it changed ${String(affected)} ${affected === 1 ? "row" : "rows"}, and expect was ${String(expected)}.`,
+    "Run it with preview: true again, look at the new count, and pass that as expect.",
+    { expected: String(expected), affected: String(affected) },
+    "Nothing was kept.",
+  );
 }
 
 /**
