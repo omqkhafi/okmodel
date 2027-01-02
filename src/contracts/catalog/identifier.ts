@@ -81,13 +81,14 @@ export function assertIdentifier(
 }
 
 /**
- * Rejects a column name that fails the identifier rules, except the reserved word.
+ * Rejects a name that fails the identifier rules, except the reserved word.
  *
- * Every statement quotes a column, and an expression prints it with
- * {@link printedIdentifier}, so `select`, `order`, `user`, and `table` are
- * columns. Empty, NUL, control characters, and byte length are still OKM1122.
+ * For a column, and for a function, a procedure, and their arguments. Every statement quotes
+ * these, and an expression prints a column with {@link printedIdentifier}, so `select`, `order`,
+ * `user`, and `table` are names. Empty, NUL, control characters, and byte length are still
+ * OKM1122.
  *
- * @param name - Candidate column name
+ * @param name - Candidate name
  * @param role - What the name refers to, used in the error
  * @param limit - Dialect byte limit. Defaults to the Postgres limit
  */

@@ -205,9 +205,11 @@ drift not compared: run okm check to compare the database with the schema
 | --- | --- | --- |
 | Empty | Installs the head snapshot and the [reference rows](/docs/schema/required-rows). The history id is `provisioned@` plus the migration id. | The same install. |
 | History present | Replays the pending files, then inserts reference rows that are missing. | OKM1851. `Target <name> already has migration history and cannot be provisioned.` |
-| Objects present, no history | OKM1851. `Target <name> is not empty (<object>) and has no migration history.` | OKM1851. The same message. |
+| Objects present, no history | OKM1851. `Target <name> is not empty (<object>) and has no migration history.` The fix names [`okm pull`, `okm generate`, and `okm migrate baseline`](/docs/migrations/adopt-existing-database), which keep the data. | OKM1851. The same message. The fix asks for an empty schema or database. |
 | A provision that stopped part-way | OKM1851. `Target <name> is not empty (<object>): a previous provision stopped part-way; drop the schema or database and run again` | OKM1851. The same message. |
 
 <Callout type="error" title="OKM1851">
 `Target <name> is not empty (<object>) and has no migration history.` `Target <name> already has migration history and cannot be provisioned.` `Target <name> is not empty (<object>): a previous provision stopped part-way; drop the schema or database and run again`
 </Callout>
+
+A database with tables and no history is usually one you want to keep. Run [`okm pull`](/docs/reference/cli/introspect#pull), `okm generate`, then [`okm migrate baseline`](/docs/reference/cli/migrate#migrate-baseline), as [Existing database](/docs/migrations/adopt-existing-database) shows. Point the target at an empty schema or database only when you start from nothing.

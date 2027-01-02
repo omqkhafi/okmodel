@@ -9,6 +9,7 @@
  * when `pg_depend` recorded no column edge.
  */
 
+import { isReservedIdentifier } from "../../contracts/catalog/identifier.js";
 import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
 import { routineSchema } from "../../dialects/pg/ddl.js";
 import { viewColumnField } from "../../dialects/pg/view/compile.js";
@@ -568,6 +569,9 @@ function matchNames(
     }
     for (const [fnName, list] of functions) {
       if (fnName.toLowerCase() !== folded) continue;
+      // A bare reserved word is syntax. It calls the function only after a schema.
+      if (isReservedIdentifier(fnName) && !new RegExp(`\\.\\s*${folded}\\b`, "i").test(body))
+        continue;
       for (const fn of list) functionHits.set(identityKey(fn.identity), fn.identity);
     }
   }

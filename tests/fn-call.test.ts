@@ -89,3 +89,17 @@ test("the wrong number of arguments is OKM1120", () => {
     expect((error as OkmError).code).toBe("OKM1120");
   }
 });
+
+// A reserved word is a function name, as it is a column name: the call quotes it.
+test("a function and its argument may be named with a reserved word", async () => {
+  const user = fn("user", {
+    arguments: [{ name: "from", type: t.text() }],
+    returns: t.text(),
+    language: "sql",
+    body: sql`select lower("user"."from")`,
+  });
+  const db = connect(pool, { schema: schema({ tables: [notes], functions: [user] }) });
+  await db.connected;
+  const where = await planned(db.notes.find({ where: { title: user(ident("title")) }, limit: 1 }));
+  expect(where.text).toContain('("public"."user"(t."title"))');
+});

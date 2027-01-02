@@ -7,6 +7,7 @@
 
 import { catalogError } from "../error.js";
 import {
+  assertColumnIdentifier,
   assertIdentifier,
   assertStoredText,
   fitIdentifier,
@@ -208,7 +209,7 @@ export function policyObject(input: PolicyInput): PolicyObject {
   assertProvenance(input.provenance);
   const calls = input.calls ?? [];
   for (const call of calls) {
-    assertIdentifier(call.name, "policy function");
+    assertColumnIdentifier(call.name, "policy function");
     assertNamespace(call.namespace);
   }
   const parent: ObjectIdentity = {

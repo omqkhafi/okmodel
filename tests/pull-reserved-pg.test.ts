@@ -1,7 +1,8 @@
 /**
- * A reserved word is a column name, and it is not a constraint or index name.
+ * A reserved word is a column, function, or argument name, and it is not a constraint or index name.
  *
- * Every statement quotes a column, so `okm pull` writes `order` and `Order`.
+ * Every statement quotes a column and a function, so `okm pull` writes `order`, `Order`, and
+ * `"user"()`.
  * A constraint or an index whose own name is a reserved word is still listed
  * under "not pulled yet". With `.okm/pull.json` present, check and push
  * compare that name and do not run the reserved-word check.
@@ -176,6 +177,120 @@ postgresTest(
   90_000,
 );
 
+postgresTest(
+  gate,
+  "functions and a procedure named with reserved words are pulled, and nothing after drops them",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const cwd = mkdtempSync(join(tmpdir(), "okm-pull-reserved-fn-"));
+    try {
+      writeConfig(cwd, database.url);
+      linkOkmodel(cwd);
+      await seed(
+        database.url,
+        `create schema other;
+         create function public."user"() returns text language sql stable
+           as $$ select 'u'::text $$;
+         create function public."select"("from" int) returns int language sql immutable
+           as $$ select "select"."from" + 1 $$;
+         create procedure public."order"("limit" int) language plpgsql as $$ begin null; end $$;
+         create function public."table"() returns trigger language plpgsql
+           as $$ begin new.note = public."user"(); return new; end $$;
+         create function other."case"() returns trigger language plpgsql
+           as $$ begin return new; end $$;
+         create table shop (
+           id int primary key,
+           note text default "user"(),
+           n int check ("select"(n) > 0),
+           next int generated always as ("select"(n)) stored
+         );
+         create index shop_select_idx on shop (("select"(n)));
+         create trigger shop_insert before insert on shop
+           for each row execute function public."table"();
+         create trigger shop_update before update on shop
+           for each row execute function other."case"();
+         create view shop_view as select id, "user"() as u from shop;
+         alter table shop enable row level security;
+         create policy shop_own on shop using (note = "user"());
+         insert into shop (id, n) values (1, 1)`,
+      );
+      const before = await routinesAndDependents(database.url);
+      const report = await cli(cwd, ["pull", "--namespace", "public", "--namespace", "other"]);
+      expect(report).not.toContain("reserved word");
+      expect(report).toContain("user(): verified");
+      expect(report).toContain("order(integer)");
+      useSourceImports(cwd);
+      await cli(cwd, ["generate", "init"]);
+      await cli(cwd, ["migrate", "baseline"]);
+      expect(await cli(cwd, ["generate", "again"])).toBe("no changes\n");
+      expect(await cli(cwd, ["check"])).toMatch(/ok\n$/);
+      expect(await cli(cwd, ["push"])).toContain("no changes");
+      expect(await routinesAndDependents(database.url)).toEqual(before);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+      await database.close();
+    }
+  },
+  90_000,
+);
+
+postgresTest(
+  gate,
+  "the migration from a pull creates reserved-word functions on an empty database",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const empty = await createIsolatedDatabase();
+    const cwd = mkdtempSync(join(tmpdir(), "okm-pull-reserved-apply-"));
+    try {
+      writeConfig(cwd, database.url);
+      linkOkmodel(cwd);
+      // No table default calls a function: the planner creates functions after tables.
+      await seed(
+        database.url,
+        `create function public."user"() returns text language sql stable
+           as $$ select 'u'::text $$;
+         create function public."table"() returns trigger language plpgsql
+           as $$ begin new.note = public."user"(); return new; end $$;
+         create table shop (id int primary key, note text);
+         create trigger shop_insert before insert on shop
+           for each row execute function public."table"();
+         create view shop_view as select id, "user"() as u from shop;`,
+      );
+      await cli(cwd, ["pull"]);
+      useSourceImports(cwd);
+      await cli(cwd, ["generate", "init"]);
+      writeConfig(cwd, empty.url);
+      expect(await cli(cwd, ["migrate", "apply"])).toContain("applied");
+      expect(await cli(cwd, ["check"])).toMatch(/ok\n$/);
+      await seed(empty.url, "insert into shop (id) values (1)");
+      expect(await query(empty.url, "select note, u from shop join shop_view using (id)")).toEqual([
+        { note: "u", u: "u" },
+      ]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+      await database.close();
+      await empty.close();
+    }
+  },
+  90_000,
+);
+
+/** Every function, trigger, column default, index, constraint, view, and policy the seed made. */
+async function routinesAndDependents(url: string): Promise<Record<string, string>[]> {
+  return await query(
+    url,
+    `select pg_get_functiondef(p.oid) as item from pg_proc p
+       join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'other')
+     union all select pg_get_triggerdef(oid) from pg_trigger where not tgisinternal
+     union all select pg_get_expr(adbin, adrelid) from pg_attrdef where adrelid = 'shop'::regclass
+     union all select indexdef from pg_indexes where tablename = 'shop'
+     union all select pg_get_constraintdef(oid) from pg_constraint where conrelid = 'shop'::regclass
+     union all select pg_get_viewdef('shop_view'::regclass)
+     union all select qual from pg_policies where tablename = 'shop'
+     order by 1`,
+  );
+}
+
 async function seed(url: string, statement: string): Promise<void> {
   const sql = openPostgres(url);
   try {
@@ -204,7 +319,11 @@ function useSourceImports(cwd: string): void {
   for (const file of files) {
     const text = readFileSync(file, "utf8")
       .replaceAll('from "okmodel/pg"', `from ${pg}`)
-      .replaceAll('from "okmodel/ext"', `from ${ext}`);
+      .replaceAll('from "okmodel/ext"', `from ${ext}`)
+      .replaceAll(/"okmodel\/(fn|view)"/g, (_, name: string) =>
+        JSON.stringify(join(root, `src/dialects/pg/${name}/index.ts`)),
+      )
+      .replaceAll('"okmodel/policy"', JSON.stringify(join(root, "src/dialects/pg/policy.ts")));
     writeFileSync(file, text);
   }
 }

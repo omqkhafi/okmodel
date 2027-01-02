@@ -133,7 +133,18 @@ postgresTest(
       const error = await rejected(["migrate", "apply"], cwd);
       expect(error.code).toBe("OKM1851");
       expect(error.message).toContain("junk");
-      expect(error.fix?.summary).toContain("empty");
+      // A database with data and no history: the way in is to adopt it, not to empty it.
+      expect(error.fix?.summary).toContain("okm pull, okm generate, then okm migrate baseline");
+      expect(error.fix?.summary).toContain("/docs/migrations/adopt-existing-database");
+      expect(error.fix?.summary).toContain("empty schema or database");
+      // provision() creates a target, so it keeps its own advice.
+      const programmatic = await provision({ target: "default", cwd }).then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      );
+      expect(programmatic instanceof OkmError && programmatic.fix?.summary).toBe(
+        "Provision an empty schema or an empty database. A non-empty target is refused.",
+      );
     });
   },
   60_000,

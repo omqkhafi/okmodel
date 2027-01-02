@@ -309,47 +309,20 @@ function catalogVolatility(
 /**
  * Function names called in an expression.
  *
- * Text inside single quotes is not a call. `schema.name(` keeps `name`.
+ * Text inside single quotes is not a call. `schema.name(` keeps `name`. A quoted name, which a
+ * function named with a reserved word prints as, loses its quotes.
  *
  * @param expression - SQL expression
  * @returns Names in call order, with their original spelling
  */
 function functionCalls(expression: string): readonly string[] {
   const names: string[] = [];
-  let index = 0;
-  while (index < expression.length) {
-    const char = expression[index];
-    if (char === "'") {
-      index += 1;
-      while (index < expression.length) {
-        if (expression[index] === "'" && expression[index + 1] === "'") {
-          index += 2;
-          continue;
-        }
-        if (expression[index] === "'") {
-          index += 1;
-          break;
-        }
-        index += 1;
-      }
-      continue;
-    }
-    if (char !== undefined && /[A-Za-z_]/.test(char)) {
-      const start = index;
-      index += 1;
-      while (index < expression.length && /[\w$]/.test(expression[index] ?? "")) index += 1;
-      let name = expression.slice(start, index);
-      if (expression[index] === ".") {
-        index += 1;
-        const qualifier = index;
-        while (index < expression.length && /[\w$]/.test(expression[index] ?? "")) index += 1;
-        name = expression.slice(qualifier, index);
-      }
-      while (expression[index] === " ") index += 1;
-      if (expression[index] === "(") names.push(name);
-      continue;
-    }
-    index += 1;
+  const token =
+    /'(?:[^']|'')*'?|((?:"(?:[^"]|"")*"|[A-Za-z_][\w$]*)(?:\.(?:"(?:[^"]|"")*"|[\w$]*))?) *(\()?/g;
+  for (const [, path, open] of expression.matchAll(token)) {
+    if (path === undefined || open === undefined) continue;
+    const last = /(?:"(?:[^"]|"")*"|[^".]*)$/.exec(path)?.[0] ?? path;
+    names.push(last.startsWith('"') ? last.slice(1, -1).replaceAll('""', '"') : last);
   }
   return names;
 }

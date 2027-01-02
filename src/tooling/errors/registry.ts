@@ -201,7 +201,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1122",
     title: "Bad identifier",
     summary:
-      "An identifier is empty, too long, contains NUL or another control character, or is a table, index, or constraint name that is an unquoted reserved word. A column may be named with a reserved word.",
+      "An identifier is empty, too long, contains NUL or another control character, or is a table, index, or constraint name that is an unquoted reserved word. A column, a function, a procedure, and a function argument may be named with a reserved word.",
     fix: "Use a shorter name without control characters. Quote is not accepted here. The error names the rule that failed.",
   },
   {
@@ -1241,7 +1241,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1851",
     title: "Target not empty",
     summary: "Provisioning was asked to fill a target that already has objects.",
-    fix: "Provision an empty schema or an empty database. A non-empty target is refused.",
+    fix: "A database with tables and no history keeps its data through okm pull, okm generate, and okm migrate baseline, as the Existing database guide shows. Otherwise provision an empty schema or an empty database. A non-empty target is refused.",
   },
   {
     code: "OKM1852",

@@ -6,7 +6,7 @@
  */
 
 import { catalogError } from "../error.js";
-import { assertIdentifier } from "./identifier.js";
+import { assertColumnIdentifier, assertIdentifier } from "./identifier.js";
 import { assertNamespace, staticNamespace } from "./identity.js";
 import { assertProvenance, normaliseEdges } from "./object.js";
 import type {
@@ -66,7 +66,7 @@ export function eventTriggerObject(input: EventTriggerInput): EventTriggerObject
   if (!ENABLED.has(enabled)) {
     catalogError("OKM1020", `Event trigger ${input.name} enabled ${enabled} is not supported.`);
   }
-  assertIdentifier(input.calls.name, "event trigger function");
+  assertColumnIdentifier(input.calls.name, "event trigger function");
   assertNamespace(input.calls.namespace);
   if (input.calls.argTypes.length > 0) {
     catalogError("OKM1020", `Event trigger ${input.name} calls a function with arguments.`);
