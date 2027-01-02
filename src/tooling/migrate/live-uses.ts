@@ -10,39 +10,40 @@
 import { identityKey } from "../../contracts/catalog/identity-key.js";
 import { normaliseEdges } from "../../contracts/catalog/object.js";
 import type { Catalog, CatalogObject, ObjectIdentity } from "../../contracts/catalog/types.js";
-import type { CatalogQuery } from "../../dialects/pg/introspect.js";
+import { FUNCTION_ARG_TYPES, type CatalogQuery } from "../../dialects/pg/introspect.js";
 import { cellText } from "../../dialects/pg/view/depend.js";
+import { canonicalTypeName } from "../../dialects/type-name.js";
 
 /** One row per link: the object, by kind, schema, table, and name, and the function or view. */
 const LIVE_USES = `
   with owner as (
     select 'pg_attrdef'::regclass as classid, d.oid, 'column' as kind, c.relnamespace as nsp,
-      c.relname as parent, a.attname as name, 0 as arity
+      c.relname as parent, a.attname as name, '' as args
     from pg_attrdef d
     join pg_class c on c.oid = d.adrelid
     join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
     union all
-    select 'pg_constraint'::regclass, k.oid, 'constraint', c.relnamespace, c.relname, k.conname, 0
+    select 'pg_constraint'::regclass, k.oid, 'constraint', c.relnamespace, c.relname, k.conname, ''
     from pg_constraint k join pg_class c on c.oid = k.conrelid
     union all
-    select 'pg_class'::regclass, x.oid, 'index', c.relnamespace, c.relname, x.relname, 0
+    select 'pg_class'::regclass, x.oid, 'index', c.relnamespace, c.relname, x.relname, ''
     from pg_index i join pg_class x on x.oid = i.indexrelid join pg_class c on c.oid = i.indrelid
     union all
-    select 'pg_rewrite'::regclass, r.oid, 'view', c.relnamespace, '', c.relname, 0
+    select 'pg_rewrite'::regclass, r.oid, 'view', c.relnamespace, '', c.relname, ''
     from pg_rewrite r join pg_class c on c.oid = r.ev_class and c.relkind in ('v', 'm')
     union all
-    select 'pg_proc'::regclass, p.oid, 'function', p.pronamespace, '', p.proname, p.pronargs
+    select 'pg_proc'::regclass, p.oid, 'function', p.pronamespace, '', p.proname, ${FUNCTION_ARG_TYPES}
     from pg_proc p where p.prosrc = ''
   ), used as (
     select 'pg_proc'::regclass as classid, p.oid, 'function' as kind, p.pronamespace as nsp,
-      p.proname as name, p.pronargs as arity
+      p.proname as name, ${FUNCTION_ARG_TYPES} as args
     from pg_proc p
     union all
-    select 'pg_class'::regclass, c.oid, 'view', c.relnamespace, c.relname, 0
+    select 'pg_class'::regclass, c.oid, 'view', c.relnamespace, c.relname, ''
     from pg_class c where c.relkind in ('v', 'm')
   )
-  select distinct o.kind, n.nspname as schema, o.parent, o.name, o.arity,
-    u.kind as used_kind, m.nspname as used_schema, u.name as used_name, u.arity as used_arity
+  select distinct o.kind, n.nspname as schema, o.parent, o.name, o.args,
+    u.kind as used_kind, m.nspname as used_schema, u.name as used_name, u.args as used_args
   from pg_depend d
   join owner o on o.classid = d.classid and o.oid = d.objid
   join used u on u.classid = d.refclassid and u.oid = d.refobjid
@@ -54,8 +55,6 @@ const LIVE_USES = `
 
 /**
  * `source` with `uses` on each object that refers to a function or a view of the catalog.
- *
- * Overloads with as many arguments share their links, which can only order more than is needed.
  *
  * @param runner - Database connection
  * @param source - Catalog read from that database
@@ -79,10 +78,22 @@ export async function withLiveUses(
   for (const row of rows) {
     const cell = (name: string): string => cellText(row[name]);
     const targets = byPlace.get(
-      placeKey(cell("used_kind"), cell("used_schema"), "", cell("used_name"), cell("used_arity")),
+      placeKey(
+        cell("used_kind"),
+        cell("used_schema"),
+        "",
+        cell("used_name"),
+        signature(cell("used_args").split("|")),
+      ),
     );
     if (targets === undefined) continue;
-    const key = placeKey(cell("kind"), cell("schema"), cell("parent"), cell("name"), cell("arity"));
+    const key = placeKey(
+      cell("kind"),
+      cell("schema"),
+      cell("parent"),
+      cell("name"),
+      signature(cell("args").split("|")),
+    );
     used.set(key, [...(used.get(key) ?? []), ...targets]);
   }
   return {
@@ -109,7 +120,7 @@ function placeOf(object: CatalogObject): string {
   if ("parent" in identity) {
     const { namespace, name } = identity.parent;
     const schema = namespace.form === "static" ? namespace.name : "";
-    return placeKey(object.kind, schema, name, identity.name, 0);
+    return placeKey(object.kind, schema, name, identity.name, "");
   }
   if (
     identity.kind !== "function" &&
@@ -120,8 +131,8 @@ function placeOf(object: CatalogObject): string {
   }
   const { namespace, name } = identity;
   const schema = namespace.form === "static" ? namespace.name : "";
-  const arity = identity.kind === "function" ? identity.argTypes.length : 0;
-  return placeKey(kindOf(identity.kind) ?? "", schema, "", name, arity);
+  const args = identity.kind === "function" ? signature(identity.argTypes) : "";
+  return placeKey(kindOf(identity.kind) ?? "", schema, "", name, args);
 }
 
 function placeKey(
@@ -129,7 +140,18 @@ function placeKey(
   schema: string,
   parent: string,
   name: string,
-  arity: number | string,
+  args: string,
 ): string {
-  return [kind, schema, parent, name, arity].join("\u0000");
+  return [kind, schema, parent, name, args].join("\u0000");
+}
+
+/**
+ * Argument types as one overload is told from another. The server prints a type with the schema
+ * and quotes the reading path needs, and the catalog may store it without.
+ */
+export function signature(types: readonly string[]): string {
+  return types
+    .filter((type) => type.length > 0)
+    .map((type) => canonicalTypeName(type.slice(type.lastIndexOf(".") + 1).replaceAll('"', "")))
+    .join("|");
 }

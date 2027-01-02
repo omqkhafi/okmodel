@@ -66,7 +66,7 @@ create function "public"."answer"() returns integer language sql volatile securi
 | `parallel` | `"safe"` or `"restricted"` | none, which is unsafe | Whether a parallel worker may run it. |
 | `security` | `"invoker"` or `"definer"` | `"invoker"` | Whose privileges the body runs with. |
 | `searchPath` | string | none | The pinned `search_path`. Required for a definer. |
-| `dependsOn` | tables, views, or `{ table, column }` | none | Objects the body reads. |
+| `dependsOn` | tables, views, functions, or `{ table, column }` | none | Objects the body reads or calls. |
 | `schema` | string | `"public"` | The install schema. |
 | `grants` | role keys | none | `GRANT EXECUTE` for declared roles. |
 | `comment` | string | none | `COMMENT ON FUNCTION`, see [Comments](/docs/schema/comments#comment-on-a-function). |
@@ -208,6 +208,8 @@ create function "public"."note_total"() returns bigint language sql volatile sec
 ```
 
 ### plpgsql body
+
+An `fn()` handle in `dependsOn` says the body calls that function by name, so the plan creates it first and the body is stored as written. Two functions may list each other.
 
 `language: "plpgsql"` needs `dependsOn`, because Postgres does not record dependencies inside that body. A table or a view is an object dependency. `{ table, column }` is a column dependency. `column` is the SQL name. With [casing](/docs/schema/names-and-casing#casing) `"snake"`, `updatedAt` is `updated_at`. Without `dependsOn` the schema is refused with [OKM1824](/docs/reference/errors#okm1824), which the second program shows.
 

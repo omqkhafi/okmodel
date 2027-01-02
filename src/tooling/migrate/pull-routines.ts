@@ -3,13 +3,14 @@
  *
  * Views and `BEGIN ATOMIC` bodies take edges the catalog already read from
  * `pg_depend`. A plpgsql or SQL-string body gets table candidates from
- * {@link sqlIdentifiers}. A view or a function named in that body is an
- * ordering edge only: `dependsOn` accepts tables and columns. A view query
+ * {@link sqlIdentifiers}, and its calls are the `uses` `pull-calls.ts` recorded. A view query
  * is matched the same way, so a view over a view waits for the view it names
  * when `pg_depend` recorded no column edge.
+ *
+ * A function and a view are rendered one declaration at a time. `pull-layout.ts` picks the file
+ * and the order, and says which of the other declarations each one can name there.
  */
 
-import { isReservedIdentifier } from "../../contracts/catalog/identifier.js";
 import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
 import { routineSchema } from "../../dialects/pg/ddl.js";
 import { viewColumnField } from "../../dialects/pg/view/compile.js";
@@ -24,7 +25,7 @@ import type {
   TriggerObject,
   ViewObject,
 } from "../../contracts/catalog/types.js";
-import { builderFor, pulledTypes, type PulledTypes, rangeExpr, typeImports } from "./pull-types.js";
+import { builderFor, pulledTypes, type PulledTypes, rangeExpr } from "./pull-types.js";
 import { sqlIdentifiers } from "./sql-lex.js";
 import { sqlTemplate } from "./sql-template.js";
 
@@ -59,9 +60,14 @@ type PlannedFunction = {
   readonly object: FunctionObject;
   /** Binding in the schema file. */
   readonly binding: string;
-  /** Source fragments inside `dependsOn: [...]`. */
-  readonly dependsOn: readonly string[];
+  /** Tables and columns the body depends on, by table binding. */
+  readonly tables: readonly TableRef[];
+  /** Identity keys of the functions and views the body calls and reads. */
+  readonly calls: readonly string[];
 };
+
+/** A table, or one column of it, that a function depends on. */
+type TableRef = { readonly binding: string; readonly column?: string };
 
 /** A trigger the schema file will declare. */
 type PlannedTrigger = {
@@ -88,6 +94,8 @@ type PlannedView = {
   readonly indexes: readonly IndexObject[];
   /** Table bindings the body lists. A view source is its binding when one exists. */
   readonly tables: readonly string[];
+  /** Identity keys of the functions the query calls. */
+  readonly calls: readonly string[];
 };
 
 /**
@@ -107,20 +115,56 @@ export type RoutinePlan = {
   readonly types: PulledTypes;
 };
 
-/** Bindings and declarations inserted into the schema file. */
-type RenderedRoutines = {
-  readonly imports: readonly string[];
-  readonly body: string;
-  readonly functions: readonly string[];
-  readonly triggers: readonly string[];
-  readonly views: readonly string[];
-  /** A materialized view index callback needs `index` from `okmodel/pg`. */
-  readonly needsIndex: boolean;
-  /** A view is written with `global()`, which the schema file imports. */
-  readonly needsGlobal: boolean;
+/**
+ * One function or view as a declaration that a file can hold.
+ */
+export type RoutineDeclaration = {
+  readonly key: string;
+  readonly kind: "function" | "view";
+  readonly binding: string;
+  /** Bindings of the tables, functions, and views it names. */
+  readonly refs: readonly string[];
+  /**
+   * The source, and the imports of `okmodel` it needs.
+   *
+   * @param named - Whether one of `refs` can be named where this is written, and how: `later` is
+   * a table declared after it, which only the body callback can name
+   */
+  render(named: (binding: string) => "now" | "later" | "never"): RenderedDeclaration;
 };
 
-const BINDING_SEED = ["schema", "extension", "fn", "trigger", "view", "materializedView"];
+/** Source text, and the imports of `okmodel` it needs. */
+export type RenderedDeclaration = {
+  readonly text: string;
+  readonly imports: readonly string[];
+  /** A function or a view, whose file imports `t` and `sql` for it. */
+  readonly routine?: true;
+};
+
+/** Names a pulled file already holds: its imports, and the parameters of its callbacks. */
+const BINDING_SEED = [
+  "schema",
+  "extension",
+  "fn",
+  "trigger",
+  "view",
+  "materializedView",
+  "b",
+  "q",
+  "one",
+  "global",
+  "via",
+  "sequence",
+  "Moves",
+  "Deferrable",
+  "partition",
+  "watch",
+  "searchLanguage",
+  "Enabled",
+  "voidType",
+  "triggerType",
+  "eventTriggerType",
+];
 
 /**
  * Chooses which routines to write and which names `dependsOn` can cite.
@@ -144,12 +188,6 @@ export function planRoutines(
   const functions = source.objects.filter(
     (object): object is FunctionObject => object.kind === "function",
   );
-  const functionByName = new Map<string, FunctionObject[]>();
-  for (const object of functions) {
-    const list = functionByName.get(object.identity.name) ?? [];
-    list.push(object);
-    functionByName.set(object.identity.name, list);
-  }
   const views = source.objects.filter(
     (object): object is ViewObject | MaterializedViewObject =>
       object.kind === "view" || object.kind === "materializedView",
@@ -186,31 +224,33 @@ export function planRoutines(
     }
     const binding = freshBinding(object.identity.name, used);
     const atomic = object.definition.atomic === true;
-    const dependsOn: string[] = [];
+    const onTables: TableRef[] = [];
     const edges: ObjectIdentity[] = [];
+    const calls: ObjectIdentity[] = (object.uses ?? []).map((edge) => edge.target);
     if (atomic) {
       for (const edge of object.dependencies) {
-        const fragment = dependFragment(edge.target, tableExports);
-        if (fragment === undefined) continue;
-        dependsOn.push(fragment);
+        const ref = tableRefOf(edge.target, tableExports);
+        if (ref !== undefined) onTables.push(ref);
       }
     } else {
-      const matched = matchNames(object.definition.body, tables, viewByName, functionByName);
+      const matched = matchNames(object.definition.body, tables, viewByName);
       for (const name of matched.tables) {
         const exportName = tableExports.get(name);
         const identity = tables.get(name);
         if (exportName === undefined || identity === undefined) continue;
-        dependsOn.push(exportName);
+        onTables.push({ binding: exportName });
         edges.push(identity);
       }
-      for (const identity of matched.views) edges.push(identity);
-      for (const identity of matched.functions) {
-        if (identityKey(identity) === identityKey(object.identity)) continue;
-        edges.push(identity);
-      }
+      calls.push(...matched.views);
     }
+    edges.push(...calls);
     if (edges.length > 0) orderEdges.set(identityKey(object.identity), edges);
-    const planned: PlannedFunction = { object, binding, dependsOn };
+    const planned: PlannedFunction = {
+      object,
+      binding,
+      tables: onTables,
+      calls: [...new Set(calls.map((identity) => identityKey(identity)))],
+    };
     plannedFunctions.push(planned);
     pulledFunctions.set(identityKey(object.identity), planned);
   }
@@ -309,7 +349,10 @@ export function planRoutines(
         kept.push(index);
       }
     }
-    const matched = matchNames(object.definition.query, tables, viewByName, functionByName);
+    const matched = matchNames(object.definition.query, tables, viewByName);
+    const calls = (object.uses ?? [])
+      .map((edge) => edge.target)
+      .filter((target) => target.kind === "function");
     const self = identityKey(object.identity);
     const edges: ObjectIdentity[] = [];
     for (const name of matched.tables) {
@@ -319,9 +362,7 @@ export function planRoutines(
     for (const identity of matched.views) {
       if (identityKey(identity) !== self) edges.push(identity);
     }
-    for (const identity of matched.functions) {
-      if (identityKey(identity) !== self) edges.push(identity);
-    }
+    edges.push(...calls);
     if (edges.length > 0) orderEdges.set(self, edges);
     const tableBindings = matched.tables.flatMap((item) => {
       const binding = tableExports.get(item);
@@ -336,6 +377,7 @@ export function planRoutines(
       binding: freshBinding(object.identity.name, used),
       indexes: kept,
       tables: tableBindings,
+      calls: calls.map((identity) => identityKey(identity)),
     });
   }
 
@@ -383,95 +425,111 @@ function viewsInDependencyOrder(
 }
 
 /**
- * Renders the schema-file text for a plan.
+ * The declarations of a plan's functions and views.
  *
  * A missing verdict is candidate-only for a function and unverified for a
- * view or a trigger. That is what a scratch run that did not happen can say.
+ * view. That is what a scratch run that did not happen can say.
  *
  * @param plan - Routines to write
  * @param verdicts - Scratch results, keyed by {@link identityKey}
+ * @param write - Renders a view query with the handles of the functions it calls
  * @param tenantKey - SQL name of the first tenant key, when pull writes `tenancy`
  * @param viewReasons - The reason each `global()` view recorded, by SQL name
- * @returns Imports, bindings, and the `schema()` lists
+ * @returns Functions in plan order, then views
  */
-export function renderRoutines(
+export function routineDeclarations(
   plan: RoutinePlan,
   verdicts: ReadonlyMap<string, RoutineVerdict>,
+  write: (object: ViewObject | MaterializedViewObject, named: ReadonlySet<string>) => string,
   tenantKey?: string,
   viewReasons?: ReadonlyMap<string, string>,
-): RenderedRoutines {
-  const imports: string[] = [];
-  if (plan.functions.length > 0 || plan.triggers.length > 0 || plan.events.length > 0) {
-    const names = [];
-    if (plan.functions.length > 0) names.push("fn");
-    if (plan.triggers.length > 0 || plan.events.length > 0) names.push("trigger");
-    if (
-      plan.functions.some(
-        (item) =>
-          item.object.definition.returns === "void" ||
-          item.object.definition.arguments.some((argument) => argument.type === "void"),
-      )
-    ) {
-      names.push("voidType");
-    }
-    if (plan.functions.some((item) => item.object.definition.returns === "trigger")) {
-      names.push("triggerType");
-    }
-    if (plan.functions.some((item) => item.object.definition.returns === "event_trigger")) {
-      names.push("eventTriggerType");
-    }
-    imports.push(`import { ${names.join(", ")} } from "okmodel/fn";`);
+): readonly RoutineDeclaration[] {
+  const bindings = new Map<string, string>();
+  for (const item of [...plan.functions, ...plan.views]) {
+    bindings.set(identityKey(item.object.identity), item.binding);
   }
-  if (plan.events.length > 0) {
-    const named = plan.events.some((item) => item.object.definition.enabled !== "origin");
-    imports.push(named ? 'import { Enabled } from "okmodel/event";' : 'import "okmodel/event";');
+  const bound = (keys: readonly string[]): string[] =>
+    keys.flatMap((key) => bindings.get(key) ?? []);
+  const functions = plan.functions.map((item): RoutineDeclaration => {
+    const calls = bound(item.calls);
+    return {
+      key: identityKey(item.object.identity),
+      kind: "function",
+      binding: item.binding,
+      refs: [...new Set([...item.tables.map((ref) => ref.binding), ...calls])],
+      render(named) {
+        const comment = commentFor(verdicts.get(identityKey(item.object.identity)), "function");
+        const text = `${comment}\n${functionSource(item, calls, plan.types, named)}`;
+        const handle = text.includes("(b: ProcedureBodyHandle)")
+          ? ['import type { ProcedureBodyHandle } from "okmodel/fn";']
+          : [];
+        return { text, imports: [...functionImports(item.object), ...handle], routine: true };
+      },
+    };
+  });
+  const views = plan.views.map((item): RoutineDeclaration => {
+    const calls = bound(item.calls);
+    const global = unscoped(item.object, tenantKey, viewReasons);
+    const call = item.object.kind === "materializedView" ? "materializedView" : "view";
+    return {
+      key: identityKey(item.object.identity),
+      kind: "view",
+      binding: item.binding,
+      refs: [...new Set([...item.tables, ...calls])],
+      render(named) {
+        const comment = commentFor(
+          verdicts.get(identityKey(item.object.identity)),
+          item.object.kind === "materializedView" ? "materializedView" : "view",
+        );
+        const query = write(item.object, new Set(calls.filter((name) => named(name) === "now")));
+        return {
+          text: `${comment}\n${viewSource(item, plan.types, query, global)}`,
+          imports: [`import { ${call} } from "okmodel/view";`],
+          routine: true,
+        };
+      },
+    };
+  });
+  return [...functions, ...views];
+}
+
+/** The `okmodel/fn` names one function declaration uses. */
+function functionImports(object: FunctionObject): readonly string[] {
+  const { returns, arguments: args } = object.definition;
+  const names = ["fn"];
+  if (returns === "void" || args.some((argument) => argument.type === "void")) {
+    names.push("voidType");
   }
-  if (plan.views.length > 0) {
-    const hasView = plan.views.some((item) => item.object.kind === "view");
-    const hasMat = plan.views.some((item) => item.object.kind === "materializedView");
-    const names = [];
-    if (hasMat) names.push("materializedView");
-    if (hasView) names.push("view");
-    imports.push(`import { ${names.join(", ")} } from "okmodel/view";`);
-  }
-  const lines: string[] = [];
-  for (const item of plan.functions) {
-    lines.push(commentFor(verdicts.get(identityKey(item.object.identity)), "function"));
-    lines.push(functionSource(item, plan.types));
-    lines.push("");
-  }
-  for (const item of plan.triggers) {
-    lines.push(commentFor(verdicts.get(identityKey(item.object.identity)), "trigger"));
-    lines.push(triggerSource(item));
-    lines.push("");
-  }
-  for (const item of plan.events) {
-    lines.push(commentFor(verdicts.get(identityKey(item.object.identity)), "trigger"));
-    lines.push(eventSource(item));
-    lines.push("");
-  }
-  for (const item of plan.views) {
-    lines.push(
-      commentFor(
-        verdicts.get(identityKey(item.object.identity)),
-        item.object.kind === "materializedView" ? "materializedView" : "view",
-      ),
-    );
-    lines.push(viewSource(item, plan.types, unscoped(item.object, tenantKey, viewReasons)));
-    lines.push("");
-  }
-  imports.push(...typeImports(lines));
-  return {
-    imports,
-    body: lines.join("\n"),
-    functions: plan.functions.map((item) => item.binding),
-    triggers: [...plan.triggers, ...plan.events].map((item) => item.binding),
-    views: plan.views.map((item) => item.binding),
-    needsIndex: plan.views.some((item) => item.indexes.length > 0),
-    needsGlobal: plan.views.some(
-      (item) => unscoped(item.object, tenantKey, viewReasons) !== undefined,
-    ),
-  };
+  if (returns === "trigger") names.push("triggerType");
+  if (returns === "event_trigger") names.push("eventTriggerType");
+  return [`import { ${names.join(", ")} } from "okmodel/fn";`];
+}
+
+/**
+ * The declarations of a plan's triggers, which come after every function.
+ *
+ * @param plan - Routines to write
+ * @param verdicts - Scratch results, keyed by {@link identityKey}
+ * @returns The sources, and the imports they need
+ */
+export function triggerDeclarations(
+  plan: RoutinePlan,
+  verdicts: ReadonlyMap<string, RoutineVerdict>,
+): readonly RenderedDeclaration[] {
+  const tables = plan.triggers.map((item) => ({
+    text: `${commentFor(verdicts.get(identityKey(item.object.identity)), "trigger")}\n${triggerSource(item)}`,
+    imports: ['import { trigger } from "okmodel/fn";'],
+  }));
+  const events = plan.events.map((item) => ({
+    text: `${commentFor(verdicts.get(identityKey(item.object.identity)), "trigger")}\n${eventSource(item)}`,
+    imports: [
+      'import { trigger } from "okmodel/fn";',
+      item.object.definition.enabled === "origin"
+        ? 'import "okmodel/event";'
+        : 'import { Enabled } from "okmodel/event";',
+    ],
+  }));
+  return [...tables, ...events];
 }
 
 /**
@@ -521,84 +579,76 @@ export function verdictsWithoutScratch(
 }
 
 /**
- * Tables, views, and functions named in `body`.
+ * Tables and views named in `body`.
  *
  * Unquoted names fold to lower case. A quoted name matches the stored spelling.
- * The function's own name is included; the caller drops a self-edge.
  *
  * @param body - Function body or view query
  * @param tables - Pulled tables
  * @param views - Pulled views and materialized views
- * @param functions - Functions grouped by name
- * @returns Matches, tables by SQL name and the other two as identities
+ * @returns Matches, tables by SQL name and views as identities
  */
 function matchNames(
   body: string,
   tables: ReadonlyMap<string, ObjectIdentity>,
   views: ReadonlyMap<string, ViewObject | MaterializedViewObject>,
-  functions: ReadonlyMap<string, readonly FunctionObject[]>,
-): {
-  readonly tables: readonly string[];
-  readonly views: readonly ObjectIdentity[];
-  readonly functions: readonly ObjectIdentity[];
-} {
+): { readonly tables: readonly string[]; readonly views: readonly ObjectIdentity[] } {
   const tableHits = new Set<string>();
   const viewHits = new Map<string, ObjectIdentity>();
-  const functionHits = new Map<string, ObjectIdentity>();
   for (const name of sqlIdentifiers(body)) {
     if (name.quoted) {
-      const table = tables.get(name.text);
-      if (table !== undefined) tableHits.add(name.text);
+      if (tables.has(name.text)) tableHits.add(name.text);
       const view = views.get(name.text);
       if (view !== undefined) viewHits.set(identityKey(view.identity), view.identity);
-      for (const fn of functions.get(name.text) ?? []) {
-        functionHits.set(identityKey(fn.identity), fn.identity);
-      }
       continue;
     }
     const folded = name.text.toLowerCase();
-    for (const [table, identity] of tables) {
-      if (table.toLowerCase() === folded) {
-        tableHits.add(table);
-        void identity;
-      }
+    for (const table of tables.keys()) {
+      if (table.toLowerCase() === folded) tableHits.add(table);
     }
     for (const [viewName, view] of views) {
       if (viewName.toLowerCase() === folded)
         viewHits.set(identityKey(view.identity), view.identity);
     }
-    for (const [fnName, list] of functions) {
-      if (fnName.toLowerCase() !== folded) continue;
-      // A bare reserved word is syntax. It calls the function only after a schema.
-      if (isReservedIdentifier(fnName) && !new RegExp(`\\.\\s*${folded}\\b`, "i").test(body))
-        continue;
-      for (const fn of list) functionHits.set(identityKey(fn.identity), fn.identity);
-    }
   }
-  return {
-    tables: [...tableHits].sort(compare),
-    views: [...viewHits.values()],
-    functions: [...functionHits.values()],
-  };
+  return { tables: [...tableHits].sort(compare), views: [...viewHits.values()] };
 }
 
-function dependFragment(
+function tableRefOf(
   target: ObjectIdentity,
   tableExports: ReadonlyMap<string, string>,
-): string | undefined {
+): TableRef | undefined {
   if (target.kind === "table") {
     const binding = tableExports.get(target.name);
-    return binding;
+    return binding === undefined ? undefined : { binding };
   }
   if (target.kind === "column") {
     const binding = tableExports.get(target.parent.name);
-    if (binding === undefined) return undefined;
-    return `{ table: ${binding}, column: ${JSON.stringify(target.name)} }`;
+    return binding === undefined ? undefined : { binding, column: target.name };
   }
   return undefined;
 }
 
-function functionSource(item: PlannedFunction, types: PulledTypes): string {
+function functionSource(
+  item: PlannedFunction,
+  calls: readonly string[],
+  types: PulledTypes,
+  named: (binding: string) => "now" | "later" | "never",
+): string {
+  const now = [
+    ...item.tables
+      .filter((ref) => named(ref.binding) === "now")
+      .map((ref) =>
+        ref.column === undefined
+          ? ref.binding
+          : `{ table: ${ref.binding}, column: ${JSON.stringify(ref.column)} }`,
+      ),
+    ...calls.filter((binding) => named(binding) === "now"),
+  ];
+  // A table declared below this one, because it calls it: the callback runs once both exist.
+  const later = [...new Set(item.tables.map((ref) => ref.binding))].filter(
+    (binding) => named(binding) === "later",
+  );
   const definition = item.object.definition;
   const procedure = definition.routine === "procedure";
   const fields = [
@@ -631,13 +681,15 @@ function functionSource(item: PlannedFunction, types: PulledTypes): string {
     definition.searchPath !== undefined
       ? `searchPath: ${JSON.stringify(definition.searchPath)}`
       : "",
-    `body: ${sqlTemplate(definition.body)}`,
+    later.length === 0
+      ? `body: ${sqlTemplate(definition.body)}`
+      : `body: (b: ProcedureBodyHandle) => {\n    ${later.map((binding) => `b.reads(${binding});`).join("\n    ")}\n    return b.${sqlTemplate(definition.body)};\n  }`,
     definition.commits === true ? "commits: true" : "",
     definition.raises !== undefined
       ? `raises: { ${definition.raises.map((item) => `${item.name}: ${JSON.stringify(item.code)}`).join(", ")} }`
       : "",
-    item.dependsOn.length > 0 || (definition.language === "plpgsql" && !definition.atomic)
-      ? `dependsOn: [${item.dependsOn.join(", ")}]`
+    now.length > 0 || (definition.language === "plpgsql" && !definition.atomic)
+      ? `dependsOn: [${now.join(", ")}]`
       : "",
     commentField(item.object.comment),
   ].filter((field) => field.length > 0);
@@ -747,7 +799,12 @@ function unscoped(
     : UNSCOPED_VIEW;
 }
 
-function viewSource(item: PlannedView, types: PulledTypes, global: string | undefined): string {
+function viewSource(
+  item: PlannedView,
+  types: PulledTypes,
+  written: string,
+  global: string | undefined,
+): string {
   const definition = item.object.definition;
   const security =
     item.object.kind === "view"
@@ -764,7 +821,7 @@ function viewSource(item: PlannedView, types: PulledTypes, global: string | unde
         `{ name: ${JSON.stringify(column.name)}, type: ${typeExpr(column.dataType, types)}.nullable() }`,
     )
     .join(", ");
-  const query = `q.sql({\n    columns: [${columns}],\n    query: ${sqlTemplate(definition.query)},\n  })`;
+  const query = `q.sql({\n    columns: [${columns}],\n    query: ${written},\n  })`;
   const columnComments = definition.columns.filter((column) => column.comment !== undefined);
   const fields = [
     `tables: [${item.tables.join(", ")}]`,

@@ -122,12 +122,18 @@ async function reprintViews(
       `comment on schema ${quoteIdent(schema)} is ${quoteLiteral(SCRATCH_MARKER)}`,
     );
   }
-  const previous = await runner.query(`select current_setting('search_path') as path`);
+  const previous = await runner.query(
+    `select current_setting('search_path') as path, current_setting('check_function_bodies') as bodies`,
+  );
   const saved = cellText(previous[0]?.path);
+  const checked = cellText(previous[0]?.bodies);
   const path = await scratchSearchPath(runner, source);
   let installed: readonly string[] = [];
   try {
     await runner.query(`select set_config('search_path', $1, false)`, [path]);
+    // A view needs a function's signature. A body stored as a string may name what is created
+    // after it. PostgreSQL parses a `begin atomic` body whatever this says.
+    await runner.query(`select set_config('check_function_bodies', 'off', false)`);
     installed = await createExtensions(runner, source);
     await createTypes(runner, source, scratch);
     for (const object of source.objects) {
@@ -220,6 +226,9 @@ async function reprintViews(
   } finally {
     await runner
       .query(`select set_config('search_path', $1, false)`, [saved])
+      .catch(() => undefined);
+    await runner
+      .query(`select set_config('check_function_bodies', $1, false)`, [checked])
       .catch(() => undefined);
     try {
       await dropScratch(runner);

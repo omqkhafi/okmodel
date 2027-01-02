@@ -132,6 +132,50 @@ postgresTest(
 
 postgresTest(
   gate,
+  "a string function body that calls a function by name does not fail the view scratch",
+  async () => {
+    const database = await createIsolatedDatabase();
+    // `aa` is created first, and the scratch needs only its signature to print the view.
+    const body = (name: string, text: string): string =>
+      `const ${name} = fn("${name}", { returns: t.integer(), language: "sql", volatility: "stable", body: sql\`${text}\` });`;
+    const schema = `import { schema, sql, table, t } from "okmodel/pg";
+import { fn } from "okmodel/fn";
+import { view } from "okmodel/view";
+
+${body("aa", " select public.ff() ")}
+${body("ff", " select 7 ")}
+const marks = table("marks", { id: t.identity() });
+const allMarks = view("all_marks", { tables: [marks] }, (q) => q.marks.find({ select: ["id"] }));
+
+export default schema({ tables: [marks], functions: [aa, ff], views: [allMarks] });
+`;
+    const sql = openPostgres(database.url);
+    try {
+      await withLoopProject(database.url, schema, async (project) => {
+        expect((await project.run("generate", "init")).status).toBe(0);
+        await sql.unsafe(
+          `create function ff() returns int language sql stable as $$ select 7 $$;
+           create function aa() returns int language sql stable as $$ select public.ff() $$;
+           create table marks (
+             id bigint generated always as identity constraint marks_pkey primary key
+           );
+           create view all_marks as select id from marks`,
+        );
+        const pushed = await project.run("push");
+        expect(pushed.out).not.toContain("does not exist");
+        expect(pushed.status).toBe(0);
+      });
+      expect(await scratchSchemas(database.url)).toEqual([]);
+    } finally {
+      await sql.end({ timeout: 5 });
+      await database.close();
+    }
+  },
+  90_000,
+);
+
+postgresTest(
+  gate,
   "a scratch schema that okm left behind is removed on the next run",
   async () => {
     const database = await createIsolatedDatabase();

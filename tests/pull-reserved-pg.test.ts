@@ -10,6 +10,7 @@
 
 import { expect } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -313,8 +314,11 @@ function useSourceImports(cwd: string): void {
   const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
   const ext = JSON.stringify(join(root, "src/dialects/pg/ext/index.ts"));
   const files = [join(cwd, "schema.ts")];
-  for (const name of readdirSync(join(cwd, "tables"))) {
-    if (name.endsWith(".ts")) files.push(join(cwd, "tables", name));
+  for (const folder of ["tables", "functions", "views"]) {
+    if (!existsSync(join(cwd, folder))) continue;
+    for (const name of readdirSync(join(cwd, folder))) {
+      if (name.endsWith(".ts")) files.push(join(cwd, folder, name));
+    }
   }
   for (const file of files) {
     const text = readFileSync(file, "utf8")

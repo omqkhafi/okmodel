@@ -135,12 +135,17 @@ type FnCaller<A extends readonly FunctionArgumentInput[], R extends RoutineType>
 type AnyView = { readonly name: string; readonly "~kind": "view" | "materialized" };
 
 /**
- * A table, one column of a table, or a view.
+ * A table, one column of a table, a view, or a function the body calls.
  *
  * A table or a view is an object dependency. `{ table, column }` is a column dependency.
- * `column` is the SQL name. The function is created after what it depends on.
+ * `column` is the SQL name. The function is created after what it depends on. An `fn()` handle is
+ * a call: it orders the plan, is not part of the catalog hash, and leaves the body as written.
  */
-export type DependsOn = AnyTable | AnyView | { readonly table: AnyTable; readonly column: string };
+export type DependsOn =
+  | AnyTable
+  | AnyView
+  | Routine
+  | { readonly table: AnyTable; readonly column: string };
 
 /** `sql` text, or a callback `schema()` runs once. A bare string is OKM1120. */
 export type RoutineBody =
@@ -570,10 +575,15 @@ export function fn(
       missingDepends(name);
     }
     if (procedure) assertCommits(name, options, compiled);
-    const depends: DependsOn[] = [
+    const named: DependsOn[] = [
       ...(options.dependsOn ?? []),
       ...compiled.dependsOn.filter((item): item is AnyTable => isAnyTable(item)),
     ];
+    // A call is a use and not a dependency: two functions may call each other.
+    const calls = named.filter(isRoutineTarget);
+    const depends = named.filter(
+      (item): item is Exclude<DependsOn, Routine> => !isRoutineTarget(item),
+    );
     const namespace = staticNamespace(schemaName);
     const provenance: Provenance = { origin: "file", name };
     const made = functionObject({
@@ -608,6 +618,7 @@ export function fn(
       noteSources(made, [
         ...compiled.uses,
         ...(options.arguments ?? []).map((argument) => argument.default),
+        ...calls,
       ]),
     ];
   };
@@ -1215,11 +1226,15 @@ function assertPeers(peers: unknown, option: "functions" | "triggers"): void {
   }
 }
 
+function isRoutineTarget(item: DependsOn): item is Routine {
+  // A view also contributes records. Only a routine has argument types.
+  return "argTypes" in item;
+}
+
 function dependencyEdges(
-  dependsOn: readonly DependsOn[] | undefined,
+  dependsOn: readonly Exclude<DependsOn, Routine>[],
   built: unknown,
 ): readonly ObjectIdentity[] {
-  if (dependsOn === undefined) return [];
   return dependsOn.map((item) => {
     if ("column" in item && "table" in item) {
       const parent = tableRef(item.table, built);
