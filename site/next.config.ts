@@ -15,6 +15,8 @@ const siteDir = dirname(fileURLToPath(import.meta.url));
 const pkg = readRootPackage();
 
 const config: NextConfig = {
+  output: "standalone",
+  outputFileTracingRoot: siteDir,
   reactStrictMode: true,
   // Dev binds as `localhost`; browsing via `http://127.0.0.1` is a different origin.
   allowedDevOrigins: ["127.0.0.1"],

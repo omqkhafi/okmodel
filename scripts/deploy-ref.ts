@@ -7,9 +7,9 @@
  * {@link releaseRefProblem}: `refs/tags/v` plus that version. A prerelease
  * suffix is not deployed and is still accepted by the Release workflow. A
  * Release run with no tag (a dry run) or with a prerelease deploys nothing and
- * is not an error. The workflow then moves `refs/heads/release` to the commit,
- * and the confirm step fetches the origin declared in
- * `site/lib/site-identity.ts`.
+ * is not an error. The workflow then builds the site image at that commit,
+ * pushes it, and asks Dokploy to run it, and the confirm step fetches the origin
+ * declared in `site/lib/site-identity.ts`.
  *
  *   bun ./scripts/deploy-ref.ts
  *   DEPLOY_VERSION=0.7.0 bun ./scripts/deploy-ref.ts --confirm

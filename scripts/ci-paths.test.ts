@@ -234,7 +234,7 @@ const PULL_REQUESTS: readonly [string, readonly string[], readonly string[]][] =
   [
     "#966 deploy script",
     [
-      ".github/workflows/deploy-vercel.yml",
+      ".github/workflows/deploy-site.yml",
       "docs/release.md",
       "scripts/deploy-ref.ts",
       "tests/checks.test.ts",

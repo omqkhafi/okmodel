@@ -81,7 +81,7 @@ export const STARTS_NOTHING: readonly string[] = [
   ".github/pull_request_template.md",
   ".github/release.yml",
   ".github/workflows/after-merge.yml",
-  ".github/workflows/deploy-vercel.yml",
+  ".github/workflows/deploy-site.yml",
   ".github/workflows/github-action.yml",
   ".github/workflows/postgres-tarball.yml",
   ".github/workflows/pr-meta.yml",
