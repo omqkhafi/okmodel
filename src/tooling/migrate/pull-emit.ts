@@ -45,10 +45,20 @@ import type {
 import {
   avoidImportBinding,
   planRoutines,
-  renderRoutines,
+  routineDeclarations,
+  triggerDeclarations,
+  type RenderedDeclaration,
   type RoutinePlan,
   type RoutineVerdict,
 } from "./pull-routines.js";
+import { handleWriter, type HandleWriter } from "./pull-handles.js";
+import {
+  layoutPull,
+  mergedImports,
+  type LaidFile,
+  type Layout,
+  type TableDeclaration,
+} from "./pull-layout.js";
 import {
   jsKey,
   pulledTypes,
@@ -113,6 +123,8 @@ export type PullEmission = {
    * database name. Empty when casing is omitted.
    */
   readonly renames: readonly string[];
+  /** Calls written as text that the migration of this pull may not create in order. */
+  readonly findings: readonly string[];
   readonly counts: {
     readonly tables: number;
     readonly functions: number;
@@ -256,8 +268,8 @@ export function emitPull(
     .filter((object): object is TableObject => object.kind === "table")
     .filter((object) => !isManagedFeedTable(object.identity.name))
     .sort((left, right) => compare(left.identity.name, right.identity.name));
-  const files: PullFile[] = [];
-  const imports: { readonly name: string; readonly file: string }[] = [];
+  const declarations: TableDeclaration[] = [];
+  const tableFiles = new Map<string, string>();
   const usedFiles = new Set<string>();
   const usedExports = new Set<string>();
   const identitySequences = new Set<string>();
@@ -275,12 +287,16 @@ export function emitPull(
     tableExports.set(table.identity.name, exportName);
   }
 
+  const plan = review?.plan ?? planPullRoutines(source, tableExports);
+  const handles = handleWriter(plan.functions);
   const pulledColumns = pulledColumnNames(tables, byParent, types);
   const paths = pathRelations(options?.tenancy, tableExports, byParent, casing);
   for (const table of tables) {
     const exportName = tableExports.get(table.identity.name);
     if (exportName === undefined) continue;
+    const refs = new Set<string>();
     const planned = planTable(
+      (object, expression) => handles.write(object, expression, refs),
       table,
       byParent,
       types,
@@ -303,9 +319,13 @@ export function emitPull(
     if (planned === undefined) continue;
     if (planned.identitySequence !== undefined) identitySequences.add(planned.identitySequence);
     const fileName = uniqueFile(planned.exportName, usedFiles);
-    const path = `${layout.tablesDir}/${fileName}.ts`;
-    files.push({ path, text: planned.text });
-    imports.push({ name: planned.exportName, file: path });
+    tableFiles.set(planned.exportName, `${layout.tablesDir}/${fileName}.ts`);
+    declarations.push({
+      binding: planned.exportName,
+      text: planned.text,
+      imports: planned.imports,
+      refs: [...refs],
+    });
   }
 
   const skippedKeys = new Set(skipped.map((item) => item.key));
@@ -340,7 +360,6 @@ export function emitPull(
     sequenceCalls.push(sequenceObjectCall(object));
   }
 
-  const plan = review?.plan ?? planPullRoutines(source, tableExports);
   for (const item of plan.skipped) skipped.push(item);
   const used = usedTypes(source, skipped);
   for (const object of source.objects) {
@@ -357,22 +376,40 @@ export function emitPull(
     );
   }
   const verdictList = review?.verdicts ?? [];
-  const routines = renderRoutines(
+  const key = options?.tenancy?.keys[0];
+  const viewReasons = options?.tenancy?.viewReasons;
+  const byVerdict = new Map(verdictList.map((item) => [item.key, item]));
+  const routines = routineDeclarations(
     plan,
-    new Map(verdictList.map((item) => [item.key, item])),
-    options?.tenancy?.keys[0],
-    options?.tenancy?.viewReasons,
+    byVerdict,
+    (object, named) => handles.write(object, object.definition.query, undefined, named),
+    key,
+    viewReasons,
   );
-  const needsSession = files.some(
-    (file) => file.text.includes("policies:") || file.text.includes("rls:"),
+  const placed = layoutPull(
+    declarations,
+    routines,
+    new Set(
+      plan.functions
+        .filter((item) => item.object.definition.language === "plpgsql")
+        .map((item) => item.binding),
+    ),
   );
+  const files = laidFiles(placed, layout, tableFiles, importExt);
+  const needsSession = declarations.some(
+    (item) => item.text.includes("policies:") || item.text.includes("rls:"),
+  );
+  const imports = declarations.map((item) => {
+    const file = placed.tables.get(item.binding) as LaidFile;
+    return { name: item.binding, file: filePath(file, layout, tableFiles) };
+  });
   files.push({
     path: layout.schemaFile,
     text: schemaText(
       layout.schemaFile,
       imports,
       extensionCalls(source),
-      routines,
+      schemaRoutines(placed, plan, byVerdict, layout, tableFiles, importExt),
       importExt,
       casing,
       needsSession,
@@ -393,6 +430,7 @@ export function emitPull(
     unvalidated: unvalidatedColumns(source, skippedKeys),
     serials: serialColumns(source, skippedKeys),
     renames: [...new Set(renames)].sort(compare),
+    findings: textCalls(source, plan, handles, placed, skipped),
     counts: {
       tables: tables.length - skippedTables(source, skipped),
       functions: plan.functions.length,
@@ -401,6 +439,128 @@ export function emitPull(
       materializedViews: plan.views.length - viewCount,
     },
   };
+}
+
+/** The path of a file that holds tables, functions, or views. */
+function filePath(
+  file: LaidFile,
+  layout: PullLayout,
+  tableFiles: ReadonlyMap<string, string>,
+): string {
+  if (file.folder === "tables") return tableFiles.get(file.stem) as string;
+  return `${dirname(layout.schemaFile)}/${file.folder}/${uniqueFile(file.stem, new Set())}.ts`;
+}
+
+/** `import` lines for bindings that other files export. */
+function bindingImports(
+  from: string,
+  needs: ReadonlyMap<LaidFile, readonly string[]>,
+  layout: PullLayout,
+  tableFiles: ReadonlyMap<string, string>,
+  importExt: PullImportExt,
+): readonly string[] {
+  return [...needs]
+    .map(([file, names]) => {
+      const specifier = importSpecifier(from, filePath(file, layout, tableFiles), importExt);
+      return `import { ${[...names].sort(compare).join(", ")} } from ${JSON.stringify(specifier)};`;
+    })
+    .sort(compare);
+}
+
+/** Every file but the schema file. */
+function laidFiles(
+  placed: Layout,
+  layout: PullLayout,
+  tableFiles: ReadonlyMap<string, string>,
+  importExt: PullImportExt,
+): PullFile[] {
+  return placed.files.map((file) => {
+    const path = filePath(file, layout, tableFiles);
+    const routines = file.declarations.filter((item) => item.routine === true);
+    const body = routines.map((item) => item.text).join("\n");
+    const pg = [
+      ...(/\bindex\(/.test(body) && body.includes("materializedView(") ? ["index"] : []),
+      ...(body.includes("sql`") ? ["sql"] : []),
+      ...(body.includes("t.") ? ["t"] : []),
+    ];
+    const imports = mergedImports([
+      ...file.declarations.flatMap((item) => item.imports),
+      ...(pg.length > 0 ? [`import { ${pg.join(", ")} } from "okmodel/pg";`] : []),
+      ...(body.includes("tenancy: global(") ? ['import { global } from "okmodel/tenancy";'] : []),
+      ...typeImports(body.split("\n")),
+      ...bindingImports(path, file.needs, layout, tableFiles, importExt),
+    ]);
+    const declarations = file.declarations.map((item) =>
+      item.routine === true ? `${item.text.replace("\nconst ", "\nexport const ")}\n` : item.text,
+    );
+    return { path, text: `${imports.join("\n")}\n\n${declarations.join("\n")}` };
+  });
+}
+
+/** What the schema file declares and imports beside its tables. */
+function schemaRoutines(
+  placed: Layout,
+  plan: RoutinePlan,
+  verdicts: ReadonlyMap<string, RoutineVerdict>,
+  layout: PullLayout,
+  tableFiles: ReadonlyMap<string, string>,
+  importExt: PullImportExt,
+): SchemaRoutines {
+  const declared: readonly RenderedDeclaration[] = [
+    ...placed.before,
+    ...triggerDeclarations(plan, verdicts),
+    ...placed.after,
+  ];
+  const body = declared.map((item) => `${item.text}\n`).join("\n");
+  const lines = declared.flatMap((item) => item.imports);
+  const from = (module: string): string[] =>
+    lines.filter((line) => line.endsWith(`"okmodel/${module}";`));
+  return {
+    imports: [
+      ...mergedImports([...from("fn"), ...from("event"), ...from("view")]),
+      ...typeImports(body.split("\n")),
+      ...bindingImports(layout.schemaFile, placed.imports, layout, tableFiles, importExt),
+    ],
+    body,
+    functions: plan.functions.map((item) => item.binding),
+    triggers: [...plan.triggers, ...plan.events].map((item) => item.binding),
+    views: plan.views.map((item) => item.binding),
+    needsIndex: /indexes: \(columns\) => \[index\(/.test(body),
+    needsGlobal: body.includes("tenancy: global("),
+  };
+}
+
+/** A line for each call left as text where a handle would have put the function first. */
+function textCalls(
+  source: Catalog,
+  plan: RoutinePlan,
+  handles: HandleWriter,
+  placed: Layout,
+  skipped: readonly PullSkip[],
+): readonly string[] {
+  const names = new Map(
+    [...plan.functions, ...plan.views].map((item) => [item.binding, item.object.identity.name]),
+  );
+  const out = new Set(skipped.map((item) => item.key));
+  const parts = source.objects.flatMap((object) => {
+    if (object.kind !== "column" && object.kind !== "constraint" && object.kind !== "index") {
+      return [];
+    }
+    // A view's index is created with the view, after every function.
+    if (!("parent" in object.identity) || out.has(identityKey(object.identity))) return [];
+    const label = `${object.identity.parent.name}.${object.identity.name}`;
+    return handles
+      .unwritten(object)
+      .map(
+        (fn) =>
+          `${label} calls ${fn.identity.name}() as text, so the migration of this pull may create ${object.identity.parent.name} first. Create ${fn.identity.name}() before it in that file.`,
+      );
+  });
+  const between = placed.unlinked.map(
+    (call) =>
+      `${names.get(call.from) ?? call.from}() and ${names.get(call.to) ?? call.to}() call each other. PostgreSQL checks a LANGUAGE sql body when it creates it, so the migration of this pull does not apply to an empty database until one of them is PL/pgSQL.`,
+  );
+  return [...parts, ...between].sort(compare);
 }
 
 function unvalidatedColumns(source: Catalog, skippedKeys: ReadonlySet<string>): readonly string[] {
@@ -528,9 +688,14 @@ export function formatPullReport(
   return `${lines.join("\n")}\n`;
 }
 
+/** Renders the expression of one object, with the handles it calls. */
+type Write = (object: CatalogObject, expression: string) => string;
+
 type PlannedTable = {
   readonly exportName: string;
+  /** The declaration alone. */
   readonly text: string;
+  readonly imports: readonly string[];
   /** Sequence `t.identity()` writes, when this table has one. */
   readonly identitySequence?: string;
 };
@@ -544,6 +709,7 @@ type ParentBag = {
 };
 
 function planTable(
+  write: Write,
   table: TableObject,
   byParent: ReadonlyMap<string, ParentBag>,
   types: PulledTypes,
@@ -621,6 +787,7 @@ function planTable(
       renames,
       sequences,
       bigintAs.get(label),
+      write,
     );
     if (built === undefined) {
       skipped.push(
@@ -709,7 +876,7 @@ function planTable(
       const where =
         constraint.definition.expression === undefined
           ? ""
-          : `, where: ${sqlTemplate(constraint.definition.expression)}`;
+          : `, where: ${write(constraint, constraint.definition.expression)}`;
       const defer =
         constraint.definition.deferrable && constraint.definition.initially === "deferred"
           ? `, deferrable: Deferrable.initiallyDeferred`
@@ -781,8 +948,8 @@ function planTable(
         constraint.comment === undefined ? "" : `, comment: ${JSON.stringify(constraint.comment)}`;
       const body =
         off || comment.length > 0
-          ? `{ expression: (columns) => { ${touch}return ${sqlTemplate(expression)}; }${off ? ", enforced: false" : ""}${comment} }`
-          : `(columns) => { ${touch}return ${sqlTemplate(expression)}; }`;
+          ? `{ expression: (columns) => { ${touch}return ${write(constraint, expression)}; }${off ? ", enforced: false" : ""}${comment} }`
+          : `(columns) => { ${touch}return ${write(constraint, expression)}; }`;
       checks.push(`      ${jsKey(constraint.definition.nameKey)}: ${body},`);
       continue;
     }
@@ -939,7 +1106,7 @@ function planTable(
       tenancy?.globalIndexes.has(label) === true
         ? `.global(${JSON.stringify(GLOBAL_SHAPE_REASON)})`
         : "";
-    const written = `${indexCall(index, fields)}${unscoped}`;
+    const written = `${indexCall(index, fields, write)}${unscoped}`;
     if (written.includes("sql`")) needsSql = true;
     indexLines.push(`      ${written},`);
     needsIndex = true;
@@ -1030,9 +1197,7 @@ function planTable(
   {
 ${options.join("\n")}
   }`;
-  const text = `${imports}${sequenceImport}
-
-export const ${exportName} = table(
+  const text = `export const ${exportName} = table(
   ${JSON.stringify(exportName === table.identity.name ? table.identity.name : exportName)},
   {
 ${columnText.join("\n")}
@@ -1042,6 +1207,7 @@ ${columnText.join("\n")}
   return {
     exportName,
     text,
+    imports: `${imports}${sequenceImport}`.split("\n").filter((line) => line.length > 0),
     ...(identityColumn === undefined
       ? {}
       : { identitySequence: identitySequence(table.identity.name, identityColumn.identity.name) }),
@@ -1154,6 +1320,7 @@ function columnSource(
   renames: string[],
   sequences: ReadonlyMap<string, SequenceObject> = new Map(),
   bigintAs?: "number" | "bigint",
+  write: Write = (_object, expression) => sqlTemplate(expression),
 ): string | undefined {
   if (column.definition.identity !== undefined) return undefined;
   const series = column.definition.series;
@@ -1170,7 +1337,7 @@ function columnSource(
     }
     if (column.definition.generated !== undefined) {
       const stored = column.definition.generated.stored ? "" : ", { stored: false }";
-      call += `.generated((columns) => ${sqlTemplate(column.definition.generated.expression)}${stored})`;
+      call += `.generated((columns) => ${write(column, column.definition.generated.expression)}${stored})`;
     }
     if (column.comment !== undefined) call += `.comment(${JSON.stringify(column.comment)})`;
     return call;
@@ -1185,11 +1352,11 @@ function columnSource(
     call += ".nullable()";
   }
   if (column.definition.defaultExpression !== undefined) {
-    call += `.default(${sqlTemplate(column.definition.defaultExpression)})`;
+    call += `.default(${write(column, column.definition.defaultExpression)})`;
   }
   if (column.definition.generated !== undefined) {
     const stored = column.definition.generated.stored ? "" : ", { stored: false }";
-    call += `.generated((columns) => ${sqlTemplate(column.definition.generated.expression)}${stored})`;
+    call += `.generated((columns) => ${write(column, column.definition.generated.expression)}${stored})`;
   }
   if (column.comment !== undefined) call += `.comment(${JSON.stringify(column.comment)})`;
   if (column.definition.collation !== undefined) return undefined;
@@ -1287,7 +1454,7 @@ function referenceCall(
   return `.references(${JSON.stringify(parent)}${optionText})`;
 }
 
-function indexCall(index: IndexObject, fields: ReadonlyMap<string, string>): string {
+function indexCall(index: IndexObject, fields: ReadonlyMap<string, string>, write: Write): string {
   const definition = index.definition;
   const elements = definition.elements ?? [];
   const elementOf = (name: string) => elements.find((element) => element.column === name);
@@ -1301,7 +1468,7 @@ function indexCall(index: IndexObject, fields: ReadonlyMap<string, string>): str
     return text;
   };
   const expression =
-    definition.expression !== undefined ? sqlTemplate(definition.expression) : undefined;
+    definition.expression !== undefined ? write(index, definition.expression) : undefined;
   const args = [
     ...definition.columns.map((name) => columnArg(name)),
     ...(expression !== undefined ? [expression] : []),
@@ -1326,7 +1493,7 @@ function indexCall(index: IndexObject, fields: ReadonlyMap<string, string>): str
   }
   if (definition.storage !== undefined) call += `.with(${storageLiteral(definition.storage)})`;
   if (definition.predicate !== undefined) {
-    call += `.where(${sqlTemplate(definition.predicate)})`;
+    call += `.where(${write(index, definition.predicate)})`;
   }
   if (index.comment !== undefined) call += `.comment(${JSON.stringify(index.comment)})`;
   const sqlName = customIndexName(index);
@@ -1508,19 +1675,21 @@ function seriesColumnOptions(series: NonNullable<ColumnObject["definition"]["ser
   return parts.length === 0 ? "" : `{ ${parts.join(", ")} }`;
 }
 
+type SchemaRoutines = {
+  readonly imports: readonly string[];
+  readonly body: string;
+  readonly functions: readonly string[];
+  readonly triggers: readonly string[];
+  readonly views: readonly string[];
+  readonly needsIndex: boolean;
+  readonly needsGlobal: boolean;
+};
+
 function schemaText(
   schemaFile: string,
   imports: readonly { readonly name: string; readonly file: string }[],
   extensions: readonly string[],
-  routines: {
-    readonly imports: readonly string[];
-    readonly body: string;
-    readonly functions: readonly string[];
-    readonly triggers: readonly string[];
-    readonly views: readonly string[];
-    readonly needsIndex: boolean;
-    readonly needsGlobal: boolean;
-  },
+  routines: SchemaRoutines,
   importExt: PullImportExt,
   casing: Casing | undefined,
   needsSession: boolean,
@@ -1529,7 +1698,7 @@ function schemaText(
   searchLanguages: readonly string[] = [],
 ): string {
   const pgNames = ["schema"];
-  if (routines.views.length > 0 || routines.body.includes("t.")) pgNames.push("t");
+  if (routines.body.includes("t.")) pgNames.push("t");
   if (routines.needsIndex) pgNames.push("index");
   if (routines.body.includes("sql`")) pgNames.push("sql");
   pgNames.sort();
@@ -1551,6 +1720,8 @@ function schemaText(
       `import { ${item.name} } from ${JSON.stringify(importSpecifier(schemaFile, item.file, importExt))};`,
     );
   }
+  // Two tables that share a file, or a table and a function, are one import of it.
+  const merged = mergedImports(lines);
   const tables = sorted.map((item) => item.name).join(", ");
   const casingBlock = casing === undefined ? "" : `,\n  casing: ${JSON.stringify(casing)}`;
   const extensionBlock =
@@ -1595,7 +1766,7 @@ ${searchLanguages.map((call) => `    ${call},`).join("\n")}
   sequences: [
 ${sequenceCalls.map((call) => `    ${call},`).join("\n")}
   ]`;
-  return `${lines.join("\n")}
+  return `${merged.join("\n")}
 ${body}
 export default schema({
   tables: [${tables}]${tenancyBlock}${casingBlock}${extensionBlock}${searchBlock}${functionBlock}${triggerBlock}${viewBlock}${sequenceBlock},

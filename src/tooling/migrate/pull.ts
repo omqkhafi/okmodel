@@ -35,6 +35,7 @@ import type {
 import { driverUrl } from "./driver-url.js";
 import { catalogNamespace } from "./export.js";
 import { MANAGED_TABLES, omitManagedObjects } from "./managed.js";
+import { withPulledCalls } from "./pull-calls.js";
 import { foldSeries } from "./series-plan.js";
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
@@ -199,7 +200,7 @@ export async function pullProject(
         "pulled",
         emitted.unvalidated,
         emitted.renames,
-        [],
+        emitted.findings,
         emitted.serials,
       ),
       skipped,
@@ -450,6 +451,20 @@ async function readCatalog(
           : live.objects.filter((object) => object.kind !== "searchLanguage");
       parts.push({ schema: name, objects });
     }
+    // Before the folding: PostgreSQL's records name each schema as it is.
+    const called = await withPulledCalls(
+      queryOf(sql),
+      // The extended protocol takes one statement, so a body cannot smuggle in a second.
+      async (statement) => void (await sql.unsafe(statement, [], { simple: false } as never)),
+      { version: CATALOG_VERSION, objects: parts.flatMap((part) => part.objects) },
+      chosen,
+    );
+    let from = 0;
+    for (const [index, part] of parts.entries()) {
+      const end = from + part.objects.length;
+      parts[index] = { schema: part.schema, objects: called.objects.slice(from, end) };
+      from = end;
+    }
     // A table of a declared name in another schema is not the schema's table, and `schema()`
     // has room for one. Named with `--namespace`, both are asked for, and the merge refuses.
     const namesakes =
@@ -567,7 +582,11 @@ function mergePulledSchemas(
       }
       // A routine from a later schema keeps it: that is `fn({ schema })` on the way back.
       const keepHome = object.kind === "function" && part.schema !== base;
-      objects.push(keepHome ? object : rewriteSchema(object, selected, kept));
+      const moved = rewriteSchema(object, selected, kept);
+      // What it calls and reads is still named where that ends up.
+      objects.push(
+        !keepHome ? moved : moved.uses === undefined ? object : { ...object, uses: moved.uses },
+      );
     }
   }
   const inPublic = new Set<string>();

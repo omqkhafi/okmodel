@@ -14,4 +14,4 @@ Two readers of SQL text had to learn this. A volatile default is found through q
 
 Table, index, constraint, trigger, view, policy, type, and namespace names keep OKM1122. Each is its own change.
 
-Not changed: the planner creates functions after the tables, so a default, a generated column, a check, or an index that calls a function of the schema does not load on an empty database, whatever the function's name. `okm migrate baseline` on the pulled database is not affected.
+The planner creates functions after the tables. A default, a generated column, a check, or an index that calls a function of the schema loads on an empty database when the call is a handle, which is what `okm pull` writes ([pull-records-the-functions-a-schema-calls](pull-records-the-functions-a-schema-calls.md)). The same call written as text does not, whatever the function's name.

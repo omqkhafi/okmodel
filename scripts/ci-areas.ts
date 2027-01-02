@@ -393,7 +393,7 @@ export const AREAS: readonly Area[] = [
     name: "pull-and-drift",
     owns: [
       migrate(
-        "pull,pull-emit,pull-key-expr,pull-partition,pull-routines,pull-tenancy,pull-tenancy-record,pull-types,pull-verify,drift,drizzle-casing,import-drizzle,unpulled",
+        "pull,pull-calls,pull-emit,pull-handles,pull-key-expr,pull-layout,pull-partition,pull-routines,sql-calls,pull-tenancy,pull-tenancy-record,pull-types,pull-verify,drift,drizzle-casing,import-drizzle,unpulled",
       ),
       dialect("introspect,qualifier"),
     ],
