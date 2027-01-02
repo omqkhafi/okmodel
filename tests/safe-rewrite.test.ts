@@ -237,6 +237,28 @@ test("a volatile default on an existing table is split, and a stable default is 
   ]);
 });
 
+test("a volatile function named with a reserved word is read through its quotes", () => {
+  const user = fn("user", {
+    returns: t.uuid(),
+    language: "sql",
+    volatility: "volatile",
+    body: sqlText`select gen_random_uuid()`,
+  });
+  for (const call of [sqlText`"user"()`, sqlText`public."user"()`]) {
+    const called = table("tasks", {
+      id: t.identity(),
+      title: t.text(),
+      token: t.uuid().nullable().default(call),
+    });
+    const plan = planMigration({
+      before: schema({ tables: [tasks()], functions: [user] }).catalog,
+      after: schema({ tables: [called], functions: [user] }).catalog,
+      name: "fn",
+    });
+    expect(sqlOf(plan.steps).some((sql) => sql.startsWith("update "))).toBe(true);
+  }
+});
+
 test("a unique constraint and a primary key on an existing table use a concurrent unique index", () => {
   const before = tasks();
   const unique = table("tasks", { id: t.identity(), title: t.text().unique() });

@@ -9,7 +9,8 @@ import { expect, test } from "bun:test";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { pgvector } from "../src/dialects/pg/ext/pgvector.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { featuresUsed } from "../src/tooling/capabilities/used.js";
 import {
   EXTENSION_NOT_TRUSTED,
@@ -145,6 +146,30 @@ test("two indexes on the same column and metric are OKM1930", () => {
   );
   expect(() => schema({ tables: [docs], extensions: [vec] }).catalog).toThrow(
     /docs.embedding already has a cosine index/,
+  );
+});
+
+test("a vector index takes global(), name(), and where()", () => {
+  const docs = table(
+    "docs",
+    { id: t.id(), embedding: vec.vector(3) },
+    {
+      indexes: (column) => [
+        vec
+          .hnsw(column.embedding, { metric: "cosine" })
+          .global("one corpus for every tenant")
+          .name("docs_ann")
+          .where(sql`${column.id} is not null`),
+      ],
+    },
+  );
+  const app = schema({
+    tables: [docs],
+    extensions: [vec],
+    tenancy: columnTenancy({ key: "orgId", type: "uuid" }),
+  });
+  expect(renderCatalog(app.catalog, "public").join("\n")).toContain(
+    'create index "docs_ann" on "public"."docs" using hnsw ("embedding" vector_cosine_ops) where id is not null',
   );
 });
 

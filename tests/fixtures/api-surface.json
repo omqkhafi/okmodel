@@ -1487,6 +1487,10 @@
       "kind": "stable"
     },
     {
+      "kind": "stable",
+      "name": "VectorIndexCall"
+    },
+    {
       "name": "VectorMetric",
       "kind": "stable"
     },

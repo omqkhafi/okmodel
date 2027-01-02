@@ -539,7 +539,11 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
       }
       if (state.kind === "interrupted") throw interruptedProvision(request.target, state.object);
       if (state.kind === "occupied" || request.snapshot.only === true) {
-        throw notEmpty(request.target, state.kind === "occupied" ? state.object : "okm_meta");
+        throw notEmpty(
+          request.target,
+          state.kind === "occupied" ? state.object : "okm_meta",
+          request.snapshot.only === true,
+        );
       }
     }
     await ensureMigrationTables((sql) => connection.execute(sql), concreteSchema(request));
@@ -2399,15 +2403,19 @@ function interruptedProvision(target: string, object: string): OkmError {
   );
 }
 
-function notEmpty(target: string, object: string): OkmError {
-  const message =
-    object === "okm_meta"
-      ? `Target ${target} already has migration history and cannot be provisioned.`
-      : `Target ${target} is not empty (${object}) and has no migration history.`;
+function notEmpty(target: string, object: string, provisioning: boolean): OkmError {
+  const history = object === "okm_meta";
+  const message = history
+    ? `Target ${target} already has migration history and cannot be provisioned.`
+    : `Target ${target} is not empty (${object}) and has no migration history.`;
   return new OkmError("OKM1851", message, {
     kind: "forbidden",
     fix: {
-      summary: "Provision an empty schema or an empty database. A non-empty target is refused.",
+      // `okm migrate apply` on a database someone filled by hand. Its data is the point.
+      summary:
+        history || provisioning
+          ? "Provision an empty schema or an empty database. A non-empty target is refused."
+          : "To keep what the database holds, run okm pull, okm generate, then okm migrate baseline, as https://okm.omqkhafi.dev/docs/migrations/adopt-existing-database shows. To start from nothing, point the target at an empty schema or database.",
     },
   });
 }

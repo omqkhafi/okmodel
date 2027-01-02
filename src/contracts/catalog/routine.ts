@@ -91,7 +91,7 @@ const TYPE_TEXT = /^[A-Za-z][A-Za-z0-9_ ]*(\(\d+(,\s*\d+)?\))?(\[\])*$/;
  * @returns The catalog object
  */
 export function functionObject(input: FunctionInput): FunctionObject {
-  assertIdentifier(input.name, "function");
+  assertColumnIdentifier(input.name, "function");
   const namespace = input.namespace ?? staticNamespace("public");
   assertNamespace(namespace);
   assertProvenance(input.provenance);
@@ -199,7 +199,7 @@ export function triggerObject(input: TriggerInput): TriggerObject {
     }
     for (const column of updateOf) assertColumnIdentifier(column, "trigger column");
   }
-  assertIdentifier(input.calls.name, "trigger function");
+  assertColumnIdentifier(input.calls.name, "trigger function");
   assertNamespace(input.calls.namespace);
   for (const typeName of input.calls.argTypes) assertTypeName(typeName, `trigger ${input.name}`);
   const whenColumns = whenColumnNames(input.when);
@@ -325,7 +325,7 @@ export function retargetFunction(
 }
 
 function readArgument(fn: string, argument: FunctionArgument): FunctionArgument {
-  assertIdentifier(argument.name, `function ${fn} argument`);
+  assertColumnIdentifier(argument.name, `function ${fn} argument`);
   assertTypeName(argument.type, `function ${fn} argument ${argument.name}`);
   const mode = argument.mode;
   if (mode !== undefined && mode !== "in" && mode !== "out" && mode !== "inout") {

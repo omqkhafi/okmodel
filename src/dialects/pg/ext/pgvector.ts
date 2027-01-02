@@ -58,6 +58,49 @@ export type IvfflatOptions = {
 };
 
 /**
+ * An hnsw or ivfflat index, with the `index()` methods that are true for one.
+ *
+ * Storage comes from the options, so there is no `.with()`. The access method is
+ * the index, so there is no `.using()`, and neither method takes `.include()`.
+ */
+export interface VectorIndexCall extends IndexCall {
+  /**
+   * Opts this index out of the tenant prefix.
+   *
+   * @param reason - Why this index is shared across tenants
+   * @returns The same index, unprefixed
+   */
+  global(reason: string): VectorIndexCall;
+  /**
+   * Opts this index into the tenant prefix.
+   *
+   * @returns The same index, prefixed when the table is a tenant table
+   */
+  scoped(): VectorIndexCall;
+  /**
+   * Sets the SQL name stored for this index.
+   *
+   * @param sqlName - SQL identifier to store
+   * @returns The same index, under that name
+   */
+  name(sqlName: string): VectorIndexCall;
+  /**
+   * Partial index predicate.
+   *
+   * @param predicate - A where object, an expression, or `sql` text
+   * @returns The same index, partial
+   */
+  where(predicate: unknown): VectorIndexCall;
+  /**
+   * Comment stored on the index.
+   *
+   * @param text - Comment text, verbatim
+   * @returns The same index, with that comment
+   */
+  comment(text: string): VectorIndexCall;
+}
+
+/**
  * The `vector` extension and its typed columns, indexes, and query forms.
  */
 export type PgVector = Extension & {
@@ -85,7 +128,7 @@ export type PgVector = Extension & {
    * @param options - Metric, and optional `m` and `efConstruction`
    * @returns The index call
    */
-  hnsw(column: VectorColumn, options: HnswOptions): IndexCall;
+  hnsw(column: VectorColumn, options: HnswOptions): VectorIndexCall;
   /**
    * An ivfflat index on one vector or halfvec column.
    *
@@ -93,7 +136,7 @@ export type PgVector = Extension & {
    * @param options - Metric and `lists`
    * @returns The index call
    */
-  ivfflat(column: VectorColumn, options: IvfflatOptions): IndexCall;
+  ivfflat(column: VectorColumn, options: IvfflatOptions): VectorIndexCall;
   /**
    * Distance from a column to a query, as a select entry.
    *
@@ -222,7 +265,7 @@ function vectorIndex(
     readonly efConstruction?: number;
     readonly lists?: number;
   },
-): IndexCall {
+): VectorIndexCall {
   const name = columnName(column);
   const metric = requireMetric(method, name, options.metric);
   if (method === "ivfflat" && options.lists === undefined) {

@@ -127,7 +127,7 @@ Launch plan
 
 #### Refused SQL names
 
-An empty column or table `sqlName` is OKM1060. A control character, a name over 63 bytes, or a reserved word as a table, index, or constraint name is OKM1122. A column may be named `select`, `order`, `user`, or `table`, because every statement quotes it. Two tables that store the same SQL name are OKM1023, and so are two names over 63 bytes that shorten to the same stored name and hash suffix.
+An empty column or table `sqlName` is OKM1060. A control character, a name over 63 bytes, or a reserved word as a table, index, or constraint name is OKM1122. A column, a function, a procedure, or a function argument may be named `select`, `order`, `user`, or `table`, because every statement quotes it. Two tables that store the same SQL name are OKM1023, and so are two names over 63 bytes that shorten to the same stored name and hash suffix.
 
 ```ts title="same-sql-name.ts"
 import { schema, table, t } from "okmodel/pg";
