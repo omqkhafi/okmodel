@@ -95,29 +95,27 @@ bun run attw
 
 ## Site
 
-The production site changes only after a release is published. A push to `main` does not deploy it. The Vercel production branch is `release`. Set that in the Vercel project under Settings, Environments, Production, Branch Tracking. `site/vercel.json` sets `git.deploymentEnabled` to `{ "**": false, "release": true }`, so a push deploys only on `release`, and a forgotten production-branch setting still does not publish `main`. A branch that matches several rules deploys when one of them is true. The pattern is `**` because `*` does not match a branch name with a slash. A pull request gets no preview deployment. Look at a site change with `bun run site:build`, then `bun run start` in `site/`.
+The production site (okm.omqkhafi.dev) changes only after a release is published. A push to `main` does not deploy it. It runs as a container on our own server, managed by Dokploy. GitHub Actions builds the image and pushes it to `ghcr.io/omqkhafi/okmodel-site`; the server only pulls and runs it.
 
-`.github/workflows/deploy-vercel.yml` starts when the Release workflow completes with success, so a stable release deploys the site by itself. It takes the commit that Release built (`head_sha`), reads the `package.json` version there, and requires the tag `v<version>` to point at that commit. A tag on another commit fails the job. A dry run creates no tag, and a prerelease is not deployed: in both the job passes without moving `release`, and its summary says why. A failed Release skips the job.
+`.github/workflows/deploy-site.yml` starts when the Release workflow completes with success, so a stable release deploys the site by itself. It takes the commit that Release built (`head_sha`), reads the `package.json` version there, and requires the tag `v<version>` to point at that commit. A tag on another commit fails the job. A dry run creates no tag, and a prerelease is not deployed: in both the job passes without publishing an image, and its summary says why. A failed Release skips the job.
 
-To redeploy a tag, start the workflow by hand from `main`:
+The job builds `site/Dockerfile` from the repository root at that commit, pushes the image as `:<version>` and `:latest`, and asks Dokploy to run `:latest`. It then fetches the origin declared in `site/lib/site-identity.ts` (`https://okm.omqkhafi.dev`) until the page contains the released version. The pauses grow from 10 seconds to 60 seconds, and the wait stops at 12 minutes. The job fails if the version does not show up.
 
-```sh
-gh workflow run deploy-vercel.yml --ref main -f tag=v0.11.3
-```
+The Dokploy step needs the repository variables `DOKPLOY_URL` and `DOKPLOY_APP_ID` and the secret `DOKPLOY_API_KEY`. While `DOKPLOY_APP_ID` is unset, the image is pushed and nothing is deployed. The Dokploy application uses the image `ghcr.io/omqkhafi/okmodel-site:latest`, on port 3000, and has to be able to pull it: make the GHCR package public, or give Dokploy a registry credential.
 
-The tag must exist and be `v` plus the `package.json` version at its commit, and the version must be a release (`X.Y.Z`). A prerelease is refused.
-
-The job checks the tag, then moves `release` to that commit. The first push creates the branch. Vercel builds `release` because that branch is production. The job then fetches the origin declared in `site/lib/site-identity.ts` (`https://okm.omqkhafi.dev`) until the page contains the released version. The pauses grow from 10 seconds to 60 seconds, and the wait stops at 12 minutes. The job fails if the version does not show up. The fetch does not use a token, so the production site has to answer without deployment protection.
-
-A manual run takes the same `tag` input and does the same move. It has no target. It updates the production site.
-
-To rehearse, deploy a tag from your machine with the Vercel CLI. Without `--prod` it is a preview deployment, and the production site does not change. A push to a rehearsal branch deploys nothing, and never push a rehearsal to `release`. Run it from the root of the checkout, because the site build reads files outside `site/`. `vercel link` asks for the existing project.
+To redeploy a tag, or to go back to an older one, start the workflow by hand from `main`:
 
 ```sh
-git worktree add --detach ../okmodel-rehearsal v0.11.3
-cd ../okmodel-rehearsal
-vercel link
-vercel deploy
+gh workflow run deploy-site.yml --ref main -f tag=v0.11.3
 ```
 
-The Vercel project is already linked to this GitHub repository. The workflow stores no Vercel token.
+The tag must exist and be `v` plus the `package.json` version at its commit, and the version must be a release (`X.Y.Z`). A prerelease is refused. The run builds that tag again and moves `:latest` to it. A tag older than the image recipe gets `site/Dockerfile`, its ignore file, and `site/next.config.ts` from `main`.
+
+To rehearse, build and run the image on your machine. Run it from the root of the checkout, because the site build reads files outside `site/`. The production site does not change.
+
+```sh
+docker build -f site/Dockerfile -t okmodel-site .
+docker run --rm -p 3000:3000 okmodel-site
+```
+
+Vercel no longer publishes the site. `site/vercel.json` stays: it turns off the Git integration for every branch but `release`, which nothing pushes, so Vercel does not build `main` when the pause of the project ends.

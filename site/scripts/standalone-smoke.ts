@@ -1,7 +1,7 @@
 /**
- * Production-like smoke run of a built site. Vercel deploys `site/` alone
- * (Root Directory) and never re-evaluates `next.config.ts` at runtime, so this
- * copies `site/` with its `.next` and `node_modules` outside the repository,
+ * Production-like smoke run of a built site. The image holds `site/` alone and
+ * never re-evaluates `next.config.ts` at runtime, so this copies `site/` with
+ * its `.next` and `node_modules` outside the repository,
  * drops `next.config.ts`, and starts `next start` on the config the build
  * serialized. Request-time code that reads the repository answers 500 here.
  *

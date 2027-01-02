@@ -226,24 +226,29 @@ test("the release workflow guards the dispatch before any build", () => {
 });
 
 test("the site deploys only after a successful release of a stable tag", () => {
-  const yaml = readFileSync(join(root, ".github/workflows/deploy-vercel.yml"), "utf8");
+  const yaml = readFileSync(join(root, ".github/workflows/deploy-site.yml"), "utf8");
   expect(yaml).toContain("workflows: [Release]");
   expect(yaml).toContain("types: [completed]");
   expect(yaml).toContain("workflow_dispatch:");
   expect(yaml).toContain("required: true");
+  expect(yaml).toContain("github.event_name == 'workflow_dispatch' ||");
+  expect(yaml).toContain("github.event.workflow_run.conclusion == 'success' &&");
   expect(yaml).toContain(
-    "github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'",
+    "github.event.workflow_run.head_repository.full_name == github.repository",
   );
-  expect(yaml).toContain("group: deploy-vercel");
+  expect(yaml).toContain("group: deploy-site");
   expect(yaml).toContain("cancel-in-progress: false");
-  expect(yaml).toContain("contents: write");
-  expect(yaml).not.toContain("contents: read");
-  expect(yaml).not.toContain("secrets.");
+  expect(yaml).toContain("permissions: {}");
+  expect(yaml).toContain("contents: read");
+  expect(yaml).toContain("packages: write");
+  expect(yaml).not.toContain("contents: write");
+  expect(yaml.match(/secrets\.\w+/g)).toEqual(["secrets.DOKPLOY_API_KEY"]);
   expect(yaml).toContain("bun ./scripts/deploy-ref.ts");
   expect(yaml).toContain("bun ./scripts/deploy-ref.ts --confirm");
   expect(yaml).toContain("DEPLOY_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}");
   expect(yaml).not.toContain("head_branch");
-  expect(yaml.match(/if: steps\.release\.outputs\.deploy == 'true'/g)).toHaveLength(2);
+  expect(yaml.match(/if: steps\.release\.outputs\.deploy == 'true'/g)).toHaveLength(3);
+  expect(yaml.match(/&& vars\.DOKPLOY_APP_ID != ''/g)).toHaveLength(2);
   expect(readFileSync(join(root, ".bun-version"), "utf8").trim()).toBe("1.5.0");
   expect(yaml).toContain(".bun-version");
   expect(yaml).toContain("bun-version-file: .bun-version");
@@ -256,11 +261,16 @@ test("the site deploys only after a successful release of a stable tag", () => {
   expect(yaml).not.toContain("--preview-url");
   expect(yaml).not.toContain("bunx vercel");
   expect(yaml).not.toContain("VERCEL_");
-  expect(yaml).toContain('git push --force origin "$SHA:refs/heads/release"');
-  expect(yaml).toContain("^[0-9a-f]{40}$");
+  expect(yaml).not.toContain("git push");
+  expect(yaml).not.toContain("refs/heads/release");
+  expect(yaml).toContain('docker push "$IMAGE:$VERSION"');
+  expect(yaml).toContain('docker push "$IMAGE:latest"');
   expect(yaml.split("\n").filter((line) => line.includes("permissions:"))).toEqual([
+    "permissions: {}",
     "    permissions:",
   ]);
+  const dockerfile = readFileSync(join(root, "site/Dockerfile"), "utf8");
+  expect(dockerfile).toContain("ARG BUN_VERSION=1.5.0\n");
   expect(yaml).not.toMatch(/^environment:/m);
   const deployRef = readFileSync(join(root, "scripts/deploy-ref.ts"), "utf8");
   expect(deployRef).toContain("releaseRefProblem");
@@ -280,7 +290,7 @@ test("the site deploys only after a successful release of a stable tag", () => {
     ],
   });
   const release = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
-  expect(release).not.toContain("deploy-vercel");
+  expect(release).not.toContain("deploy-site");
 });
 
 // GitHub blocks `pull_request_target` in a public repository (2026-12-02). The
