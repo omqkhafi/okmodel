@@ -5,14 +5,16 @@
 import { OkmError } from "../../../contracts/error.js";
 import { closedKeys, invalidOption, refuseOption, refuseValue } from "../../../contracts/option.js";
 import { nearestName } from "../../../contracts/nearest.js";
-import { quoteIdent } from "../quote.js";
 
-/** One membership. A string is the role name. Options need PostgreSQL 16. */
+/**
+ * One membership. A string is the role name. Options need PostgreSQL 16, except `inherit: false` on
+ * every membership of a role.
+ */
 export type RoleMembership =
   | string
   | {
       readonly role: string;
-      /** `INHERIT` option. Needs PostgreSQL 16. */
+      /** `INHERIT` option. On PostgreSQL 15, `false` only when every membership of the role has it. */
       readonly inherit?: boolean;
       /** `SET` option. Needs PostgreSQL 16. */
       readonly set?: boolean;
@@ -24,9 +26,10 @@ export type RoleMembership =
  * One declared role.
  *
  * `env` is the name of the variable that holds the role's URL. With `env`,
- * `okm roles apply` creates a login role when `pg_roles` lacks the name.
- * Without `env`, it creates a `NOLOGIN` group. An existing role keeps the
- * database's login flag and its password.
+ * `okm roles apply` creates a login role when `pg_roles` lacks the name, and
+ * gives `LOGIN` to one that is `NOLOGIN`. Without `env`, it creates a
+ * `NOLOGIN` group and leaves an existing role's login flag. It never changes
+ * the password of an existing role.
  */
 type RoleEntry = {
   readonly name: string;
@@ -79,7 +82,8 @@ const NOT_CONFIG = [
  * A string value is the old shape and is refused. Passwords and privilege
  * flags are refused. A role entry takes only its own keys, and a custom role key that is a typo
  * of `migration`, `app`, or `reporting` is refused (OKM1120). `memberOf` options are recorded
- * here and refused on PostgreSQL 15 before any SQL.
+ * here. On PostgreSQL 15, `okm roles apply` takes them only when every membership of the role is
+ * `inherit: false`: it sets the role `NOINHERIT`. It refuses any other use before any change.
  *
  * @param input - `defineConfig({ roles })`
  * @param major - Server major, when a target answered. It picks the OKM1910 fix for a SQL name
@@ -164,7 +168,7 @@ function resolveMember(
     throw new OkmError(
       "OKM1910",
       `roles.${owner.key}.memberOf names ${given}, which is the SQL name of the roles key ${key}. memberOf takes the key.`,
-      { fix: { summary: sqlNameFix(key, owner.name, major) } },
+      { fix: { summary: sqlNameFix(key, major) } },
     );
   }
   if (given.startsWith("pg_")) return given;
@@ -174,16 +178,11 @@ function resolveMember(
   );
 }
 
-/** `inherit: false` is a grant option from PostgreSQL 16. 15 has only the login's `NOINHERIT`. */
-function sqlNameFix(key: string, login: string, major: number | undefined): string {
-  const noInherit = `alter role ${quoteIdent(login)} noinherit`;
-  if (major === undefined) {
-    return `Write memberOf: ["${key}"] instead of the SQL name. To stop inheritance, use { role: "${key}", inherit: false } on PostgreSQL 16 and later, or run ${noInherit} on PostgreSQL 15 (the login then inherits from no role).`;
-  }
-  if (major >= 16) {
-    return `Write memberOf: ["${key}"] (or { role: "${key}", inherit: false }) instead of the SQL name.`;
-  }
-  return `Write memberOf: ["${key}"] instead of the SQL name. PostgreSQL 15 has no inherit option on a grant: to stop inheritance, run ${noInherit} (the login then inherits from no role).`;
+/** `inherit: false` works on every major. PostgreSQL 15 takes it only on every membership of a role. */
+function sqlNameFix(key: string, major: number | undefined): string {
+  const fix = `Write memberOf: ["${key}"] (or { role: "${key}", inherit: false }) instead of the SQL name.`;
+  if (major !== undefined && major >= 16) return fix;
+  return `${fix} On PostgreSQL 15, inherit: false must be on every membership of the role.`;
 }
 
 function readEntry(value: unknown, key: string): RoleEntry {
