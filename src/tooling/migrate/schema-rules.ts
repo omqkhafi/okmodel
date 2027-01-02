@@ -22,7 +22,7 @@ import { fieldsOf } from "../../runtime/presets.js";
 import { attachCliDetail } from "../errors/shape.js";
 import type { FilterUse } from "./filter-scan.js";
 import { unverifiedReason, type Unverified } from "./scratch-unverified.js";
-import { closedSearchFindings } from "./vector-sources.js";
+import { closedSearchFindings, exposedSourceFindings } from "./vector-sources.js";
 import { tagFiresFor } from "../../dialects/pg/event/tags.js";
 
 /** What the rules read from a built schema. */
@@ -120,6 +120,7 @@ export function schemaAdvice(
     ...policyFindings(input.catalog, roles, input.tables),
     ...inheritedPrivilegeFindings(input, roles, noInherit),
     ...closedSearchFindings(input, roles),
+    ...exposedSourceFindings(input),
     ...procedureFindings(input.catalog, input.tenancy),
     ...seriesFindings(input.catalog),
     ...exclusionBounds(input.catalog),

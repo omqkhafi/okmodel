@@ -160,6 +160,31 @@ tok_live_8f2a
 ["[redacted]","1"]
 ```
 
+### Generated copies of a hidden or sensitive column
+
+A [generated column](/docs/schema/defaults#generated-column) does not take its source's marks. `` shout: t.text().generated((c) => sql`upper(${c.secret})`) `` over a hidden `secret` holds the same words in an ordinary column, so a read returns them, and over a sensitive column nothing redacts them. `okm check` reports this as [OKM2137](/docs/reference/errors#okm2137), a warning that names both columns. It needs no roles and no server, so `okm check --lint-only` reports it too.
+
+| The source is | The generated column is silent when it is |
+| --- | --- |
+| `.hidden()` or `.hidden({ filterable: true })` | `.hidden()`, with or without `filterable` |
+| `.sensitive()` | `.sensitive()` or `.hidden()` |
+
+OKModel does not add the mark for you, because a part of a value is often meant to show, such as the last four digits of a card. Put the mark on the generated column, or keep it visible and say why. An ignore takes the column as its `target`:
+
+```ts title="okmodel.config.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  database: process.env.DATABASE_URL!,
+  warnings: {
+    ignore: [{ rule: "generated-shows-hidden", target: "cards.last4", reason: "shown on receipts" }],
+  },
+});
+```
+
+The rule sees a column handle in `sql` (`${c.secret}`) and a column in an `okmodel/expr` value or a `where` object, whatever SQL surrounds it, such as a function of your own. It does not see a column written as text, `` sql`upper(secret)` ``. Write the handle. A generated `tsvector` is hidden by default, so it is [silent](#open-a-hidden-column-with-filterable). PostgreSQL refuses a generated column that reads another generated column, so a copy of a copy does not exist.
+
 ### Guarded columns
 
 `.guarded()` takes no argument. Input cannot set the field, so a client cannot promote itself by adding `role` to a request body. The write option that opens it for one call is `allow`, on that call.

@@ -1741,9 +1741,9 @@ function exposureFor(built: Built, roles: RolesInput): readonly TableExposure[] 
       sql: column.sql,
       hidden: column.hidden === true || column.hidden === "filter",
       sensitive: column.sensitive,
-      ...(column.vectorBuild === undefined
+      ...(column.hiddenByDefault !== true || column.generatedBuild === undefined
         ? {}
-        : { vector: { reads: vectorSources(column.vectorBuild, model.columns) } }),
+        : { vector: { reads: vectorSources(column.generatedBuild, model.columns) } }),
     })),
   }));
 }

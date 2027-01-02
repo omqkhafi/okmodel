@@ -23,7 +23,10 @@ function reads(build: Build): readonly string[] | undefined {
     tsv: t.tsvector().nullable().generated(build),
   });
   const model = schema({ tables: [docs] }).model.docs!;
-  return vectorSources(model.columns.find((c) => c.field === "tsv")!.vectorBuild!, model.columns);
+  return vectorSources(
+    model.columns.find((c) => c.field === "tsv")!.generatedBuild!,
+    model.columns,
+  );
 }
 
 test("sql interpolations and expression nodes name the columns read", () => {
@@ -68,9 +71,9 @@ function granted(tables: Parameters<typeof schema>[0]["tables"]) {
       sql: column.sql,
       hidden: column.hidden !== false,
       sensitive: column.sensitive,
-      ...(column.vectorBuild === undefined
+      ...(column.hiddenByDefault !== true || column.generatedBuild === undefined
         ? {}
-        : { vector: { reads: vectorSources(column.vectorBuild, model.columns) } }),
+        : { vector: { reads: vectorSources(column.generatedBuild, model.columns) } }),
     })),
   }));
   const grants = new Map(
