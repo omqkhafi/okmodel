@@ -3488,7 +3488,7 @@ type SessionMethods<C, S extends QuerySchema, Root extends boolean> = {
    * text, so there it runs only on `unscoped(reason)` and writes every tenant.
    *
    * @param text - One `INSERT`, `UPDATE`, `DELETE`, or `MERGE` (PostgreSQL 17 and later)
-   * @param options - `reason` is required. `preview` rolls back
+   * @param options - `reason` is required. `preview` rolls back. `expect` is the count to commit
    */
   writeSql(text: string, options: WriteSqlOptions): Promise<WriteSqlResult>;
 };
@@ -3504,6 +3504,14 @@ export type WriteSqlOptions = {
   readonly preview?: boolean;
   /** The most rows returned, 1000 when absent. The write is not limited by it. */
   readonly limit?: number;
+  /**
+   * The count the write has to change, a whole number from 0 up, as a preview gave it in
+   * `affected`. Another count is OKM1714 with reason `expect`, and the write is rolled back before
+   * the commit. `.expect(n)` on a table write differs: outside `tx()` it throws after the commit.
+   *
+   * An equal count does not prove that they are the same rows. Not with `preview: true`.
+   */
+  readonly expect?: number;
 };
 
 /** What `writeSql()` returns. */

@@ -49,7 +49,8 @@ export async function run(url: string, tenantId: string, userId: string, text: s
   const reason = "console: sql";
   const preview = await client.writeSql(text, { reason, preview: true }); // [!code focus]
   console.log(preview.affected, preview.columns, preview.rows); // nothing was kept
-  return await client.writeSql(text, { reason }); // [!code focus]
+  // Show the count to the operator. The data can change before they confirm it.
+  return await client.writeSql(text, { reason, expect: preview.affected }); // [!code focus]
 }
 ```
 
@@ -71,8 +72,25 @@ For `update docs set title = 'z' where id = 4 returning id` it returns:
 | `reason` | required | Why the write runs. Guards, safety rules, and the write observer see it, as they see the reason of `trusted()` |
 | `preview` | `false` | Runs the write, then rolls it back. `committed` is `false` |
 | `limit` | `1000` | The most returned rows. `affected` counts every row, and `truncated` is `true` when some were left out |
+| `expect` | none | The count the write has to change, a whole number from `0` up. Another count rolls it back. Not with `preview: true` |
 
 Cells are text, or `null`. A text with no `RETURNING` gives no columns and no rows.
+
+## Commit the count you saw
+
+A preview says 3 rows. Two more orders open before the operator confirms, and the same text changes 5. Without `expect` the caller learns that from `affected`, after the commit.
+
+With `expect`, the count is compared before the commit, and `limit` does not change it. Another count rolls the write back, so no row, audit row, or notification stays. It is [OKM1714](/docs/reference/errors#okm1714), and `error.fields()` holds both counts, as strings:
+
+```json
+{ "reason": "expect", "expected": "3", "affected": "5" }
+```
+
+Preview again, show the new count, and pass that.
+
+An equal count does not prove that they are the same rows: one may leave and another join.
+
+`.expect(n)` on a [table write](/docs/queries/write-rows) is a different check. Outside `tx()` it throws after the write is committed. The `expect` of `writeSql()` rolls back.
 
 ## Who may call it
 
@@ -103,7 +121,7 @@ What the database does still happens. Triggers run, so audit rows, `updatedAt` t
 
 ## What is refused
 
-[OKM1714](/docs/reference/errors#okm1714) says that nothing was changed, and `error.fields().reason` says which rule refused:
+[OKM1714](/docs/reference/errors#okm1714) says that nothing was kept, and `error.fields().reason` says which rule refused:
 
 | `reason` | The text |
 | --- | --- |
@@ -114,6 +132,7 @@ What the database does still happens. Triggers run, so audit rows, `updatedAt` t
 | `function` | calls `set_config`, or a function that runs a text: `query_to_xml` and its family, `cursor_to_xml`, `ts_stat`, `ts_rewrite` with a query, `xpath_table`, `dblink`, `crosstab`, `connectby` |
 | `context` | ran, and left the role or a session value changed. It was rolled back |
 | `server` | is a `MERGE` on PostgreSQL 15 or 16. Its `RETURNING` starts with 17 |
+| `expect` | ran, and changed another count than `expect`. It was rolled back |
 
 `context` also catches a function or a trigger of your own that sets a session value for its work and leaves it changed. Have it put the value back, or set the value with a `SET` clause on the function:
 

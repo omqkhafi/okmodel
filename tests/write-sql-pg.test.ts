@@ -3,7 +3,7 @@
  *
  * One typed-in write runs as the session: another tenant's rows stay, an audit trigger reads the
  * operator, a preview leaves nothing, and a text that is not one write, or that would change who the
- * unit runs as, changes nothing.
+ * unit runs as, changes nothing. A write that changes another count than `expect` is rolled back.
  */
 
 import { expect } from "bun:test";
@@ -172,6 +172,122 @@ for (const mode of ["plain", "signed"] as const) {
             // The connection went back clear, and typed calls go on.
             expect(await client.with(operator).for({ tenantId: "beta" }).docs.count()).toBe(1);
           });
+        });
+      },
+      120_000,
+    );
+  }
+
+  for (const driver of Object.keys(DRIVERS)) {
+    postgresTest(
+      gate,
+      `expect commits the count it names and rolls back another, on ${driver} with a ${mode} session`,
+      async () => {
+        await withConsole(mode, async (db) => {
+          const heard: string[] = [];
+          const listener = postgres(db.url, { max: 1 });
+          await listener.listen("docs_changed", (payload) => heard.push(payload));
+          const superuser = new URL(db.url);
+          superuser.username = "okm";
+          superuser.password = "okm";
+          const other = postgres(superuser.href, { max: 1 });
+          const audit = async () => [...(await db.admin("select who, op from audit order by id"))];
+          try {
+            await using(db, driver, async (client) => {
+              const acme = client.with(operator).for({ tenantId: "acme" });
+              const write = "update docs set title = 'z' returning id";
+              const seen = await acme.writeSql(write, { ...why, preview: true });
+              expect(seen.affected).toBe(3);
+              await db.admin(
+                "insert into docs (id, tenant_id, title) values (5, 'acme', 'five'), (6, 'acme', 'six')",
+              );
+              const rows = await docsOf(db);
+              const audited = await audit();
+              // The full count is compared, not the rows kept under `limit`.
+              for (const limit of [undefined, 1]) {
+                const refused = await refusal(() =>
+                  acme.writeSql(write, { ...why, limit, expect: seen.affected }),
+                );
+                expect([refused.code, refused.fields()]).toEqual([
+                  "OKM1714",
+                  { reason: "expect", expected: "3", affected: "5" },
+                ]);
+                expect(refused.summary).toBe(
+                  "writeSql() refused the statement: it changed 5 rows, and expect was 3. Nothing was kept.",
+                );
+                expect(refused.fix.summary).toContain("preview: true");
+              }
+              expect(await docsOf(db)).toEqual(rows);
+              expect(await audit()).toEqual(audited);
+
+              // A text the server would refuse shows that none of these sends it.
+              const unsent = "update no_such_table set title = 'z'";
+              for (const expected of [
+                -1,
+                1.5,
+                "5",
+                null,
+                Number.NaN,
+                Infinity,
+                2 ** 53,
+                5n,
+                true,
+              ]) {
+                const bad = await refusal(() =>
+                  acme.writeSql(unsent, { ...why, expect: expected }),
+                );
+                expect([expected, bad.code]).toEqual([expected, "OKM1120"]);
+              }
+              const both = await refusal(() =>
+                acme.writeSql(unsent, { ...why, expect: 5, preview: true }),
+              );
+              expect([both.code, both.summary]).toEqual([
+                "OKM1120",
+                "writeSql() takes expect or preview: true, not both.",
+              ]);
+
+              expect(
+                await acme.writeSql(write, { ...why, limit: 1, expect: 5, preview: false }),
+              ).toMatchObject({ affected: 5, committed: true, truncated: true });
+              expect(
+                await acme.writeSql("delete from docs where id = 99", { ...why, expect: 0 }),
+              ).toMatchObject({ affected: 0, committed: true });
+              // The first is the insert's, so the refused writes sent none.
+              for (let i = 0; i < 100 && heard.length < 2; i += 1) await Bun.sleep(20);
+              expect(heard).toEqual(["INSERT", "UPDATE"]);
+
+              // Another transaction deletes a row the write wants. The count is the one after it.
+              const held = await other.reserve();
+              try {
+                await held.unsafe("begin");
+                await held.unsafe("delete from docs where id = 1");
+                const waiting = refusal(() =>
+                  acme.writeSql("update docs set title = 'late'", { ...why, expect: 5 }),
+                );
+                let blocked = 0;
+                for (let i = 0; i < 500 && blocked === 0; i += 1) {
+                  const [row] = await db.admin(
+                    "select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+                  );
+                  blocked = Number(row?.n);
+                  if (blocked === 0) await Bun.sleep(20);
+                }
+                expect(blocked).toBe(1);
+                await held.unsafe("commit");
+                expect((await waiting).fields()).toEqual({
+                  reason: "expect",
+                  expected: "5",
+                  affected: "4",
+                });
+              } finally {
+                held.release();
+              }
+              expect((await docsOf(db)).map((row) => row[2])).toEqual(["z", "z", "four", "z", "z"]);
+            });
+          } finally {
+            await other.end();
+            await listener.end();
+          }
         });
       },
       120_000,
