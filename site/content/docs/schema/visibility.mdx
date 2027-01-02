@@ -162,7 +162,7 @@ tok_live_8f2a
 
 ### Generated copies of a hidden or sensitive column
 
-A [generated column](/docs/schema/defaults#generated-column) does not take its source's marks. `shout: t.text().generated((c) => sql`upper(${c.secret})`)` over a hidden `secret` holds the same words in an ordinary column, so a read returns them, and over a sensitive column nothing redacts them. `okm check` reports this as [OKM2137](/docs/reference/errors#okm2137), a warning that names both columns. It needs no roles and no server, so `okm check --lint-only` reports it too.
+A [generated column](/docs/schema/defaults#generated-column) does not take its source's marks. `` shout: t.text().generated((c) => sql`upper(${c.secret})`) `` over a hidden `secret` holds the same words in an ordinary column, so a read returns them, and over a sensitive column nothing redacts them. `okm check` reports this as [OKM2137](/docs/reference/errors#okm2137), a warning that names both columns. It needs no roles and no server, so `okm check --lint-only` reports it too.
 
 | The source is | The generated column is silent when it is |
 | --- | --- |
