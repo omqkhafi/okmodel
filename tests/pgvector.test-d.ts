@@ -6,7 +6,7 @@
  */
 
 import { pgvector } from "../src/dialects/pg/ext/pgvector.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, sql, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const vec = pgvector();
@@ -35,3 +35,22 @@ await db.docs.page({ orderBy: { embedding: vec.nearest(q, "cosine") }, limit: 10
 
 // @ts-expect-error a vector column does not take a text pattern
 await db.docs.find({ where: { embedding: { startsWith: "a" } } });
+
+// Both vector indexes take the `index()` methods that are true for them, in any order.
+table(
+  "notes",
+  { id: t.id(), embedding: vec.vector(3) },
+  {
+    indexes: (column) => [
+      vec.hnsw(column.embedding, { metric: "cosine" }).global("shared corpus").name("notes_ann"),
+      vec.ivfflat(column.embedding, { metric: "l2", lists: 100 }).scoped().comment("per tenant"),
+      vec.hnsw(column.embedding, { metric: "ip" }).where(sql`${column.id} is not null`),
+    ],
+  },
+);
+
+const ann = vec.hnsw("embedding", { metric: "cosine" });
+// @ts-expect-error the options carry the storage, so there is no .with()
+ann.with({ m: 16 });
+// @ts-expect-error hnsw is the access method
+ann.using("gin");
