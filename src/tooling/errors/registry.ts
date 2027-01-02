@@ -1492,7 +1492,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Roles config",
     summary:
       "roles is missing, still uses a name string, names an unknown role, or a grant says all.",
-    fix: "Use roles: { migration: { name, env }, app: { name, env } }. okm roles apply --admin-env NAME creates the missing roles. For a SQL name in memberOf, write the roles key. inherit: false needs PostgreSQL 16; on 15 use alter role <login> noinherit, which stops the login inheriting from all its roles.",
+    fix: "Use roles: { migration: { name, env }, app: { name, env } }. okm roles apply --admin-env NAME creates the missing roles. For a SQL name in memberOf, write the roles key. On PostgreSQL 15, inherit: false must be on every membership of the role.",
     since: "0.10",
   },
   {
@@ -1530,8 +1530,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1914",
     title: "Role attribute",
     summary:
-      "A managed role is a superuser, has CREATEROLE, has BYPASSRLS without a reason, owns a table, or membership options were asked on PostgreSQL 15. A CREATEROLE role that is not a superuser cannot alter a role it did not create.",
-    fix: "Leave the role as declared. Nothing was changed. PostgreSQL 15 takes no inherit: false: declare the membership by name, then alter role <login> noinherit, which stops the login inheriting from all its roles.",
+      "A managed role is a superuser, has CREATEROLE, has BYPASSRLS without a reason, or owns a table, or okm roles apply cannot do what was asked: membership options PostgreSQL 15 cannot express, or a role this login may not create or alter. From PostgreSQL 16, a CREATEROLE role that is not a superuser cannot alter a role it did not create.",
+    fix: "Follow the fix in the message. A refusal changes nothing. On PostgreSQL 15, inherit: false must be on every membership of the role, and the role can hold no membership the config leaves out.",
     since: "0.10",
   },
   {

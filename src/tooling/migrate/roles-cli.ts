@@ -110,7 +110,8 @@ export async function rolesCli(
         row.membershipOptions === undefined || row.membershipOptions.length === 0
           ? ""
           : ` member-of ${row.membershipOptions.map((m) => `${m.role}(inherit ${String(m.inherit)}, set ${String(m.set)})`).join(", ")}`;
-      return `${row.scope} ${row.name} exists ${String(row.exists)} login ${row.login}${held}${outside}${member}${extra}`;
+      const login = row.login === "nologin" ? "NOLOGIN" : `login ${row.login}`;
+      return `${row.scope} ${row.name} exists ${String(row.exists)} ${login}${held}${outside}${member}${extra}`;
     })
     .join("\n");
   human(`${text}\n`);

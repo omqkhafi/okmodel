@@ -126,7 +126,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a CREATEROLE login cannot alter a role it did not create",
+  "a CREATEROLE login alters a role it did not create on 15, and is refused from 16",
   async () => {
     const maker = roleName("maker");
     const victim = roleName("victim");
@@ -162,12 +162,25 @@ postgresTest(
       } catch (error) {
         caught = error;
       }
-      expect(caught).toBeInstanceOf(OkmError);
-      expect((caught as OkmError).code).toBe("OKM1914");
-      expect((caught as OkmError).message).toContain("did not create");
+      const version = await admin<{ v: string }[]>`
+        select current_setting('server_version_num') as v
+      `;
+      // The ADMIN OPTION rule is PostgreSQL 16. On 15 CREATEROLE alters a role like this one.
+      const before16 = Number(version[0]?.v ?? 0) < 160000;
       const limit = await admin<{ rolconnlimit: number }[]>`
         select rolconnlimit from pg_roles where rolname = ${victim}
       `;
+      if (before16) {
+        expect(caught).toBeUndefined();
+        expect(limit[0]?.rolconnlimit).toBe(4);
+        return;
+      }
+      // Refused before the migration role, which is missing, was created.
+      const created = await admin`select 1 from pg_roles where rolname = ${migration}`;
+      expect(created.length).toBe(0);
+      expect(caught).toBeInstanceOf(OkmError);
+      expect((caught as OkmError).code).toBe("OKM1914");
+      expect((caught as OkmError).message).toContain("did not create");
       expect(limit[0]?.rolconnlimit).toBe(-1);
     } finally {
       delete process.env[adminEnv];
@@ -209,28 +222,16 @@ postgresTest(
           },
         },
       };
-      if (major < 160000) {
-        let caught: unknown;
-        try {
-          await applyRoles(config, adminEnv, {}, false);
-        } catch (error) {
-          caught = error;
-        }
-        expect((caught as OkmError).code).toBe("OKM1914");
-        const rows = await admin<{ n: number }[]>`
-          select count(*)::int as n from pg_roles where rolname = ${child}
-        `;
-        expect(rows[0]?.n).toBe(0);
-        return;
-      }
+      // PostgreSQL 15 has no option on a membership, so the role is NOINHERIT there.
       await applyRoles(config, adminEnv, {}, false);
-      const member = await admin<{ inherit: boolean }[]>`
-        select m.inherit_option as inherit
-        from pg_auth_members m
-        join pg_roles r on r.oid = m.roleid
-        join pg_roles u on u.oid = m.member
-        where r.rolname = ${parent} and u.rolname = ${child}
-      `;
+      const columns = major < 160000 ? "u.rolinherit" : "m.inherit_option";
+      const member = await admin.unsafe<{ inherit: boolean }[]>(
+        `select ${columns} as inherit from pg_auth_members m
+         join pg_roles r on r.oid = m.roleid
+         join pg_roles u on u.oid = m.member
+         where r.rolname = $1 and u.rolname = $2`,
+        [parent, child],
+      );
       expect(member[0]?.inherit).toBe(false);
     } finally {
       delete process.env[adminEnv];

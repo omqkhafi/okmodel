@@ -487,24 +487,21 @@ postgresTest(
   "membership options follow the config: inherit true to false updates pg_auth_members, set stays usable",
   async () => {
     await withAdmin(async ({ url, sql, n, env, major }) => {
-      if (major < 160000) {
-        let caught: unknown;
-        try {
-          await applyRoles(config(n, { role: "app", inherit: false }), env, {}, false);
-        } catch (error) {
-          caught = error;
-        }
-        expect((caught as OkmError).code).toBe("OKM1914");
-        return;
-      }
       await applyRoles(config(n, "app"), env, {}, false);
       await sql.unsafe(`create table plain (id int)`);
       await sql.unsafe(`grant select on plain to ${quote(n.app)}`);
       const options = async (): Promise<{ inherit: boolean; set: boolean }> => {
-        const rows = await sql<{ inherit: boolean; set: boolean }[]>`
-          select m.inherit_option as inherit, m.set_option as set from pg_auth_members m
-          join pg_roles r on r.oid = m.roleid join pg_roles u on u.oid = m.member
-          where r.rolname = ${n.app} and u.rolname = ${n.console}`;
+        // PostgreSQL 15 has no option on a membership: the role's own attribute says it.
+        const columns =
+          major < 160000
+            ? "u.rolinherit as inherit, true as set"
+            : "m.inherit_option as inherit, m.set_option as set";
+        const rows = await sql.unsafe<{ inherit: boolean; set: boolean }[]>(
+          `select ${columns} from pg_auth_members m
+           join pg_roles r on r.oid = m.roleid join pg_roles u on u.oid = m.member
+           where r.rolname = $1 and u.rolname = $2`,
+          [n.app, n.console],
+        );
         return rows[0] ?? { inherit: false, set: false };
       };
       expect(await options()).toEqual({ inherit: true, set: true });
@@ -515,7 +512,11 @@ postgresTest(
         {},
         false,
       );
-      expect(again).toContain(`membership ${n.console} in ${n.app}: with inherit false, set true`);
+      expect(again).toContain(
+        major < 160000
+          ? `noinherit ${n.console}: `
+          : `membership ${n.console} in ${n.app}: with inherit false, set true`,
+      );
       expect(await options()).toEqual({ inherit: false, set: true });
       expect(await selects(sql, n.console)).toBe(false);
       expect(await can(sql, n.console, "select 1")).toBe(true);
@@ -528,7 +529,7 @@ postgresTest(
         {},
         false,
       );
-      expect(quiet).not.toContain("membership ");
+      expect(quiet).not.toMatch(/membership |noinherit /);
       const status = await roleStatus(config(n, { role: "app", inherit: false, set: true }), url);
       const row = status.rows.find((item) => item.name === n.console);
       expect(row?.membershipOptions).toEqual([

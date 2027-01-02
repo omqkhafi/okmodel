@@ -160,7 +160,7 @@ export function schemaAdvice(
 }
 
 const INHERITED_FIX_15 =
-  "PostgreSQL 15 has no inherit option on a grant. Drop the key from grants, or name the role plainly in memberOf, and run alter role <login> noinherit (the login then inherits from no role). This check then drops the finding.";
+  "Use memberOf { inherit: false } on every membership of the role, or drop the key from grants. On PostgreSQL 15, okm roles apply then sets the role NOINHERIT.";
 const INHERITED_FIX_16 =
   "Use memberOf { inherit: false } on the role, or drop the key from grants.";
 

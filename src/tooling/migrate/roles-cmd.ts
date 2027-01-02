@@ -35,12 +35,13 @@ import {
   type SchemaRequest,
 } from "./roles-schema.js";
 
-/** How one login attempt ended. */
+/** How one login attempt ended. `nologin`: no attempt, the role is `NOLOGIN`. */
 export type LoginOutcome =
   | { readonly result: "ok" }
   | { readonly result: "wrong" }
   | { readonly result: "unknown"; readonly detail: string }
   | { readonly result: "pooler-username" }
+  | { readonly result: "nologin" }
   | { readonly result: "skipped" };
 
 /** What one membership row holds. */
@@ -62,7 +63,10 @@ export type RoleStatus = {
   readonly login: LoginOutcome["result"];
   readonly loginDetail?: string;
   readonly memberships: readonly string[];
-  /** PostgreSQL 16 and later: the `INHERIT` and `SET` options of each membership. */
+  /**
+   * The options of each membership. PostgreSQL 15 holds none per membership: `inherit` is the
+   * role's `INHERIT` attribute and `set` is true.
+   */
   readonly membershipOptions?: readonly MembershipOptions[];
   readonly strict?: readonly string[];
   /** The migration and app roles: what the role holds on the configured schema. */
@@ -100,6 +104,9 @@ export function classifyLogin(error: unknown, pooled: boolean): LoginOutcome {
 
 /**
  * Creates missing roles, aligns declared limits, and gives the migration and app roles their schema access.
+ *
+ * A role that exists and has `env` gets `LOGIN`. On PostgreSQL 15, a role whose memberships are all
+ * `inherit: false` is `NOINHERIT`.
  *
  * Never sets a password on a role that exists. The migration role gets `CREATE`
  * and `USAGE` on the configured schema and the app role gets `USAGE`. Ownership
@@ -141,17 +148,21 @@ export async function applyRoles(
     const request = schemaRequest(config, roles, adminEnv, flags, terminal, prompt);
     await checkSchemaRequest(pool, request);
     for (const name of namespaces) await checkSchemaRequest(pool, outsideRequest(request, name));
+    if (version < 160000) await assertNoInheritCovers(pool, roles);
+    await assertCanChange(pool, roles, version);
     const lines: string[] = [];
     for (const role of roles) {
       const exists = await roleExists(pool, role.name);
-      if (!exists) {
-        await createRole(pool, role, flags, terminal);
+      if (exists) {
+        await alignLimits(pool, role, version);
+        lines.push(`exists ${role.name}`);
+      } else {
+        await createRole(pool, role, version, flags, terminal);
         lines.push(`created ${role.name}`);
-        lines.push(...(await grantMemberships(pool, role, version)));
-        continue;
       }
-      await alignLimits(pool, role);
-      lines.push(`exists ${role.name}`, ...(await grantMemberships(pool, role, version)));
+      // A created role needs neither, unless another database's run created it first.
+      lines.push(...(await alignAttributes(pool, role, version, adminEnv)));
+      lines.push(...(await grantMemberships(pool, role, version)));
     }
     let access = await grantSchemaAccess(pool, request);
     for (const name of namespaces) {
@@ -448,15 +459,15 @@ async function oneStatus(
     : {};
   const memberships = exists ? await membershipNames(pool, role.name) : [];
   const version = exists ? await serverVersion(pool) : 0;
-  const options =
-    exists && version >= 160000
-      ? (await membershipOptions(pool, role.name, version)).map(
-          ({ known: _known, ...rest }) => rest,
-        )
-      : undefined;
+  const options = exists
+    ? (await membershipOptions(pool, role.name, version)).map(({ known: _known, ...rest }) => rest)
+    : undefined;
   let login: LoginOutcome = { result: "skipped" };
-  if (managed && role.env !== undefined && process.env[role.env] !== undefined) {
-    login = await probeLogin(process.env[role.env] ?? "");
+  if (managed && role.env !== undefined) {
+    if (exists && attributes.login === false) login = { result: "nologin" };
+    else if (process.env[role.env] !== undefined) {
+      login = await probeLogin(process.env[role.env] ?? "");
+    }
   }
   const strict: string[] = [];
   if (managed && exists) {
@@ -520,6 +531,7 @@ async function oneStatus(
 async function createRole(
   pool: DriverPool,
   role: NormalizedRole,
+  version: number,
   flags: PasswordFlags,
   terminal: boolean,
 ): Promise<void> {
@@ -536,6 +548,7 @@ async function createRole(
     "nocreatedb",
     "nocreaterole",
     role.bypassRls !== undefined ? "bypassrls" : "nobypassrls",
+    ...(version < 160000 && inheritsNothing(role) ? ["noinherit"] : []),
   ].join(" ");
   try {
     if (password === undefined) {
@@ -552,13 +565,13 @@ async function createRole(
     throw error;
   }
   if (role.connectionLimit !== undefined || role.validUntil !== undefined) {
-    await alignLimits(pool, role);
+    await alignLimits(pool, role, version);
   }
 }
 
-async function alignLimits(pool: DriverPool, role: NormalizedRole): Promise<void> {
-  if (role.connectionLimit === undefined && role.validUntil === undefined) return;
-  await assertCanAlter(pool, role.name);
+async function alignLimits(pool: DriverPool, role: NormalizedRole, version: number): Promise<void> {
+  if (!limited(role)) return;
+  await assertCanAlter(pool, role.name, version);
   if (role.connectionLimit !== undefined) {
     await pool.execute(
       `alter role ${quoteIdent(role.name)} connection limit ${String(role.connectionLimit)}`,
@@ -573,6 +586,139 @@ async function alignLimits(pool: DriverPool, role: NormalizedRole): Promise<void
   }
 }
 
+function limited(role: NormalizedRole): boolean {
+  return role.connectionLimit !== undefined || role.validUntil !== undefined;
+}
+
+/**
+ * True when the role has a membership and each one is `inherit: false` with `set` and `admin` at
+ * their defaults. The login's `NOINHERIT` then means the same, which is all PostgreSQL 15 has.
+ */
+function inheritsNothing(role: NormalizedRole): boolean {
+  const members = role.memberOf ?? [];
+  return (
+    members.length > 0 &&
+    members.every(
+      (member) =>
+        typeof member !== "string" &&
+        member.inherit === false &&
+        member.set !== false &&
+        member.admin !== true,
+    )
+  );
+}
+
+/** What a role that exists still needs: `LOGIN` for an `env` entry, and `NOINHERIT` on PostgreSQL 15. */
+async function pendingAttributes(
+  pool: DriverPool,
+  role: NormalizedRole,
+  version: number,
+): Promise<{ readonly login: boolean; readonly noInherit: boolean }> {
+  const result = await pool.execute(
+    "select rolcanlogin, rolinherit from pg_roles where rolname = $1",
+    [role.name],
+  );
+  const row = result.rows[0];
+  if (row === undefined) return { login: false, noInherit: false };
+  return {
+    login: role.env !== undefined && !truth(row[0]),
+    noInherit: version < 160000 && inheritsNothing(role) && truth(row[1]),
+  };
+}
+
+async function alignAttributes(
+  pool: DriverPool,
+  role: NormalizedRole,
+  version: number,
+  adminEnv: string,
+): Promise<string[]> {
+  const pending = await pendingAttributes(pool, role, version);
+  if (!pending.login && !pending.noInherit) return [];
+  await assertCanAlter(pool, role.name, version);
+  const lines: string[] = [];
+  if (pending.login) {
+    await pool.execute(`alter role ${quoteIdent(role.name)} login`);
+    lines.push(
+      `login ${role.name}: was NOLOGIN, now LOGIN. If it has no password, run okm roles set-password ${role.key} --admin-env ${adminEnv}`,
+    );
+  }
+  if (pending.noInherit) {
+    await pool.execute(`alter role ${quoteIdent(role.name)} noinherit`);
+    lines.push(
+      `noinherit ${role.name}: PostgreSQL 15 has no inherit option on a grant, so the role is now NOINHERIT`,
+    );
+  }
+  return lines;
+}
+
+/**
+ * Refuses, before the first change, a run that would create or alter a role this login may not.
+ */
+async function assertCanChange(
+  pool: DriverPool,
+  roles: readonly NormalizedRole[],
+  version: number,
+): Promise<void> {
+  for (const role of roles) {
+    if (!(await roleExists(pool, role.name))) {
+      await assertCanCreate(pool);
+      continue;
+    }
+    const pending = await pendingAttributes(pool, role, version);
+    if (limited(role) || pending.login || pending.noInherit) {
+      await assertCanAlter(pool, role.name, version);
+    }
+  }
+}
+
+/**
+ * On PostgreSQL 15, refuses a role that `NOINHERIT` would take more from than the config says: one
+ * with a membership the config does not declare, or the owner of the current database.
+ */
+async function assertNoInheritCovers(
+  pool: DriverPool,
+  roles: readonly NormalizedRole[],
+): Promise<void> {
+  for (const role of roles.filter(inheritsNothing)) {
+    const owned = await pool.execute(
+      `select d.datname from pg_database d join pg_roles r on r.oid = d.datdba
+       where d.datname = current_database() and r.rolname = $1`,
+      [role.name],
+    );
+    const database = owned.rows[0]?.[0];
+    if (database !== undefined) {
+      throw new OkmError(
+        "OKM1914",
+        `Role ${role.name} owns database ${String(database)}, so it is a member of pg_database_owner with no grant. On PostgreSQL 15, inherit: false makes the role NOINHERIT, which takes away what it holds through that, such as CREATE on schema public. Nothing was changed.`,
+        {
+          kind: "forbidden",
+          fix: {
+            summary: `Give the database another owner with alter database ${quoteIdent(String(database))} owner to <role>, or remove inherit: false from roles.${role.key}.memberOf.`,
+          },
+        },
+      );
+    }
+    const declared = new Set(
+      (role.memberOf ?? []).map((member) => (typeof member === "string" ? member : member.role)),
+    );
+    const extra = (await membershipNames(pool, role.name)).filter((name) => !declared.has(name));
+    if (extra.length === 0) continue;
+    const fixes = extra.map((name) => {
+      const key = roles.find((entry) => entry.name === name)?.key;
+      const revoke = `run revoke ${quoteIdent(name)} from ${quoteIdent(role.name)}`;
+      const write = key ?? (name.startsWith("pg_") ? name : undefined);
+      return write === undefined
+        ? `Add a roles entry for ${name} and declare it in roles.${role.key}.memberOf with inherit: false, or ${revoke}.`
+        : `Declare { role: "${write}", inherit: false } in roles.${role.key}.memberOf, or ${revoke}.`;
+    });
+    throw new OkmError(
+      "OKM1914",
+      `Role ${role.name} is a member of ${extra.join(", ")}, which roles.${role.key}.memberOf does not declare. On PostgreSQL 15, inherit: false makes the role NOINHERIT, which covers every membership. Nothing was changed.`,
+      { kind: "forbidden", fix: { summary: fixes.join(" ") } },
+    );
+  }
+}
+
 async function grantMemberships(
   pool: DriverPool,
   role: NormalizedRole,
@@ -583,7 +729,8 @@ async function grantMemberships(
   for (const member of role.memberOf ?? []) {
     const name = typeof member === "string" ? member : member.role;
     const have = held.get(name);
-    const options = membershipSql(member);
+    // PostgreSQL 15 takes no option. What gets here with one is a role the login is NOINHERIT for.
+    const options = version < 160000 ? "" : membershipSql(member);
     if (have !== undefined && !differs(have, member)) continue;
     await pool.execute(`grant ${quoteIdent(name)} to ${quoteIdent(role.name)}${options}`);
     if (have !== undefined) lines.push(`membership ${role.name} in ${name}: ${options.trim()}`);
@@ -615,33 +762,25 @@ function membershipSql(member: RoleMembership): string {
 }
 
 /**
- * Refuses membership options before PostgreSQL 16.
- *
- * `inherit: false` is not applied there as `alter role ... noinherit`: that attribute covers every
- * membership of the login, including ones the config leaves inheriting or does not declare. The
- * refusal names it, and the operator decides.
+ * Refuses membership options before PostgreSQL 16, except on a role where every membership is
+ * `inherit: false`. That role gets `NOINHERIT`, which covers every membership of the role, so one
+ * that inherits beside one that does not cannot be written, and nor can `set` or `admin`.
  */
 function assertMembershipVersion(roles: readonly NormalizedRole[], version: number): void {
   if (version >= 160000) return;
-  const options = roles.flatMap((role) =>
-    (role.memberOf ?? []).flatMap((member) =>
-      typeof member === "string" ? [] : [{ role, member }],
-    ),
+  const role = roles.find(
+    (entry) =>
+      !inheritsNothing(entry) &&
+      (entry.memberOf ?? []).some((member) => typeof member !== "string"),
   );
-  const found = options.find((item) => item.member.inherit === false) ?? options[0];
-  if (found === undefined) return;
-  const { role, member } = found;
-  const parent = roles.find((entry) => entry.name === member.role)?.key ?? member.role;
+  if (role === undefined) return;
   throw new OkmError(
     "OKM1914",
     `roles.${role.key}.memberOf options need PostgreSQL 16. This server is older. Nothing was changed.`,
     {
       kind: "forbidden",
       fix: {
-        summary:
-          member.inherit === false
-            ? `PostgreSQL 15 takes no inherit option on a grant. Write the membership as "${parent}", run okm roles apply, then run alter role ${quoteIdent(role.name)} noinherit. That stops ${role.name} inheriting from every role it is a member of.`
-            : "Use a role name, or run this on PostgreSQL 16 or later.",
+        summary: `On PostgreSQL 15, inherit: false must be on every membership of the role, with set and admin left at their defaults. Write every membership in roles.${role.key}.memberOf that way, use role names only, or run this on PostgreSQL 16 or later.`,
       },
     },
   );
@@ -656,9 +795,31 @@ async function assertCanCreate(pool: DriverPool): Promise<void> {
   });
 }
 
-async function assertCanAlter(pool: DriverPool, name: string): Promise<void> {
+/**
+ * Refuses when this login may not alter the role. PostgreSQL 15 lets `CREATEROLE` alter any role
+ * that is not a superuser or a replication role. From 16 it also needs `ADMIN OPTION` on the role.
+ */
+async function assertCanAlter(pool: DriverPool, name: string, version: number): Promise<void> {
   const row = await acting(pool);
   if (row.superuser) return;
+  if (version < 160000) {
+    if (!row.createRole) {
+      throw new OkmError("OKM1914", `This login cannot alter ${name}. Nothing was changed.`, {
+        kind: "forbidden",
+        fix: { summary: "Use a role with CREATEROLE." },
+      });
+    }
+    const guarded = await pool.execute(
+      "select 1 from pg_roles where rolname = $1 and (rolsuper or rolreplication)",
+      [name],
+    );
+    if (guarded.rows.length === 0) return;
+    throw new OkmError(
+      "OKM1914",
+      `Role ${name} is a superuser or a replication role, and ${row.name} is not a superuser. Nothing was changed.`,
+      { kind: "forbidden", fix: { summary: "Run okm roles apply as a superuser." } },
+    );
+  }
   const admin = await pool.execute(
     `select 1 from pg_auth_members m
      join pg_roles r on r.oid = m.roleid
@@ -878,25 +1039,17 @@ async function membershipNames(pool: DriverPool, name: string): Promise<string[]
 }
 
 /**
- * The memberships of one role. The options are real from PostgreSQL 16. Before it a membership is
- * `inherit` and `set` and has no way to be anything else.
+ * The memberships of one role. Before PostgreSQL 16 a membership has no `INHERIT` or `SET` option:
+ * `inherit` is the role's attribute, `set` is true, and `known` is false so apply compares nothing.
  */
 async function membershipOptions(
   pool: DriverPool,
   name: string,
   version: number,
 ): Promise<(MembershipOptions & { readonly known: boolean })[]> {
-  if (version < 160000) {
-    return (await membershipNames(pool, name)).map((role) => ({
-      role,
-      inherit: true,
-      set: true,
-      admin: false,
-      known: false,
-    }));
-  }
+  const options = version < 160000 ? "u.rolinherit, true" : "m.inherit_option, m.set_option";
   const result = await pool.execute(
-    `select r.rolname, m.inherit_option, m.set_option, m.admin_option from pg_auth_members m
+    `select r.rolname, ${options}, m.admin_option from pg_auth_members m
      join pg_roles r on r.oid = m.roleid
      join pg_roles u on u.oid = m.member
      where u.rolname = $1 order by r.rolname`,
@@ -907,7 +1060,7 @@ async function membershipOptions(
     inherit: truth(row[1]),
     set: truth(row[2]),
     admin: truth(row[3]),
-    known: true,
+    known: version >= 160000,
   }));
 }
 
